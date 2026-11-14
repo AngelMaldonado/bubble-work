@@ -7,7 +7,7 @@
     end?: string;
     allDay?: boolean;
     prio?: string;
-    /** color personal del proyecto, si la persona eligió uno */
+    /** the project's personal colour, if the person chose one */
     color?: string;
   };
 </script>
@@ -32,6 +32,7 @@
   import FilterPick from './FilterPick.svelte';
   import { shiftCalendarDate } from '../lib/calendarDate';
   import { weekStart } from '../lib/weekStart.svelte';
+  import { i18n, t } from '../lib/i18n';
 
   let {
     events = [],
@@ -57,9 +58,9 @@
   } = $props();
 
   const VIEWS = [
-    { k: 'dayGridMonth', label: 'mes' },
-    { k: 'timeGridWeek', label: 'semana' },
-    { k: 'listWeek', label: 'agenda' },
+    { k: 'dayGridMonth', label: t('month') },
+    { k: 'timeGridWeek', label: t('week') },
+    { k: 'listWeek', label: t('agenda') },
   ];
 
   /** A local calendar day as `2026-09-15`. NOT `toISOString`, which converts to
@@ -89,9 +90,9 @@
     // Our own header is outside the calendar, so its toolbar is empty rather
     // than hidden: an empty toolbar takes no space and needs no override.
     headerToolbar: { start: '', center: '', end: '' },
-    // El día en que empieza la semana: el que eligió quien mira (lunes si no).
+    // The day the week starts on: the one the viewer chose (Monday otherwise).
     firstDay: weekStart.day as 0 | 1 | 2 | 3 | 4 | 5 | 6,
-    locale: 'es',
+    locale: i18n.lang,
     height: '100%',
     // Dragging an event is rescheduling it, which is the whole reason a
     // calendar beats a list of dates.
@@ -105,8 +106,8 @@
       end.setUTCDate(end.getUTCDate() - 1);
       onrange?.(info.startStr.slice(0, 10), end.toISOString().slice(0, 10));
     },
-    allDayContent: 'todo el día',
-    noEventsContent: 'Sin fechas esta semana',
+    allDayContent: t('all day'),
+    noEventsContent: t('No dates this week'),
     // Its ids are `string | number`; ours are strings, so it is coerced at the
     // boundary rather than everywhere downstream.
     eventClick: (info: { event: { id: string | number } }) => onpick?.(String(info.event.id)),
@@ -135,7 +136,7 @@
     options.events = next;
   });
 
-  // …y si lo cambia con el calendario abierto, se rearma.
+  // …and if they change it with the calendar open, it is rebuilt.
   $effect(() => {
     const d = weekStart.day;
     if (options.firstDay !== d) options.firstDay = d as 0 | 1 | 2 | 3 | 4 | 5 | 6;
@@ -143,7 +144,7 @@
 
   const year = $derived(options.date.getFullYear());
   const month = $derived(options.date.getMonth());
-  const months = Array.from({ length: 12 }, (_, i) => ({ value: String(i), label: new Intl.DateTimeFormat('es', { month: 'long' }).format(new Date(2026, i, 1)) }));
+  const months = Array.from({ length: 12 }, (_, i) => ({ value: String(i), label: new Intl.DateTimeFormat(i18n.lang, { month: 'long' }).format(new Date(2026, i, 1)) }));
   const years = $derived(Array.from({ length: 21 }, (_, i) => ({ value: String(year - 10 + i), label: String(year - 10 + i) })));
   function jump(y: string, m: string) { options.date = new Date(Number(y), Number(m), 1); }
 
@@ -166,19 +167,19 @@
 <div class="wrap paper" class:expanded={view !== 'dayGridMonth'}>
   <div class="binding" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
   <header>
-    <h2 class="display period"><Icon of="calendar" size="1.35em" tint /> {rangeTitle || 'Calendario'}</h2>
+    <h2 class="display period"><Icon of="calendar" size="1.35em" tint /> {rangeTitle || t('Calendar')}</h2>
     <div class="date-picks">
-      <FilterPick items={months} value={String(month)} label="Mes del calendario" allowEmpty={false} onchange={(m) => jump(String(year), m)} />
-      <FilterPick items={years} value={String(year)} label="Año del calendario" allowEmpty={false} onchange={(y) => jump(y, String(month))} />
+      <FilterPick items={months} value={String(month)} label={t('Calendar month')} allowEmpty={false} onchange={(m) => jump(String(year), m)} />
+      <FilterPick items={years} value={String(year)} label={t('Calendar year')} allowEmpty={false} onchange={(y) => jump(y, String(month))} />
     </div>
     <div class="nav">
-      <button onclick={() => (options.date = shiftCalendarDate(options.date, -12))} aria-label="Año anterior">«</button>
-      <button onclick={() => step(-1)} aria-label="anterior">‹</button>
-      <button class="today" onclick={() => step(0)}>hoy</button>
-      <button onclick={() => step(1)} aria-label="siguiente">›</button>
-      <button onclick={() => (options.date = shiftCalendarDate(options.date, 12))} aria-label="Año siguiente">»</button>
+      <button onclick={() => (options.date = shiftCalendarDate(options.date, -12))} aria-label={t('Previous year')}>«</button>
+      <button onclick={() => step(-1)} aria-label={t('previous')}>‹</button>
+      <button class="today" onclick={() => step(0)}>{t('today')}</button>
+      <button onclick={() => step(1)} aria-label={t('next')}>›</button>
+      <button onclick={() => (options.date = shiftCalendarDate(options.date, 12))} aria-label={t('Next year')}>»</button>
     </div>
-    <div class="views" role="group" aria-label="vista del calendario">
+    <div class="views" role="group" aria-label={t('calendar view')}>
       {#each VIEWS as v (v.k)}
         <button class:on={view === v.k} aria-pressed={view === v.k} onclick={() => go(v.k)}>
           {v.label}
@@ -189,7 +190,7 @@
 
   <div class="cal">
     {#await import('@event-calendar/core')}
-      <Loading label="Cargando calendario" />
+      <Loading label={t('Loading calendar')} />
     {:then EC}
       <EC.Calendar plugins={[EC.DayGrid, EC.TimeGrid, EC.List, EC.Interaction]} {options} />
     {/await}

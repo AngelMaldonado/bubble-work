@@ -1,16 +1,16 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
-  // El inventario: dónde vive lo que hace funcionar todo esto.
+  // The inventory: where what makes all this work lives.
   //
-  // VPS, dominios, servicios contratados, licencias. No es trabajo —documentar
-  // un servidor no es evidencia de que la realidad cambió, y esto no calienta
-  // nada— pero es lo primero que alguien busca a las tres de la mañana, y hasta
-  // hoy vivía en la cabeza de una persona o en un chat que nadie encuentra.
+  // VPS, domains, contracted services, licences. It is not work —documenting a
+  // server is not evidence that reality changed, and this warms nothing— but
+  // it is the first thing somebody looks for at three in the morning, and until
+  // now it lived in one person's head or in a chat nobody can find.
   //
-  // Dos niveles y un detalle: la galería de grupos, sus cosas dentro, y el modal
-  // con lo que hay que saber de una. Dos niveles porque «¿dónde está el DNS?» y
-  // «¿cuándo se renueva ESTE dominio?» son dos preguntas distintas, y una lista
-  // plana de cuarenta filas no contesta bien ninguna.
+  // Two levels and a detail: the gallery of groups, their things inside, and
+  // the modal with what to know about one. Two levels because "where is the
+  // DNS?" and "when does THIS domain renew?" are different questions, and a
+  // flat list of forty rows answers neither well.
   import { DatePicker, Dialog, Portal, parseDate } from '@skeletonlabs/skeleton-svelte';
   import { weekStart } from '../lib/weekStart.svelte';
   import { api, type InvGroup, type InvItem } from '../lib/api';
@@ -22,6 +22,7 @@
   import Prose from './Prose.svelte';
   import ThemeToggle from './ThemeToggle.svelte';
   import { limited } from '../lib/limits.svelte';
+  import { i18n, t } from '../lib/i18n';
 
   let {
     onback,
@@ -30,7 +31,7 @@
   }: {
     onback?: () => void;
     onsearch?: () => void;
-    /** el lead global escribe; los demás leen — y sólo si les fue asignado */
+    /** the global lead writes; the rest read — and only if it was assigned to them */
     canWrite?: boolean;
   } = $props();
 
@@ -41,17 +42,17 @@
   let html = $state('');
   let error = $state('');
 
-  // El alta de un grupo, con su pieza. Vive en la pantalla y no en el panel de
-  // PocketBase porque elegir el dibujo ES parte de crear la categoría: se ve
-  // cómo va a quedar la galería mientras se decide.
+  // Creating a group, with its piece. It lives on screen and not in the
+  // PocketBase panel because choosing the drawing IS part of creating the
+  // category: you see how the gallery will look while you decide.
   let making = $state(false);
-  /** el grupo que se está editando; `null` mientras se crea uno nuevo */
+  /** the group being edited; `null` while a new one is created */
   let editingGroup = $state<InvGroup | null>(null);
   let fresh = $state({ name: '', note: '', art: '' });
   let doom = $state<Doom>(null);
 
-  // El alta y la edición de una COSA. Un solo formulario para las dos: son los
-  // mismos campos, y dos formularios serían dos sitios donde olvidar uno.
+  // Creating and editing a THING. One form for both: they are the same
+  // fields, and two forms would be two places to forget one.
   let thing = $state<Partial<InvItem> | null>(null);
   let pickingFor = $state<'group' | 'item'>('group');
   let hunting = $state('');
@@ -69,9 +70,9 @@
   const q = $derived(hunting.trim().toLowerCase());
   const shortlist = $derived(catalog.filter((c) => c.title.toLowerCase().includes(q)).slice(0, 60));
 
-  /** Las que de verdad aparecen en un inventario de infraestructura. Tres mil
-   *  quinientas marcas sin filtrar no son un selector, son un directorio — así
-   *  que sin búsqueda se ven éstas, y buscando se ve todo lo demás. */
+  /** The ones that really show up in an infrastructure inventory. Three and a
+   *  half thousand unfiltered brands are not a picker, they are a directory —
+   *  so without a search these show, and searching shows everything else. */
   const USUAL = [
     'cloudflare', 'hetzner', 'digitalocean', 'amazonwebservices', 'googlecloud',
     'microsoftazure', 'vercel', 'netlify', 'railway', 'render', 'fly', 'linode',
@@ -90,8 +91,8 @@
   async function saveGroup() {
     const name = fresh.name.trim();
     if (!name) return;
-    // Sin elección explícita, la palabra decide: crear «Dominios» no debería
-    // obligar a elegir además un icono.
+    // Without an explicit choice, the word decides: creating "Domains" should
+    // not also force choosing an icon.
     const fields = { name, note: fresh.note.trim(), art: fresh.art || guess(name) };
     try {
       if (editingGroup) await api.update('inventory_groups', editingGroup.id, fields);
@@ -127,8 +128,8 @@
     }
     if (what === 'drop') {
       doom = {
-        title: `¿Borrar el grupo «${g.name}»?`,
-        body: `Se lleva las ${g.items} cosas que tiene dentro. Lo que documentaban —dónde vivía cada cosa, cuándo se renovaba— no está en ningún otro lado.`,
+        title: t('Delete the group “{name}”?', { name: g.name }),
+        body: t('It takes the {n} things inside it with it. What they documented —where each thing lived, when it renewed— is nowhere else.', { n: String(g.items) }),
         go: async () => {
           try {
             await api.remove('inventory_groups', g.id);
@@ -157,8 +158,8 @@
     }
     if (what === 'drop') {
       doom = {
-        title: `¿Borrar «${i.name}»?`,
-        body: 'Sale del inventario. Si la cosa sigue existiendo y pagándose, borrarla de aquí sólo hace que nadie se acuerde de ella.',
+        title: t('Delete “{name}”?', { name: i.name }),
+        body: t('It leaves the inventory. If the thing still exists and is still being paid for, deleting it here only makes sure nobody remembers it.'),
         go: async () => {
           try {
             await api.remove('inventory_items', i.id);
@@ -172,12 +173,12 @@
     }
   }
 
-  /** El día elegido como `2026-09-15`.
+  /** The chosen day as `2026-09-15`.
    *
-   *  NO `valueAsString`: Zag lo formatea para el LOCALE, así que con es-MX
-   *  entrega «15/09/2026» y el servidor lo rechaza en silencio — es el mismo
-   *  error que costó una tarde en el planeador, y por eso aquí se arma a mano
-   *  desde los tres números, que son la misma fecha en cualquier idioma. */
+   *  NOT `valueAsString`: Zag formats it for the LOCALE, so with es-MX it gives
+   *  "15/09/2026" and the server silently rejects it — the same bug that cost
+   *  an afternoon in the planner, so here it is built by hand from the three
+   *  numbers, which are the same date in any language. */
   function isoDay(d?: { year: number; month: number; day: number }) {
     if (!d) return '';
     const pad = (n: number) => String(n).padStart(2, '0');
@@ -194,7 +195,7 @@
     }
   });
 
-  /** Guardar una cosa: la misma función para la que nace y la que cambia. */
+  /** Save a thing: the same function for a new one and a changed one. */
   async function saveThing() {
     const t = thing;
     if (!t?.name?.trim()) return;
@@ -208,7 +209,7 @@
       notes: t.notes ?? '',
       art: t.art ?? '',
     };
-    // Una fecha o el vacío que la borra; nunca a medias.
+    // A date or the empty value that clears it; never half of one.
     const day = (t.renews_at ?? '').slice(0, 10);
     fields.renews_at = /^\d{4}-\d{2}-\d{2}$/.test(day) ? `${day} 00:00:00.000Z` : '';
     try {
@@ -222,12 +223,12 @@
     }
   }
 
-  // Las marcas: se cargan una vez, y con eso una cosa cuyo proveedor se llama
-  // «Cloudflare» toma su logo sin que nadie lo elija.
+  // The brands: loaded once, so a thing whose provider is called "Cloudflare"
+  // takes its logo without anybody choosing it.
   logos.load();
 
-  /** La pieza de una cosa, en orden de quién sabe más: lo que se eligió a mano,
-   *  la marca de su proveedor, y si no, la del grupo. */
+  /** A thing's piece, in order of who knows best: what was chosen by hand, its
+   *  provider's brand, and otherwise the group's. */
   function pieceOf(i: InvItem): { art: string; hex: string } {
     if (i.art) {
       const b = i.art.startsWith('si:') ? logos.find(i.art.slice(3)) : null;
@@ -269,17 +270,16 @@
     }
   }
 
-  /** Cuánto falta para que se renueve, en palabras. Lo que hace que esta
-   *  pantalla se gane su sitio: un dominio que expira es el clásico «nadie se
-   *  dio cuenta». */
+  /** How long until it renews, in words. What earns this screen its place: a
+   *  domain that expires is the classic "nobody noticed". */
   function renewal(at?: string) {
     if (!at) return null;
     const days = Math.round((Date.parse(at.replace(' ', 'T')) - Date.now()) / 86400000);
     if (Number.isNaN(days)) return null;
-    if (days < 0) return { words: `venció ${ago(at)}`, urgent: true };
-    if (days === 0) return { words: 'se renueva hoy', urgent: true };
-    if (days <= 30) return { words: `se renueva en ${days} d`, urgent: days <= 7 };
-    return { words: `se renueva en ${Math.round(days / 30)} meses`, urgent: false };
+    if (days < 0) return { words: t('expired {ago}', { ago: ago(at) }), urgent: true };
+    if (days === 0) return { words: t('renews today'), urgent: true };
+    if (days <= 30) return { words: t('renews in {n} d', { n: days }), urgent: days <= 7 };
+    return { words: t('renews in {n} months', { n: Math.round(days / 30) }), urgent: false };
   }
 
   const soon = $derived(
@@ -289,27 +289,27 @@
   );
 </script>
 
-<div class="screen" aria-label="inventario">
+<div class="screen" aria-label={t('inventory')}>
   <div class="topbar">
-    <button class="back" onclick={onback} aria-label="volver al board">
+    <button class="back" onclick={onback} aria-label={t('back to the board')}>
       <span aria-hidden="true">←</span> board
     </button>
-    <h2 class="ttl">Inventario</h2>
+    <h2 class="ttl">{t('Inventory')}</h2>
     {#if inGroup}
       <span class="faint">·</span>
-      <button class="crumb" onclick={() => { inGroup = null; items = []; }}>todos los grupos</button>
+      <button class="crumb" onclick={() => { inGroup = null; items = []; }}>{t('all groups')}</button>
       <span class="faint">›</span>
       <span class="here">{inGroup.name}</span>
     {:else}
-      <span class="faint text-xs">dónde vive lo que hace funcionar todo esto</span>
+      <span class="faint text-xs">{t('where what makes all this work lives')}</span>
     {/if}
     {#if canWrite && !inGroup}
       <button class="new" onclick={() => { editingGroup = null; fresh = { name: '', note: '', art: '' }; pickingFor = 'group'; making = true; loadCatalog(); }}>
-        + grupo
+        {t('+ group')}
       </button>
     {:else if canWrite && inGroup}
       <button class="new" onclick={() => { thing = { group: inGroup?.id }; pickingFor = 'item'; loadCatalog(); }}>
-        + cosa
+        {t('+ thing')}
       </button>
     {/if}
   </div>
@@ -320,24 +320,24 @@
 
   <div class="body">
     {#if !inGroup}
-      <!-- La galería. Los grupos son datos y no una lista en el código: qué
-           clases de cosas contrata un departamento cambia sin que nadie
-           recompile. -->
+      <!-- The gallery. Groups are data and not a list in the code: what kinds
+           of things a department contracts changes without anybody
+           recompiling. -->
       <ul class="gallery">
         {#each groups as g (g.id)}
           <li>
             <InvTile
               title={g.name}
-              sub="{g.items} {g.items === 1 ? 'cosa' : 'cosas'}"
+              sub={g.items === 1 ? t('1 thing') : t('{n} things', { n: String(g.items) })}
               art={g.art ?? ''}
               image={g.image ?? ''}
               hint={g.note ?? ''}
               actions={canWrite
                 ? [
-                    { value: 'open', label: 'Abrir' },
-                    { value: 'add', label: '+ cosa aquí' },
-                    { value: 'edit', label: 'Renombrar o cambiar la pieza' },
-                    { value: 'drop', label: 'Borrar el grupo', tone: 'danger' as const },
+                    { value: 'open', label: t('Open') },
+                    { value: 'add', label: t('+ thing here') },
+                    { value: 'edit', label: t('Rename or change the piece') },
+                    { value: 'drop', label: t('Delete the group'), tone: 'danger' as const },
                   ]
                 : []}
               onopen={() => enter(g)}
@@ -346,9 +346,9 @@
         {:else}
           <li class="empty">
             <p class="faint">
-              Todavía no hay nada inventariado.
+              {t('Nothing has been inventoried yet.')}
               {#if canWrite}
-                Los grupos y sus cosas se crean desde el panel de PocketBase por ahora.
+                {t('Groups and their things are created from the PocketBase panel for now.')}
               {/if}
             </p>
           </li>
@@ -357,7 +357,7 @@
     {:else}
       {#if soon}
         <p class="renew-warn">
-          {soon} {soon === 1 ? 'cosa se renueva' : 'cosas se renuevan'} pronto, o ya venció.
+          {soon === 1 ? t('1 thing renews soon, or has already expired.') : t('{n} things renew soon, or have already expired.', { n: soon })}
         </p>
       {/if}
       <ul class="gallery">
@@ -375,18 +375,18 @@
               hint={[i.provider, r?.words, i.cost].filter(Boolean).join(' · ')}
               actions={canWrite
                 ? [
-                    { value: 'open', label: 'Ver el detalle' },
-                    { value: 'edit', label: 'Editar' },
-                    ...(i.url ? [{ value: 'panel', label: 'Abrir el panel ↗' }] : []),
-                    ...(i.vault ? [{ value: 'vault', label: 'Abrir la bóveda ↗' }] : []),
-                    { value: 'drop', label: 'Borrar', tone: 'danger' as const },
+                    { value: 'open', label: t('See the detail') },
+                    { value: 'edit', label: t('Edit') },
+                    ...(i.url ? [{ value: 'panel', label: t('Open the panel ↗') }] : []),
+                    ...(i.vault ? [{ value: 'vault', label: t('Open the vault ↗') }] : []),
+                    { value: 'drop', label: t('Delete'), tone: 'danger' as const },
                   ]
                 : []}
               onopen={() => show(i)}
               onaction={(what) => itemAction(what, i)} />
           </li>
         {:else}
-          <li class="empty"><p class="faint">Este grupo está vacío.</p></li>
+          <li class="empty"><p class="faint">{t('This group is empty.')}</p></li>
         {/each}
       </ul>
     {/if}
@@ -394,7 +394,7 @@
 </div>
 
 <div class="hud">
-  <button class="hud-btn" onclick={onsearch} title="Buscar · ⌘K"><Icon of="search" size="1.35rem" tint /></button>
+  <button class="hud-btn" onclick={onsearch} title={t('Search · ⌘K')}><Icon of="search" size="1.35rem" tint /></button>
   <ThemeToggle floating={false} />
 </div>
 
@@ -408,7 +408,7 @@
         <Dialog.Content class="card bg-surface-100-900 w-full max-w-2xl space-y-4 p-5 shadow-xl">
           <header class="flex items-start gap-3">
             <Dialog.Title class="min-w-0 flex-1 text-lg font-bold">
-              {editingGroup ? 'Editar el grupo' : 'Nuevo grupo'}
+              {editingGroup ? t('Edit the group') : t('New group')}
             </Dialog.Title>
             <Dialog.CloseTrigger class="btn btn-sm preset-tonal-surface">✕</Dialog.CloseTrigger>
           </header>
@@ -416,33 +416,34 @@
           <form onsubmit={(e) => { e.preventDefault(); saveGroup(); }} class="space-y-3">
             <input
               class="input"
-              placeholder="¿Cómo se llama? (Dominios, VPS, Licencias…)"
+              placeholder={t('What is it called? (Domains, VPS, Licences…)')}
               autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
               bind:value={fresh.name} {@attach limited('inventory_groups.name')}
               {@attach (el: HTMLInputElement) => el.focus()} />
             <input
               class="input"
-              placeholder="Una línea sobre qué guarda (opcional)"
+              placeholder={t('A line on what it holds (optional)')}
               autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
               bind:value={fresh.note} {@attach limited('inventory_groups.note')} />
 
             <div class="picker">
               <div class="picker-head">
-                <span class="lbl">La pieza</span>
+                <span class="lbl">{t('The piece')}</span>
                 <input
                   class="input find"
-                  placeholder="buscar…"
+                  placeholder={t('search…')}
                   autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
                   bind:value={hunting} />
                 <span class="faint text-xs">
-                  {fresh.art ? fresh.art.replace(/-/g, ' ') : `por el nombre: ${guess(fresh.name || '')}`}
+                  {fresh.art ? fresh.art.replace(/-/g, ' ') : t('by the name: {art}', { art: guess(fresh.name || '') })}
                 </span>
               </div>
-              <!-- En COLOR aquí: al elegir se mira la pieza, y para eso hay que
-                   verla como es. En la galería vive en barro, que es otra
-                   pregunta — allá se comparan cuarenta, aquí se elige una.
-                   Y sin marcas: un GRUPO es una clase de cosa —dominios, VPS—
-                   y no es de nadie. La marca es de lo que hay dentro. -->
+              <!-- In COLOUR here: choosing means looking at the piece, and for
+                   that you must see it as it is. In the gallery it lives in
+                   clay, which is another question — there forty are compared,
+                   here one is chosen. And no brands: a GROUP is a kind of thing
+                   —domains, VPS— and belongs to nobody. The brand belongs to
+                   what is inside. -->
               <ul class="picks">
                 {#each shortlist as c (c.slug)}
                   <li>
@@ -461,9 +462,9 @@
 
             <div class="flex justify-end gap-2">
               <button type="button" class="btn btn-sm preset-tonal-surface" onclick={() => (making = false)}>
-                Cancelar
+                {t('Cancel')}
               </button>
-              <button class="btn btn-sm preset-filled-primary-500" disabled={!fresh.name.trim()}>Crear</button>
+              <button class="btn btn-sm preset-filled-primary-500" disabled={!fresh.name.trim()}>{t('Create')}</button>
             </div>
           </form>
         </Dialog.Content>
@@ -473,8 +474,8 @@
 {/if}
 
 {#if thing}
-  <!-- El alta y la edición de una cosa, en el mismo formulario: son los mismos
-       campos, y dos formularios serían dos sitios donde olvidar uno. -->
+  <!-- Creating and editing a thing, in the same form: they are the same
+       fields, and two forms would be two places to forget one. -->
   <Dialog open onOpenChange={() => (thing = null)}>
     <Portal>
       <Dialog.Backdrop class="scrim" style="z-index: var(--z-drawer-scrim)" />
@@ -484,45 +485,45 @@
         <Dialog.Content class="card bg-surface-100-900 w-full max-w-2xl space-y-4 p-5 shadow-xl">
           <header class="flex items-start gap-3">
             <Dialog.Title class="min-w-0 flex-1 text-lg font-bold">
-              {thing.id ? 'Editar' : 'Nueva cosa'}{inGroup ? ` · ${inGroup.name}` : ''}
+              {thing.id ? t('Edit') : t('New thing')}{inGroup ? ` · ${inGroup.name}` : ''}
             </Dialog.Title>
             <Dialog.CloseTrigger class="btn btn-sm preset-tonal-surface">✕</Dialog.CloseTrigger>
           </header>
 
           <form onsubmit={(e) => { e.preventDefault(); saveThing(); }} class="space-y-3">
             <div class="pair">
-              <input class="input" placeholder="¿Cómo se llama? (vps-01, cuby.mx…)"
+              <input class="input" placeholder={t('What is it called? (vps-01, cuby.mx…)')}
                 autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
                 bind:value={thing.name} {@attach limited('inventory_items.name')} {@attach (el: HTMLInputElement) => el.focus()} />
-              <input class="input" placeholder="Proveedor (Hetzner, Cloudflare…)"
+              <input class="input" placeholder={t('Provider (Hetzner, Cloudflare…)')}
                 autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
                 bind:value={thing.provider} {@attach limited('inventory_items.provider')} />
             </div>
             <div class="pair">
-              <input class="input" placeholder="Costo (6 EUR/mes)"
+              <input class="input" placeholder={t('Cost (6 EUR/month)')}
                 autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
                 bind:value={thing.cost} {@attach limited('inventory_items.cost')} />
-              <!-- El mismo calendario que el planeador. Un `<input type=date>`
-                   se dibuja distinto en cada navegador y en ninguno se parece a
-                   esta aplicación; y sobre todo, dos formas de elegir una fecha
-                   en el mismo producto son dos formas de equivocarse. -->
+              <!-- The same calendar as the planner. An `<input type=date>`
+                   draws differently in every browser and in none looks like
+                   this app; and above all, two ways to pick a date in the same
+                   product are two ways to get it wrong. -->
               <DatePicker
                 openOnClick
                 defaultValue={renewValue}
                 onValueChange={(e: { value: { year: number; month: number; day: number }[] }) =>
                   (thing = { ...thing, renews_at: isoDay(e.value?.[0]) })}
-                locale="es-MX"
+                locale={i18n.lang === 'es' ? 'es-MX' : 'en-US'}
                 startOfWeek={weekStart.day}>
-                <!-- Sin etiqueta encima: el resto de esta hoja pregunta desde
-                     dentro del campo, y una etiqueta suelta desalineaba la fila. -->
+                <!-- No label above: the rest of this sheet asks from inside the
+                     field, and a loose label threw the row out of line. -->
                 <DatePicker.Control class="input dp-control">
-                  <DatePicker.Input placeholder="Se renueva" autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" />
+                  <DatePicker.Input placeholder={t('Renews')} autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" />
                   <DatePicker.Trigger><Icon of="calendar" /></DatePicker.Trigger>
                 </DatePicker.Control>
-                <!-- Sin portal, como en la tarjeta del planeador: un diálogo
-                     modal apaga los eventos fuera de sí y los devuelve capa por
-                     capa, así que un calendario que aterriza en el <body> se
-                     dibuja bien y no recibe un solo clic. -->
+                <!-- No portal, as in the planner card: a modal dialog turns off
+                     events outside itself and hands them back layer by layer,
+                     so a calendar that lands in <body> draws fine and receives
+                     not a single click. -->
                 <DatePicker.Positioner>
                   <DatePicker.Content class="dp-content">
                     <DatePicker.View view="day">
@@ -560,39 +561,39 @@
                 </DatePicker.Positioner>
               </DatePicker>
             </div>
-            <input class="input" placeholder="URL del panel"
+            <input class="input" placeholder={t('Panel URL')}
               autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
               bind:value={thing.url} />
-            <input class="input" placeholder="Enlace a la bóveda — NUNCA la contraseña"
+            <input class="input" placeholder={t('Link to the vault — NEVER the password')}
               autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
               bind:value={thing.vault} />
-            <textarea class="input" rows="3" placeholder="Notas (markdown): qué corre aquí, qué depende de esto…"
+            <textarea class="input" rows="3" placeholder={t('Notes (markdown): what runs here, what depends on this…')}
               bind:value={thing.notes} {@attach limited('inventory_items.notes')}></textarea>
 
-            <!-- Sólo marcas. Una COSA es de alguien —un VPS está en Hetzner, un
-                 dominio en Namecheap— y su logo dice eso más rápido que
-                 cualquier objeto. Las piezas 3D son para los grupos, que son
-                 clases de cosa y no son de nadie. -->
+            <!-- Only brands. A THING belongs to someone —a VPS is at Hetzner,
+                 a domain at Namecheap— and its logo says that faster than any
+                 object. The 3D pieces are for groups, which are kinds of thing
+                 and belong to nobody. -->
             <div class="picker">
               <div class="picker-head">
-                <span class="lbl">La marca</span>
-                <input class="input find" placeholder="buscar entre 3459…"
+                <span class="lbl">{t('The brand')}</span>
+                <input class="input find" placeholder={t('search among 3459…')}
                   autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
                   bind:value={hunting} />
                 <span class="faint text-xs">
                   {thing.art
                     ? thing.art.replace(/^si:/, '')
                     : logos.find(thing.provider ?? '')
-                      ? 'la de su proveedor'
-                      : 'la pieza de su grupo'}
+                      ? t("its provider's")
+                      : t("its group's piece")}
                 </span>
               </div>
               <ul class="picks">
                 <li>
-                  <!-- Ninguna: hereda la pieza del grupo. Sin esto, elegir una
-                       marca por error no tenía vuelta atrás. -->
+                  <!-- None: inherits the group's piece. Without this, choosing
+                       a brand by mistake could not be undone. -->
                   <button type="button" class="pick none" class:on={!thing.art}
-                    title="ninguna — la del grupo" onclick={() => (thing = { ...thing, art: '' })}>
+                    title={t("none — the group's")} onclick={() => (thing = { ...thing, art: '' })}>
                     <span>—</span>
                   </button>
                 </li>
@@ -609,10 +610,10 @@
 
             <div class="flex justify-end gap-2">
               <button type="button" class="btn btn-sm preset-tonal-surface" onclick={() => (thing = null)}>
-                Cancelar
+                {t('Cancel')}
               </button>
               <button class="btn btn-sm preset-filled-primary-500" disabled={!thing.name?.trim()}>
-                Guardar
+                {t('Save')}
               </button>
             </div>
           </form>
@@ -644,33 +645,33 @@
 
           <dl class="facts">
             {#if open.provider}
-              <dt>Proveedor</dt>
+              <dt>{t('Provider')}</dt>
               <dd>{open.provider}</dd>
             {/if}
             {#if open.cost}
-              <dt>Costo</dt>
+              <dt>{t('Cost')}</dt>
               <dd>{open.cost}</dd>
             {/if}
             {#if r}
-              <dt>Renovación</dt>
+              <dt>{t('Renewal')}</dt>
               <dd class:urgent={r.urgent}>{r.words}</dd>
             {/if}
             {#if open.url}
-              <dt>Panel</dt>
+              <dt>{t('Panel')}</dt>
               <dd><a href={open.url} target="_blank" rel="noreferrer">{open.url}</a></dd>
             {/if}
             {#if open.vault}
-              <dt>Credenciales</dt>
+              <dt>{t('Credentials')}</dt>
               <dd>
-                <a href={open.vault} target="_blank" rel="noreferrer">en la bóveda ↗</a>
-                <span class="faint">— aquí no se guardan contraseñas</span>
+                <a href={open.vault} target="_blank" rel="noreferrer">{t('in the vault ↗')}</a>
+                <span class="faint">{t('— no passwords are kept here')}</span>
               </dd>
             {/if}
           </dl>
 
           {#if html}
-            <!-- Las notas son otra cosa que los datos: una línea las separa, o
-                 el primer párrafo se lee como el valor del último campo. -->
+            <!-- Notes are something other than the data: a line separates
+                 them, or the first paragraph reads as the last field's value. -->
             <div class="notes"><Prose compact {html} /></div>
           {/if}
         {/if}
@@ -723,8 +724,8 @@
     font-size: 0.84rem;
   }
 
-  /* Una galería, no una tabla: lo que se busca aquí se reconoce por su forma
-     antes que por su nombre. La baldosa y su hover viven en `InvTile`. */
+  /* A gallery, not a table: what is looked for here is recognised by its
+     shape before its name. The tile and its hover live in `InvTile`. */
   .gallery {
     max-width: 1100px;
     margin: 0 auto;
@@ -777,9 +778,9 @@
     padding: 0.25rem;
   }
   .pick img { max-width: 100%; max-height: 100%; object-fit: contain; }
-  /* La marca se pinta con su color desde el principio en el SELECTOR: aquí se
-     está eligiendo, y para eso hay que verla como es. En la galería vive en
-     gris, que es otra pregunta. */
+  /* In the PICKER the brand is painted in its colour from the start: here one
+     is being chosen, and for that you must see it as it is. In the gallery it
+     lives in grey, which is another question. */
   .pick.none span { color: var(--faint); font-size: 1.1rem; }
   .brand-pick span {
     width: 60%;
@@ -794,10 +795,10 @@
   .facts {
     display: grid;
     grid-template-columns: auto 1fr;
-    /* Baseline, no `start`: la etiqueta es tipografía pequeña en mayúsculas y el
-       valor es texto normal, así que alinearlos por el borde de arriba los deja
-       flotando a alturas distintas — que es lo que se veía. Se alinean por la
-       línea sobre la que se escriben, como en una ficha. */
+    /* Baseline, not `start`: the label is small uppercase type and the value is
+       normal text, so aligning them by the top edge leaves them floating at
+       different heights — which is what showed. They align on the line they
+       are written on, as on an index card. */
     align-items: baseline;
     gap: 0.55rem 1rem;
     margin: 0;
@@ -809,10 +810,9 @@
     font-weight: 700;
     letter-spacing: 0.05em;
     text-transform: uppercase;
-    /* A la derecha: la columna de etiquetas tiene anchos muy distintos
-       —PANEL, CREDENCIALES— y alineadas a la izquierda dejan un desfase
-       aleatorio contra los valores. Pegadas a su columna, todos los valores
-       arrancan en la misma vertical. */
+    /* Right-aligned: the label column has very different widths —PANEL,
+       CREDENTIALS— and left-aligned they leave a random offset against the
+       values. Hugging their column, every value starts on the same vertical. */
     text-align: right;
     white-space: nowrap;
   }

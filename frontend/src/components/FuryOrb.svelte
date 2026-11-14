@@ -1,20 +1,21 @@
 <script lang="ts">
-  // El ánimo de la IA respecto a TU trabajo, junto al cerebro: la cabeza del
-  // robot en el nivel más grave de lo tuyo (hilos asignados a ti y burbujas de
-  // las que respondes). Es lo mismo que enseñará el semáforo de tu escritorio.
+  // The AI's mood about YOUR work, next to the brain: the robot head at the
+  // most serious level of what is yours (threads assigned to you and bubbles
+  // you answer for). It is the same the traffic light on your desk will show.
   //
-  // Al pasar por encima se abre hacia arriba, como el cerebro: lo tuyo que está
-  // en problemas, con sus razones; clic abre el hilo o el tablero. Con la furia
-  // apagada en el departamento no se dibuja.
+  // On hover it opens upwards, like the brain: what of yours is in trouble,
+  // with its reasons; a click opens the thread or the board. With fury turned
+  // off in the department it is not drawn.
   //
-  // Se recalcula cuando cambia un hilo o una burbuja (el stream de PocketBase) y
-  // cada minuto, porque la furia también cambia sola con el tiempo: vencer.
+  // It is recomputed when a thread or a bubble changes (the PocketBase stream)
+  // and every minute, because fury also changes on its own with time: overdue.
   import { onDestroy } from 'svelte';
   import Icon from './Icon.svelte';
   import FuryFlames from './FuryFlames.svelte';
   import { api, type FuryLevel, type FuryPreview } from '../lib/api';
   import { furyIcon } from '../lib/icons';
   import { live } from '../lib/live.svelte';
+  import { t } from '../lib/i18n';
 
   let { onopen }: { onopen: (it: FuryPreview['items'][number]) => void } = $props();
 
@@ -35,7 +36,7 @@
       level = r.level;
       items = r.items;
     } catch {
-      // Sin red: se queda como estaba.
+      // No network: it stays as it was.
     }
   }
   load();
@@ -45,10 +46,10 @@
   const tick = setInterval(load, 60_000);
   onDestroy(() => { stopped = true; clearTimeout(timer); clearInterval(tick); offs.forEach((off) => off()); });
 
-  const LIGHT = ['luz verde', 'luz amarilla', 'luz roja', 'luz roja parpadeando'];
+  const LIGHT = ['green light', 'yellow light', 'red light', 'flashing red light'];
   const lvl = $derived(level?.level ?? 0);
   const say = $derived(
-    `IA ${level?.name ?? 'Zen'} · ${LIGHT[lvl]}` + (items.length ? ` · ${items.length} en problemas` : ' · nada tuyo en problemas'),
+    `${t('AI {name}', { name: level?.name ?? 'Zen' })} · ${t(LIGHT[lvl])}` + (items.length ? t(' · {n} in trouble', { n: items.length }) : t(' · nothing of yours in trouble')),
   );
 </script>
 
@@ -56,10 +57,10 @@
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="orb" class:open onmouseenter={() => (open = true)} onmouseleave={() => (open = false)}
     onfocusin={() => (open = true)} onfocusout={(e) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) open = false; }}>
-    <div class="fan" aria-label="Lo tuyo con furia">
+    <div class="fan" aria-label={t('Your work with fury')}>
       <div class="head-row" class:fury-fire={lvl === 3}>
         {#if lvl === 3}<FuryFlames from={10} to={92} place="inside" size={26} opacity={0.5} />{/if}
-        <b>IA {level?.name ?? 'Zen'}</b><span class="faint">· {LIGHT[lvl]}</span>
+        <b>{t('AI {name}', { name: level?.name ?? 'Zen' })}</b><span class="faint">· {t(LIGHT[lvl])}</span>
       </div>
       {#each items.slice(0, 8) as it (it.kind + it.id)}
         <button class="row" class:fury-fire={it.fury.level === 3} onclick={() => { open = false; onopen(it); }} title={it.name}>
@@ -67,13 +68,13 @@
           <Icon of={furyIcon(it.fury.level)} tint size="1.6rem" />
           <span class="what">
             <span class="title">{it.name}</span>
-            <span class="why">{it.kind === 'bubble' ? 'burbuja' : `#${it.seq}`} · {it.fury.reasons[0]?.text ?? ''}</span>
+            <span class="why">{it.kind === 'bubble' ? t('bubble') : `#${it.seq}`} · {it.fury.reasons[0]?.text ?? ''}</span>
           </span>
         </button>
       {:else}
-        <p class="empty">Nada tuyo en problemas. La IA está tranquila.</p>
+        <p class="empty">{t('Nothing of yours in trouble. The AI is calm.')}</p>
       {/each}
-      {#if items.length > 8}<p class="empty">y {items.length - 8} más</p>{/if}
+      {#if items.length > 8}<p class="empty">{t('and {n} more', { n: items.length - 8 })}</p>{/if}
     </div>
 
     <button class="box lv{lvl}" aria-expanded={open} aria-label={say} title={say} onclick={() => (open = !open)}>
@@ -117,7 +118,8 @@
   }
   .head { display: inline-grid; filter: drop-shadow(0 8px 12px rgb(11 18 32 / 0.22)); transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.3, 1); }
   .orb.open .head { transform: scale(1.1) translateY(-2px); }
-  /* Desatada: llamas (FuryFlames) alrededor de la cabeza, sin moverla. */
+  /* Unleashed: flames (FuryFlames) around the head, without moving it. */
+
   .head { position: relative; z-index: 1; }
   .box:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .count {

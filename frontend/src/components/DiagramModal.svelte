@@ -1,8 +1,9 @@
 <script lang="ts">
-  // Un diagrama en grande: toda la pantalla, para leer uno que en la columna del
-  // documento queda chico. Lo abre el botón de la esquina de cada diagrama
-  // (lib/prose.ts → diagramTools); Esc o el fondo lo cierran.
+  // A diagram, large: the whole screen, to read one that is small in the
+  // document's column. Opened by the button in each diagram's corner
+  // (lib/prose.ts → diagramTools); Esc or the backdrop closes it.
   import { Dialog, Portal } from '@skeletonlabs/skeleton-svelte';
+  import { t } from '../lib/i18n';
   import XIcon from '@lucide/svelte/icons/x';
 
   let { svg = '', onclose }: { svg?: string; onclose: () => void } = $props();
@@ -14,12 +15,12 @@
     <Dialog.Positioner class="fixed inset-0 flex items-center justify-center p-3 sm:p-6" style="z-index: 56">
       <Dialog.Content class="card bg-surface-100-900 shadow-xl diagram-full">
         <header class="bar">
-          <Dialog.Title class="text-sm font-bold">Diagrama</Dialog.Title>
-          <Dialog.CloseTrigger class="btn-icon btn-icon-sm hover:preset-tonal ml-auto" aria-label="Cerrar">
+          <Dialog.Title class="text-sm font-bold">{t('Diagram')}</Dialog.Title>
+          <Dialog.CloseTrigger class="btn-icon btn-icon-sm hover:preset-tonal ml-auto" aria-label={t('Close')}>
             <XIcon size={18} />
           </Dialog.CloseTrigger>
         </header>
-        <!-- El SVG ya lo dibujó el documento: aquí sólo se muestra, a todo lo que da. -->
+        <!-- The document already drew the SVG: here it is only shown, as large as it goes. -->
         <div class="stage">{@html svg}</div>
       </Dialog.Content>
     </Dialog.Positioner>
@@ -45,7 +46,7 @@
     padding: 1.5rem;
     background: var(--surface-solid);
   }
-  /* mermaid le pone un max-width en línea al SVG: aquí manda la pantalla. */
+  /* mermaid puts an inline max-width on the SVG: here the screen rules. */
   .stage :global(svg) {
     width: 100%;
     height: 100%;

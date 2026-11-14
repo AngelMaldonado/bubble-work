@@ -1,21 +1,22 @@
 <script lang="ts" generics="N extends GraphNode">
-  // La vista 3D de los blobs, para leer las conexiones. Un <canvas> con
-  // proyección en perspectiva hecha a mano (lib/graph3d), sin dependencias:
-  // cada blob es una esfera de puntos y sus centros, otra esfera mayor.
+  // The 3D view of the blobs, for reading the connections. A <canvas> with a
+  // hand-made perspective projection (lib/graph3d), no dependencies: each blob
+  // is a sphere of points and their centres, another larger sphere.
   //
-  // Arrastrar rota, la rueda acerca, «Ver todo» encuadra. Gira despacio sola
-  // hasta que la tocas (no, si el sistema pide menos movimiento). Con el
-  // cursor sobre una burbuja se iluminan sus aristas y sus vecinas; sobre un
-  // blob, las aristas que entran y salen de él. Un clic abre, como en Blobs.
+  // Dragging rotates, the wheel zooms, "Fit all" frames. It turns slowly on its
+  // own until you touch it (not if the system asks for reduced motion). With the
+  // cursor over a bubble its edges and neighbours light up; over a blob, the
+  // edges that enter and leave it. A click opens, as in Blobs.
   //
-  // Un canvas no se navega con teclado: para eso está la vista Blobs, y la
-  // etiqueta del lienzo lo dice.
+  // A canvas cannot be navigated with the keyboard: the Blobs view is for that,
+  // and the canvas label says so.
   import { onMount, untrack } from 'svelte';
   import Icon from './Icon.svelte';
   import { layout3d, project, fitOrbit, rotate, AXIS_VIEWS, nearestYaw, type Orbit, type Projected } from '../lib/graph3d';
   import type { GraphGroup, GraphLink, GraphNode, MapKind } from '../lib/graph';
   import { STATE_SPHERE, type Look, type Sphere } from '../lib/encoding';
   import { api } from '../lib/api';
+  import { t } from '../lib/i18n';
 
   let { nodes, universe, groups, links, kind, title = '', empty = '', resetKey, looks, onopen }: {
     nodes: N[]; universe: N[]; groups: GraphGroup[]; links: GraphLink[]; kind: MapKind;
@@ -28,12 +29,12 @@
   const layout = $derived(layout3d(universe, groups));
   const focal = $derived(Math.min(size.w, size.h) * 1.1);
   let orbit = $state<Orbit>({ yaw: 0.6, pitch: -0.32, dist: 1200 });
-  // Preferencias de la vista 3D, por persona en este navegador: invertir el
-  // arrastre y si gira sola. Se leen sin confiar en lo guardado.
+  // 3D view preferences, per person in this browser: invert the drag and
+  // whether it turns on its own. Read without trusting what was stored.
   const prefKey = () => `bubble.board.3d.${api.me?.id ?? 'local'}`;
-  // `spin`: 'auto' gira sola desde que se abre la vista y se pausa PAUSE_MS tras
-  // cada interacción; 'off', nunca.
-  // Lo guardado antes como booleano se lee: verdadero era «gira sola».
+  // `spin`: 'auto' turns on its own from when the view opens and pauses PAUSE_MS
+  // after each interaction; 'off', never.
+  // What was stored before as a boolean is read: true meant "turns on its own".
   const saved = (() => {
     try {
       const v = JSON.parse(localStorage.getItem(prefKey()) ?? '{}');
@@ -43,11 +44,11 @@
   let invert = $state(saved.invert);
   let spinMode = $state<'auto' | 'off'>(saved.spin);
   let spinning = $state(false);
-  $effect(() => { const v = JSON.stringify({ invert, spin: spinMode }); try { localStorage.setItem(prefKey(), v); } catch { /* dura la pestaña */ } });
-  // Automático: gira desde que se abre la vista (al cargar, al volver desde
-  // otra disposición o nivel, que la montan de nuevo, y al volver a la pestaña
-  // del navegador). Arrastrar la pausa PAUSE_MS; el hover, mientras dura y
-  // HOVER_RESUME_MS después.
+  $effect(() => { const v = JSON.stringify({ invert, spin: spinMode }); try { localStorage.setItem(prefKey(), v); } catch { /* lasts the tab */ } });
+  // Automatic: turns from when the view opens (on load, on coming back from
+  // another layout or level, which mount it again, and on returning to the
+  // browser tab). Dragging pauses it PAUSE_MS; hover, while it lasts and
+  // HOVER_RESUME_MS after.
   const PAUSE_MS = 10_000;
   let idle: ReturnType<typeof setTimeout> | undefined;
   function spin() {
@@ -68,17 +69,17 @@
   let hoverBlob = $state<string | null>(null);
   let grabbing = $state(false);
   const reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const groupName = (id: string) => groups.find((g) => g.id === id)?.name ?? (id || 'Sin tags');
+  const groupName = (id: string) => groups.find((g) => g.id === id)?.name ?? (id || t('No tags'));
   const lookOf = (n: N): Look => looks?.get(n.id) ?? { size: 1, sphere: STATE_SPHERE[n.life] ?? STATE_SPHERE.hot, match: true };
 
   function fit() {
     orbit = { ...orbit, dist: fitOrbit(layout.extent, Math.min(size.w, size.h - 160), focal) };
   }
-  // Encuadra al cambiar de alcance o de tamaño; `fit` lee y escribe `orbit`.
+  // Frames on a change of scope or size; `fit` reads and writes `orbit`.
   $effect(() => { void resetKey; void size.w; void size.h; untrack(fit); });
 
-  // Una esfera pre-dibujada por color (los degradados de Orb.svelte), para que
-  // cada cuadro sólo copie imágenes.
+  // One pre-drawn sphere per colour (the gradients of Orb.svelte), so each
+  // frame only copies images.
   const sprites = new Map<string, HTMLCanvasElement>();
   function sprite(s: Sphere) {
     let c = sprites.get(s.key);
@@ -102,7 +103,7 @@
     return c;
   }
 
-  // Lo de un cuadro: posiciones proyectadas, para dibujar y para el hover.
+  // One frame's data: projected positions, for drawing and for hover.
   let shot: { id: string; p: Projected; r: number }[] = [];
   const shown = $derived(new Set(nodes.map((n) => n.id)));
   const byId = $derived(new Map(nodes.map((n) => [n.id, n])));
@@ -116,16 +117,16 @@
     return m;
   });
 
-  // Los colores del tema, leídos una vez y otra sólo si cambia el tema: leer
-  // estilos en cada cuadro del giro obligaba a recalcularlos 60 veces por segundo.
+  // The theme colours, read once and again only if the theme changes: reading
+  // styles on every frame of the spin forced recomputing them 60 times a second.
   let palette: { text: string; faint: string; bg: string; accent: string } | null = null;
   function readPalette() {
     const st = getComputedStyle(wrap), v = (n: string, f: string) => st.getPropertyValue(n).trim() || f;
     palette = { text: v('--text', '#e5e7eb'), faint: v('--faint', '#94a3b8'), bg: v('--bg', '#0b0f17'), accent: v('--accent', '#22d3ee') };
   }
 
-  const FLOOR_LINES = 8; // por lado, desde el centro
-  const FLOOR_STEPS = 16; // tramos por línea: la perspectiva curva y recorta
+  const FLOOR_LINES = 8; // per side, from the centre
+  const FLOOR_STEPS = 16; // segments per line: the perspective curves and clips
   function floor(g: CanvasRenderingContext2D, cx: number, cy: number, faint: string, accent: string) {
     const E = layout.extent, y = E * 1.08, L = E * 1.6, step = L / FLOOR_LINES;
     const seg = (ax: number, az: number, bx: number, bz: number, axis: boolean) => {
@@ -134,7 +135,7 @@
         const x0 = ax + (bx - ax) * t0, z0 = az + (bz - az) * t0, x1 = ax + (bx - ax) * t1, z1 = az + (bz - az) * t1;
         const a = project({ x: x0, y, z: z0 }, orbit, focal, cx, cy), b = project({ x: x1, y, z: z1 }, orbit, focal, cx, cy);
         if (!a || !b) continue;
-        // Un disco, no un cuadrado: se apaga con la distancia al centro.
+        // A disc, not a square: it fades with the distance from the centre.
         const r = Math.hypot((x0 + x1) / 2, (z0 + z1) / 2) / L;
         if (r >= 1) continue;
         g.globalAlpha = (axis ? 0.5 : 0.22) * (1 - r) * (1 - r);
@@ -161,11 +162,11 @@
     const cx = size.w / 2, cy = size.h / 2 + 10;
     if (!palette) readPalette();
     const { text, faint, bg, accent } = palette!;
-    // Tamaño de esfera relativo a la figura: se lee igual con 20 puntos que con 400.
+    // Sphere size relative to the figure: reads the same with 20 points as with 400.
     const base = layout.extent * (kind === 'bubbles' ? 0.026 : 0.014);
-    // El piso: una retícula en un plano horizontal bajo la figura, que gira con
-    // ella y se desvanece hacia el borde, con los dos ejes centrales marcados.
-    // Va primero, así queda debajo de todo.
+    // The floor: a grid on a horizontal plane under the figure, which turns with
+    // it and fades towards the edge, with the two central axes marked.
+    // It goes first, so it stays under everything.
     floor(g, cx, cy, faint, accent);
     shot = [];
     const at = new Map<string, Projected>();
@@ -179,7 +180,7 @@
     }
     const near = hover ? neighbors.get(hover) ?? new Set<string>() : null;
     const touches = (id: string) => (hover ? id === hover || near!.has(id) : hoverBlob !== null ? byId.get(id)?.group === hoverBlob : true);
-    // Aristas: lo de atrás más tenue; con foco, lo que lo toca se ilumina.
+    // Edges: what is behind is fainter; with a focus, what touches it lights up.
     const depths = shot.map((s) => s.p.depth);
     const dMin = Math.min(...depths), dMax = Math.max(...depths);
     const fade = (d: number) => (dMax === dMin ? 1 : 0.35 + 0.65 * (d - dMin) / (dMax - dMin));
@@ -206,7 +207,7 @@
       }
     }
     g.setLineDash([]);
-    // Esferas, de atrás hacia adelante.
+    // Spheres, back to front.
     for (const s of [...shot].sort((a, b) => a.p.depth - b.p.depth)) {
       const n = byId.get(s.id)!, look = lookOf(n);
       const dim = (hover || hoverBlob !== null) && !touches(s.id);
@@ -214,7 +215,7 @@
       const r = s.id === hover ? s.r * 1.7 : s.r;
       g.drawImage(sprite(look.sphere), s.p.x - r, s.p.y - r, r * 2, r * 2);
     }
-    // Títulos de los blobs, en su centro proyectado, más grandes cuanto más cerca.
+    // Blob titles, at their projected centre, larger the closer they are.
     g.globalAlpha = 1;
     g.textAlign = 'center';
     g.lineJoin = 'round';
@@ -228,7 +229,7 @@
       g.strokeStyle = bg; g.lineWidth = 5; g.strokeText(groupName(id), p.x, p.y);
       g.fillStyle = text; g.fillText(groupName(id), p.x, p.y);
     }
-    // El nombre de la burbuja bajo el cursor, y nada más.
+    // The name of the bubble under the cursor, and nothing else.
     const h = hover ? shot.find((s) => s.id === hover) : undefined;
     if (h) {
       g.globalAlpha = 1;
@@ -240,10 +241,10 @@
     g.globalAlpha = 1;
   }
 
-  // Un cuadro cuando algo cambió; seguido sólo mientras gira sola.
+  // One frame when something changed; continuous only while it turns on its own.
   let frame = 0;
   function kick() { if (!frame) frame = requestAnimationFrame(tick); }
-  // El hover pausa el giro; al quitarlo, sigue HOVER_RESUME_MS después.
+  // Hover pauses the spin; when it ends, it resumes HOVER_RESUME_MS later.
   const HOVER_RESUME_MS = 300;
   let hoverRelease = 0, releaseTimer: ReturnType<typeof setTimeout> | undefined, wasHovering = false;
   $effect(() => {
@@ -258,19 +259,19 @@
   function tick() {
     frame = 0;
     const hovering = !!hover || hoverBlob !== null;
-    // Un gesto sólo frena el giro cuando ya es arrastre (`moved`, a partir de
-    // 4 px): un clic sin moverse no lo detiene, ni mientras el botón está abajo.
+    // A gesture only stops the spin once it is a drag (`moved`, from 4 px on):
+    // a click without moving does not stop it, not even while the button is down.
     const turning = spinning && !reduced && !gesture?.moved && !hovering && performance.now() >= hoverRelease;
     if (turning) orbit = { ...orbit, yaw: orbit.yaw + 0.0016 };
     draw();
-    // Lo que gira puede pasar bajo el cursor quieto: se vuelve a buscar, y si
-    // es una burbuja, el giro se pausa como con un hover.
+    // What turns may pass under a still cursor: it is looked up again, and if
+    // it is a bubble, the spin pauses as with a hover.
     if (turning && pointerAt) {
       const h = pick(pointerAt);
       if (h.node !== hover || (h.node ? null : h.blob) !== hoverBlob) { hover = h.node; hoverBlob = h.node ? null : h.blob; }
     }
-    // Parado (hover, espera o arrastre), no se redibuja en vano: un cambio de
-    // estado o el temporizador lo despiertan.
+    // Stopped (hover, wait or drag), it does not redraw in vain: a state change
+    // or the timer wakes it.
     if (turning) kick();
   }
   $effect(() => { void orbit; void nodes; void links; void looks; void hover; void hoverBlob; void size.w; kick(); });
@@ -283,7 +284,7 @@
       kick();
     });
     ro.observe(wrap);
-    // Rueda: no pasiva, para que el gesto no desplace la página.
+    // Wheel: not passive, so the gesture does not scroll the page.
     const wheel = (e: WheelEvent) => {
       e.preventDefault();
       orbit = { ...orbit, dist: Math.max(layout.extent * 0.4, Math.min(layout.extent * 12, orbit.dist * Math.exp(e.deltaY * 0.0015))) };
@@ -297,7 +298,7 @@
     return () => { theme.disconnect(); ro.disconnect(); cv.removeEventListener('wheel', wheel); document.removeEventListener('visibilitychange', visible); cancelAnimationFrame(frame); cancelAnimationFrame(tween); clearTimeout(idle); clearTimeout(releaseTimer); frame = 0; };
   });
 
-  // Arrastrar rota; un clic sin moverse abre lo que hay bajo el cursor.
+  // Dragging rotates; a click without moving opens what is under the cursor.
   let gesture: { x: number; y: number; yaw: number; pitch: number; moved: boolean; id: string } | null = null;
   let pointerAt: { clientX: number; clientY: number } | null = null;
   function pick(ev: { clientX: number; clientY: number }): { node: string; blob: string | null } {
@@ -305,11 +306,11 @@
     let best = '', bestD = Infinity, bestDepth = -Infinity;
     for (const s of shot) {
       const d = Math.hypot(s.p.x - x, s.p.y - y);
-      // El de adelante gana si dos se tocan bajo el cursor.
+      // The front one wins if two touch under the cursor.
       if (d <= Math.max(s.r, 10) + 6 && (d < bestD - 4 || (Math.abs(d - bestD) <= 4 && s.p.depth > bestDepth))) { best = s.id; bestD = d; bestDepth = s.p.depth; }
     }
     if (best) return { node: best, blob: byId.get(best)?.group ?? null };
-    // Sin punto: ¿dentro de la silueta de algún blob?
+    // No point: inside the silhouette of some blob?
     const cx = size.w / 2, cy = size.h / 2 + 10;
     let blob: string | null = null, blobDepth = -Infinity;
     for (const [id, b] of layout.blobs) {
@@ -333,7 +334,7 @@
       return;
     }
     const dx = ev.clientX - gesture.x, dy = ev.clientY - gesture.y;
-    // Sólo el arrastre pausa el giro (10 s desde que se suelta).
+    // Only dragging pauses the spin (10 s from release).
     if (!gesture.moved && Math.hypot(dx, dy) > 4) { gesture.moved = true; grabbing = true; hover = ''; hoverBlob = null; touch(); }
     if (!gesture.moved) return;
     const sign = invert ? -1 : 1;
@@ -346,15 +347,15 @@
     if (cv.hasPointerCapture(ev.pointerId)) cv.releasePointerCapture(ev.pointerId);
     if (g && !g.moved && g.id) { const n = byId.get(g.id); if (n) onopen(n); }
   }
-  // El gizmo: los tres ejes, girados como la cámara (sin perspectiva). El de
-  // adelante se dibuja encima; el extremo negativo, como un punto tenue. Pulsar
-  // un eje lleva la vista a mirar a lo largo de él.
-  const GIZMO = 112; // lado en px
-  const GIZMO_R = 37; // largo de un eje en px
+  // The gizmo: the three axes, rotated like the camera (no perspective). The
+  // front one is drawn on top; the negative end, as a faint dot. Pressing an
+  // axis turns the view to look along it.
+  const GIZMO = 112; // side in px
+  const GIZMO_R = 37; // length of an axis in px
   const AXES = [
-    { key: 'x', label: 'X', color: 'oklch(0.68 0.19 25)', v: { x: 1, y: 0, z: 0 }, view: 'de lado' },
-    { key: 'y', label: 'Y', color: 'oklch(0.74 0.17 145)', v: { x: 0, y: -1, z: 0 }, view: 'desde arriba' },
-    { key: 'z', label: 'Z', color: 'oklch(0.68 0.16 250)', v: { x: 0, y: 0, z: 1 }, view: 'de frente' },
+    { key: 'x', label: 'X', color: 'oklch(0.68 0.19 25)', v: { x: 1, y: 0, z: 0 }, view: 'from the side' },
+    { key: 'y', label: 'Y', color: 'oklch(0.74 0.17 145)', v: { x: 0, y: -1, z: 0 }, view: 'from above' },
+    { key: 'z', label: 'Z', color: 'oklch(0.68 0.16 250)', v: { x: 0, y: 0, z: 1 }, view: 'from the front' },
   ] as const;
   const gizmo = $derived(AXES.map((a) => {
     const r = rotate(a.v, orbit);
@@ -376,22 +377,25 @@
     tween = requestAnimationFrame(step);
   }
   function zoom(f: number) { orbit = { ...orbit, dist: Math.max(layout.extent * 0.4, Math.min(layout.extent * 12, orbit.dist / f)) }; }
-  const label = $derived(`Vista 3D de ${nodes.length} ${kind === 'bubbles' ? 'burbujas' : 'hilos'} en ${groups.length} blobs y ${links.length} conexiones. Para recorrerla con teclado, usa la vista Blobs.`);
+  const label = $derived(t(kind === 'bubbles'
+    ? '3D view of {n} bubbles in {blobs} blobs and {links} connections. To go through it with the keyboard, use the Blobs view.'
+    : '3D view of {n} threads in {blobs} blobs and {links} connections. To go through it with the keyboard, use the Blobs view.',
+    { n: nodes.length, blobs: groups.length, links: links.length }));
 </script>
 
 <div class="g3d" bind:this={wrap} data-hover={hover} data-hover-blob={hoverBlob ?? ''}>
   <div class="topbar">
-    <div class="ctrl" aria-label="Controles de la vista 3D">
-      <button aria-label="Alejar 3D" title="Alejar" onclick={() => zoom(1 / 1.25)}>−</button>
-      <button aria-label="Acercar 3D" title="Acercar" onclick={() => zoom(1.25)}>+</button>
-      <button aria-label="Encuadrar 3D" title="Ver todo" onclick={fit}>⤢</button>
-      <button class:auto={spinMode === 'auto'} aria-label={spinMode === 'auto' ? 'Giro automático: activado' : 'Giro automático: desactivado'} aria-pressed={spinMode === 'auto'}
-        title={spinMode === 'auto' ? 'Gira sola; se pausa con el cursor encima y 10 s tras arrastrarla · pulsa para desactivar' : 'Sin giro automático · pulsa para activarlo'} onclick={toggleSpin}>⟳</button>
-      <button aria-label={invert ? 'Arrastre invertido: volver al normal' : 'Invertir el arrastre'} aria-pressed={invert} title={invert ? 'Arrastre invertido' : 'Invertir el arrastre'} onclick={() => (invert = !invert)}>⇄</button>
+    <div class="ctrl" aria-label={t('3D view controls')}>
+      <button aria-label={t('Zoom out 3D')} title={t('Zoom out')} onclick={() => zoom(1 / 1.25)}>−</button>
+      <button aria-label={t('Zoom in 3D')} title={t('Zoom in')} onclick={() => zoom(1.25)}>+</button>
+      <button aria-label={t('Fit 3D')} title={t('Fit all')} onclick={fit}>⤢</button>
+      <button class:auto={spinMode === 'auto'} aria-label={spinMode === 'auto' ? t('Auto-rotate: on') : t('Auto-rotate: off')} aria-pressed={spinMode === 'auto'}
+        title={spinMode === 'auto' ? t('Turns on its own; pauses with the cursor over it and 10 s after dragging it · press to turn off') : t('No auto-rotate · press to turn it on')} onclick={toggleSpin}>⟳</button>
+      <button aria-label={invert ? t('Drag inverted: back to normal') : t('Invert the drag')} aria-pressed={invert} title={invert ? t('Drag inverted') : t('Invert the drag')} onclick={() => (invert = !invert)}>⇄</button>
     </div>
     {#if title}<header class="head"><span class="pane-name display">{title}</span><span class="count">3D</span></header>{/if}
   </div>
-  <div class="gizmo" role="group" aria-label="Orientación: pulsa un eje para mirar a lo largo de él">
+  <div class="gizmo" role="group" aria-label={t('Orientation: press an axis to look along it')}>
     <svg viewBox={`${-GIZMO / 2} ${-GIZMO / 2} ${GIZMO} ${GIZMO}`} width={GIZMO} height={GIZMO} aria-hidden="true">
       <circle r={GIZMO / 2 - 5} class="ring" />
       {#each gizmo as a (a.key)}
@@ -405,7 +409,7 @@
     </svg>
     {#each gizmo as a (a.key)}
       <button class="axis-hit" style:left={`${GIZMO / 2 + a.x - 14}px`} style:top={`${GIZMO / 2 + a.y - 14}px`}
-        aria-label={`Ver ${a.view} (eje ${a.label})`} title={`Ver ${a.view}`} onclick={() => look(a.key)}></button>
+        aria-label={t('View {view} (axis {axis})', { view: t(a.view), axis: a.label })} title={t('View {view}', { view: t(a.view) })} onclick={() => look(a.key)}></button>
     {/each}
   </div>
   <p class="sr-only">{label}</p>
@@ -415,7 +419,7 @@
   {#if empty && !nodes.length}
     <div class="empty"><Icon of="bubble" size="3.5rem" tint /><p>{empty}</p></div>
   {/if}
-  <div class="legend3d">Arrastra para girar · rueda para acercar · cursor sobre una burbuja: sus conexiones</div>
+  <div class="legend3d">{t('Drag to turn · wheel to zoom · cursor over a bubble: its connections')}</div>
 </div>
 
 <style>
@@ -430,7 +434,8 @@
   .ctrl button { width: 28px; height: 28px; border-radius: 999px; color: var(--text); }
   .ctrl button:hover, .ctrl button[aria-pressed='true'] { background: var(--hover); }
   .ctrl button.auto { color: var(--accent); }
-  /* Debajo de la píldora de zoom, a la izquierda. */
+  /* Under the zoom pill, on the left. */
+
   .gizmo { position: absolute; z-index: 2; top: calc(1rem + 36px + 1.5rem); left: 1rem; width: 112px; height: 112px; border-radius: 999px; background: color-mix(in oklab, var(--surface-solid) 85%, transparent); border: 1px solid var(--line); box-shadow: 0 4px 16px rgb(0 0 0 / 0.16); }
   .gizmo svg { display: block; }
   .gizmo .ring { fill: none; stroke: var(--line); stroke-dasharray: 2 4; }

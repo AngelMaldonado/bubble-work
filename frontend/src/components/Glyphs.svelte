@@ -1,7 +1,7 @@
 <script lang="ts">
-  // Texto con emojis adentro —«🧭 Secuencia», «🔥 Caliente»— dibujado con los
-  // íconos 3D donde hay uno para ese emoji, y como texto donde no. Para las
-  // etiquetas que llegan armadas como cadena y que sería peor partir a mano.
+  // Text with emojis inside —«🧭 Sequence», «🔥 Hot»— drawn with the 3D icons
+  // where there is one for that emoji, and as text where not. For labels that
+  // arrive assembled as a string and would be worse to split by hand.
   import { iconFor } from '../lib/icons';
   import Icon from './Icon.svelte';
 

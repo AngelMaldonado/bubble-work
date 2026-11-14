@@ -1,14 +1,14 @@
 <script lang="ts">
-  // Mi espacio: un lienzo infinito personal con post-its.
+  // My space: a personal infinite canvas with post-its.
   //
-  // Cada nota guarda dónde está (x, y) y su ancho en el SERVIDOR, así el
-  // tablero que acomodaste te sigue a otro equipo. La vista (pan/zoom) sí es de
-  // este navegador. Nadie más lo lee —tampoco un
-  // lead—: lo dicen las reglas del servidor; esta pantalla sólo lo dibuja.
+  // Each note keeps where it is (x, y) and its width on the SERVER, so the
+  // board you arranged follows you to another computer. The view (pan/zoom)
+  // belongs to this browser. Nobody else reads it —not even a lead—: the
+  // server's rules say so; this screen only draws it.
   //
-  // Los gestos copian el secuenciador: arrastrar el fondo mueve el lienzo,
-  // arrastrar una nota la mueve, un clic sin mover la abre para escribir; la
-  // rueda desplaza y ⌘/Ctrl+rueda acerca alrededor del puntero.
+  // Gestures copy the sequencer: dragging the background moves the canvas,
+  // dragging a note moves it, a click without moving opens it for writing; the
+  // wheel scrolls and ⌘/Ctrl+wheel zooms around the pointer.
   import { onDestroy, tick } from 'svelte';
   import { api, type PersonalAsset, type PersonalNote, type Workspace } from '../lib/api';
   import { NOTE_COLORS, NOTE_COLOR_NAMES, projectColors, safeColor } from '../lib/projectColors.svelte';
@@ -19,20 +19,21 @@
   import MarkdownField from './MarkdownField.svelte';
   import Icon from './Icon.svelte';
   import Confirm, { type Doom } from './Confirm.svelte';
+  import { t } from '../lib/i18n';
 
   let { workspaces = [] }: { workspaces?: Workspace[] } = $props();
 
-  // h = 0: tan alta como su texto. Si se le dio alto, el texto se desplaza dentro.
+  // h = 0: as tall as its text. If it was given a height, the text scrolls inside.
   const W0 = 240, WMIN = 180, WMAX = 1200, HMIN = 140, HMAX = 1600, EDIT_W = 560;
   const owner = api.me?.id ?? '';
   const key = (k: string) => `bubble.space.${owner || 'local'}.${k}`;
   function readLS<T>(k: string, fallback: T): T {
     try { const v = localStorage.getItem(key(k)); return v ? (JSON.parse(v) as T) : fallback; } catch { return fallback; }
   }
-  function writeLS(k: string, v: unknown) { try { localStorage.setItem(key(k), JSON.stringify(v)); } catch { /* sin memoria */ } }
+  function writeLS(k: string, v: unknown) { try { localStorage.setItem(key(k), JSON.stringify(v)); } catch { /* no storage */ } }
 
-  // Un número que no lo es (null, NaN, un campo que el servidor aún no trae)
-  // no puede llegar a un transform: uno solo traba todo el lienzo.
+  // A number that is not one (null, NaN, a field the server does not send yet)
+  // must not reach a transform: a single one jams the whole canvas.
   const num = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
   type View = { x: number; y: number; z: number };
   const sane = (v: Partial<View> | null | undefined): View =>
@@ -58,11 +59,11 @@
   let generation = 0;
   const current = (turn: number) => !stopped && turn === generation && api.me?.id === owner;
 
-  /** Qué desplegable de nota está abierto: `c:<id>` color, `p:<id>` proyecto. */
+  /** Which note dropdown is open: `c:<id>` colour, `p:<id>` project. */
   let menuFor = $state('');
-  // Restos de la caja de herramientas que ya no existe: un filtro guardado
-  // escondía notas sin que hubiera dónde quitarlo.
-  try { localStorage.removeItem(key('only')); localStorage.removeItem(key('toolbox')); } catch { /* sin memoria */ }
+  // Leftovers of the toolbox that no longer exists: a saved filter hid notes
+  // with nowhere to remove it.
+  try { localStorage.removeItem(key('only')); localStorage.removeItem(key('toolbox')); } catch { /* no storage */ }
 
   const projectName = (id: string) => workspaces.find((w) => w.id === id)?.name ?? '';
   const filesOf = (note: string) => assets.filter((a) => a.note === note);
@@ -72,7 +73,7 @@
     try {
       const out = n.body.trim() ? await api.renderMarkdown(n.body) : '';
       if (!stopped && api.me?.id === owner) html = { ...html, [n.id]: out };
-    } catch { /* el texto sigue en el editor */ }
+    } catch { /* the text is still in the editor */ }
   }
 
   async function load() {
@@ -84,13 +85,13 @@
       order = notes.map((x) => x.id).reverse();
       for (const x of notes) void render(x);
     } catch (e) {
-      if (current(turn)) error = (e as Error).message || 'No se pudo leer tu espacio';
+      if (current(turn)) error = (e as Error).message || t('Could not read your space');
     } finally {
       if (current(turn)) loaded = true;
     }
   }
   load();
-  const renew = setInterval(async () => { try { const t = await api.fileToken(); if (!stopped) token = t.token; } catch { /* siguiente vuelta */ } }, 100_000);
+  const renew = setInterval(async () => { try { const t = await api.fileToken(); if (!stopped) token = t.token; } catch { /* next round */ } }, 100_000);
   onDestroy(() => { stopped = true; ++generation; clearInterval(renew); clearTimeout(nudgeTimer); });
 
   async function patch(n: PersonalNote, fields: Partial<PersonalNote>) {
@@ -100,12 +101,12 @@
     try {
       const saved = await api.update<PersonalNote>('personal_notes', n.id, fields);
       if (stopped) return;
-      // Un servidor sin la migración devuelve 200 y descarta el campo: dejarlo
-      // en pantalla y decirlo, en vez de que el cambio se deshaga sin razón.
+      // A server without the migration returns 200 and drops the field: keep it
+      // on screen and say so, instead of the change undoing itself for no reason.
       const lost = Object.keys(fields).filter((k) => !(k in saved));
       const kept = Object.keys(fields).filter((k) => k in saved);
       notes = notes.map((x) => (x.id === n.id ? norm({ ...x, ...pick(saved, kept) }) : x));
-      if (lost.length) error = `El servidor no guardó ${lost.join(', ')}: reinicia el servidor para que aplique las migraciones.`;
+      if (lost.length) error = t('The server did not save {fields}: restart the server so it applies the migrations.', { fields: lost.join(', ') });
       if ('body' in fields) void render(saved);
     } catch (e) {
       if (stopped) return;
@@ -113,18 +114,18 @@
       error = (e as Error).message;
     } finally { saving--; }
   }
-  /** Sólo lo que este guardado escribió: otro guardado en vuelo no se pisa. */
+  /** Only what this save wrote: another save in flight is not overwritten. */
   function pick(n: PersonalNote, keys: string[]) {
     return Object.fromEntries(keys.map((k) => [k, (n as unknown as Record<string, unknown>)[k]])) as Partial<PersonalNote>;
   }
 
-  // ---- el lienzo ----
+  // ---- the canvas ----
   let canvas = $state<HTMLElement | null>(null);
   const stored = readLS<Partial<View> | null>('view', null);
   let view = $state<View>(sane(stored));
   function setView(v: Partial<View>) { view = sane(v); }
   $effect(() => writeLS('view', sane(view)));
-  // Una vista guardada rota se descarta y se vuelve a encuadrar.
+  // A broken saved view is discarded and the canvas is framed again.
   let centered = healthy(stored);
   $effect(() => {
     if (centered || !canvas || !loaded) return;
@@ -132,7 +133,7 @@
     void tick().then(fit);
   });
 
-  /** Orden de apilado: la última nota tocada queda arriba. */
+  /** Stacking order: the last note touched stays on top. */
   let order = $state<string[]>([]);
   const zOf = (id: string) => order.indexOf(id) + 1;
   function raise(id: string) { order = [...order.filter((x) => x !== id), id]; }
@@ -141,9 +142,9 @@
   function placed(el: HTMLElement, id: string) {
     els[id] = el;
     lastH[id] = el.offsetHeight;
-    // Crecer después de tocarla empuja lo de abajo (ver `pushBelow`). Mientras
-    // se escribe o se arrastra no cuenta: escribiendo la nota se ensancha y
-    // crece de forma provisional, y lo que importa es cómo queda al terminar.
+    // Growing after being touched pushes what is below (see `pushBelow`). Not
+    // while writing or dragging: while writing the note widens and grows
+    // provisionally, and what matters is how it ends up.
     const ro = new ResizeObserver(() => {
       if (editing === id || gesture) return;
       const h = el.offsetHeight, grew = h > (lastH[id] ?? h) + 1;
@@ -154,18 +155,18 @@
     return { destroy() { ro.disconnect(); if (els[id] === el) delete els[id]; } };
   }
 
-  // ---- que una nota que crece no tape a la de abajo ----
+  // ---- a growing note must not cover the one below ----
   //
-  // Sólo cuando crece por algo que se le acaba de hacer —terminar de escribir,
-  // marcar una casilla, cambiarle el tamaño—: al cargar, una nota también
-  // «crece» cuando llega su texto, y mover notas al abrir la página sería
-  // cambiarle a alguien el tablero sin que hiciera nada.
+  // Only when it grows from something just done to it —finishing writing,
+  // ticking a box, resizing—: on load a note also "grows" when its text
+  // arrives, and moving notes on opening the page would change somebody's
+  // board without them doing anything.
   const lastH: Record<string, number> = {};
   const touched: Record<string, number> = {};
   const touch = (id: string) => (touched[id] = Date.now());
   const PUSH_GAP = 16;
-  /** Baja, en cascada, las notas que empiezan debajo del borde de arriba de
-   *  `id`, se cruzan con ella en horizontal y quedaron tapadas. */
+  /** Pushes down, in cascade, the notes that start below the top edge of
+   *  `id`, overlap it horizontally and ended up covered. */
   function pushBelow(id: string) {
     const ys = new Map<string, number>();
     const box = (n: PersonalNote) => ({ x: n.x, y: ys.get(n.id) ?? n.y, w: widthOf(n), h: els[n.id]?.offsetHeight || n.h || 200 });
@@ -178,8 +179,8 @@
       for (const b of notes) {
         if (b.id === a.id || b.id === id || b.id === editing) continue;
         const B = box(b);
-        if (B.x >= A.x + A.w || A.x >= B.x + B.w) continue; // no se cruzan
-        if (B.y < A.y || B.y >= A.y + A.h + PUSH_GAP) continue; // arriba, o ya libre
+        if (B.x >= A.x + A.w || A.x >= B.x + B.w) continue; // they do not overlap
+        if (B.y < A.y || B.y >= A.y + A.h + PUSH_GAP) continue; // above, or already clear
         ys.set(b.id, Math.round(A.y + A.h + PUSH_GAP));
         queue.push(b.id);
       }
@@ -223,7 +224,7 @@
     if (!canvas) return;
     const r = canvas.getBoundingClientRect();
     const left = 24;
-    // Sin notas, el origen (donde vive el mensaje de bienvenida) va al centro.
+    // With no notes, the origin (where the welcome message lives) goes to the centre.
     if (!shown.length) { setView({ x: r.width / 2, y: r.height / 2, z: 1 }); return; }
     const boxes = shown.map((n) => ({ x: n.x, y: n.y, w: n.w || W0, h: els[n.id]?.offsetHeight || 220 }));
     const x0 = Math.min(...boxes.map((b) => b.x)), x1 = Math.max(...boxes.map((b) => b.x + b.w));
@@ -233,7 +234,7 @@
     setView({ z, x: left + (aw - (x1 - x0) * z) / 2 - x0 * z, y: 120 - y0 * z });
   }
 
-  // ---- gestos: un solo gesto a la vez ----
+  // ---- gestures: one gesture at a time ----
   type Axis = 'x' | 'y' | 'xy';
   const AXIS_CURSOR: Record<Axis, string> = { x: 'ew-resize', y: 'ns-resize', xy: 'nwse-resize' };
   type Origin = { id: string; ox: number; oy: number };
@@ -244,20 +245,20 @@
     | { kind: 'size'; id: string; axis: Axis; sx: number; sy: number; ow: number; oh: number };
   let gesture = $state<Gesture | null>(null);
   let drag = $state<{ id: string; x: number; y: number; w?: number; h?: number } | null>(null);
-  /** Dónde se dibujan, mientras se arrastran, la nota o la selección entera. */
+  /** Where the note or the whole selection is drawn while dragged. */
   let moving = $state<Record<string, { x: number; y: number }>>({});
   let marquee = $state<{ x: number; y: number; w: number; h: number } | null>(null);
   const at = (n: PersonalNote) => moving[n.id] ?? (drag?.id === n.id ? { x: drag.x, y: drag.y } : { x: n.x, y: n.y });
   const widthOf = (n: PersonalNote) => (editing === n.id ? Math.max(n.w || W0, EDIT_W) : drag?.id === n.id && drag.w ? drag.w : n.w || W0);
-  /** Escribiendo, la nota crece con el editor; si no, el alto elegido o el de su texto. */
+  /** While writing, the note grows with the editor; otherwise the chosen height or its text's. */
   const heightOf = (n: PersonalNote) => (editing === n.id ? 0 : drag?.id === n.id && drag.h !== undefined ? drag.h : n.h || 0);
-  /** Sin palabras (vacía, o sólo una casilla vacía) se lee como vacía. */
+  /** With no words (empty, or just an empty box) it reads as empty. */
   const blank = (n: PersonalNote) => !n.body.replace(/^\s*[-*+]\s*(\[[ xX]?\])?\s*$/gm, '').trim();
 
-  // ---- selección: para mover y alinear varias a la vez ----
-  // Shift/⌘/Ctrl + clic suma o quita una nota; Shift + arrastre en el fondo
-  // traza un marco. Arrastrar una seleccionada mueve todas. Es de esta sesión:
-  // no se guarda.
+  // ---- selection: to move and align several at once ----
+  // Shift/⌘/Ctrl + click adds or removes a note; Shift + drag on the background
+  // draws a frame. Dragging a selected one moves them all. It belongs to this
+  // session: it is not saved.
   let selected = $state<string[]>([]);
   const isSel = (id: string) => selected.includes(id);
   const picked = $derived(notes.filter((n) => selected.includes(n.id)));
@@ -265,17 +266,17 @@
 
   type Align = 'left' | 'hcenter' | 'right' | 'top' | 'vmiddle' | 'bottom' | 'hdist' | 'vdist';
   const ALIGN: { k: Align; label: string; min: number }[] = [
-    { k: 'left', label: 'Alinear a la izquierda', min: 2 },
-    { k: 'hcenter', label: 'Centrar en horizontal', min: 2 },
-    { k: 'right', label: 'Alinear a la derecha', min: 2 },
-    { k: 'top', label: 'Alinear arriba', min: 2 },
-    { k: 'vmiddle', label: 'Centrar en vertical', min: 2 },
-    { k: 'bottom', label: 'Alinear abajo', min: 2 },
-    { k: 'hdist', label: 'Repartir en horizontal', min: 3 },
-    { k: 'vdist', label: 'Repartir en vertical', min: 3 },
+    { k: 'left', label: t('Align left'), min: 2 },
+    { k: 'hcenter', label: t('Center horizontally'), min: 2 },
+    { k: 'right', label: t('Align right'), min: 2 },
+    { k: 'top', label: t('Align top'), min: 2 },
+    { k: 'vmiddle', label: t('Center vertically'), min: 2 },
+    { k: 'bottom', label: t('Align bottom'), min: 2 },
+    { k: 'hdist', label: t('Distribute horizontally'), min: 3 },
+    { k: 'vdist', label: t('Distribute vertically'), min: 3 },
   ];
-  /** Alinea contra la caja que envuelve la selección; repartir deja huecos iguales
-   *  entre los extremos, que no se mueven. */
+  /** Aligns against the box around the selection; distributing leaves equal
+   *  gaps between the outermost ones, which do not move. */
   function align(kind: Align) {
     const bs = picked.map(boxOf);
     if (bs.length < 2 || (kind.endsWith('dist') && bs.length < 3)) return;
@@ -306,15 +307,15 @@
   }
   function spaceKey(e: KeyboardEvent) {
     if (doom || menuFor || editing) return;
-    // El autofill y otras extensiones mandan `keydown` sin `key`, o con
-    // `window` como destino: ni `.closest` ni `.toLowerCase` se dan por hechos.
+    // Autofill and other extensions send `keydown` without `key`, or with
+    // `window` as target: neither `.closest` nor `.toLowerCase` is assumed.
     const t = e.target;
     if (t instanceof Element && t.closest('input, textarea, [contenteditable], .cm-editor')) return;
     if (e.key === 'Escape' && selected.length) { selected = []; return; }
     if ((e.metaKey || e.ctrlKey) && e.key?.toLowerCase() === 'a' && notes.length) { e.preventDefault(); selected = notes.map((n) => n.id); }
   }
 
-  /** Marca la caja cuando su texto no cabe: ahí se corta con «…». */
+  /** Marks the box when its text does not fit: there it is cut with "…". */
   function clips(el: HTMLElement) {
     const check = () => el.classList.toggle('clipped', el.scrollHeight > el.clientHeight + 2);
     const ro = new ResizeObserver(check);
@@ -330,8 +331,8 @@
     const el = e.target as HTMLElement;
     if (menuFor && !el.closest('.pop, .tool')) menuFor = '';
     const outside = !!editing && !el.closest(`[data-note="${editing}"]`);
-    // El editor, los campos y los botones son de quien los toca; todo lo demás
-    // —también el marco de la nota que se edita— arrastra.
+    // The editor, fields and buttons belong to whoever touches them; everything
+    // else —including the frame of the note being edited— drags.
     if (el.closest('button, a, input, select, textarea, label, .ctrl, .head, .pop, .editor, .edge')) {
       if (outside && !el.closest('.ctrl, .head')) void finishEdit();
       return;
@@ -350,12 +351,12 @@
     } else if (e.shiftKey) {
       gesture = { kind: 'marquee', sx: e.clientX, sy: e.clientY, base: [...selected], moved: false };
     } else {
-      // Mover el lienzo no cierra el editor; un clic quieto en el fondo, sí.
+      // Moving the canvas does not close the editor; a still click on the background does.
       gesture = { kind: 'pan', sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y, moved: false, close: !!editing };
     }
   }
-  // Doble toque en el tirador: el alto vuelve a ser el de su texto. Se detecta
-  // aquí y no con `dblclick`: la captura del puntero se lleva ese evento al lienzo.
+  // Double tap on the handle: the height goes back to its text's. Detected here
+  // and not with `dblclick`: pointer capture takes that event to the canvas.
   let lastSize = { id: '', t: 0 };
   function startSize(e: PointerEvent, n: PersonalNote, axis: Axis) {
     if (e.button !== 0) return;
@@ -388,7 +389,7 @@
       const c = canvas!.getBoundingClientRect();
       const r = { x: Math.min(g.sx, e.clientX) - c.left, y: Math.min(g.sy, e.clientY) - c.top, w: Math.abs(e.clientX - g.sx), h: Math.abs(e.clientY - g.sy) };
       marquee = r;
-      // El marco, en coordenadas del mundo: toca una nota si se cruzan.
+      // The frame, in world coordinates: it touches a note if they overlap.
       const wx0 = (r.x - view.x) / view.z, wy0 = (r.y - view.y) / view.z, wx1 = wx0 + r.w / view.z, wy1 = wy0 + r.h / view.z;
       const hits = notes.map(boxOf).filter((b) => b.x < wx1 && b.x + b.w > wx0 && b.y < wy1 && b.y + b.h > wy0).map((b) => b.n.id);
       selected = [...new Set([...g.base, ...hits])];
@@ -405,7 +406,7 @@
     marquee = null;
     if (!g) return;
     if (g.kind === 'pan') {
-      // Un clic quieto en el fondo cierra el editor y suelta la selección.
+      // A still click on the background closes the editor and drops the selection.
       if (!g.moved) { if (g.close) void finishEdit(); selected = []; }
       return;
     }
@@ -434,13 +435,13 @@
     }
     if (g.toggle) { selected = isSel(n.id) ? selected.filter((x) => x !== n.id) : [...selected, n.id]; return; }
     selected = [];
-    if (editing === n.id) { /* un clic en el marco de la nota que se edita: sigue editando */ }
+    if (editing === n.id) { /* a click on the frame of the note being edited: keep editing */ }
     else if (g.open) startEdit(n);
     else if (editing) void finishEdit();
   }
   function cancel() { gesture = null; drag = null; moving = {}; marquee = null; }
 
-  /** Moverla con las flechas: el mismo resultado que arrastrar, sin ratón. */
+  /** Moving it with the arrows: the same result as dragging, without a mouse. */
   let nudgeTimer: ReturnType<typeof setTimeout> | undefined;
   function noteKey(e: KeyboardEvent, n: PersonalNote) {
     if (e.target !== e.currentTarget) return;
@@ -470,7 +471,7 @@
     }, 400);
   }
 
-  // ---- notas ----
+  // ---- notes ----
   let editing = $state('');
   let mdEditing = $state(false);
   let draft = $state('');
@@ -482,7 +483,7 @@
     const k = notes.length % 5;
     try {
       const n = await api.create<PersonalNote>('personal_notes', {
-        owner, title: 'Nueva nota', body: '- [ ] ', color: NEW_COLORS[notes.length % NEW_COLORS.length],
+        owner, title: t('New note'), body: '- [ ] ', color: NEW_COLORS[notes.length % NEW_COLORS.length],
         workspace: '', x: Math.round(c.x - W0 / 2 + k * 24), y: Math.round(c.y - 110 + k * 24), w: W0,
       });
       if (stopped) return;
@@ -508,14 +509,14 @@
     touch(n.id);
     if (body !== n.body) return patch(n, { body });
   }
-  /** Color: un desplegable, desde su botón o con clic derecho en la nota. */
+  /** Colour: a dropdown, from its button or with a right-click on the note. */
   async function openMenu(kind: 'c' | 'p', n: PersonalNote) {
     const id = `${kind}:${n.id}`;
     menuFor = menuFor === id ? '' : id;
     if (!menuFor) return;
     raise(n.id);
-    // Se dibuja invisible hacia abajo, se mide en pantalla (ya con el zoom) y se
-    // abre hacia donde cabe: abajo si entra, si no hacia el lado con más sitio.
+    // Drawn invisible downwards, measured on screen (with the zoom applied) and
+    // opened where it fits: below if it fits, otherwise towards the roomier side.
     menuUp = false; menuEnd = false; measuring = true;
     await tick();
     const m = els[n.id]?.querySelector<HTMLElement>('.pop');
@@ -532,7 +533,7 @@
     (m?.querySelector<HTMLElement>('[aria-checked="true"]') ?? m?.querySelector<HTMLElement>('button'))?.focus();
   }
   let menuUp = $state(false), menuEnd = $state(false), measuring = $state(false);
-  // Una nota nueva va rotando entre los seis de siempre, no por los 24.
+  // A new note rotates through the usual six, not all 24.
   const NEW_COLORS = ['#fff0b3', '#bcecf5', '#fbd1df', '#bcebd9', '#dfd3ff', '#ffdfc4'];
   function closeMenu(n: PersonalNote) {
     const kind = menuFor.slice(0, 1);
@@ -544,7 +545,7 @@
     const i = items.indexOf(document.activeElement as HTMLElement);
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeMenu(n); }
     else if (e.key.startsWith('Arrow')) {
-      // La paleta es una rejilla de 3: ←→ de a uno, ↑↓ por fila.
+      // The palette is a grid: ←→ one at a time, ↑↓ by row.
       e.preventDefault();
       const cols = (e.currentTarget as HTMLElement).classList.contains('colors') ? 4 : 1;
       const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: cols, ArrowUp: -cols }[e.key] ?? 0;
@@ -561,7 +562,7 @@
     if (w !== n.workspace) void patch(n, { workspace: w });
   }
   function noteMenu(e: MouseEvent, n: PersonalNote) {
-    // Donde se escribe, el menú nativo (ortografía, copiar, enlaces) manda.
+    // Where text is written, the native menu (spelling, copy, links) wins.
     if ((e.target as HTMLElement).closest('input, textarea, a, .cm-editor, .note.editing, .pop')) return;
     e.preventDefault();
     if (menuFor !== `c:${n.id}`) void openMenu('c', n);
@@ -574,8 +575,10 @@
 
   function remove(n: PersonalNote) {
     doom = {
-      title: `¿Borrar «${n.title}»?`, crumbs: ['Mi espacio'],
-      body: `Se borra la nota${filesOf(n.id).length ? ' y sus archivos' : ''}, sin recuperación.`,
+      title: t('Delete “{name}”?', { name: n.title }), crumbs: [t('My space')],
+      body: filesOf(n.id).length
+        ? t('The note and its files are deleted, with no recovery.')
+        : t('The note is deleted, with no recovery.'),
       go: async () => {
         try {
           await api.remove('personal_notes', n.id);
@@ -588,7 +591,7 @@
   }
   function removeAsset(a: PersonalAsset) {
     doom = {
-      title: `¿Borrar «${a.name}»?`, crumbs: ['Mi espacio'], body: 'Se borra el archivo, sin recuperación.',
+      title: t('Delete “{name}”?', { name: a.name }), crumbs: [t('My space')], body: t('The file is deleted, with no recovery.'),
       go: async () => {
         try { await api.remove('personal_assets', a.id); if (!stopped) assets = assets.filter((x) => x.id !== a.id); }
         catch (e) { error = (e as Error).message; }
@@ -605,7 +608,7 @@
         if (stopped) return;
         assets = [a, ...assets];
       }
-    } catch (e) { if (!stopped) error = (e as Error).message || 'No se pudo subir'; }
+    } catch (e) { if (!stopped) error = (e as Error).message || t('Could not upload'); }
     finally { if (!stopped) busy = ''; }
   }
   let dropping = $state(false);
@@ -616,8 +619,8 @@
     dropping = false;
     const noteEl = (e.target as HTMLElement).closest<HTMLElement>('[data-note]');
     const n = noteEl ? notes.find((x) => x.id === noteEl.dataset.note) : undefined;
-    // Sólo sobre una nota: un archivo suelto no tendría dónde verse.
-    if (!n) { error = 'Suelta el archivo sobre una nota para adjuntarlo.'; return; }
+    // Only onto a note: a loose file would have nowhere to be seen.
+    if (!n) { error = t('Drop the file on a note to attach it.'); return; }
     void upload(e.dataTransfer?.files, n.id, n.workspace);
   }
   const isImage = (a: PersonalAsset) => /\.(png|jpe?g|gif|webp|avif|svg)$/i.test(a.file);
@@ -644,43 +647,43 @@
     ondragleave={(e) => { if (e.target === canvas) dropping = false; }}
     ondrop={dropOnCanvas}>
 
-    <!-- Arriba: los controles en el borde izquierdo y el badge al centro; la
-         fila de alinear, debajo de los controles. -->
+    <!-- Top: the controls on the left edge and the badge in the centre; the
+         align row, below the controls. -->
     <div class="topbar">
       <div class="ctrl">
-        <button onclick={add} class="add" disabled={!loaded || !!busy} title="Nueva nota" aria-label="Nueva nota">
-          {#if busy === 'new'}<Loading compact label="Creando nota" />{:else}+ Nota{/if}
+        <button onclick={add} class="add" disabled={!loaded || !!busy} title={t('New note')} aria-label={t('New note')}>
+          {#if busy === 'new'}<Loading compact label={t('Creating note')} />{:else}{t('+ Note')}{/if}
         </button>
         <span class="sep" aria-hidden="true"></span>
-        <button onclick={() => zoomBy(1 / 1.2)} title="Alejar" aria-label="Alejar">−</button>
+        <button onclick={() => zoomBy(1 / 1.2)} title={t('Zoom out')} aria-label={t('Zoom out')}>−</button>
         <span class="zoom">{Math.round(view.z * 100)}%</span>
-        <button onclick={() => zoomBy(1.2)} title="Acercar" aria-label="Acercar">+</button>
-        <button onclick={fit} title="Ver todo" aria-label="Ver todo">⤢</button>
+        <button onclick={() => zoomBy(1.2)} title={t('Zoom in')} aria-label={t('Zoom in')}>+</button>
+        <button onclick={fit} title={t('Show all')} aria-label={t('Show all')}>⤢</button>
       </div>
       <header class="head">
-        <span class="pane-name display"><Icon of="pin" tint /> Mi espacio</span>
-        <span class="count" title="notas">{notes.length}</span>
-        {#if saving}<Loading compact label="Guardando" />{/if}
+        <span class="pane-name display"><Icon of="pin" tint /> {t('My space')}</span>
+        <span class="count" title={t('notes')}>{notes.length}</span>
+        {#if saving}<Loading compact label={t('Saving')} />{/if}
       </header>
       {#if selected.length >= 2}
-        <!-- Segunda fila del HUD, debajo de los controles: sólo con dos o más. -->
-        <div class="ctrl align" role="toolbar" aria-label="Alinear notas seleccionadas">
-          <span class="zoom" title="Notas seleccionadas">{selected.length} sel.</span>
+        <!-- Second HUD row, below the controls: only with two or more. -->
+        <div class="ctrl align" role="toolbar" aria-label={t('Align selected notes')}>
+          <span class="zoom" title={t('Selected notes')}>{t('{n} sel.', { n: selected.length })}</span>
           <span class="sep" aria-hidden="true"></span>
           {#each ALIGN as a, i (a.k)}
             {#if i === 3 || i === 6}<span class="sep" aria-hidden="true"></span>{/if}
-            <button onclick={() => align(a.k)} title={a.min > 2 ? `${a.label} (3 o más)` : a.label} aria-label={a.label} disabled={selected.length < a.min}>
+            <button onclick={() => align(a.k)} title={a.min > 2 ? t('{label} (3 or more)', { label: a.label }) : a.label} aria-label={a.label} disabled={selected.length < a.min}>
               {@render glyph(a.k)}
             </button>
           {/each}
           <span class="sep" aria-hidden="true"></span>
-          <button onclick={() => (selected = [])} title="Quitar selección (Esc)" aria-label="Quitar selección">×</button>
+          <button onclick={() => (selected = [])} title={t('Clear selection (Esc)')} aria-label={t('Clear selection')}>×</button>
         </div>
       {/if}
     </div>
 
     {#if !loaded}
-      <Loading label="Cargando tu espacio" />
+      <Loading label={t('Loading your space')} />
     {:else}
       <div class="world" style:transform="translate({view.x}px, {view.y}px) scale({view.z})">
         {#each shown as n (n.id)}
@@ -697,7 +700,7 @@
             data-note={n.id}
             use:placed={n.id}
             tabindex="0"
-            aria-label={`${isSel(n.id) ? 'Seleccionada. ' : ''}Nota ${n.title}. Flechas para mover, Alt+flechas para cambiar el tamaño, Enter para escribir, Shift+clic para seleccionar.`}
+            aria-label={(isSel(n.id) ? t('Selected. ') : '') + t('Note {title}. Arrows to move, Alt+arrows to resize, Enter to write, Shift+click to select.', { title: n.title })}
             onkeydown={(e) => noteKey(e, n)}
             oncontextmenu={(e) => noteMenu(e, n)}
             style:left="{p.x}px"
@@ -710,12 +713,12 @@
             style:--band={pc || 'transparent'}>
             <div class="bar">
               <span class="grip" aria-hidden="true">⠿</span>
-              <input class="title" value={n.title} maxlength="150" aria-label="Título de la nota"
+              <input class="title" value={n.title} maxlength="150" aria-label={t('Note title')}
                 onchange={(e) => retitle(n, e.currentTarget)}
                 onkeydown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
             </div>
             {#if n.workspace}
-              <span class="ptag" title="Proyecto"><span class="dot" style:background={pc || 'var(--muted)'}></span>{projectName(n.workspace) || 'Proyecto'}</span>
+              <span class="ptag" title={t('Project')}><span class="dot" style:background={pc || 'var(--muted)'}></span>{projectName(n.workspace) || t('Project')}</span>
             {/if}
 
             {#if editing === n.id}
@@ -724,14 +727,14 @@
                   <MarkdownField bind:value={draft} bind:editing={mdEditing} chrome={false} minHeight="18rem" render={(md) => api.renderMarkdown(md)} />
                 </div>
                 <div class="editor-actions">
-                  <button class="vim" class:on={vimPref.on} aria-pressed={vimPref.on} title="Teclas de vim (:w guarda, :q cierra)"
+                  <button class="vim" class:on={vimPref.on} aria-pressed={vimPref.on} title={t('Vim keys (:w saves, :q closes)')}
                     onclick={() => vimPref.toggle()}>vim</button>
-                  <button class="done" onclick={() => finishEdit()}>Listo</button>
+                  <button class="done" onclick={() => finishEdit()}>{t('Done')}</button>
                 </div>
               </div>
             {:else}
-              <div class="body" data-cursor="text" title="Clic para escribir" use:clips>
-                {#if html[n.id] && !blank(n)}<Prose compact html={html[n.id]} ontodo={(i, d) => tickTodo(n, i, d)} />{:else}<p class="empty-note">Clic para escribir…</p>{/if}
+              <div class="body" data-cursor="text" title={t('Click to write')} use:clips>
+                {#if html[n.id] && !blank(n)}<Prose compact html={html[n.id]} ontodo={(i, d) => tickTodo(n, i, d)} />{:else}<p class="empty-note">{t('Click to write…')}</p>{/if}
               </div>
             {/if}
 
@@ -743,35 +746,35 @@
                       {#if isImage(a) && token}<img src={api.personalFile(a, token)} alt={a.name} />{:else}<Icon of="document" />{/if}
                       <span>{a.name}</span>
                     </a>
-                    <button class="x" aria-label={`Borrar ${a.name}`} onclick={() => removeAsset(a)}>×</button>
+                    <button class="x" aria-label={t('Delete {name}', { name: a.name })} onclick={() => removeAsset(a)}>×</button>
                   </li>
                 {/each}
               </ul>
             {/if}
 
             <footer class="tools">
-              <button class="tool color" aria-label="Color de la nota" title="Color · también con clic derecho en la nota"
+              <button class="tool color" aria-label={t('Note color')} title={t('Color · also with a right-click on the note')}
                 aria-haspopup="menu" aria-expanded={menuFor === 'c:' + n.id}
                 onclick={() => openMenu('c', n)}><span class="swatch-icon" style:background={tint} aria-hidden="true"></span></button>
-              <button class="tool project" aria-label="Proyecto de la nota" title="Proyecto" aria-haspopup="menu" aria-expanded={menuFor === 'p:' + n.id}
+              <button class="tool project" aria-label={t('Note project')} title={t('Project')} aria-haspopup="menu" aria-expanded={menuFor === 'p:' + n.id}
                 onclick={() => openMenu('p', n)}><Icon of="board" /></button>
-              <label class="tool" title="Adjuntar archivo">
-                {#if busy === n.id}<Loading compact label="Subiendo" />{:else}<Icon of="paperclip" />{/if}
-                <input type="file" multiple hidden aria-label={`Adjuntar a ${n.title}`} onchange={(e) => upload(e.currentTarget.files, n.id, n.workspace)} />
+              <label class="tool" title={t('Attach file')}>
+                {#if busy === n.id}<Loading compact label={t('Uploading')} />{:else}<Icon of="paperclip" />{/if}
+                <input type="file" multiple hidden aria-label={t('Attach to {title}', { title: n.title })} onchange={(e) => upload(e.currentTarget.files, n.id, n.workspace)} />
               </label>
-              <button class="tool trash" aria-label={`Borrar nota ${n.title}`} title="Borrar nota" onclick={() => remove(n)}><Icon of="trash" danger /></button>
+              <button class="tool trash" aria-label={t('Delete note {title}', { title: n.title })} title={t('Delete note')} onclick={() => remove(n)}><Icon of="trash" danger /></button>
             </footer>
             <!-- svelte-ignore a11y_no_static_element_interactions -->
-            <!-- Los bordes: derecho (ancho), inferior (alto) y la esquina (los dos).
-                 Doble toque en el inferior o la esquina: alto según el texto. -->
-            <span class="edge e" data-cursor="ew-resize" title="Cambiar ancho" aria-hidden="true" onpointerdown={(e) => startSize(e, n, 'x')}></span>
-            <span class="edge s" data-cursor="ns-resize" title="Cambiar alto · doble clic: según el texto" aria-hidden="true" onpointerdown={(e) => startSize(e, n, 'y')}></span>
-            <span class="edge se resize" data-cursor="nwse-resize" title="Cambiar tamaño · doble clic: alto según el texto" aria-hidden="true" onpointerdown={(e) => startSize(e, n, 'xy')}></span>
+            <!-- The edges: right (width), bottom (height) and the corner (both).
+                 Double tap on the bottom or the corner: height fits the text. -->
+            <span class="edge e" data-cursor="ew-resize" title={t('Change width')} aria-hidden="true" onpointerdown={(e) => startSize(e, n, 'x')}></span>
+            <span class="edge s" data-cursor="ns-resize" title={t('Change height · double-click: fit the text')} aria-hidden="true" onpointerdown={(e) => startSize(e, n, 'y')}></span>
+            <span class="edge se resize" data-cursor="nwse-resize" title={t('Change size · double-click: height fits the text')} aria-hidden="true" onpointerdown={(e) => startSize(e, n, 'xy')}></span>
 
             {#if menuFor === 'c:' + n.id}
               <!-- svelte-ignore a11y_interactive_supports_focus -->
-              <div class="pop menu colors" class:up={menuUp} class:end={menuEnd} class:measuring role="menu" aria-label="Color de la nota" onkeydown={(e) => menuKey(e, n)}>
-                <!-- Cuatro por fila, cada muestra con su nombre en la letra display. -->
+              <div class="pop menu colors" class:up={menuUp} class:end={menuEnd} class:measuring role="menu" aria-label={t('Note color')} onkeydown={(e) => menuKey(e, n)}>
+                <!-- Four per row, each swatch with its name in the display type. -->
                 <div class="grid">
                   {#each NOTE_COLORS as c, i}
                     <button role="menuitemradio" aria-checked={tint === c} aria-label={NOTE_COLOR_NAMES[i]} onclick={() => pickColor(n, c)}>
@@ -786,9 +789,9 @@
               </div>
             {:else if menuFor === 'p:' + n.id}
               <!-- svelte-ignore a11y_interactive_supports_focus -->
-              <div class="pop menu" class:up={menuUp} class:end={menuEnd} class:measuring role="menu" aria-label="Proyecto de la nota" onkeydown={(e) => menuKey(e, n)}>
+              <div class="pop menu" class:up={menuUp} class:end={menuEnd} class:measuring role="menu" aria-label={t('Note project')} onkeydown={(e) => menuKey(e, n)}>
                 <button role="menuitemradio" aria-checked={!n.workspace} onclick={() => pickProject(n, '')}>
-                  <span class="dot none" aria-hidden="true"></span><span class="label">Sin proyecto</span>
+                  <span class="dot none" aria-hidden="true"></span><span class="label">{t('No project')}</span>
                   {#if !n.workspace}<span class="check" aria-hidden="true">✓</span>{/if}
                 </button>
                 {#each workspaces as w (w.id)}
@@ -803,17 +806,17 @@
           </article>
         {/each}
         {#if !notes.length}
-          <!-- En el origen del lienzo, no pegado a la pantalla: se mueve con él. -->
+          <!-- At the canvas origin, not stuck to the screen: it moves with it. -->
           <div class="origin">
             <Icon of="pin" size="3.5rem" tint />
-            <p>Aquí empieza tu espacio.<br />Pulsa «+ Nota» para pegar un post-it y arrástralo a donde quieras.</p>
+            <p>{t('Your space starts here.')}<br />{t('Press “+ Note” to stick a post-it and drag it wherever you like.')}</p>
           </div>
         {/if}
       </div>
 
     {/if}
 
-    {#if error}<p class="oops" role="alert">{error} <button onclick={() => (error = '')}>cerrar</button></p>{/if}
+    {#if error}<p class="oops" role="alert">{error} <button onclick={() => (error = '')}>{t('close')}</button></p>{/if}
 
 
   </div>
@@ -889,7 +892,7 @@
   .sw { flex: none; width: 1.1rem; height: 1.1rem; border-radius: 999px; border: 1px solid rgb(0 0 0 / 0.18); }
   .x { border: 0; color: var(--color-error-500); font-weight: 800; line-height: 1; }
 
-  /* El post-it. */
+  /* The post-it. */
   .note {
     position: absolute; display: flex; flex-direction: column; gap: 0.35rem; padding: 0.55rem 0.75rem 0.45rem;
     border-radius: 4px 4px 14px 4px; border-top: 7px solid var(--band); background: var(--paper); color: #1f2430;
@@ -906,8 +909,8 @@
   .title { flex: 1; min-width: 0; text-overflow: ellipsis; border: 0; border-radius: 4px; padding: 0.1rem 0.2rem; background: transparent; color: inherit; font-weight: 800; text-transform: uppercase; letter-spacing: 0.02em; font-size: 0.9rem; cursor: text; }
   .title:focus { background: rgb(255 255 255 / 0.55); outline: none; }
   .ptag { align-self: flex-start; display: inline-flex; align-items: center; gap: 0.3rem; max-width: 100%; padding: 0.05rem 0.45rem; border-radius: 999px; background: rgb(255 255 255 / 0.55); font-size: 0.7rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  /* Sitio de sobra para el cursor de texto: que se vea que ahí se escribe. Lo
-     que no cabe se corta con «…»; escribiendo, se ve entero. */
+  /* Room to spare for the text cursor: it should show that you write there.
+     What does not fit is cut with "…"; while writing, it shows whole. */
   .body { position: relative; min-height: 5rem; max-height: 22rem; overflow: hidden; border-radius: 6px; transition: background 0.15s ease; }
   .body:hover { background: rgb(255 255 255 / 0.28); }
   .body:global(.clipped)::after {
@@ -920,8 +923,8 @@
   .body :global(.prose > :last-child) { margin-bottom: 0; }
   .empty-note { color: rgb(31 36 48 / 0.5); font-size: 0.85rem; font-style: italic; }
   .editor { display: flex; flex-direction: column; gap: 0.35rem; cursor: auto; }
-  /* El editor usa la superficie del tema, no el papel: en oscuro, el texto claro
-     de CodeMirror sobre un pastel no se leería. */
+  /* The editor uses the theme's surface, not the paper: in dark mode,
+     CodeMirror's light text on a pastel would not be readable. */
   .editor :global(.cm-editor) { border-radius: 8px; }
   .editor :global(.cm-content) { font-size: 15px; }
   .editor-surface { padding: 0.3rem; border-radius: 10px; background: var(--surface-solid); color: var(--text); box-shadow: inset 0 0 0 1px var(--line); }
@@ -948,15 +951,15 @@
   .edge.se { right: -2px; bottom: -2px; width: 22px; height: 22px; border-radius: 0 0 14px 0;
     background: linear-gradient(135deg, transparent 58%, rgb(31 36 48 / 0.3) 58%); opacity: 0; transition: opacity 0.15s ease; }
   .note:is(:hover, :focus-within) .edge.se { opacity: 1; }
-  /* Escribiendo, el alto lo pone el editor: sólo el ancho se cambia. */
+  /* While writing, the editor sets the height: only the width changes. */
   .note.editing .edge:is(.s, .se) { display: none; }
-  /* Con alto elegido, el texto ocupa lo que quede y el pie queda abajo. */
+  /* With a chosen height, the text takes what is left and the footer stays at the bottom. */
   .note.sized .body { flex: 1; min-height: 1.5rem; max-height: none; }
   .note.sized .files { flex: none; max-height: 30%; overflow: hidden; }
   .note.sized .tools { margin-top: auto; }
-  /* Desplegable de nota: superficie y bordes del tema, como cualquier menú.
-     Pegado al pie (donde están sus botones): debajo de la nota, o encima del
-     pie si abajo no cabe. */
+  /* Note dropdown: theme surface and borders, like any menu. Attached to the
+     footer (where its buttons are): below the note, or above the footer if it
+     does not fit below. */
   .note > .pop {
     position: absolute; left: 0.4rem; top: calc(100% + 6px); z-index: 2; width: 14rem; max-height: 18rem; overflow-y: auto;
     display: flex; flex-direction: column; gap: 1px; padding: 0.3rem;
@@ -974,8 +977,8 @@
   .menu button[aria-checked='true'] { background: color-mix(in oklab, var(--accent) 14%, transparent); font-weight: 700; }
   .menu .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .menu .check { color: var(--accent); font-weight: 800; }
-  /* Ancho propio: si se ajustara a la nota, en una angosta se encogía a una
-     columna con scroll. Seis filas de cuatro caben sin scroll. */
+  /* Its own width: fitted to the note, on a narrow one it shrank to a
+     scrolling column. Six rows of four fit without scrolling. */
   .note > .pop.menu.colors { width: 21rem; max-height: none; overflow: visible; padding: 0.5rem; }
   .menu.colors .grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.2rem; }
   .menu.colors button { flex-direction: column; align-items: center !important; gap: 0.25rem; padding: 0.45rem 0.2rem 0.35rem; border-radius: 10px; text-align: center; }
@@ -992,8 +995,7 @@
   .oops button { margin-left: 0.5rem; text-decoration: underline; }
 
   @media (max-width: 650px) {
-    /* La presencia es dueña de la esquina superior derecha: el título va a su
-       izquierda. */
+    /* Presence owns the top-right corner: the title goes to its left. */
     .topbar { display: contents; }
     .head { position: absolute; z-index: 10001; top: 1rem; left: 1rem; max-width: calc(100% - 6.5rem); }
     .pane-name { font-size: 1.15rem; }

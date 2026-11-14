@@ -2,6 +2,7 @@
   import Icon from './Icon.svelte';
   import Prose from './Prose.svelte';
   import { artifactUrl } from '../lib/routes';
+  import { t } from '../lib/i18n';
   // An inbox item, opened.
   //
   // Deliberately thinner than a card: an inbox item has no objective, no impact
@@ -10,7 +11,7 @@
   // to keep apart.
   //
   // What it does get is room to think — the same markdown field a card has, so
-  // "el cliente pide X" can grow into what X actually is before anybody decides
+  // "the client asks for X" can grow into what X actually is before anybody decides
   // where it goes.
   import { Dialog, Portal } from '@skeletonlabs/skeleton-svelte';
   import XIcon from '@lucide/svelte/icons/x';
@@ -19,7 +20,7 @@
 
   export type Note = {
     id: string; text: string; from: string; when: string; body?: string;
-    /** Caduca el artefacto, nunca la nota que lo contiene. */
+    /** The artifact expires, never the note that holds it. */
     artifacts?: { id: string; title: string; expires_at?: string; pinned: boolean }[];
   };
 
@@ -42,12 +43,12 @@
     open?: boolean;
     note?: Note | null;
     render?: (md: string) => string | Promise<string>;
-    /** guardar una imagen pegada en la nota y decir cómo se la cita */
+    /** store an image pasted into the note and say how it is cited */
     onattach?: (noteId: string, file: File) => Promise<{ path: string } | null | void>;
-    /** guardar lo escrito. El panel NO escribe en la API: quien hace la
-     *  escritura es quien sabe confirmar, reintentar y decir que falló — y aquí
-     *  faltaba del todo, así que el título y el texto vivían en el objeto de la
-     *  lista y desaparecían al recargar. */
+    /** save what was written. The panel does NOT write to the API: whoever
+     *  writes is who knows how to confirm, retry and say it failed — and here it
+     *  was missing entirely, so the title and text lived in the list's object
+     *  and vanished on reload. */
     onsave?: (patch: { text: string; body: string }) => void;
     /** send it to the board, where it acquires an objective and a priority */
     onpromote?: (note: Note) => void;
@@ -68,8 +69,8 @@
     if (note && note.id !== seeded) {
       seeded = note.id;
       body = note.body ?? '';
-      // Abrir una nota NO es editarla: sin esta línea, el simple hecho de
-      // mirarla dispararía una escritura que nadie pidió.
+      // Opening a note is NOT editing it: without this line, merely looking at
+      // it would fire a write nobody asked for.
       watched = body;
     }
   });
@@ -77,12 +78,12 @@
     if (note && !readonly) note.body = body;
   });
 
-  // Se guarda al dejar de escribir, no en cada tecla: una nota de dos párrafos
-  // serían doscientas peticiones, y la última es la única que importa.
+  // Saved when typing stops, not on every key: a two-paragraph note would be
+  // two hundred requests, and only the last one matters.
   //
-  // Y también al cerrar, sin esperar: cerrar es exactamente el momento en el que
-  // alguien da por hecho que lo suyo quedó guardado.
-  // `MarkdownField` no avisa de sus cambios, así que se observa el valor.
+  // And also on close, without waiting: closing is exactly the moment somebody
+  // assumes their work was saved.
+  // `MarkdownField` does not report its changes, so the value is watched.
   $effect(() => {
     const v = body;
     if (!note || seeded !== note.id || v === watched) return;
@@ -96,10 +97,10 @@
     if (pending) clearTimeout(pending);
     pending = setTimeout(flush, 600);
   }
-  // Lo que no cabe NO se manda: el servidor rechazaría el PATCH entero —título
-  // incluido— y la pantalla, que guarda sola, no tendría dónde decirlo. Se
-  // queda en el campo, con el aviso de por cuánto se pasa, y la nota no se
-  // cierra hasta que quepa: cerrarla sería perderlo sin que nadie lo dijera.
+  // What does not fit is NOT sent: the server would refuse the whole PATCH
+  // —title included— and the screen, which saves by itself, would have nowhere
+  // to say so. It stays in the field, with a notice of how much it is over, and
+  // the note does not close until it fits: closing it would lose it silently.
   const blocked = $derived(
     note ? (tooLong('inbox_items.note', note.text) ?? tooLong('inbox_items.body', body)) : null,
   );
@@ -120,7 +121,7 @@
     return () => { current = false; };
   });
 
-  /** Guarda si cabe. `false` si no: nada se mandó. */
+  /** Saves if it fits. `false` if not: nothing was sent. */
   function flush(): boolean {
     if (pending) clearTimeout(pending);
     pending = null;
@@ -129,7 +130,7 @@
     onsave?.({ text: note.text, body });
     return true;
   }
-  /** Cerrar, o decir por qué no. */
+  /** Close, or say why not. */
   function leave(): boolean {
     if (flush()) return true;
     refused = true;
@@ -157,9 +158,9 @@
         {#if note}
           <header class="flex items-center justify-between gap-3">
             <Dialog.Title class="min-w-0 flex-1 text-lg font-bold">
-              {#if readonly}{note.text}{:else}<input autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" class="ttl" bind:value={note.text} oninput={touched} onblur={flush} {@attach limited('inbox_items.note')} aria-label="qué llegó" />{/if}
+              {#if readonly}{note.text}{:else}<input autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" class="ttl" bind:value={note.text} oninput={touched} onblur={flush} {@attach limited('inbox_items.note')} aria-label={t('what came in')} />{/if}
             </Dialog.Title>
-            <Dialog.CloseTrigger class="btn-icon hover:preset-tonal" aria-label="Cerrar" title="Cerrar">
+            <Dialog.CloseTrigger class="btn-icon hover:preset-tonal" aria-label={t('Close')} title={t('Close')}>
               <XIcon class="size-4" />
             </Dialog.CloseTrigger>
           </header>
@@ -177,36 +178,36 @@
             limit="inbox_items.body"
             {render}
             minHeight="22rem"
-            placeholder="¿qué pidió exactamente? ¿a quién afecta? lo que sepas, aunque esté a medias…" />
+            placeholder={t('what exactly was asked? who does it affect? whatever you know, even half of it…')} />
 
           {/if}
           {#if note.artifacts?.length}
-            <nav class="artifacts" aria-label="Artefactos de la captura">
+            <nav class="artifacts" aria-label={t('Artifacts of the capture')}>
               {#each note.artifacts as a (a.id)}
                 <a href={artifactUrl(a.id)} onclick={(e) => {
                   if (!onopenartifact || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
                   e.preventDefault(); onopenartifact(a.id);
-                }}>{a.title} <span>{a.pinned ? 'fijado' : 'efímero'}</span> →</a>
+                }}>{a.title} <span>{a.pinned ? t('pinned') : t('ephemeral')}</span> →</a>
               {/each}
             </nav>
           {/if}
-          <!-- En sólo lectura no se organiza, pero sí se descarta: el inbox de
-               solo lectura enseña lo que capturaste y lo de los equipos que
-               lideras, que es justo lo que la regla de borrado te deja tirar. -->
+          <!-- Read-only cannot organise, but can discard: the read-only inbox
+               shows what you captured and what belongs to the teams you lead,
+               which is exactly what the delete rule lets you throw away. -->
           {#if !readonly || ondelete}<footer>
             {#if !readonly}
               {#if blocked}
                 <p class="unsaved" class:nudge={refused} role="alert">
-                  Esta nota no se está guardando. {blocked}
+                  {t('This note is not being saved.')} {blocked}
                 </p>
               {/if}
               <button class="promote" disabled={!!blocked} onclick={() => { if (!leave()) return; onpromote?.(note); open = false; }}>
-                → organizar
+                {t('→ organise')}
               </button>
             {/if}
             {#if ondelete}
               <button class="danger" onclick={() => { ondelete?.(note.id); open = false; }}>
-                <Icon of="trash" /> descartar
+                <Icon of="trash" /> {t('discard')}
               </button>
             {/if}
           </footer>{/if}

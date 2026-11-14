@@ -1,28 +1,29 @@
 <script lang="ts">
-  // La caja del código, en la esquina de abajo a la izquierda.
+  // The code box, in the bottom-left corner.
   //
-  // Un workspace tiene un árbol de markdown —el que este servidor escribe— y
-  // tiene, aparte, el sitio donde vive el código. Lo segundo no estaba en
-  // ninguna parte: se preguntaba en el chat cada vez que alguien nuevo entraba.
+  // A workspace has a markdown tree —the one this server writes— and, apart
+  // from it, the place where the code lives. The latter was nowhere: it was
+  // asked in the chat every time somebody new joined.
   //
-  // Enfrente de la HUD a propósito. Los botones de la derecha son VERBOS —
-  // buscar, invitar, conectar un agente— y esto no es un verbo: es un lugar. Un
-  // sitio al que se va tiene su propia esquina, y la que quedaba libre es ésta.
+  // Opposite the HUD on purpose. The buttons on the right are VERBS —search,
+  // invite, connect an agent— and this is not a verb: it is a place. A place
+  // you go to gets its own corner, and this was the one left free.
   //
-  // Cerrada es una caja; al pasar por encima se abre y saca una marca por
-  // repositorio. El mismo barro → color de las piezas del inventario, porque es
-  // el mismo gesto: en reposo no compite con la pantalla, y bajo el cursor dice
-  // que está viva.
+  // Closed it is a box; hovering opens it and fans out one mark per
+  // repository. The same clay → colour as the inventory pieces, because it is
+  // the same gesture: at rest it does not compete with the screen, and under
+  // the cursor it says it is alive.
   import { api, type Repo } from '../lib/api';
   import { rowSquare } from '../lib/rowSquare';
   import Confirm, { type Doom } from './Confirm.svelte';
+  import { t } from '../lib/i18n';
 
   let {
     workspace,
     canWrite = false,
   }: {
     workspace: { id: string; name: string };
-    /** el lead del workspace (o el global) es quien enlaza y quita */
+    /** the workspace's lead (or the global one) is who links and removes */
     canWrite?: boolean;
   } = $props();
 
@@ -43,8 +44,8 @@
       .catch(() => (repos = []));
   });
 
-  /** Cómo se llama un repositorio en voz alta: `owner/repo`. El nombre guardado
-   *  gana, pero casi nunca hace falta escribirlo — la URL ya lo dice. */
+  /** What a repository is called out loud: `owner/repo`. The stored name wins,
+   *  but it almost never needs writing — the URL already says it. */
   function label(r: Repo) {
     if (r.name) return r.name;
     try {
@@ -60,15 +61,15 @@
     if (!url) return;
     error = '';
     try {
-      // Sin esquema no es una URL para el servidor, y `github.com/a/b` es como
-      // la gente la copia. Se completa aquí en vez de rechazarla.
+      // Without a scheme it is not a URL to the server, and `github.com/a/b` is
+      // how people copy it. It is completed here instead of refused.
       const full = /^https?:\/\//.test(url) ? url : `https://${url}`;
       const row = await api.addRepo(workspace.id, full);
       repos = [...repos, row];
       draft = '';
       adding = false;
     } catch (e) {
-      error = (e as Error).message || 'no se pudo enlazar';
+      error = (e as Error).message || t('could not link');
     }
   }
 
@@ -81,14 +82,14 @@
       hook = { repo: r.id, url: location.origin + out.path, secret: out.secret };
       repos = repos.map((x) => (x.id === r.id ? { ...x, hooked: true } : x));
     } catch (e) {
-      error = (e as Error).message || 'no se pudo conectar';
+      error = (e as Error).message || t('could not connect');
     }
   }
   function disconnect(r: Repo) {
     doom = {
-      title: `¿Desconectar «${label(r)}»?`,
-      body: 'GitHub deja de poder avisar aquí: su webhook queda rechazado hasta que lo vuelvas a conectar.',
-      verb: 'Desconectar',
+      title: t('Disconnect «{repo}»?', { repo: label(r) }),
+      body: t('GitHub can no longer report here: its webhook is refused until you connect it again.'),
+      verb: t('Disconnect'),
       go: async () => {
         await api.disconnectRepoHook(r.id);
         repos = repos.map((x) => (x.id === r.id ? { ...x, hooked: false } : x));
@@ -99,9 +100,9 @@
 
   function drop(r: Repo) {
     doom = {
-      title: `¿Quitar «${label(r)}»?`,
-      body: 'Deja de aparecer en esta caja. El repositorio no se toca.',
-      verb: 'Quitar',
+      title: t('Unlink «{repo}»?', { repo: label(r) }),
+      body: t('It stops appearing in this box. The repository is not touched.'),
+      verb: t('Unlink'),
       go: async () => {
         await api.removeRepo(r.id);
         repos = repos.filter((x) => x.id !== r.id);
@@ -110,21 +111,21 @@
   }
 </script>
 
-<!-- Una caja que se abre sobre nada es ruido. Si no hay repositorios y quien
-     mira no puede enlazar ninguno, no hay caja. -->
+<!-- A box that opens onto nothing is noise. With no repositories and a viewer
+     who cannot link any, there is no box. -->
 {#if repos.length || canWrite}
   <div
     class="repos"
     class:open
     role="group"
-    aria-label="Repositorios de {workspace.name}"
+    aria-label={t('Repositories of {workspace}', { workspace: workspace.name })}
     onmouseenter={() => (open = true)}
     onmouseleave={() => {
       if (!adding && !hook) open = false;
     }}
     onfocusin={() => (open = true)}
     onfocusout={(e) => {
-      // El foco sale del grupo entero, no de un botón a otro dentro de él.
+      // Focus leaves the whole group, not one button for another inside it.
       if (!adding && !hook && !e.currentTarget.contains(e.relatedTarget as Node)) open = false;
     }}>
     <div class="fan">
@@ -136,22 +137,21 @@
           </a>
           {#if canWrite}
             <button class="drop" class:hooked={r.hooked} {@attach (el) => rowSquare(el, '.row')}
-              title={r.hooked ? 'GitHub conectado: desconectar' : 'conectar GitHub (BW-n en commits y PRs)'}
+              title={r.hooked ? t('GitHub connected: disconnect') : t('connect GitHub (BW-n in commits and PRs)')}
               onclick={() => (r.hooked ? disconnect(r) : connect(r))}
-              aria-label={r.hooked ? 'Desconectar GitHub' : 'Conectar GitHub'}>⚡</button>
-            <button class="drop" {@attach (el) => rowSquare(el, '.row')} title="quitar" onclick={() => drop(r)} aria-label="Quitar">✕</button>
+              aria-label={r.hooked ? t('Disconnect GitHub') : t('Connect GitHub')}>⚡</button>
+            <button class="drop" {@attach (el) => rowSquare(el, '.row')} title={t('unlink')} onclick={() => drop(r)} aria-label={t('Unlink')}>✕</button>
           {/if}
         </div>
       {/each}
 
       {#if hook}
         <div class="hookinfo">
-          <p>En GitHub: <b>Settings → Webhooks → Add webhook</b>. Content type <code>application/json</code>; eventos:
-            pushes, pull requests, pull request reviews y deployment statuses. El secreto no se vuelve a mostrar.</p>
+          <p>{t('On GitHub:')} <b>Settings → Webhooks → Add webhook</b>. Content type <code>application/json</code>{t('; events: pushes, pull requests, pull request reviews and deployment statuses. The secret is not shown again.')}</p>
           <label>Payload URL <input readonly value={hook.url} onfocus={(e) => e.currentTarget.select()} /></label>
           <label>Secret <input readonly value={hook.secret} onfocus={(e) => e.currentTarget.select()} /></label>
-          <p class="faint">Un commit, rama o PR que diga <code>BW-12</code> deja evidencia en el hilo 12 de este proyecto.</p>
-          <button class="row link" onclick={() => (hook = null)}><span class="tag">Listo</span></button>
+          <p class="faint">{t('A commit, branch or PR that says')} <code>BW-12</code> {t('leaves evidence on thread 12 of this project.')}</p>
+          <button class="row link" onclick={() => (hook = null)}><span class="tag">{t('Done')}</span></button>
         </div>
       {/if}
 
@@ -180,21 +180,21 @@
         {:else}
           <button class="row link" onclick={() => (adding = true)}>
             <span class="plus">+</span>
-            <span class="tag">Enlazar un repositorio</span>
+            <span class="tag">{t('Link a repository')}</span>
           </button>
         {/if}
         {#if error}<p class="oops">{error}</p>{/if}
       {/if}
     </div>
 
-    <!-- El cubo. Literalmente una caja: lo que hay dentro son enlaces, y una
-         carpeta habría prometido archivos que aquí no existen. -->
+    <!-- The cube. Literally a box: what is inside are links, and a folder would
+         have promised files that do not exist here. -->
     <button
       class="box"
       class:has={repos.length > 0}
       aria-expanded={open}
       onclick={() => (open = !open)}
-      title="Repositorios de {workspace.name}">
+      title={t('Repositories of {workspace}', { workspace: workspace.name })}>
       <img class="still" src="/3dicons/clay/cube.png" alt="" />
       <img class="lit" src="/3dicons/tint/cube.png" alt="" aria-hidden="true" />
       {#if repos.length}<span class="count">{repos.length}</span>{/if}
@@ -234,9 +234,9 @@
     color: var(--muted);
   }
 
-  /* Contra el PANE, no contra la ventana: `fixed` mide desde el borde de la
-     pantalla y ahí a la izquierda está la columna de proyectos. El contenedor
-     lo pone el shell, que sabe dónde empieza el pane. */
+  /* Against the PANE, not the window: `fixed` measures from the screen's edge
+     and on the left there is the projects column. The container is set by the
+     shell, which knows where the pane starts. */
   .repos {
     position: relative;
     display: flex;
@@ -245,20 +245,20 @@
     gap: 0.4rem;
   }
 
-  /* Sale hacia ARRIBA y en columna: abajo está el borde de la ventana, y a la
-     derecha está la pantalla que se está mirando.
+  /* It fans UPWARD in a column: below is the window's edge, and to the right is
+     the screen being looked at.
 
-     FUERA del flujo: cerrado, el abanico seguía ocupando su alto en la columna
-     —invisible pero presente— y el área que abría la caja era esa columna
-     entera, media pantalla de alto. Anclado sobre la caja, lo que se puede
-     señalar es la caja.
+     OUT of the flow: closed, the fan kept taking its height in the column
+     —invisible but present— and the area that opened the box was that whole
+     column, half a screen tall. Anchored over the box, what you can point at
+     is the box.
 
-     El hueco hasta la caja es PADDING, no margen. Con margen, entre la caja y
-     la primera fila quedaba una banda muerta donde no se está sobre ninguna de
-     las dos: el cursor la cruzaba, el hover se apagaba y el abanico se cerraba
-     justo cuando ibas a pulsar. El padding pertenece al abanico, así que esa
-     banda ya es parte de él. El de la derecha hace lo mismo para el movimiento
-     en diagonal, que es como se mueve una mano de verdad. */
+     The gap to the box is PADDING, not margin. With margin there was a dead
+     band between the box and the first row where you are over neither: the
+     cursor crossed it, the hover went off and the fan closed just as you were
+     about to click. Padding belongs to the fan, so that band is part of it. The
+     right-hand padding does the same for diagonal movement, which is how a
+     real hand moves. */
   .fan {
     position: absolute;
     left: 0;
@@ -340,8 +340,8 @@
     opacity: 0;
     transition: opacity 0.15s ease, color 0.15s ease;
   }
-  /* Quitar aparece cuando ya se está mirando esa fila. Visible siempre, es un
-     aspa por repositorio compitiendo con el enlace que sí se va a pulsar. */
+  /* Remove appears once that row is being looked at. Always visible, it is a
+     cross per repository competing with the link that will actually be clicked. */
   .row:hover .drop,
   .drop:focus-visible {
     opacity: 1;
@@ -358,8 +358,8 @@
     font-size: 0.75rem;
   }
 
-  /* Y la caja lleva su propio margen de puntería: 56px de dibujo dentro de un
-     blanco algo mayor, para que acercarse no exija precisión de pixel. */
+  /* And the box carries its own aiming margin: 56px of drawing inside a
+     slightly larger target, so getting close does not demand pixel precision. */
   .box {
     position: relative;
     margin: -0.4rem;
@@ -388,7 +388,7 @@
   .repos.open .box img { transform: scale(1.12) translateY(-2px); }
   .box:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 14px; }
 
-  /* Cuántos hay, sin abrir la caja. */
+  /* How many there are, without opening the box. */
   .count {
     position: absolute;
     top: -2px;

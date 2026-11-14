@@ -1,21 +1,21 @@
 <script lang="ts" module>
-  /** Lo que entró por WhatsApp y nadie decidió todavía: una nota del inbox. */
+  /** What came in over WhatsApp and nobody has decided yet: an inbox note. */
   export type SeqEntry = { id: string; text: string; from: string; when: string };
 </script>
 
 <script lang="ts">
-  // La secuencia como un lienzo: un canvas punteado infinito, una caja de
-  // herramientas plegable con lo que falta por secuenciar, y nodos que se
-  // conectan arrastrando desde su «+».
+  // The sequence as a canvas: an infinite dotted canvas, a collapsible toolbox
+  // with what is still unsequenced, and nodes connected by dragging from their «+».
   //
-  // El modelo NO cambia: la secuencia sigue siendo un número por fila (`sequence`,
-  // de 10 en 10; mismo número = en paralelo). Lo que el lienzo dibuja como
-  // flechas se DERIVA de esos pasos —de cada nodo de un paso a cada nodo del
-  // siguiente— y conectar A → B es decir «B va en el paso justo después de A».
-  // Así no hay un segundo dato (las aristas) que pueda contradecir al primero.
+  // The model does NOT change: the sequence is still one number per row
+  // (`sequence`, in steps of 10; same number = in parallel). The arrows the canvas
+  // draws are DERIVED from those steps —from every node of one step to every node
+  // of the next— and connecting A → B means «B goes in the step right after A».
+  // So there is no second datum (the edges) that could contradict the first.
   //
-  // Lo que es sólo de esta pantalla vive en el navegador: dónde dejó cada quien
-  // cada nodo, y los nodos colocados en el lienzo que todavía no conectó.
+  // What belongs only to this screen lives in the browser: where each person left
+  // each node, and the nodes placed on the canvas but not yet connected.
+  import { t } from '../lib/i18n';
   import type { Snippet } from 'svelte';
   import type { SeqThread } from './SequencePane.svelte';
   import Glyphs from './Glyphs.svelte';
@@ -38,9 +38,9 @@
     oncomplete,
     onopen,
     onnew,
-    title = '🧭 Secuencia',
+    title = t('🧭 Sequence'),
     what = 'módulos',
-    completeLabel = '🏆 Cerrar',
+    completeLabel = t('🏆 Close'),
     modes,
     modesBottom = false,
     readonly = false,
@@ -67,37 +67,43 @@
     what?: string;
     completeLabel?: string;
     modes?: Snippet;
-    /** los filtros de sólo lectura van en una píldora abajo al centro, no en la esquina */
+    /** the read-only filters go in a pill at the bottom centre, not in the corner */
     modesBottom?: boolean;
     readonly?: boolean;
     loading?: boolean;
     edgeToEdge?: boolean;
-    /** Las entradas de WhatsApp, para la pestaña que las muestra en la barra. */
+    /** The WhatsApp entries, for the tab that shows them in the sidebar. */
     entries?: SeqEntry[];
-    /** La barra muestra las entradas en vez de lo que falta por secuenciar. */
+    /** The sidebar shows the entries instead of what is still unsequenced. */
     entriesOn?: boolean;
-    /** Abrir una entrada para leerla. */
+    /** Open an entry to read it. */
     onentry?: (id: string) => void;
-    /** Soltar una entrada en el lienzo: quien llama la vuelve tarea y devuelve
-     *  el id del hilo nuevo (o nada si se canceló). El lienzo la deja donde
-     *  se soltó, igual que algo arrastrado desde la cola. */
+    /** Dropping an entry on the canvas: the caller turns it into a task and
+     *  returns the new thread's id (or nothing if cancelled). The canvas leaves
+     *  it where it was dropped, like something dragged from the queue. */
     onentrydrop?: (id: string) => Promise<string | null | undefined> | string | null | undefined;
-    /** El título se vuelve un menú: elegir qué secuencia se ve (en «Todos los
-     *  equipos», el equipo). `title` sigue siendo lo que se lee en la insignia. */
+    /** The title becomes a menu: pick which sequence is shown (in «All teams»,
+     *  the team). `title` is still what the badge reads. */
     titleMenu?: { label: string; options: { value: string; label: string }[]; value: string; onselect: (value: string) => void };
-    /** De sólo lectura: lo que no tiene paso todavía (una propuesta de Grill Me
-     *  en un equipo sin secuencia). Va en una cuadrícula «Sin orden» debajo. */
+    /** Read-only: what has no step yet (a Grill Me proposal in a team with no
+     *  sequence). It goes in an «Unordered» grid below. */
     unordered?: SeqThread[];
-    /** Los pasos se rotulan «Paso N», sin «Ahora» ni «Siguiente»: una propuesta
-     *  no está corriendo todavía. */
+    /** Steps are labelled «Step N», without «Now» or «Next»: a proposal is not
+     *  running yet. */
     plain?: boolean;
-    /** Con qué nombre recuerda la vista y las posiciones (por omisión, `what`):
-     *  otro lienzo con los mismos `what` no pisa los de la secuencia real. */
+    /** The name the view and positions are remembered under (default `what`):
+     *  another canvas with the same `what` does not overwrite the real sequence's. */
     store?: string;
   } = $props();
 
-  const W = 230; // ancho de un nodo
-  const H = 128; // alto fijo: las flechas y el «+» anclan al borde real
+  const W = 230; // node width
+  const H = 128; // fixed height: the arrows and the «+» anchor to the real edge
+
+  // `what` is a key the callers pass ('módulos', 'hilos', 'tareas'); English
+  // keys are accepted too. What a person reads is its translation.
+  const isModules = $derived(what === 'módulos' || what === 'modules');
+  const WHAT: Record<string, string> = { 'módulos': 'modules', modules: 'modules', hilos: 'threads', threads: 'threads', tareas: 'tasks', tasks: 'tasks' };
+  const noun = $derived(WHAT[what] ? t(WHAT[what]) : what);
   const key = (k: string) => `bubble.seqcanvas.${api.me?.id ?? 'local'}.${k}.${store ?? what}`;
   function readLS<T>(k: string, fallback: T): T {
     try {
@@ -110,12 +116,12 @@
     try {
       localStorage.setItem(key(k), JSON.stringify(v));
     } catch {
-      // no poder recordarlo no impide trabajar
+      // not being able to remember it does not stop the work
     }
   }
 
-  // ---- lo que hay ----
-  /** Sólo ids en el navegador; el nombre y los permisos se releen del servidor. */
+  // ---- what there is ----
+  /** Only ids in the browser; the name and permissions are re-read from the server. */
   // svelte-ignore state_referenced_locally
   let stagedIds = $state<string[]>(readLS('staged-ids', []));
   const staged = $derived(stagedIds.map((id) => threads.find((t) => t.id === id) ?? queue.find((t) => t.id === id))
@@ -126,20 +132,20 @@
   $effect(() => writeLS('pos', pos));
 
   const live = $derived(threads.filter((t) => t.sequence > 0 && !t.done));
-  // Lo colocado que, mientras tanto, entró a la secuencia (o se cerró) deja de
-  // estar «sin conectar».
+  // What was placed and meanwhile entered the sequence (or was closed) is no
+  // longer «unconnected».
   $effect(() => {
     const inLine = new Set(threads.filter((t) => t.sequence > 0 || t.done).map((t) => t.id));
     if (stagedIds.some((id) => inLine.has(id))) stagedIds = stagedIds.filter((id) => !inLine.has(id));
   });
 
-  /** Los pasos, en orden: cada uno, los ids que van en paralelo. */
+  /** The steps, in order: each one, the ids that go in parallel. */
   const layers = $derived(sequenceLayers(threads));
   const layerOf = $derived(
     new Map(layers.flatMap((l, i) => l.map((t) => [t.id, i] as [string, number]))),
   );
 
-  /** Dónde va un nodo: donde lo dejaron, o donde le toca por su paso. */
+  /** Where a node goes: where it was left, or where its step puts it. */
   const looseCols = $derived(Math.max(3, ...layers.map((l) => l.length)));
   const looseTop = $derived(layers.length ? layers.length * (H + 90) + 50 : 0);
   function at(t: SeqThread): { x: number; y: number } {
@@ -159,9 +165,9 @@
   const parallel = $derived(parallelFrames(layers, at, W, H));
   const tray = $derived.by(() => {
     const placed = new Set(nodes.map((n) => n.id));
-    // La cola llega por páginas y se pidió en algún momento; `threads` es el
-    // board de ahora. Lo que el board ya sabe terminado o en la línea no se
-    // ofrece como «sin secuenciar», aunque la página que lo trajo sea vieja.
+    // The queue arrives in pages fetched at some point; `threads` is the board
+    // now. What the board already knows is done or in line is not offered as
+    // «unsequenced», even if the page that brought it is stale.
     const settled = new Set(threads.filter((t) => t.done || t.sequence > 0).map((t) => t.id));
     const q = find.trim().toLowerCase();
     return queue.filter(
@@ -170,25 +176,25 @@
     );
   });
 
-  /** Las flechas y los huecos entre pasos: ver `sequenceLinks`. */
+  /** The arrows and the gaps between steps: see `sequenceLinks`. */
   const net = $derived(sequenceLinks(layers, at, W, H));
   const bend = linkPath;
   function curve(a: Point, b: Point) {
     return bend({ x: a.x + W / 2, y: a.y + H + 14 }, { x: b.x + W / 2, y: b.y - 6 });
   }
 
-  // ---- escribir la secuencia ----
-  /** Renumera de 10 en 10 y manda sólo lo que cambió. */
+  // ---- writing the sequence ----
+  /** Renumbers in steps of 10 and sends only what changed. */
   let saving = $state(false);
   let saveError = $state('');
-  const ROW = H + 90; // de un paso al siguiente, en el acomodo automático
+  const ROW = H + 90; // from one step to the next, in the automatic layout
   const ids = () => layers.map((r) => r.map((t) => t.id));
 
-  /** Escribe la línea nueva. `subject` es la tarea que se está colocando: va al
-   *  sitio que le toca por su paso. Las demás que alguien acomodó a mano se
-   *  corren tantas filas como se corrió su paso, para que insertar o sacar un
-   *  paso no deje flechas cruzando el lienzo ni tarjetas una encima de otra.
-   *  Devuelve si se guardó. */
+  /** Writes the new line. `subject` is the task being placed: it goes where its
+   *  step puts it. The others somebody arranged by hand shift as many rows as
+   *  their step shifted, so inserting or removing a step does not leave arrows
+   *  crossing the canvas or cards on top of each other.
+   *  Returns whether it was saved. */
   async function commit(rows: string[][], subject?: string): Promise<boolean> {
     if (readonly || saving || !onreorder) return false;
     const changes = sequenceChanges(threads, rows);
@@ -207,28 +213,28 @@
     finally { saving = false; }
   }
 
-  /** A → B: B va en el paso justo después de A (en paralelo con lo que ya
-   *  estuviera ahí). Si A no estaba en la línea, entra como paso propio justo
-   *  antes de B. */
+  /** A → B: B goes in the step right after A (in parallel with whatever was
+   *  already there). If A was not in line, it enters as its own step right
+   *  before B. */
   function connect(a: string, b: string) {
     if (a === b) return;
     commit(connectSequence(ids(), a, b), b);
   }
 
-  /** `id` como un paso nuevo en el hueco `gap`. */
+  /** `id` as a new step in gap `gap`. */
   function insertAt(id: string, gap: number) {
     if (readonly || saving) return;
     commit(insertStep(ids(), id, gap), id);
   }
 
-  /** Cortar la flecha que llega a una tarea: sale de la secuencia y se queda
-   *  suelta en el lienzo, donde estaba, para volver a conectarla bien. Era la
-   *  pieza que faltaba: sin ella, una conexión equivocada sólo se arreglaba
-   *  sacando la tarea y arrastrándola otra vez desde la caja. */
+  /** Cutting the arrow into a task: it leaves the sequence and stays loose on
+   *  the canvas, where it was, to be connected properly again. Without it, a
+   *  wrong connection could only be fixed by removing the task and dragging it
+   *  again from the box. */
   //
-  // Desde la flecha, la de su punta. Desde el nudo gris de en medio, las que
-  // salen de él hacia abajo: una sola en una flecha directa, y a elegir cuando
-  // el paso de abajo va en paralelo.
+  // From the arrow, the one at its tip. From the grey knot in the middle, the
+  // ones leaving it downwards: a single one for a direct arrow, a choice when the
+  // step below runs in parallel.
   let cut = $state<{ ids: string[]; x: number; y: number } | null>(null);
   async function cutLink(id: string) {
     cut = null;
@@ -236,19 +242,19 @@
     if (readonly || saving || !t) return;
     pos[id] = at(t);
     const ok = await commit(ids().map((r) => r.filter((x) => x !== id)));
-    // Después de guardar: mientras la fila siga en la línea, el efecto de
-    // arriba la quitaría de «sin conectar» en cuanto entrara.
+    // After saving: while the row is still in line, the effect above would
+    // drop it from «unconnected» as soon as it entered.
     if (ok && !stagedIds.includes(id)) stagedIds = [...stagedIds, id];
   }
 
-  /** Volver al acomodo automático: cada paso en su fila. Lo suelto se queda
-   *  donde está. */
+  /** Back to the automatic layout: each step in its row. Loose nodes stay
+   *  where they are. */
   function tidy() {
     const keep = new Set(staged.map((s) => s.id));
     pos = Object.fromEntries(Object.entries(pos).filter(([id]) => keep.has(id)));
   }
 
-  /** Sacar de la línea (vuelve a la caja), o quitar del lienzo si no estaba. */
+  /** Take out of the line (back to the box), or off the canvas if it was not in it. */
   function remove(id: string) {
     if (readonly || saving) return;
     if (staged.some((s) => s.id === id)) {
@@ -260,31 +266,31 @@
     commit(ids().map((r) => r.filter((x) => x !== id)));
   }
 
-  /** El hueco bajo el puntero, si lo hay. `elementsFromPoint` y no
-   *  `elementFromPoint`: al arrastrar una tarea, lo primero bajo el puntero es
-   *  ella misma. */
+  /** The gap under the pointer, if any. `elementsFromPoint`, not
+   *  `elementFromPoint`: while dragging a task, the first thing under the
+   *  pointer is the task itself. */
   let hoverGap = $state(0);
   function gapAt(cx: number, cy: number): number {
     const el = document.elementsFromPoint(cx, cy).find((x) => x instanceof HTMLElement && x.dataset.gap);
     return el ? Number((el as HTMLElement).dataset.gap) : 0;
   }
 
-  // ---- el lienzo: mover, acercar ----
+  // ---- the canvas: pan, zoom ----
   let canvas = $state<HTMLElement | null>(null);
   // svelte-ignore state_referenced_locally
   let view = $state<{ x: number; y: number; z: number }>(readLS('view', { x: 0, y: 0, z: 1 }));
   $effect(() => writeLS('view', view));
   let centered = readLS('view', null) !== null;
   $effect(() => {
-    // La primera vez, el paso 1 arriba y al centro.
+    // The first time, step 1 at the top centre.
     if (centered || !canvas) return;
     centered = true;
     const r = canvas.getBoundingClientRect();
     view = { x: r.width / 2 - W / 2 + 120, y: 112, z: 1 };
   });
 
-  // Una propuesta se abre encuadrada, y se vuelve a encuadrar cuando cambian sus
-  // nodos (la IA la rehízo): no hay una vista que valga la pena recordar.
+  // A proposal opens fitted, and is fitted again when its nodes change (the AI
+  // redid it): there is no view worth remembering.
   let fitted = '';
   $effect(() => {
     if (!plain || !canvas) return;
@@ -294,7 +300,7 @@
     requestAnimationFrame(fit);
   });
 
-  // Una secuencia vacía se abre con su mensaje al centro.
+  // An empty sequence opens with its message in the centre.
   let emptyCentered = false;
   $effect(() => {
     if (loading || nodes.length || !canvas) { if (nodes.length) emptyCentered = false; return; }
@@ -312,7 +318,7 @@
     if ((e.target as HTMLElement).closest('.toolbox, .ctrl, .head')) return;
     e.preventDefault();
     if (e.ctrlKey || e.metaKey) {
-      // pellizco del trackpad o ⌘+rueda: acercar alrededor del puntero
+      // trackpad pinch or ⌘+wheel: zoom around the pointer
       const r = canvas!.getBoundingClientRect();
       const px = e.clientX - r.left, py = e.clientY - r.top;
       const z = Math.min(1.8, Math.max(0.35, view.z * Math.exp(-e.deltaY * 0.01)));
@@ -327,8 +333,8 @@
     const z = Math.min(1.8, Math.max(0.35, view.z * f));
     view = { x: px - ((px - view.x) * z) / view.z, y: py - ((py - view.y) * z) / view.z, z };
   }
-  // Sin pasos, el mensaje vive en el origen del lienzo (como en Mi espacio):
-  // encuadrar es centrarlo.
+  // With no steps, the message lives at the canvas origin (as in My space):
+  // fitting means centring it.
   function centerOrigin() {
     if (!canvas) return;
     const r = canvas.getBoundingClientRect();
@@ -341,15 +347,15 @@
     const x0 = Math.min(...ps.map((p) => p.x)), x1 = Math.max(...ps.map((p) => p.x + W));
     const y0 = Math.min(...ps.map((p) => p.y - 44)), y1 = Math.max(...ps.map((p) => p.y + H + 36));
     const r = canvas.getBoundingClientRect();
-    // Ancho de la barra lateral (sidebar 17.5rem / rail 4.25rem) más aire.
-    // La barra es una columna aparte, no tapa el lienzo.
-    const left = readonly ? 24 : 76; // sin barra lateral, sólo el aire
+    // Sidebar width (sidebar 17.5rem / rail 4.25rem) plus some air.
+    // The sidebar is a separate column, it does not cover the canvas.
+    const left = readonly ? 24 : 76; // no sidebar, just the air
     const available = r.width - left - 60;
     const z = Math.min(1.4, Math.max(0.35, Math.min(available / (x1 - x0), (r.height - 210) / (y1 - y0))));
     view = { z, x: left + (available - (x1 - x0) * z) / 2 - x0 * z, y: 100 - y0 * z };
   }
 
-  // Un solo gesto a la vez: mover el lienzo, mover un nodo o conectar.
+  // One gesture at a time: pan the canvas, move a node or connect.
   type Gesture =
     | { kind: 'pan'; sx: number; sy: number; vx: number; vy: number; node?: string; moved: boolean }
     | { kind: 'node'; id: string; sx: number; sy: number; ox: number; oy: number; moved: boolean }
@@ -438,8 +444,8 @@
     }
   }
 
-  // ---- de la caja al lienzo ----
-  // En un teléfono la barra taparía el lienzo: empieza como rail.
+  // ---- from the box to the canvas ----
+  // On a phone the sidebar would cover the canvas: it starts as a rail.
   let toolboxOpen = $state(typeof window === 'undefined' || window.innerWidth > 650);
   let find = $state('');
   let dropping = $state(false);
@@ -476,7 +482,7 @@
     if (gap) { insertAt(t.id, gap); return; }
     const p = toWorld(e.clientX, e.clientY);
     pos[t.id] = { x: Math.round(p.x - W / 2), y: Math.round(p.y - H / 2) };
-    // El primero de una línea vacía no necesita conexión: es el paso 1.
+    // The first one in an empty line needs no connection: it is step 1.
     if (!live.length && !staged.length) {
       commit([[t.id]]);
       return;
@@ -484,46 +490,46 @@
     stagedIds = [...stagedIds, t.id];
   }
 
-  function stepTag(t: SeqThread) {
-    const i = layerOf.get(t.id);
-    if (i === undefined) return readonly ? 'sin orden' : 'sin conectar';
-    if (plain) return `Paso ${i + 1}`;
-    return i === 0 ? '1 · Ahora' : i === 1 ? '2 · Siguiente' : `Paso ${i + 1}`;
+  function stepTag(th: SeqThread) {
+    const i = layerOf.get(th.id);
+    if (i === undefined) return readonly ? t('unordered') : t('unconnected');
+    if (plain) return t('Step {n}', { n: i + 1 });
+    return i === 0 ? t('1 · Now') : i === 1 ? t('2 · Next') : t('Step {n}', { n: i + 1 });
   }
 </script>
 
 <div class="wrap" class:edge-to-edge={edgeToEdge}>
   <div class="stage">
   {#if !readonly}
-    <!-- La barra lateral con la MISMA apariencia que la del panel principal:
-         Navigation de Skeleton, columna propia sin fondo (se ve el degradado de
-         la app), filas a todo el ancho con icono y texto, pie fijo. Plegada es
-         el rail de Skeleton, igual que la principal. -->
-    <Navigation layout={toolboxOpen ? 'sidebar' : 'rail'} class="seq-nav toolbox" role="complementary" aria-label="Toolbox de secuencia">
+    <!-- The sidebar with the SAME look as the main panel's: Skeleton
+         Navigation, its own column with no background (the app gradient shows),
+         full-width rows with icon and text, fixed footer. Collapsed it is
+         Skeleton's rail, like the main one. -->
+    <Navigation layout={toolboxOpen ? 'sidebar' : 'rail'} class="seq-nav toolbox" role="complementary" aria-label={t('Sequence toolbox')}>
       <Navigation.Content>
         <Navigation.Header>
           <div class="brand" class:railed={!toolboxOpen}>
             <Navigation.Trigger onclick={() => (toolboxOpen = !toolboxOpen)} aria-expanded={toolboxOpen}
-              aria-controls="sequence-toolbox-body" aria-label={toolboxOpen ? 'Cerrar toolbox' : 'Abrir toolbox'}
-              title={toolboxOpen ? 'Cerrar toolbox' : 'Abrir toolbox'}>
-              <Icon of={entriesOn ? 'chat' : what === 'módulos' ? 'bubble' : 'thread'} size="26px" tint />
-              {#if toolboxOpen}<span class="display text-base">{entriesOn ? 'WhatsApp' : 'Sin secuenciar'}</span>{/if}
+              aria-controls="sequence-toolbox-body" aria-label={toolboxOpen ? t('Close toolbox') : t('Open toolbox')}
+              title={toolboxOpen ? t('Close toolbox') : t('Open toolbox')}>
+              <Icon of={entriesOn ? 'chat' : isModules ? 'bubble' : 'thread'} size="26px" tint />
+              {#if toolboxOpen}<span class="display text-base">{entriesOn ? 'WhatsApp' : t('Unsequenced')}</span>{/if}
             </Navigation.Trigger>
-            <span class="n" title={entriesOn ? 'entradas sin decidir' : 'sin secuenciar'}>{entriesOn ? entries.length : `${tray.length}${queueMore ? '+' : ''}`}</span>
+            <span class="n" title={entriesOn ? t('undecided entries') : t('unsequenced')}>{entriesOn ? entries.length : `${tray.length}${queueMore ? '+' : ''}`}</span>
           </div>
         </Navigation.Header>
         {#if toolboxOpen}
           {#if modes}<div class="tb-modes">{@render modes()}</div>{/if}
-          <input class="input find" type="search" placeholder="Buscar…" bind:value={find} aria-label="Buscar en la barra"
+          <input class="input find" type="search" placeholder={t('Search…')} bind:value={find} aria-label={t('Search the sidebar')}
             autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" />
-          <Navigation.Label>{entriesOn ? 'Entradas de WhatsApp' : `${what === 'módulos' ? 'Módulos' : 'Hilos'} sin secuenciar`}</Navigation.Label>
+          <Navigation.Label>{entriesOn ? t('WhatsApp entries') : isModules ? t('Unsequenced modules') : t('Unsequenced threads')}</Navigation.Label>
         {/if}
         <Navigation.Group class="tb-list" id="sequence-toolbox-body">
           <Navigation.Menu>
             {#if entriesOn}
               {#each entryTray as n (n.id)}
                 <Navigation.Trigger class="item" draggable="true" data-cursor="grab" ondragstart={(e: DragEvent) => entryDrag(e, n)}
-                  onclick={() => onentry?.(n.id)} title={`${n.text} — ${n.from} · ${n.when} · clic para leerla, arrástrala al lienzo para volverla tarea`}>
+                  onclick={() => onentry?.(n.id)} title={`${n.text} — ${n.from} · ${n.when} · ${t('click to read it, drag it onto the canvas to make it a task')}`}>
                   <Icon of="chat" size="26px" tint />
                   <span class="txt">
                     <Navigation.TriggerText class="iname">{n.text}</Navigation.TriggerText>
@@ -531,32 +537,32 @@
                   </span>
                 </Navigation.Trigger>
               {:else}
-                {#if toolboxOpen}<p class="none">{find ? 'Ninguna entrada coincide.' : 'Nada nuevo por WhatsApp.'}</p>{/if}
+                {#if toolboxOpen}<p class="none">{find ? t('No entry matches.') : t('Nothing new over WhatsApp.')}</p>{/if}
               {/each}
             {:else}
-              {#each tray as t (t.id)}
-                <Navigation.Trigger class="item" draggable="true" data-cursor="grab" ondragstart={(e: DragEvent) => dragStart(e, t)}
-                  title={`${t.name}${t.project ? ` — ${t.project}${what !== 'módulos' ? ` · ${t.bubble || 'Sin módulo'}` : ''}` : ''} · arrástralo al lienzo`}>
-                  <Icon of={what === 'módulos' ? 'bubble' : 'thread'} size="26px" tint />
+              {#each tray as th (th.id)}
+                <Navigation.Trigger class="item" draggable="true" data-cursor="grab" ondragstart={(e: DragEvent) => dragStart(e, th)}
+                  title={`${th.name}${th.project ? ` — ${th.project}${!isModules ? ` · ${th.bubble || t('No module')}` : ''}` : ''} · ${t('drag it onto the canvas')}`}>
+                  <Icon of={isModules ? 'bubble' : 'thread'} size="26px" tint />
                   <span class="txt">
-                    <Navigation.TriggerText class="iname">{t.name}</Navigation.TriggerText>
-                    {#if toolboxOpen && t.project}<span class="iproj">{t.project}{#if what !== 'módulos'} · {t.bubble || 'Sin módulo'}{/if}</span>{/if}
+                    <Navigation.TriggerText class="iname">{th.name}</Navigation.TriggerText>
+                    {#if toolboxOpen && th.project}<span class="iproj">{th.project}{#if !isModules} · {th.bubble || t('No module')}{/if}</span>{/if}
                   </span>
                 </Navigation.Trigger>
               {:else}
-                {#if toolboxOpen}<p class="none">Todo está en el lienzo.</p>{/if}
+                {#if toolboxOpen}<p class="none">{t('Everything is on the canvas.')}</p>{/if}
               {/each}
-              {#if queueMore && toolboxOpen}<button class="more" onclick={onqueuemore}>cargar más</button>{/if}
+              {#if queueMore && toolboxOpen}<button class="more" onclick={onqueuemore}>{t('load more')}</button>{/if}
             {/if}
           </Navigation.Menu>
         </Navigation.Group>
         {#if toolboxOpen}
           <Navigation.Footer>
             {#if entriesOn}
-              <p class="help">Clic para leer una entrada. Arrástrala al canvas para volverla tarea: eliges proyecto y módulo, y queda donde la soltaste.</p>
+              <p class="help">{t('Click to read an entry. Drag it onto the canvas to make it a task: you choose project and module, and it stays where you dropped it.')}</p>
             {:else}
-              <p class="help">Arrastra al canvas. Mantén el <b>+</b> y suelta sobre otro nodo para ponerlo después; desde una tarea suelta, va antes de ése. Dos destinos desde el mismo <b>+</b> van en paralelo. Suelta sobre <b>+ paso</b> para meter un paso en medio. Clic en una flecha para cortarla.</p>
-              {#if onnew}<button class="new" onclick={() => { find = ''; onnew?.(); }}>+ nuevo</button>{/if}
+              <p class="help">{t('Drag onto the canvas. Hold the')} <b>+</b> {t('and drop on another node to put it after; from a loose task, it goes before that one. Two targets from the same')} <b>+</b> {t('go in parallel. Drop on')} <b>{t('+ step')}</b> {t('to insert a step in between. Click an arrow to cut it.')}</p>
+              {#if onnew}<button class="new" onclick={() => { find = ''; onnew?.(); }}>{t('+ new')}</button>{/if}
             {/if}
           </Navigation.Footer>
         {/if}
@@ -586,15 +592,15 @@
     }}
     ondragleave={() => ((dropping = false), (hoverGap = 0))}
     ondrop={drop}>
-    <!-- Arriba: los controles en el borde izquierdo y el badge al centro (la
-         tercera columna va vacía y sin eventos). -->
+    <!-- Top: the controls on the left edge and the badge in the centre (the
+         third column is empty and takes no events). -->
     <div class="topbar">
       <div class="ctrl">
-        <button onclick={() => zoomBy(1 / 1.2)} title="Alejar">−</button>
+        <button onclick={() => zoomBy(1 / 1.2)} title={t('Zoom out')}>−</button>
         <span>{Math.round(view.z * 100)}%</span>
-        <button onclick={() => zoomBy(1.2)} title="Acercar">+</button>
-        <button onclick={fit} title="Ver todo">⤢</button>
-        {#if !readonly}<button onclick={tidy} title="Reordenar: cada paso en su fila (lo suelto se queda donde está)">≡</button>{/if}
+        <button onclick={() => zoomBy(1.2)} title={t('Zoom in')}>+</button>
+        <button onclick={fit} title={t('Fit all')}>⤢</button>
+        {#if !readonly}<button onclick={tidy} title={t('Tidy: each step in its row (loose nodes stay where they are)')}>≡</button>{/if}
       </div>
       <header class="head">
         {#if titleMenu}
@@ -614,7 +620,7 @@
                     <Menu.Item value={o.value}>
                       <span class="face"><Icon of="people" tint /></span>
                       <Menu.ItemText>{o.label}</Menu.ItemText>
-                      {#if o.value === titleMenu.value}<CheckIcon class="size-4 check" aria-label="actual" />{/if}
+                      {#if o.value === titleMenu.value}<CheckIcon class="size-4 check" aria-label={t('current')} />{/if}
                     </Menu.Item>
                   {/each}
                 </Menu.Content>
@@ -624,8 +630,8 @@
         {:else}
           <span class="pane-name display"><Glyphs text={title} tint /></span>
         {/if}
-        <span class="count" title="pasos en la secuencia">{layers.length}</span>
-        {#if saving}<Loading compact label="Guardando secuencia" />{/if}
+        <span class="count" title={t('steps in the sequence')}>{layers.length}</span>
+        {#if saving}<Loading compact label={t('Saving sequence')} />{/if}
         {#if saveError}<span class="sync" role="alert">{saveError}</span>{/if}
       </header>
     </div>
@@ -636,8 +642,8 @@
           style:left="{group.x}px" style:top="{group.y}px"
           style:width="{group.width}px" style:height="{group.height}px">
           <span class="group-label" id="parallel-step-{group.step}">
-            <b>∥ En paralelo</b>
-            <span>Paso {group.step + 1} · {group.count} {what}</span>
+            <b>{t('∥ In parallel')}</b>
+            <span>{t('Step {n}', { n: group.step + 1 })} · {group.count} {noun}</span>
           </span>
         </div>
       {/each}
@@ -660,14 +666,14 @@
           {/if}
         {/if}
       </svg>
-      <!-- Los huecos entre pasos: soltar ahí una tarea (arrastrada, desde su «+»
-           o desde la caja) la mete como un paso nuevo en medio. -->
+      <!-- The gaps between steps: dropping a task there (dragged, from its «+»
+           or from the box) inserts it as a new step in between. -->
       {#if !readonly}
         {#each net.gaps as g (g.at)}
           <div class="gap" class:armed={dropping || gesture?.kind === 'link' || (gesture?.kind === 'node' && gesture.moved)}
             class:hot={hoverGap === g.at} data-gap={g.at} style:left="{g.x}px" style:top="{g.y}px"
-            title="Clic para cortar · suelta aquí una tarea para meterla como un paso nuevo entre éstos">
-            <span>+ paso</span>
+            title={t('Click to cut · drop a task here to insert it as a new step between these')}>
+            <span>{t('+ step')}</span>
           </div>
         {/each}
       {/if}
@@ -676,8 +682,8 @@
           {#each cut.ids as id (id)}
             {@const who = nodes.find((n) => n.id === id)}
             <button onclick={() => cutLink(id)}
-              title={`«${who?.name ?? ''}» sale de la secuencia y queda suelta en el lienzo`}>
-              ✂ {cut.ids.length > 1 ? `cortar «${who?.name ?? ''}»` : 'cortar'}
+              title={t('«{name}» leaves the sequence and stays loose on the canvas', { name: who?.name ?? '' })}>
+              ✂ {cut.ids.length > 1 ? t('cut «{name}»', { name: who?.name ?? '' }) : t('cut')}
             </button>
           {/each}
         </div>
@@ -685,61 +691,61 @@
 
       {#if readonly && unordered.length}
         {@const cols = Math.min(looseCols, unordered.length)}
-        <span class="loose-label" style:left="{-((cols - 1) / 2) * (W + 40)}px" style:top="{looseTop - 34}px">Sin orden · {unordered.length} {what}</span>
+        <span class="loose-label" style:left="{-((cols - 1) / 2) * (W + 40)}px" style:top="{looseTop - 34}px">{t('Unordered')} · {unordered.length} {noun}</span>
       {/if}
-      {#each nodes as t (t.id)}
-        {@const p = at(t)}
-        {@const li = layerOf.get(t.id)}
+      {#each nodes as th (th.id)}
+        {@const p = at(th)}
+        {@const li = layerOf.get(th.id)}
         <div
           class="node"
           class:clickable={!!onopen}
           class:now={li === 0 && !plain}
           class:loose={li === undefined}
           class:parallel-node={li !== undefined && layers[li].length > 1}
-          class:target={hoverTarget === t.id}
-          class:moving={gesture?.kind === 'node' && gesture.id === t.id}
-          data-node={t.id}
+          class:target={hoverTarget === th.id}
+          class:moving={gesture?.kind === 'node' && gesture.id === th.id}
+          data-node={th.id}
           style:left="{p.x}px"
           style:top="{p.y}px"
           style:width="{W}px">
           <div class="top">
-            <span class="step">{stepTag(t)}</span>
+            <span class="step">{stepTag(th)}</span>
             {#if plain}
-              <!-- La propuesta: el proyecto arriba a la derecha; prioridad y módulo, al pie. -->
-              {#if t.project}<span class="proj top-proj" title={t.project}>{#if t.workspace && projectColors.get(t.workspace)}<span class="swatch" style:background={projectColors.get(t.workspace)}></span>{/if}{t.project}</span>{/if}
-            {:else if t.priority}<span class="prio p-{t.priority.toLowerCase()}">{t.priority}</span>{/if}
-            {#if !readonly}<button class="x" title={li === undefined ? 'Quitar del lienzo' : 'Sacar de la secuencia'}
-              onclick={() => remove(t.id)}>×</button>{/if}
+              <!-- The proposal: the project at the top right; priority and module, at the foot. -->
+              {#if th.project}<span class="proj top-proj" title={th.project}>{#if th.workspace && projectColors.get(th.workspace)}<span class="swatch" style:background={projectColors.get(th.workspace)}></span>{/if}{th.project}</span>{/if}
+            {:else if th.priority}<span class="prio p-{th.priority.toLowerCase()}">{th.priority}</span>{/if}
+            {#if !readonly}<button class="x" title={li === undefined ? t('Remove from the canvas') : t('Take out of the sequence')}
+              onclick={() => remove(th.id)}>×</button>{/if}
           </div>
-          <button class="name" title="Abrir"
+          <button class="name" title={t('Open')}
             aria-describedby={li !== undefined && layers[li].length > 1 ? `parallel-step-${li}` : undefined}
-            onclick={() => onopen?.(t)}>{t.name}</button>
-          {#if !plain && (t.project || what !== 'módulos')}<span class="where" title={[t.project, what !== 'módulos' ? t.bubble || 'Sin módulo' : ''].filter(Boolean).join(' · ')}>{#if t.workspace && projectColors.get(t.workspace)}<span class="swatch" style:background={projectColors.get(t.workspace)}></span>{/if}<span class="proj">{t.project}</span>{#if what !== 'módulos'}<span class="sep" aria-hidden="true">·</span><span class="mod">{t.bubble || 'Sin módulo'}</span>{/if}</span>{/if}
+            onclick={() => onopen?.(th)}>{th.name}</button>
+          {#if !plain && (th.project || !isModules)}<span class="where" title={[th.project, !isModules ? th.bubble || t('No module') : ''].filter(Boolean).join(' · ')}>{#if th.workspace && projectColors.get(th.workspace)}<span class="swatch" style:background={projectColors.get(th.workspace)}></span>{/if}<span class="proj">{th.project}</span>{#if !isModules}<span class="sep" aria-hidden="true">·</span><span class="mod">{th.bubble || t('No module')}</span>{/if}</span>{/if}
           <div class="foot">
             {#if plain}
-              {#if t.priority}<span class="prio p-{t.priority.toLowerCase()}">{t.priority}</span>{/if}
-              {#if what !== 'módulos'}<span class="mod foot-mod" title={t.bubble || 'Sin módulo'}>{t.bubble || 'Sin módulo'}</span>{/if}
+              {#if th.priority}<span class="prio p-{th.priority.toLowerCase()}">{th.priority}</span>{/if}
+              {#if !isModules}<span class="mod foot-mod" title={th.bubble || t('No module')}>{th.bubble || t('No module')}</span>{/if}
             {/if}
             <span class="faces">
-              {#each t.assignees.slice(0, 3) as a (a.id)}
+              {#each th.assignees.slice(0, 3) as a (a.id)}
                 {#if a.avatar}<img src={a.avatar} alt={a.name} title={a.name} />{:else}<span title={a.name}>{a.name.slice(0, 1)}</span>{/if}
               {/each}
             </span>
             {#if li !== undefined && !readonly && oncomplete}
-              <button class="done" onclick={() => oncomplete?.(t.id)}><Glyphs text={completeLabel} /></button>
+              <button class="done" onclick={() => oncomplete?.(th.id)}><Glyphs text={completeLabel} /></button>
             {/if}
           </div>
-          <!-- El «+»: mantenerlo y soltar sobre otro nodo dice «ése va después». -->
-          {#if !readonly}<button class="plus" disabled={saving} title="Mantén y suelta sobre otro nodo: va después de éste"
-            onpointerdown={(e) => startLink(e, t.id)}>+</button>{/if}
+          <!-- The «+»: holding it and dropping on another node says «that one goes after». -->
+          {#if !readonly}<button class="plus" disabled={saving} title={t('Hold and drop on another node: it goes after this one')}
+            onpointerdown={(e) => startLink(e, th.id)}>+</button>{/if}
         </div>
       {/each}
       {#if !loading && !nodes.length}
-        <!-- En el origen del lienzo, no pegado a la pantalla: se mueve con él,
-             como en Mi espacio. -->
+        <!-- At the canvas origin, not stuck to the screen: it moves with it,
+             as in My space. -->
         <div class="origin">
           <Icon of="compass" size="3.5rem" tint />
-          <p>{readonly ? 'Todavía no hay pasos de esta secuencia en tu alcance.' : `Arrastra ${what} desde la caja para armar la secuencia. El primero que sueltes es el paso 1.`}</p>
+          <p>{readonly ? t('There are no steps of this sequence within your reach yet.') : t('Drag {what} from the box to build the sequence. The first one you drop is step 1.', { what: noun })}</p>
         </div>
       {/if}
     </div>
@@ -764,14 +770,14 @@
   .topbar > * { pointer-events: auto; }
   .topbar > .ctrl { grid-column: 1; justify-self: start; }
   .topbar > .head { grid-column: 2; max-width: none; }
-  /* Los filtros de sólo lectura, abajo al centro, planos en el HUD: cada grupo
-     lleva su propio borde, sin otra píldora alrededor. */
+  /* The read-only filters, bottom centre, flat on the HUD: each group carries
+     its own border, with no other pill around it. */
   .wrap .read-modes.bottom {
     left: 50%; top: auto; bottom: 1rem; transform: translateX(-50%);
     display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0.5rem;
     width: max-content; max-width: calc(100% - 2rem); cursor: default;
   }
-  /* Sin lugar al centro entre las esquinas de abajo: sube sobre ellas. */
+  /* No room in the centre between the bottom corners: it rises above them. */
   @media (max-width: 1320px) { .wrap .read-modes.bottom { bottom: 4.75rem; } }
   .head {
     position: relative;
@@ -799,8 +805,8 @@
 
   .plus:disabled { opacity: 0.5; cursor: wait; }
 
-  /* El lienzo: puntos que se mueven y escalan con la vista, así se lee
-     infinito. */
+  /* The canvas: dots that move and scale with the view, so it reads as
+     infinite. */
   .canvas {
     position: relative;
     flex: 1;
@@ -812,7 +818,7 @@
     background-position: var(--gx) var(--gy);
     cursor: grab;
     touch-action: none;
-    /* Un gesto de trackpad que llega al borde no rebota el pane entero. */
+    /* A trackpad gesture reaching the edge does not bounce the whole pane. */
     overscroll-behavior: contain;
     user-select: none;
     -webkit-user-select: none;
@@ -846,7 +852,7 @@
   .group-label b { color: var(--accent); font-weight: 750; }
   .parallel-node:not(.now) { border-color: color-mix(in oklab, var(--accent) 36%, var(--line)); }
   .edges { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; color: var(--muted); pointer-events: none; }
-  /* Sólo los trazos: el triángulo del marcador sí se rellena. */
+  /* Only the strokes: the marker's triangle is filled. */
   .edges .link path, .edges path.draft { fill: none; }
   .edges .line { stroke: currentColor; stroke-width: 1.8; opacity: 0.7; }
   .edges .hit { stroke: transparent; stroke-width: 16; pointer-events: stroke; cursor: pointer; }
@@ -854,15 +860,15 @@
   .edges .cuttable:hover .line, .edges .picked .line { opacity: 1; stroke-width: 2.4; }
   .edges .picked .line { stroke-dasharray: 6 4; }
   .edges path.draft { stroke: var(--accent); color: var(--accent); stroke-width: 1.8; stroke-dasharray: 6 5; }
-  /* El nudo entre dos pasos. Quieto es un punto; mientras se arrastra algo,
-     una píldora donde soltarlo. */
+  /* The knot between two steps. At rest it is a dot; while something is being
+     dragged, a pill to drop it on. */
   .gap {
     position: absolute; z-index: 2; width: 10px; height: 10px; transform: translate(-50%, -50%);
     display: grid; place-items: center; border-radius: 999px;
     background: color-mix(in oklab, var(--muted) 70%, transparent);
     transition: width 0.12s ease, height 0.12s ease, background-color 0.12s ease;
   }
-  /* El punto es pequeño; el blanco del clic, no. */
+  /* The dot is small; the click target is not. */
   .gap::before { content: ''; position: absolute; inset: -9px; border-radius: 999px; }
   .gap:not(.armed) { cursor: pointer; }
   .gap:not(.armed):hover { background: var(--accent); }
@@ -939,7 +945,7 @@
   .name:hover { color: var(--accent); }
   .foot { display: flex; align-items: center; gap: 0.4rem; min-height: 1.4rem; margin-top: auto; }
   .where { display: flex; align-items: center; min-width: 0; font-size: 0.72rem; color: var(--muted); white-space: nowrap; overflow: hidden; }
-  /* Proyecto y módulo comparten la línea; cualquiera de los dos se corta con «…». */
+  /* Project and module share the line; either one is cut with «…». */
   .where .proj { flex: 0 1 auto; min-width: 2.5rem; overflow: hidden; text-overflow: ellipsis; }
   .where .mod { flex: 1 1 auto; }
   .where .sep { margin: 0 0.3rem; }
@@ -957,7 +963,7 @@
   }
   .done { margin-left: auto; border: 0; background: none; color: var(--muted); font-size: 0.76rem; cursor: pointer; }
   .done:hover { color: var(--text); }
-  /* El «+», colgando debajo del nodo. */
+  /* The «+», hanging below the node. */
   .plus {
     position: absolute;
     left: 50%;
@@ -1002,9 +1008,9 @@
     letter-spacing: 0.04em; text-transform: uppercase; white-space: nowrap;
   }
   .stage > .canvas { min-width: 0; }
-  /* La columna, con las reglas del sidebar principal (Shell.svelte): sin fondo,
-     una línea a la derecha, el contenido como columna flexible, la LISTA es lo
-     que hace scroll y el pie queda fijo abajo. */
+  /* The column, with the main sidebar's rules (Shell.svelte): no background, a
+     line on the right, the content as a flex column, the LIST is what scrolls
+     and the footer stays fixed at the bottom. */
   .wrap :global(.seq-nav) { flex: none; display: flex; flex-direction: column; overflow: hidden; height: auto; border-right: 1px solid var(--line); background: transparent; cursor: default; }
   .wrap :global(.seq-nav [data-part='content'][data-layout='sidebar']) { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; align-items: stretch; gap: 0.75rem; }
   .wrap :global(.seq-nav .tb-list) {
@@ -1014,7 +1020,7 @@
   }
   .wrap :global(.seq-nav[data-layout='rail'] .tb-list) { display: flex; flex-direction: column; gap: 1rem; margin-inline: 0; padding-inline: 0; scrollbar-width: none; }
   .wrap :global(.seq-nav[data-layout='rail'] .tb-list::-webkit-scrollbar) { display: none; }
-  /* Skeleton centra el menú del rail en vertical; una lista empieza arriba. */
+  /* Skeleton centres the rail menu vertically; a list starts at the top. */
   .wrap :global(.seq-nav[data-layout='rail'] [data-part='menu']) { flex: none; justify-content: flex-start; }
   .wrap :global(.seq-nav [data-part='footer']) { margin-top: auto; align-self: stretch; width: 100%; padding-top: 0.4rem; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 0.4rem; }
   .brand { display: flex; align-items: center; gap: 0.4rem; min-width: 0; }
@@ -1026,7 +1032,7 @@
   .new { flex: none; padding: 0.45rem; border-radius: 8px; }
   .new:hover { background: var(--hover); }
   @media (max-width: 650px) {
-    /* En un teléfono no cabe la fila: cada pieza vuelve a su esquina. */
+    /* On a phone the row does not fit: each piece goes back to its corner. */
     .topbar { display: contents; }
     .head { position: absolute; z-index: 4; top: 1rem; right: 1rem; max-width: calc(100% - 2rem); }
     .ctrl { position: absolute; z-index: 4; bottom: 6rem; right: 1rem; }
@@ -1037,10 +1043,10 @@
   }
   @media (prefers-reduced-motion: reduce) { .node, .wrap :global(.toolbox) { transition: none; } }
   .find { font-size: 0.82rem; }
-  /* Una fila como las del sidebar principal: el trigger de Skeleton a todo lo
-     que queda, icono de 26 px y el nombre en texto base. Nunca hay scroll
-     horizontal: el nombre usa dos líneas y se corta aunque no tenga espacios;
-     lo demás, una línea con «…». El texto entero queda en el title. */
+  /* A row like the main sidebar's: Skeleton's trigger taking all the remaining
+     width, a 26 px icon and the name in base text. Never horizontal scroll: the
+     name uses two lines and breaks even without spaces; the rest, one line with
+     «…». The full text stays in the title. */
   .wrap :global(.seq-nav[data-layout='sidebar'] .item) { flex: none; width: 100%; min-width: 0; gap: 0.6rem; text-align: left; white-space: normal; }
   .txt { display: flex; flex-direction: column; min-width: 0; flex: 1; }
   .wrap :global(.seq-nav[data-layout='sidebar'] .iname) {

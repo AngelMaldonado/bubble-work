@@ -1,10 +1,10 @@
 <script lang="ts">
-  // El logo del cliente de un agente (Claude Code, Codex, Cursor…), o su
-  // inicial si la marca no tiene logo en simple-icons. Es el CLIENTE, no el
-  // modelo: MCP no dice qué modelo hay detrás. Lo mismo en Usuarios, en Agente
-  // y en los comandos por harness, para que una marca se vea igual en todos.
+  // The logo of an agent's client (Claude Code, Codex, Cursor…), or its
+  // initial if the brand has no logo in simple-icons. It is the CLIENT, not the
+  // model: MCP does not say which model is behind it. The same in Users, in
+  // Agent and in the per-harness commands, so a brand looks the same in all.
   //
-  // `tip` es lo que dice el tooltip; sin él, el nombre de la marca.
+  // `tip` is what the tooltip says; without it, the brand's name.
   import { Portal, Tooltip } from '@skeletonlabs/skeleton-svelte';
   import type { ClientBrand } from '../lib/agentClients';
 
@@ -17,8 +17,8 @@
     {#snippet element(attributes: Record<string, unknown>)}
       <span class="client" style="--s: {size}px" role="img" aria-label={say} {...attributes}>
         {#if brand.slug}
-          <!-- Máscara, como Inventario: las marcas negras toman el color del
-               texto y se ven en el tema oscuro. -->
+          <!-- A mask, like Inventory: black marks take the text colour and
+               show in the dark theme. -->
           <span class="logo" style="--mask: url(/logos/{brand.slug}.svg); --brand: {brand.hex ? '#' + brand.hex : 'var(--text)'}"></span>
         {:else}
           <span class="mono">{brand.mono}</span>

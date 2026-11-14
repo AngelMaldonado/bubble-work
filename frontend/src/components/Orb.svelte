@@ -14,6 +14,7 @@
   import { priorityMeaning } from '../lib/priority';
   import type { Lifecycle } from '../lib/api';
   import { measureClip } from '../lib/clip';
+  import { t } from '../lib/i18n';
 
   let {
     name,
@@ -32,14 +33,14 @@
     name: string;
     lifecycle: Lifecycle;
     burning?: number;
-    /** P1…P4, derivada de impacto × urgencia; vacía si no se ha decidido */
+    /** P1…P4, derived from impact × urgency; empty if not decided */
     priority?: string;
     people?: string[];
-    /** nombre → URL del avatar; quien no lo tenga lleva su inicial */
+    /** name → avatar URL; whoever has none gets their initial */
     faces?: Record<string, string>;
     owner?: string;
-    /** de qué workspace es, cuando el board es de más de uno. Vacío en el board
-     *  de un proyecto: ahí decirlo en cada orbe es repetir la pantalla entera. */
+    /** which workspace it belongs to, when the board spans more than one. Empty
+     *  on a project's board: saying it on every orb there repeats the whole screen. */
     project?: string;
     index?: number;
     onclick?: () => void;
@@ -52,13 +53,13 @@
   const delay = $derived(`${(index % 7) * 0.45}s`);
 
   const MAX = 3;
-  // Sin vacíos y sin repetidos, y en ese orden: el dueño primero.
+  // No empties and no repeats, and in this order: the owner first.
   //
-  // Esta lista es la CLAVE del `{#each}` de abajo, y una clave repetida no es un
-  // dibujo feo — Svelte lanza `each_key_duplicate` y ABORTA la actualización, lo
-  // que deja la pantalla anterior en su sitio con el estado ya cambiado. Pasó:
-  // dos personas a cargo cuyos nombres aún no habían cargado llegaban como dos
-  // cadenas vacías, y el board no volvía a dibujarse nunca.
+  // This list is the KEY of the `{#each}` below, and a repeated key is not an
+  // ugly drawing — Svelte throws `each_key_duplicate` and ABORTS the update,
+  // leaving the previous screen in place with the state already changed. It
+  // happened: two assignees whose names had not loaded yet arrived as two empty
+  // strings, and the board never redrew again.
   const ordered = $derived(
     [...new Set([owner, ...people].filter(Boolean))],
   );
@@ -66,11 +67,11 @@
   const extra = $derived(Math.max(0, ordered.length - shown.length));
   const initial = (s: string) => (s[0] ?? '?').toUpperCase();
 
-  /** «P1 · Crítica: operación detenida. Interrumpe cualquier trabajo» — la
-   *  misma tabla que la leyenda de prioridades del planeador. */
+  /** "P1 · Critical: operation stopped. Interrupts any work" — the same table
+   *  as the planner's priority legend. */
   const priorityHint = (code: string) => {
     const row = priorityMeaning.find(([c]) => c === code);
-    return row ? `${code} · ${row[1]}: ${row[2].toLowerCase()}. ${row[3]}` : `Prioridad ${code}`;
+    return row ? `${code} · ${row[1]}: ${row[2].toLowerCase()}. ${row[3]}` : t('Priority {code}', { code });
   };
 
   // The menu is CONTROLLED, and that is not a style choice — it is the only
@@ -95,11 +96,10 @@
   // provokes is swallowed instead of shown.
   let priming = false;
 
-  // El menú y los tooltips se montan al primer acercamiento (hover o foco), no
-  // al montar la burbuja: con 410 hilos en Flotabilidad, montarlos todos
-  // —máquinas de Zag, portales y posicionadores— y cebar cada menú costaba
-  // varios segundos de posicionamiento (medido). Una burbuja que nadie toca no
-  // necesita nada de eso.
+  // The menu and tooltips mount on first approach (hover or focus), not when
+  // the bubble mounts: with 410 threads in Buoyancy, mounting them all (Zag
+  // machines, portals and positioners) and priming every menu cost several
+  // seconds of positioning (measured). A bubble nobody touches needs none of it.
   let primed = $state(false);
   const prime = () => { primed = true; };
 
@@ -116,7 +116,7 @@
   $effect(() => {
     const el = orbEl;
     if (!el || !primed) return;
-    // Un cuadro después: el posicionador del menú ya está montado.
+    // One frame later: the menu's positioner is already mounted.
     const raf = requestAnimationFrame(() => {
       priming = true;
       el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 0, clientY: 0 }));
@@ -125,16 +125,16 @@
     return () => cancelAnimationFrame(raf);
   });
 
-  // ¿El nombre cabía?
+  // Did the name fit?
   //
-  // CSS no puede decirlo, y sin saberlo la copia que se abre aparecería también
-  // sobre los nombres cortos: un panel con fondo y sombra para enseñar
-  // exactamente lo mismo que ya se estaba leyendo. Se mide el recorte real —lo
-  // que el navegador tuvo que esconder— y se vuelve a medir cuando el texto
-  // cambia, que es lo que el argumento del attach está diciendo.
+  // CSS cannot tell, and without knowing it the expanding copy would also
+  // appear over short names: a panel with background and shadow to show exactly
+  // what was already being read. The real clipping is measured (what the
+  // browser had to hide) and measured again when the text changes, which is
+  // what the attach argument is saying.
   let clipped = $state(false);
-  // En lote (lib/clip): leer el recorte de cada burbuja por separado obligaba a
-  // recalcular la página una vez por burbuja.
+  // Batched (lib/clip): reading each bubble's clipping separately forced a
+  // page reflow once per bubble.
   function measure(_key: string) {
     return (el: HTMLElement) => {
       measureClip(el, (c) => (clipped = c));
@@ -142,11 +142,10 @@
   }
 </script>
 
-<!-- Un badge de la esfera con su explicación. Tooltip de Skeleton y no `title`:
-     el del navegador tarda un segundo, no se puede tematizar y en una esfera que
-     flota apenas llega a salir. El disparador es NUESTRO `span` (snippet
-     `element`), porque el de Skeleton es un <button> y ya estamos dentro del
-     botón de la esfera. -->
+<!-- A sphere badge with its explanation. Skeleton's Tooltip and not `title`:
+     the browser's takes a second, cannot be themed and on a floating sphere
+     barely gets to show. The trigger is OUR `span` (snippet `element`), because
+     Skeleton's is a <button> and we are already inside the sphere's button. -->
 {#snippet tip(cls: string, text: string, hint: string)}
   {#if !primed}
     <span class={cls}>{text}</span>
@@ -181,13 +180,13 @@
     if (priming) return;
     menuOpen = e.open;
   }}>
-<!-- Sin rol: no es un control, sólo avisa del acercamiento (ver `primed`). -->
+<!-- No role: it is not a control, it only signals the approach (see `primed`). -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="wrap lvl-{lifecycle}" class:held={menuOpen} style="--d: {delay}" onpointerenter={prime} onfocusin={prime}>
   <Menu.ContextTrigger>
   {#snippet element(attributes: Record<string, unknown>)}
   <!-- Zag's own handler runs, and then the event stops here.
-       The board behind this orb has a context menu of its own — "nueva burbuja"
+       The board behind this orb has a context menu of its own — "new bubble"
        on the empty space — and a right-click on an orb was reaching both: the
        orb's menu is on the orb, the board's is on an ancestor, and an event
        that nobody stops visits every element on the way up. Composed rather
@@ -211,12 +210,12 @@
       {@render tip(
         'badge',
         String(burning),
-        burning === 1 ? '1 hilo en curso: produjo evidencia este ciclo' : `${burning} hilos en curso: produjeron evidencia este ciclo`,
+        burning === 1 ? t('1 thread in progress: produced evidence this cycle') : t('{n} threads in progress: produced evidence this cycle', { n: burning }),
       )}
     {/if}
-    <!-- La prioridad, en la esquina opuesta a lo que arde: la banda dice si se
-         mueve, esto dice cuánto importa que se mueva, y son dos preguntas. Con
-         el mismo color que el chip de prioridad en todas partes. -->
+    <!-- The priority, in the corner opposite to what burns: the band says
+         whether it moves, this says how much it matters that it moves, and
+         those are two questions. Same colour as the priority chip everywhere. -->
     {#if priority}
       {@render tip(
         `prio prio-${priority}`,
@@ -226,8 +225,8 @@
     {/if}
     {#if ordered.length}
       <span class="people">
-        <!-- La posición forma parte de la clave: si dos personas comparten
-             nombre visible, se dibujan dos avatares, no se cae la aplicación. -->
+        <!-- The position is part of the key: if two people share a visible
+             name, two avatars are drawn and the app does not crash. -->
         {#each shown as p, i (p + ':' + i)}
           <span class="person" class:owner={p === owner} style="--i: {i}" title={p}>{#if faces[p]}<img src={faces[p]} alt="" />{:else}{initial(p)}{/if}</span>
         {/each}
@@ -239,19 +238,18 @@
   </button>
   {/snippet}
   </Menu.ContextTrigger>
-  <!-- El nombre, dos veces.
-       La primera está en el flujo y decide cuánto sitio ocupa esta burbuja; la
-       segunda flota encima y es la que se abre al pasar por encima. Dos nodos
-       con el mismo texto y no uno que crece, porque `.orbs` es un flex que
-       envuelve: si el de abajo creciera, la fila entera se haría más alta y las
-       de abajo darían un salto — mover el board para leer un nombre es peor que
-       no leerlo. -->
+  <!-- The name, twice.
+       The first is in the flow and decides how much room this bubble takes; the
+       second floats on top and is the one that expands on hover. Two nodes with
+       the same text and not one that grows, because `.orbs` is a wrapping flex:
+       if the lower one grew, the whole row would get taller and the rows below
+       would jump — moving the board to read a name is worse than not reading it. -->
   <span class="cap-slot">
     <span class="caption" {@attach measure(name + project)}>
-      <!-- El proyecto ENCIMA del nombre y en pequeño: en el board de todos hay
-           que poder barrer la columna y saber de dónde es cada burbuja sin
-           leer, y un nombre de proyecto del mismo tamaño que el de la burbuja
-           compite con lo que sí se está leyendo. -->
+      <!-- The project ABOVE the name and small: on the everyone board you must
+           be able to sweep the column and know where each bubble is from
+           without reading, and a project name as large as the bubble's competes
+           with what is actually being read. -->
       {#if project}<span class="project">{project}</span>{/if}
       {name}
     </span>
@@ -267,13 +265,13 @@
   <Portal>
     <Menu.Positioner>
     <Menu.Content>
-      <Menu.Item value="open"><Menu.ItemText>Abrir</Menu.ItemText></Menu.Item>
-      <Menu.Item value="thread"><Menu.ItemText>+ hilo</Menu.ItemText></Menu.Item>
+      <Menu.Item value="open"><Menu.ItemText>{t('Open')}</Menu.ItemText></Menu.Item>
+      <Menu.Item value="thread"><Menu.ItemText>{t('+ thread')}</Menu.ItemText></Menu.Item>
       <Menu.Separator />
-      <Menu.Item value="rename"><Menu.ItemText>Renombrar</Menu.ItemText></Menu.Item>
+      <Menu.Item value="rename"><Menu.ItemText>{t('Rename')}</Menu.ItemText></Menu.Item>
       <Menu.Separator />
-      <Menu.Item value="close"><Menu.ItemText>Cerrar la burbuja</Menu.ItemText></Menu.Item>
-      {#if canDelete}<Menu.Separator /><Menu.Item value="delete"><Menu.ItemText>Eliminar burbuja</Menu.ItemText></Menu.Item>{/if}
+      <Menu.Item value="close"><Menu.ItemText>{t('Close the bubble')}</Menu.ItemText></Menu.Item>
+      {#if canDelete}<Menu.Separator /><Menu.Item value="delete"><Menu.ItemText>{t('Delete bubble')}</Menu.ItemText></Menu.Item>{/if}
     </Menu.Content>
     </Menu.Positioner>
   </Portal>
@@ -428,7 +426,7 @@
     font-size: 0.58rem;
   }
 
-  /* El sitio que el nombre ocupa, que lo fija la copia en el flujo. */
+  /* The room the name takes, set by the copy in the flow. */
   .cap-slot {
     position: relative;
     width: 108px;
@@ -452,13 +450,14 @@
        and clipped — wasting half the space it had already reserved. */
     overflow-wrap: anywhere;
   }
-  /* La copia que se abre. Encaja EXACTAMENTE sobre la otra —el desplazamiento
-     negativo compensa su propio relleno— así que las dos primeras líneas no se
-     mueven ni un pixel al aparecer: lo que se ve es que siguen más abajo, no
-     que el texto saltó a otro sitio.
+  /* The expanding copy. It fits EXACTLY over the other one (the negative
+     offset compensates for its own padding) so the first two lines do not move
+     a pixel when it appears: what you see is that they continue further down,
+     not that the text jumped elsewhere.
 
-     Sigue recortada, sólo que a seis líneas. Un nombre puede ser una cadena sin
-     espacios de doscientos caracteres, y sin tope taparía media columna. */
+     Still clipped, only at six lines. A name can be a two-hundred-character
+     string without spaces, and with no cap it would cover half a column. */
+
   .full {
     position: absolute;
     top: -0.3rem;

@@ -1,16 +1,17 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
-  // Anotar una imagen antes de pegarla: trazos a mano alzada y texto, en el
-  // color que se elija.
+  import { t } from '../lib/i18n';
+  // Annotate an image before pasting it: freehand strokes and text, in the
+  // chosen colour.
   //
-  // Lo que se anota se APLANA en la imagen que se sube. Guardar las anotaciones
-  // aparte —capas, un formato propio— haría que la imagen dijera una cosa en la
-  // app y otra en un clon del repositorio, que es donde también se lee. Un PNG
-  // con las flechas dentro dice lo mismo en todas partes.
+  // What is annotated is FLATTENED into the uploaded image. Keeping the
+  // annotations apart (layers, a format of our own) would make the image say
+  // one thing in the app and another in a clone of the repository, which is
+  // also where it is read. A PNG with the arrows inside says the same everywhere.
   //
-  // Sin anotaciones se sube el archivo ORIGINAL, sin pasar por el canvas: mismos
-  // bytes, mismo formato, y pegar dos veces la misma captura sigue reusando la
-  // misma ruta en `assets/`.
+  // With no annotations the ORIGINAL file is uploaded, without going through the
+  // canvas: same bytes, same format, and pasting the same screenshot twice keeps
+  // reusing the same path in `assets/`.
   import { Dialog, Portal } from '@skeletonlabs/skeleton-svelte';
   import { onMount, tick } from 'svelte';
   import LineSquiggleIcon from '@lucide/svelte/icons/line-squiggle';
@@ -24,9 +25,9 @@
 
   const colors = ['#ef4444', '#f97316', '#eab308', '#22c55e', '#3b82f6', '#a855f7', '#111827', '#ffffff'];
   const weights = [
-    { id: 0, label: 'Fino', stroke: 1.5 },
-    { id: 1, label: 'Medio', stroke: 2.5 },
-    { id: 2, label: 'Grueso', stroke: 4 },
+    { id: 0, label: 'Thin', stroke: 1.5 },
+    { id: 1, label: 'Medium', stroke: 2.5 },
+    { id: 2, label: 'Thick', stroke: 4 },
   ];
 
   let open = $state(true);
@@ -38,32 +39,32 @@
   let canvas = $state<HTMLCanvasElement | null>(null);
   let stage = $state<HTMLDivElement | null>(null);
   let image: ImageBitmap | null = null;
-  // Una captura de una pantalla grande pasa de 5000 px; más que esto no se ve
-  // mejor en un documento y sí pesa más en el repositorio.
+  // A screenshot of a large screen goes past 5000 px; more than this does not
+  // look better in a document and does weigh more in the repository.
   const MAX_SIDE = 4096;
 
-  // Grosor y tamaño de letra relativos a la imagen: el mismo «medio» tiene que
-  // leerse igual en una captura de un botón que en una de la pantalla entera.
+  // Stroke width and font size relative to the image: the same "medium" has to
+  // read the same on a screenshot of a button as on one of the whole screen.
   const side = () => Math.max(canvas?.width ?? 0, canvas?.height ?? 0);
   const penWidth = (w: number) => Math.max(2, side() * [0.0025, 0.005, 0.01][w]);
   const fontSize = (w: number) => Math.max(14, side() * [0.025, 0.04, 0.06][w]);
 
-  // ---- recorte ---------------------------------------------------------------
+  // ---- crop -------------------------------------------------------------------
   //
-  // ANTES de subir, como los trazos, y por la misma razón: el subidor
-  // deduplica por bytes y reusa la ruta, así que recortar un asset ya subido
-  // obligaría a elegir entre pisar el archivo —y cambiarle la imagen a otro
-  // documento que lo cita— o dejar un `nombre-2.png` que nadie borra.
-  // Recortando aquí, los píxeles que sobran no llegan nunca al repositorio.
+  // BEFORE uploading, like the strokes, and for the same reason: the uploader
+  // deduplicates by bytes and reuses the path, so cropping an already uploaded
+  // asset would force a choice between overwriting the file (and changing the
+  // image of another document that cites it) or leaving a `name-2.png` nobody
+  // deletes. Cropping here, the extra pixels never reach the repository.
   //
-  // El marco se dibuja en el DOM y no en el canvas: lo que esté pintado en el
-  // canvas es lo que `toBlob` sube, y un rectángulo de selección dentro de la
-  // imagen subida sería exactamente el error que esto evita.
+  // The frame is drawn in the DOM and not on the canvas: what is painted on the
+  // canvas is what `toBlob` uploads, and a selection rectangle inside the
+  // uploaded image would be exactly the mistake this avoids.
   type Box = { x1: number; y1: number; x2: number; y2: number };
   let box = $state<Box | null>(null);
   let boxing = false;
-  /** si ya se aplicó un recorte: entonces hay que exportar el canvas aunque no
-   *  haya ni un trazo, porque el archivo original ya no es lo que se ve */
+  /** whether a crop was already applied: then the canvas must be exported even
+   *  without a single stroke, because the original file is no longer what shows */
   let cropped = $state(false);
 
   const rect = $derived(
@@ -74,10 +75,10 @@
       height: Math.abs(box.y2 - box.y1),
     },
   );
-  /** Un marco de menos de unos píxeles es un clic, no una selección. */
+  /** A frame under a few pixels is a click, not a selection. */
   const boxUsable = $derived(!!rect && rect.width > 8 && rect.height > 8);
 
-  /** De la pantalla al canvas, para el marco: el canvas se dibuja encogido. */
+  /** From the screen to the canvas, for the frame: the canvas is drawn shrunk. */
   function toCanvas(px: number, py: number): Point {
     const r = canvas!.getBoundingClientRect();
     const s = stage!.getBoundingClientRect();
@@ -97,9 +98,9 @@
     const sh = Math.min(canvas.height - sy, Math.round(Math.abs(b.y - a.y)));
     if (sw < 1 || sh < 1) return;
 
-    // Se recorta lo que YA está pintado —imagen y anotaciones—, así que las
-    // anotaciones quedan dentro del recorte y la lista se vacía: repetirlas
-    // sobre la imagen nueva las pintaría dos veces y en el sitio equivocado.
+    // What is ALREADY painted is cropped (image and annotations), so the
+    // annotations stay inside the crop and the list empties: replaying them on
+    // the new image would paint them twice and in the wrong place.
     const cut = document.createElement('canvas');
     cut.width = sw;
     cut.height = sh;
@@ -127,8 +128,8 @@
     try {
       image = await createImageBitmap(file);
     } catch {
-      // Un formato que el navegador no sabe dibujar (un SVG, en algunos) no se
-      // puede anotar, pero se puede pegar: se sube tal cual.
+      // A format the browser cannot draw (an SVG, in some) cannot be annotated,
+      // but it can be pasted: it is uploaded as is.
       finish(file);
       return;
     }
@@ -153,8 +154,7 @@
       c.beginPath();
       const [first, ...rest] = op.points;
       c.moveTo(first.x, first.y);
-      // Un clic sin arrastrar es un punto, y un camino de un solo punto no
-      // dibuja nada.
+      // A click without dragging is a dot, and a one-point path draws nothing.
       if (!rest.length) c.lineTo(first.x + 0.01, first.y);
       for (const p of rest) c.lineTo(p.x, p.y);
       c.stroke();
@@ -162,8 +162,8 @@
     }
     c.font = `700 ${op.size}px system-ui, sans-serif`;
     c.textBaseline = 'top';
-    // Un contorno del color opuesto: un texto rojo encima de una captura roja
-    // también tiene que leerse.
+    // An outline in the opposite colour: red text on a red screenshot has to
+    // read too.
     c.lineWidth = Math.max(2, op.size / 7);
     c.lineJoin = 'round';
     c.strokeStyle = isLight(op.color) ? 'rgba(0,0,0,0.55)' : 'rgba(255,255,255,0.8)';
@@ -186,8 +186,8 @@
     for (const op of ops) draw(c, op);
   }
 
-  /** De la pantalla al canvas: el canvas va a la resolución de la imagen y se
-   *  dibuja encogido para caber en el modal. */
+  /** From the screen to the canvas: the canvas is at the image's resolution and
+   *  is drawn shrunk to fit the modal. */
   function at(e: { clientX: number; clientY: number }): Point {
     const r = canvas!.getBoundingClientRect();
     return {
@@ -196,7 +196,7 @@
     };
   }
 
-  // ---- mano alzada ----------------------------------------------------------
+  // ---- freehand ---------------------------------------------------------------
 
   let stroke: Extract<Op, { kind: 'stroke' }> | null = null;
 
@@ -230,8 +230,8 @@
     const prev = stroke.points[stroke.points.length - 1];
     const p = at(e);
     stroke.points.push(p);
-    // Sólo el tramo nuevo: redibujar la imagen entera en cada movimiento del
-    // ratón es redibujar una captura de 4K sesenta veces por segundo.
+    // Only the new segment: redrawing the whole image on every mouse move is
+    // redrawing a 4K screenshot sixty times a second.
     const c = ctx();
     if (!c) return;
     draw(c, { ...stroke, points: [prev, p] });
@@ -240,8 +240,8 @@
   function up() {
     if (boxing) {
       boxing = false;
-      // Un clic suelto sin arrastrar quita el marco en vez de dejar uno de un
-      // píxel esperando a que alguien le dé a «Recortar».
+      // A lone click without dragging removes the frame instead of leaving a
+      // one-pixel one waiting for somebody to press "Crop".
       if (!boxUsable) box = null;
       return;
     }
@@ -250,7 +250,7 @@
     stroke = null;
   }
 
-  // ---- texto ----------------------------------------------------------------
+  // ---- text -------------------------------------------------------------------
 
   let typing = $state<{ at: Point; left: number; top: number; px: number } | null>(null);
   let typed = $state('');
@@ -260,8 +260,8 @@
     e.preventDefault();
     commitText();
     const r = canvas!.getBoundingClientRect();
-    // Medido desde el `stage`, que es donde vive el campo: el canvas va
-    // centrado dentro de él y no empieza en su borde.
+    // Measured from the `stage`, which is where the field lives: the canvas is
+    // centred inside it and does not start at its edge.
     const s = stage!.getBoundingClientRect();
     typing = {
       at: at(e),
@@ -283,7 +283,7 @@
     typed = '';
   }
 
-  // ---- lo demás -------------------------------------------------------------
+  // ---- the rest ---------------------------------------------------------------
 
   function undo() {
     if (typing) {
@@ -291,8 +291,8 @@
       return;
     }
     if (box) {
-      // Deshacer un marco que todavía no se aplicó es quitarlo. Un recorte YA
-      // aplicado no se deshace: la imagen de partida se reemplazó.
+      // Undoing a frame not yet applied removes it. An ALREADY applied crop is
+      // not undone: the starting image was replaced.
       box = null;
       return;
     }
@@ -345,19 +345,19 @@
     <Dialog.Positioner class="fixed inset-0 flex items-center justify-center p-4" style="z-index: 56">
       <Dialog.Content class="card bg-surface-100-900 annotate shadow-xl" onkeydown={keys}>
         <header class="bar">
-          <Dialog.Title class="text-base font-bold">Anotar la imagen</Dialog.Title>
+          <Dialog.Title class="text-base font-bold">{t('Annotate the image')}</Dialog.Title>
 
           <div class="tools">
-            <div class="group" role="radiogroup" aria-label="Herramienta">
+            <div class="group" role="radiogroup" aria-label={t('Tool')}>
               <button class="chip" class:on={tool === 'pen'} onclick={() => ((tool = 'pen'), commitText())}
-                title="Mano alzada"><Icon of="pencil" /> Trazo</button>
+                title={t('Freehand')}><Icon of="pencil" /> {t('Stroke')}</button>
               <button class="chip" class:on={tool === 'text'} onclick={() => (tool = 'text')}
-                title="Clic en la imagen para escribir">🔤 Texto</button>
+                title={t('Click on the image to write')}>🔤 {t('Text')}</button>
               <button class="chip" class:on={tool === 'crop'} onclick={() => ((tool = 'crop'), commitText())}
-                title="Arrastra un marco y aplícalo">⛶ Recortar</button>
+                title={t('Drag a frame and apply it')}>⛶ {t('Crop')}</button>
             </div>
 
-            <div class="group" role="radiogroup" aria-label="Color">
+            <div class="group" role="radiogroup" aria-label={t('Colour')}>
               {#each colors as c (c)}
                 <button
                   class="swatch"
@@ -366,22 +366,22 @@
                   aria-label={c}
                   onclick={() => (color = c)}></button>
               {/each}
-              <label class="swatch custom" class:on={!colors.includes(color)} title="Otro color">
-                <input type="color" bind:value={color} aria-label="Otro color" />
+              <label class="swatch custom" class:on={!colors.includes(color)} title={t('Other colour')}>
+                <input type="color" bind:value={color} aria-label={t('Other colour')} />
               </label>
             </div>
 
-            <div class="group" role="radiogroup" aria-label="Grosor">
+            <div class="group" role="radiogroup" aria-label={t('Thickness')}>
               {#each weights as w (w.id)}
-                <!-- Una muestra del trazo, no un icono de «grosor»: el mismo
-                     garabato dibujado cada vez más grueso, como en Excalidraw.
-                     Se lee sin palabras porque es lo que se va a pintar. -->
+                <!-- A sample of the stroke, not a "thickness" icon: the same
+                     squiggle drawn thicker each time, as in Excalidraw. It reads
+                     without words because it is what will be painted. -->
                 <button
                   class="chip stroke"
                   class:on={weight === w.id}
                   onclick={() => (weight = w.id)}
-                  title={w.label}
-                  aria-label={w.label}>
+                  title={t(w.label)}
+                  aria-label={t(w.label)}>
                   <LineSquiggleIcon size={18} strokeWidth={w.stroke} aria-hidden="true" />
                 </button>
               {/each}
@@ -389,14 +389,14 @@
 
             {#if tool === 'crop'}
               <div class="group">
-                <button class="chip go" onclick={applyCrop} disabled={!boxUsable}>Aplicar recorte</button>
-                <button class="chip" onclick={() => (box = null)} disabled={!box}>Quitar marco</button>
+                <button class="chip go" onclick={applyCrop} disabled={!boxUsable}>{t('Apply crop')}</button>
+                <button class="chip" onclick={() => (box = null)} disabled={!box}>{t('Remove frame')}</button>
               </div>
             {/if}
 
             <div class="group">
-              <button class="chip" onclick={undo} disabled={!ops.length && !typing && !box} title="⌘Z">↶ Deshacer</button>
-              <button class="chip" onclick={clear} disabled={!ops.length}>Borrar todo</button>
+              <button class="chip" onclick={undo} disabled={!ops.length && !typing && !box} title="⌘Z">↶ {t('Undo')}</button>
+              <button class="chip" onclick={clear} disabled={!ops.length}>{t('Clear all')}</button>
             </div>
           </div>
         </header>
@@ -411,8 +411,8 @@
             onpointerup={up}
             onpointercancel={up}></canvas>
           {#if rect}
-            <!-- Encima del canvas, nunca dentro: lo pintado en el canvas es lo
-                 que se sube. -->
+            <!-- Over the canvas, never inside: what is painted on the canvas is
+                 what is uploaded. -->
             <div
               class="marco"
               class:ready={boxUsable}
@@ -426,13 +426,13 @@
               bind:value={typed}
               class="typing"
               style="left: {typing.left}px; top: {typing.top}px; font-size: {typing.px}px; color: {color}"
-              placeholder="Escribe…"
+              placeholder={t('Type…')}
               onkeydown={(e) => {
                 if (e.key === 'Enter') {
                   e.preventDefault();
                   commitText();
                 } else if (e.key === 'Escape') {
-                  // Suelta el texto, no el modal.
+                  // Drops the text, not the modal.
                   e.preventDefault();
                   e.stopPropagation();
                   typing = null;
@@ -445,10 +445,10 @@
 
         <footer class="bar end">
           <span class="faint text-xs">
-            {ops.length ? 'Se pega con las anotaciones.' : 'Sin anotaciones se pega la imagen original.'}
+            {ops.length ? t('It is pasted with the annotations.') : t('Without annotations the original image is pasted.')}
           </span>
-          <button class="btn btn-sm preset-tonal-surface" onclick={() => finish(null)}>Cancelar</button>
-          <button class="btn btn-sm preset-filled-primary-500" onclick={insert} title="⌘↵">Pegar</button>
+          <button class="btn btn-sm preset-tonal-surface" onclick={() => finish(null)}>{t('Cancel')}</button>
+          <button class="btn btn-sm preset-filled-primary-500" onclick={insert} title="⌘↵">{t('Paste')}</button>
         </footer>
       </Dialog.Content>
     </Dialog.Positioner>
@@ -467,7 +467,7 @@
   .bar.end { justify-content: flex-end; gap: 0.5rem; }
   .bar.end span { margin-right: auto; }
   .group { display: flex; align-items: center; gap: 0.3rem; }
-  /* Las herramientas, a la derecha del título. */
+  /* The tools, to the right of the title. */
   .tools {
     display: flex;
     flex-wrap: wrap;
@@ -505,9 +505,9 @@
   }
   .swatch.custom input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 
-  /* Alto fijo y no «lo que sobre»: en una columna flexible el stage se encogía
-     para caber, y con `overflow: hidden` la imagen salía recortada en vez de
-     escalada. Con un alto definido, el canvas cabe entero dentro. */
+  /* Fixed height and not "whatever is left": in a flexible column the stage
+     shrank to fit, and with `overflow: hidden` the image came out cropped
+     instead of scaled. With a defined height, the canvas fits whole inside. */
   .stage {
     position: relative;
     display: flex;
@@ -527,8 +527,8 @@
   canvas.text { cursor: text; }
   canvas.cropping { cursor: crosshair; }
 
-  /* El marco del recorte: lo de fuera se apaga, para que lo que se ve dentro
-     sea exactamente lo que va a quedar. */
+  /* The crop frame: what is outside dims, so what shows inside is exactly what
+     will remain. */
   .marco {
     position: absolute;
     border: 1px solid #fff;
@@ -538,8 +538,9 @@
   }
   .marco.ready { border-color: var(--accent); }
 
-  /* Encima del canvas, donde se hizo clic, con la letra al tamaño en que va a
-     quedar dibujada. */
+  /* Over the canvas, where the click was, with the text at the size it will be
+     drawn at. */
+
   .typing {
     position: absolute;
     min-width: 6rem;

@@ -6,9 +6,10 @@
   import SequenceCanvas from './SequenceCanvas.svelte';
   import type { SeqThread } from './SequencePane.svelte';
   import { teams } from '../lib/teams.svelte';
+  import { t } from '../lib/i18n';
 
-  // `onTeams`: en «Todos los equipos», los equipos con la secuencia encendida
-  // (lib/features.ts); los demás no se ofrecen.
+  // `onTeams`: in "All teams", the teams with the sequence switched on
+  // (lib/features.ts); the others are not offered.
   let { me, onopen, onopenboard, onTeams }: { me: Person; onopen?: (slug: string, seq: number) => void; onopenboard?: (slug: string) => void; onTeams?: string[] } = $props();
   const seqTeams = $derived(onTeams ? teams.sharedTeams.filter((t) => onTeams.includes(t.id)) : teams.sharedTeams);
   const isLead = $derived(me.role === 'lead');
@@ -24,7 +25,7 @@
   async function load() {
     const turn=++generation, owner=me.id, lead=isLead;
     try {
-      // En «Todos los equipos» lo personal ni viaja: lo recorta el servidor.
+      // In "All teams" personal work does not even travel: the server trims it.
       const [b,ps] = await Promise.all([lead ? api.allBoard(teams.viewing ? 'shared' : '') : api.readPlanner().then((d) => d.board),api.people()]);
       if (stopped || turn!==generation || owner!==me.id || lead!==isLead) return;
       board=b; people=Object.fromEntries(ps.map((p) => [p.id,{name:p.display_name || p.email,avatar:avatarUrl(p,'64x64')}])); error='';
@@ -34,21 +35,21 @@
   let timer: ReturnType<typeof setTimeout> | undefined;
   const offs=['threads','bubbles','memberships'].map((c) => live.watch(c,() => {clearTimeout(timer);timer=setTimeout(load,180);}));
   onDestroy(() => {stopped=true;generation++;clearTimeout(timer);offs.forEach((off) => off());});
-  // La secuencia es de UN equipo: sus proyectos (los de un equipo ajeno al
-  // que te invitaron no entran a ninguna línea tuya).
+  // The sequence belongs to ONE team: its projects (those of another team you
+  // were invited to never enter any line of yours).
   const teamOf = (ws: string) => board?.workspaces.find((w) => w.id === ws)?.team;
   const inTeam = (ws: string) => !teams.current || teamOf(ws) === teams.current;
   const own = (id?: string) => !!board?.bubbles.find((b) => b.id===id)?.owners?.includes(me.id);
   const mine = (t: { assignees?: string[]; bubble?: string }) => !!t.assignees?.includes(me.id) || own(t.bubble);
-  function persons(ids: string[]) { return ids.map((id) => ({id,name:people[id]?.name ?? 'Persona no disponible',avatar:people[id]?.avatar || undefined})); }
-  // «Todos los equipos»: la secuencia de UN equipo a la vez, en el lienzo
-  // entero; el título es el menú para cambiar de equipo. No hay una línea
-  // global que las mezcle, y reordenar es de quien entra al equipo. Cuál se
-  // está viendo es del navegador: no toca `prefs.team`.
+  function persons(ids: string[]) { return ids.map((id) => ({id,name:people[id]?.name ?? t('Person unavailable'),avatar:people[id]?.avatar || undefined})); }
+  // "All teams": the sequence of ONE team at a time, on the whole canvas; the
+  // title is the menu to switch team. No global line mixes them, and
+  // reordering belongs to whoever enters the team. Which one is shown is kept
+  // by the browser: it does not touch `prefs.team`.
   const pickKey = $derived(`bubble.sequence.team.${me.id}`);
   let picked = $state('');
   $effect(() => { try { picked = localStorage.getItem(pickKey) ?? ''; } catch { picked = ''; } });
-  function pick(id: string) { picked = id; try { localStorage.setItem(pickKey, id); } catch { /* sin almacenamiento: sólo esta visita */ } }
+  function pick(id: string) { picked = id; try { localStorage.setItem(pickKey, id); } catch { /* no storage: this visit only */ } }
   const shown = $derived(teams.viewing
     ? (seqTeams.find((t) => t.id === picked) ?? seqTeams[0] ?? null)
     : null);
@@ -63,30 +64,29 @@
   }
 </script>
 {#snippet modes()}
-  <!-- En la píldora de abajo al centro. El equipo es el de la columna; en
-       «Todos los equipos» se elige en el título. Quien no es lead sólo ve lo
-       suyo, y se dice. -->
+  <!-- In the bottom-center pill. The team is the column's; in "All teams" it
+       is picked in the title. A non-lead only sees their own, and it says so. -->
   <div class="reader-hud">
-    {#if !isLead}<span class="reader-state">Lo mío</span>{/if}
-    {#if isLead}<div class="seg" role="group" aria-label="alcance">
-      <button class:on={scope==='all'} aria-pressed={scope==='all'} onclick={() => scope='all'}>Equipo</button>
-      <button class:on={scope==='mine'} aria-pressed={scope==='mine'} onclick={() => scope='mine'}>Lo mío</button>
+    {#if !isLead}<span class="reader-state">{t('Mine')}</span>{/if}
+    {#if isLead}<div class="seg" role="group" aria-label={t('scope')}>
+      <button class:on={scope==='all'} aria-pressed={scope==='all'} onclick={() => scope='all'}>{t('Team')}</button>
+      <button class:on={scope==='mine'} aria-pressed={scope==='mine'} onclick={() => scope='mine'}>{t('Mine')}</button>
     </div>{/if}
-    <div class="seg" role="group" aria-label="Contenido de la secuencia">
-      <button class:on={mode==='tasks'} aria-pressed={mode==='tasks'} onclick={() => mode='tasks'}>Tareas</button>
-      <button class:on={mode==='bubbles'} aria-pressed={mode==='bubbles'} onclick={() => mode='bubbles'}>Módulos</button>
+    <div class="seg" role="group" aria-label={t('Sequence content')}>
+      <button class:on={mode==='tasks'} aria-pressed={mode==='tasks'} onclick={() => mode='tasks'}>{t('Tasks')}</button>
+      <button class:on={mode==='bubbles'} aria-pressed={mode==='bubbles'} onclick={() => mode='bubbles'}>{t('Modules')}</button>
     </div>
-    <!-- Aquí sólo se lee: para reordenarla se entra al equipo. -->
-    {#if shown}<button class="enter" onclick={() => teams.set(shown.id)}>Entrar a {shown.name}</button>{/if}
-    {#if error}<span class="reader-error" role="alert">{error} <button onclick={load}>Reintentar</button></span>{/if}
+    <!-- Read only here: to reorder it, enter the team. -->
+    {#if shown}<button class="enter" onclick={() => teams.set(shown.id)}>{t('Enter {name}', { name: shown.name })}</button>{/if}
+    {#if error}<span class="reader-error" role="alert">{error} <button onclick={load}>{t('Retry')}</button></span>{/if}
   </div>
 {/snippet}
 <div class="sequence-reader">
   {#if shown}
-    <section class="panel" aria-label={`Secuencia de ${shown.name}`}>
+    <section class="panel" aria-label={t('Sequence of {name}', { name: shown.name })}>
       {#key `${mode}.${scope}.${shown.id}`}<SequenceCanvas readonly edgeToEdge modesBottom loading={!board && !error} threads={shownRows} onopen={open} {modes}
         title={`🧭 ${shown.name}`}
-        titleMenu={{ label: 'Secuencia del equipo', value: shown.id, options: seqTeams.map((t) => ({ value: t.id, label: t.name })), onselect: pick }}
+        titleMenu={{ label: t('Team sequence'), value: shown.id, options: seqTeams.map((t) => ({ value: t.id, label: t.name })), onselect: pick }}
         what={mode==='tasks' ? 'hilos' : 'módulos'} />{/key}
     </section>
   {:else}

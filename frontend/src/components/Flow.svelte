@@ -6,6 +6,7 @@
    */
   import { api, type FlowIteration, type FlowSummary, type TeamFlow } from '../lib/api';
   import { teams } from '../lib/teams.svelte';
+  import { i18n, t } from '../lib/i18n';
 
   let { onopen }: { onopen?: (slug: string, seq: number) => void } = $props();
 
@@ -29,7 +30,7 @@
   });
 
   const day = (iso: string) =>
-    new Date(iso).toLocaleDateString('es', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+    new Date(iso).toLocaleDateString(i18n.lang, { day: 'numeric', month: 'short', timeZone: 'UTC' });
   // The last day of the window, not the instant it ends.
   const lastDay = (iso: string) => day(new Date(new Date(iso).getTime() - 1).toISOString());
 
@@ -43,76 +44,75 @@
   function tiles(it: FlowIteration) {
     return [
       {
-        k: 'cycle', label: 'Tiempo de ciclo', value: med(it.cycle_time),
-        hint: it.cycle_time.n ? `mediana de ${it.cycle_time.n} · p85 ${dur(it.cycle_time.p85_hours)}` : 'nada terminó con inicio conocido',
+        k: 'cycle', label: t('Cycle time'), value: med(it.cycle_time),
+        hint: it.cycle_time.n ? t('median of {n} · p85 {p85}', { n: it.cycle_time.n, p85: dur(it.cycle_time.p85_hours) }) : t('nothing finished with a known start'),
       },
       {
-        k: 'age', label: 'Edad del trabajo activo', value: med(it.active_age),
-        hint: it.active_age.n ? `mediana de ${it.active_age.n} · el más viejo ${dur(it.active_age.max_hours)}` : 'nada en curso',
+        k: 'age', label: t('Age of active work'), value: med(it.active_age),
+        hint: it.active_age.n ? t('median of {n} · the oldest {max}', { n: it.active_age.n, max: dur(it.active_age.max_hours) }) : t('nothing in progress'),
       },
       {
-        k: 'review', label: 'Espera de revisión', value: med(it.review_wait),
-        hint: it.review_wait.n ? `mediana de ${it.review_wait.n} revisiones` : 'nadie pidió revisión',
+        k: 'review', label: t('Review wait'), value: med(it.review_wait),
+        hint: it.review_wait.n ? t('median of {n} reviews', { n: it.review_wait.n }) : t('nobody asked for review'),
       },
-      { k: 'rework', label: 'Retrabajo', value: String(it.rework), hint: 'veces que una revisión pidió cambios' },
+      { k: 'rework', label: t('Rework'), value: String(it.rework), hint: t('times a review asked for changes') },
       {
-        k: 'escaped', label: 'Escapes y despliegues fallidos', value: String(it.reopened + it.failed_deployments),
-        hint: `${it.reopened} reabiertos · ${it.failed_deployments} despliegues fallidos`,
+        k: 'escaped', label: t('Escapes and failed deployments'), value: String(it.reopened + it.failed_deployments),
+        hint: t('{reopened} reopened · {failed} failed deployments', { reopened: it.reopened, failed: it.failed_deployments }),
       },
       {
-        k: 'interrupt', label: 'Interrupciones', value: String(it.interruptions.length),
-        hint: `sobre un plan de ${it.plan.length}`,
+        k: 'interrupt', label: t('Interruptions'), value: String(it.interruptions.length),
+        hint: t('out of a plan of {n}', { n: it.plan.length }),
       },
     ];
   }
 
   function open(id: string) {
-    const t = data?.threads[id];
-    if (t) onopen?.(t.workspace, t.seq);
+    const th = data?.threads[id];
+    if (th) onopen?.(th.workspace, th.seq);
   }
 </script>
 
-<div class="flow" aria-label="flujo">
+<div class="flow" aria-label={t('flow')}>
   {#if teams.viewing}
-    <p class="faint">Entra a un equipo para ver su flujo.</p>
+    <p class="faint">{t('Enter a team to see its flow.')}</p>
   {:else if error}
     <p class="failed" role="alert">{error}</p>
   {:else if loading && !data}
-    <p class="faint">Midiendo…</p>
+    <p class="faint">{t('Measuring…')}</p>
   {:else if data && !data.iteration_weeks}
     <p class="faint">
-      Este equipo no tiene iteraciones. Un lead del equipo define su duración y el día en que empezó la primera en
-      Ajustes → Equipos; con eso, el plan, las interrupciones y las métricas salen solos del historial.
+      {t('This team has no iterations. A lead of the team sets their length and the day the first one started in Settings → Teams; with that, the plan, the interruptions and the metrics come out of the history on their own.')}
     </p>
   {:else if data}
     <header>
-      <h2>Flujo</h2>
-      <span class="faint">iteraciones de {data.iteration_weeks} {data.iteration_weeks === 1 ? 'semana' : 'semanas'}</span>
+      <h2>{t('Flow')}</h2>
+      <span class="faint">{data.iteration_weeks === 1 ? t('iterations of {n} week', { n: data.iteration_weeks }) : t('iterations of {n} weeks', { n: data.iteration_weeks })}</span>
     </header>
     {#each data.iterations as it, i (it.start)}
       <section class="iteration">
         <h3>
           {day(it.start)} – {lastDay(it.end)}
-          {#if i === 0}<span class="now">actual</span>{/if}
+          {#if i === 0}<span class="now">{t('current')}</span>{/if}
         </h3>
         <ul class="tiles">
-          {#each tiles(it) as t (t.k)}
+          {#each tiles(it) as tile (tile.k)}
             <li>
-              <span class="label">{t.label}</span>
-              <strong>{t.value}</strong>
-              <span class="hint">{t.hint}</span>
+              <span class="label">{tile.label}</span>
+              <strong>{tile.value}</strong>
+              <span class="hint">{tile.hint}</span>
             </li>
           {/each}
         </ul>
-        {#each [{ k: 'Plan', ids: it.plan }, { k: 'Interrupciones', ids: it.interruptions }, { k: 'Terminados', ids: it.completed }] as list (list.k)}
+        {#each [{ k: 'Plan', label: t('Plan'), ids: it.plan }, { k: 'Interrupciones', label: t('Interruptions'), ids: it.interruptions }, { k: 'Terminados', label: t('Finished'), ids: it.completed }] as list (list.k)}
           {#if list.ids.length}
             <details>
-              <summary>{list.k} ({list.ids.length})</summary>
+              <summary>{list.label} ({list.ids.length})</summary>
               <ul class="threads">
                 {#each list.ids as id (id)}
-                  {@const t = data.threads[id]}
-                  {#if t}
-                    <li><button onclick={() => open(id)}><span class="faint">{t.workspace} #{t.seq}</span> {t.name}</button></li>
+                  {@const th = data.threads[id]}
+                  {#if th}
+                    <li><button onclick={() => open(id)}><span class="faint">{th.workspace} #{th.seq}</span> {th.name}</button></li>
                   {/if}
                 {/each}
               </ul>

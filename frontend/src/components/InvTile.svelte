@@ -1,12 +1,11 @@
 <script lang="ts">
-  // Una pieza del inventario: un grupo o una cosa. La misma baldosa para las
-  // dos, porque son la misma pregunta a dos alturas — «¿qué hay aquí?» — y dos
-  // baldosas distintas para eso serían dos sitios donde arreglar el mismo
-  // hover.
+  // An inventory piece: a group or a thing. The same tile for both, because
+  // they are the same question at two heights — "what is in here?" — and two
+  // different tiles for that would be two places to fix the same hover.
   //
-  // El clic derecho usa el `ContextTrigger` de Zag y no un `oncontextmenu`
-  // propio: también abre con pulsación larga y con la tecla de menú del
-  // teclado, que un manejador de ratón deja fuera en silencio.
+  // Right-click uses Zag's `ContextTrigger` and not our own `oncontextmenu`:
+  // it also opens on long press and with the keyboard's menu key, which a
+  // mouse handler silently leaves out.
   import { Menu, Portal, Tooltip } from '@skeletonlabs/skeleton-svelte';
   import { guess, piece } from '../lib/art';
 
@@ -27,20 +26,20 @@
   }: {
     title: string;
     sub?: string;
-    /** el slug de la pieza; si viene vacío, la palabra decide */
+    /** the piece's slug; when empty, the word decides */
     art?: string;
-    /** una imagen subida gana siempre: el dibujo es un buen valor por defecto,
-     *  no una opinión sobre lo que hay dentro */
+    /** an uploaded image always wins: the drawing is a good default, not an
+     *  opinion about what is inside */
     image?: string;
-    /** lo que se ve sólo cuando importa: una renovación vencida o cercana */
+    /** what shows only when it matters: an overdue or nearby renewal */
     badge?: string;
     urgent?: boolean;
-    /** la descripción, que vive en el tooltip: en la baldosa robaba una línea
-     *  para decir algo que casi nunca se está buscando */
+    /** the description, which lives in the tooltip: on the tile it stole a
+     *  line to say something almost nobody is looking for */
     hint?: string;
-    /** el color de la marca, cuando la pieza es una marca */
+    /** the brand's colour, when the piece is a brand */
     hex?: string;
-    /** vacío = sin menú. Un menú con nada dentro es peor que ninguno. */
+    /** empty = no menu. A menu with nothing in it is worse than none. */
     actions?: TileAction[];
     onopen?: () => void;
     onaction?: (what: string) => void;
@@ -49,10 +48,10 @@
   const slug = $derived(art || guess(title + ' ' + sub));
   const p = $derived(piece(slug, hex));
 
-  /** Dos juegos de atributos sobre el MISMO botón: los del menú contextual y
-   *  los del tooltip. Esparcir uno detrás del otro pisa los manejadores que
-   *  comparten nombre —y el que se pierde es siempre el que hace falta— así que
-   *  las funciones se encadenan en vez de reemplazarse. */
+  /** Two sets of attributes on the SAME button: the context menu's and the
+   *  tooltip's. Spreading one after the other overwrites the handlers that
+   *  share a name —and the one lost is always the one needed— so functions are
+   *  chained instead of replaced. */
   function merge(a: Record<string, unknown>, b: Record<string, unknown>) {
     const out: Record<string, unknown> = { ...a };
     for (const [k, v] of Object.entries(b)) {
@@ -71,12 +70,12 @@
     return out;
   }
 
-  // Controlado, y primado al montar. Es la misma lección que el orbe del board:
-  // Zag reposiciona un menú contextual desde un observador sobre el punto de
-  // anclaje, y ese observador no puede ver el cambio que ESTABLECE el valor que
-  // observa — así que el primer clic derecho dibujaba el menú en la esquina
-  // superior izquierda y el segundo funcionaba. Darle un valor al montar
-  // convierte cada clic derecho real en un cambio.
+  // Controlled, and primed on mount. Same lesson as the board's orb: Zag
+  // repositions a context menu from an observer on the anchor point, and that
+  // observer cannot see the change that SETS the value it observes — so the
+  // first right-click drew the menu in the top-left corner and the second one
+  // worked. Giving it a value on mount turns every real right-click into a
+  // change.
   let open = $state(false);
   let el = $state<HTMLElement | null>(null);
   let priming = false;
@@ -84,8 +83,8 @@
     const node = el;
     if (!node || !actions.length) return;
     priming = true;
-    // Tiene que subir: Svelte delega `contextmenu` a la raíz, y un evento que
-    // no sube no llega a ningún manejador (ver BubbleBoard).
+    // It must bubble: Svelte delegates `contextmenu` to the root, and an event
+    // that does not bubble reaches no handler (see BubbleBoard).
     node.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 0, clientY: 0 }));
     priming = false;
   });
@@ -97,16 +96,16 @@
       {#if image}
         <img class="still" src={image} alt="" />
       {:else if p.kind === 'render'}
-        <!-- Dos capas puestas desde el principio: cambiar el `src` al pasar por
-             encima parpadea mientras la segunda carga, y un parpadeo por baldosa
-             convierte una galería en un nervio. Aquí sólo cambia la opacidad. -->
+        <!-- Two layers set from the start: swapping `src` on hover flickers
+             while the second loads, and a flicker per tile turns a gallery
+             into a twitch. Here only the opacity changes. -->
         <img class="still" src={p.still} alt="" />
         <img class="lit" src={p.lit} alt="" aria-hidden="true" />
       {:else}
-        <!-- Una marca no trae volumen: es una silueta. El volumen lo pone el
-             pedestal, y el color lo pone el hover — el SVG se usa como MÁSCARA
-             para poder pintarlo, que con una imagen normal habría necesitado dos
-             archivos por logo. -->
+        <!-- A brand has no volume: it is a silhouette. The pedestal gives the
+             volume and hover gives the colour — the SVG is used as a MASK so it
+             can be painted; a normal image would have needed two files per
+             logo. -->
         <span class="pedestal">
           <span class="brand" style="--mask: url({p.mask}); --brand: #{p.hex}"></span>
         </span>
@@ -116,8 +115,8 @@
       <b>{title}</b>
       {#if sub}<span class="faint">{sub}</span>{/if}
     </span>
-    <!-- La alarma se queda a la vista. Lo demás cabe en el tooltip; una fecha
-         vencida escondida detrás de un hover no es una alarma. -->
+    <!-- The alarm stays in sight. The rest fits in the tooltip; an overdue
+         date hidden behind a hover is not an alarm. -->
     {#if badge && urgent}<span class="alarm">{badge}</span>{/if}
   </button>
 {/snippet}
@@ -173,9 +172,9 @@
 {/if}
 
 <style>
-  /* Sin tarjeta. La imagen es la pieza, y un marco alrededor de cada una
-     convierte una galería de objetos en una hoja de cálculo con fotos: cuarenta
-     bordes compiten con las cuarenta formas que se están mirando. */
+  /* No card. The image is the piece, and a frame around each one turns a
+     gallery of objects into a spreadsheet with photos: forty borders compete
+     with the forty shapes being looked at. */
   .tile {
     width: 100%;
     display: grid;
@@ -200,15 +199,15 @@
     max-height: 100px;
     max-width: 100px;
     object-fit: contain;
-    /* La sombra la pone el dibujo; ésta es la que lo apoya en la página. */
+    /* The drawing has its own shadow; this one rests it on the page. */
     filter: drop-shadow(0 8px 12px rgb(11 18 32 / 0.2));
     transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.3, 1), opacity 0.18s ease;
   }
   .lit { opacity: 0; }
 
-  /* El pedestal: el volumen que la silueta no tiene. Mismo gradiente, mismo
-     brillo y misma sombra que los renders, para que las dos clases de pieza se
-     vean de la misma familia en la misma cuadrícula. */
+  /* The pedestal: the volume the silhouette lacks. Same gradient, shine and
+     shadow as the renders, so both kinds of piece look like one family in the
+     same grid. */
   .pedestal {
     grid-area: art;
     width: 88px;
@@ -232,8 +231,8 @@
     -webkit-mask: var(--mask) center / contain no-repeat;
     mask: var(--mask) center / contain no-repeat;
   }
-  /* En reposo, gris; al pasar por encima, su color. Es el mismo paso barro →
-     color de los renders, dicho con una marca. */
+  /* Grey at rest; its colour on hover. The same clay → colour step as the
+     renders, said with a brand. */
   .tile:hover .brand,
   .tile:focus-visible .brand,
   .tile.held .brand { background: var(--brand); }
@@ -243,7 +242,7 @@
   @media (prefers-reduced-motion: reduce) {
     .tile:hover .pedestal, .tile.held .pedestal { transform: none; }
   }
-  /* Crece y se pinta: es todo el estado que necesita una pieza sin marco. */
+  /* It grows and takes colour: all the state a frameless piece needs. */
   .tile:hover .still,
   .tile:focus-visible .still,
   .tile.held .still { opacity: 0; transform: scale(1.14) translateY(-2px); }
@@ -256,9 +255,9 @@
     .tile.held .still, .tile.held .lit { transform: none; }
   }
 
-  /* Centrados bajo la pieza. En los extremos, el nombre y la cuenta se leían
-     como dos columnas de una tabla; centrados se leen como el pie de una foto,
-     que es lo que son. */
+  /* Centred under the piece. At the edges, the name and the count read as two
+     table columns; centred they read as a photo caption, which is what they
+     are. */
   .label {
     display: flex;
     flex-direction: column;

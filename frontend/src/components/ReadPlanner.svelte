@@ -14,6 +14,7 @@
   import type { Note } from './InboxSheet.svelte';
   import type { CalEvent } from './PlannerCalendar.svelte';
   import { projectColors } from '../lib/projectColors.svelte';
+  import { t } from '../lib/i18n';
 
   let { inboxOnly = false, sequenceEnabled = false, grillme = false, onback, onsearch, onopenthread, onopenboard, onopenartifact }: {
     inboxOnly?: boolean; sequenceEnabled?: boolean; grillme?: boolean;
@@ -36,15 +37,15 @@
     try {
       const [data, dates] = await Promise.all([api.readPlanner(), api.calendarEvents()]);
       if (stopped || turn !== generation || owner !== api.me?.id) return;
-      // Un equipo a la vez: lo de otro contexto no se mezcla. Sin equipos (una
-      // base vieja), todo.
+      // One team at a time: another context's work is not mixed in. Without
+      // teams (an old database), everything.
       const T = teams.current;
       const wsIn = new Set(data.board.workspaces.filter((w) => !T || teams.inScope(w)).map((w) => w.id));
       board = { ...data.board, workspaces: data.board.workspaces.filter((w) => wsIn.has(w.id)),
         bubbles: data.board.bubbles.filter((b) => wsIn.has(b.workspace)), threads: data.board.threads.filter((t) => wsIn.has(t.workspace)) };
       calendar = dates.filter((d) => !T || !d.team || teams.inView(d.team)); failure = '';
       inbox = data.inbox.filter((n) => !T || !n.team || teams.inView(n.team)).map((n) => ({ id: n.id, text: n.note, body: n.body,
-        from: n.source_from || (n.captured_by === owner ? 'tú' : 'equipo'), when: n.created,
+        from: n.source_from || (n.captured_by === owner ? t('you') : t('team')), when: n.created,
         artifacts: data.artifacts.filter((a) => a.inbox_item === n.id).map((a) => ({ id:a.id,title:a.title,pinned:a.pinned,expires_at:a.expires_at })),
       }));
     } catch (e) { if (!stopped && turn === generation) failure = String(e); }
@@ -57,16 +58,16 @@
   $effect(() => { const now = `${teams.current}.${teams.viewing}`; if (now !== shownTeam) { shownTeam = now; load(); } });
   onDestroy(() => { stopped = true; generation++; clearTimeout(timer); offs.forEach((off) => off()); });
 
-  // Sólo lectura, salvo descartar: lo que este inbox enseña (lo que capturaste y
-  // lo de los equipos que lideras) es justo lo que la regla de borrado deja tirar.
+  // Read-only, except discarding: what this inbox shows (what you captured and
+  // what belongs to the teams you lead) is exactly what the delete rule allows.
   let doom = $state<Doom>(null);
   function deleteNote(id: string) {
     const n = inbox.find((x) => x.id === id);
     doom = {
-      title: '¿Borrar esta nota?',
+      title: t('Delete this note?'),
       body: n?.text
-        ? `«${n.text}» deja de existir: una nota no es trabajo y no queda en ningún otro lado.`
-        : 'Una nota no es trabajo y no queda en ningún otro lado.',
+        ? t('«{text}» ceases to exist: a note is not work and is kept nowhere else.', { text: n.text })
+        : t('A note is not work and is kept nowhere else.'),
       go: async () => {
         try { await api.remove('inbox_items', id); inbox = inbox.filter((x) => x.id !== id); }
         catch (e) { failure = String(e); }
@@ -95,14 +96,14 @@
 </script>
 
 {#snippet selectMode()}
-  <div class="mode"><FilterPick label="Mostrar" bind:value={mode} items={[{value:'bubbles',label:'Módulos'},{value:'tasks',label:'Hilos'}]} allowEmpty={false} /></div>
+  <div class="mode"><FilterPick label={t('Show')} bind:value={mode} items={[{value:'bubbles',label:t('Modules')},{value:'tasks',label:t('Threads')}]} allowEmpty={false} /></div>
 {/snippet}
 {#snippet line()}
   {#key mode}<SequenceCanvas threads={rows} readonly onopen={openRow} modes={selectMode} what={mode==='bubbles' ? 'módulos' : 'hilos'} />{/key}
 {/snippet}
-{#if failure}<p class="failure" role="alert">{failure} <button onclick={load}>Reintentar</button></p>{/if}
-{#if !board && !failure}<Loading viewport label="Cargando planeador" />{:else}
-<PlannerView {inbox} {events} readonly {inboxOnly} {grillme} title="Planeador · sólo lectura" {onback} {onsearch} {onopenartifact}
+{#if failure}<p class="failure" role="alert">{failure} <button onclick={load}>{t('Retry')}</button></p>{/if}
+{#if !board && !failure}<Loading viewport label={t('Loading planner')} />{:else}
+<PlannerView {inbox} {events} readonly {inboxOnly} {grillme} title={t('Planner · read-only')} {onback} {onsearch} {onopenartifact}
   render={(md) => api.renderMarkdown(md)} boardPane={sequenceEnabled ? line : undefined} ondeletenote={deleteNote}
   oncalrange={(from, to) => { if (from !== window.from || to !== window.to) window={from,to}; }}
   onpickevent={(id) => {

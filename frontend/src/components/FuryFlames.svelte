@@ -1,15 +1,15 @@
 <script lang="ts">
-  // Llamas animadas en sitios al azar, para lo que está «Desatado».
+  // Animated flames in random places, for what is "Unleashed".
   //
-  // Son el Lottie «Fire» (LottieFiles Mobile, Lottie Simple License) dibujado
-  // una vez en un sprite de 26 fotogramas (public/fx/), sin reproductor Lottie:
-  // CSS `steps(26)` a 24 fps. 3 o 4 llamas, cada una en un punto aleatorio de su
-  // tramo (no se amontonan), con tamaño y desfase propios; se eligen una vez.
+  // They are the Lottie "Fire" (LottieFiles Mobile, Lottie Simple License) drawn
+  // once into a 26-frame sprite (public/fx/), with no Lottie player: CSS
+  // `steps(26)` at 24 fps. 3 or 4 flames, each at a random point of its segment
+  // (they do not pile up), with their own size and offset; chosen once.
   //
-  // El padre tiene que ser `position: relative`. `from`/`to` son el tramo
-  // horizontal libre, en %; `place` dice dónde nacen: `top` asoman por encima
-  // del borde, `inside` suben desde abajo, `around` brotan a los dos lados de
-  // algo (la cabeza del robot), delante y por fuera de él, a alturas al azar.
+  // The parent must be `position: relative`. `from`/`to` are the free
+  // horizontal span, in %; `place` says where they spring from: `top` peek over
+  // the edge, `inside` rise from below, `around` sprout on both sides of
+  // something (the robot head), in front of and outside it, at random heights.
   let {
     from = 10,
     to = 90,
@@ -24,7 +24,8 @@
     const n = Math.random() < 0.5 ? 3 : 4;
     const w = (to - from) / n;
     return Array.from({ length: n }, (_, i) => ({
-      // `around`: mitad a la izquierda (−8…20 %) y mitad a la derecha (80…108 %).
+      // `around`: half on the left (−8…20 %) and half on the right (80…108 %).
+
       x: place === 'around'
         ? (i % 2 ? 80 : -8) + Math.random() * 28
         : from + w * i + w * (0.15 + Math.random() * 0.7),

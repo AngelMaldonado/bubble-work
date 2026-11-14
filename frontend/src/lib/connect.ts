@@ -17,6 +17,10 @@
 // per-harness commands.
 import { t } from './i18n';
 
+/** The placeholder for a token, in the UI's language (fixed per page load). */
+import { i18n } from './i18n';
+const TOKEN_WORD = i18n.lang === 'es' ? 'TU_TOKEN' : 'YOUR_TOKEN';
+
 let template = '';
 let version = '';
 
@@ -96,11 +100,11 @@ export function harnessCommands(url: string, token: string, version = ''): Harne
  *  recovered. The placeholders are identifiers matched in the prompt; they are
  *  not translated. */
 export function tokenPlaceholder(prefix: string) {
-  return `<TU_TOKEN ${prefix}…>`;
+  return `<${TOKEN_WORD} ${prefix}…>`;
 }
 /** The prompt without a concrete token: what is copied from the fixed card in
  *  Settings → Agent, which is always there even with no token at all. */
-export const ANY_TOKEN = '<TU_TOKEN>';
+export const ANY_TOKEN = `<${TOKEN_WORD}>`;
 export function genericNote() {
   return (
     t(

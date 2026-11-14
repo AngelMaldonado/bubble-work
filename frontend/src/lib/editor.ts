@@ -16,6 +16,7 @@
 // agrees with the page it is inside.
 
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
+import { i18n } from './i18n';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { EditorState, Prec, type Extension } from '@codemirror/state';
@@ -276,7 +277,7 @@ export async function createMarkdownEditor(opts: EditorOptions): Promise<Markdow
   view.contentDOM.setAttribute('autocomplete', 'off');
   view.contentDOM.setAttribute('autocorrect', 'on');
   view.contentDOM.setAttribute('spellcheck', 'true');
-  view.contentDOM.setAttribute('lang', 'es');
+  view.contentDOM.setAttribute('lang', i18n.lang);
 
   const api: MarkdownEditor = {
     destroy: () => {

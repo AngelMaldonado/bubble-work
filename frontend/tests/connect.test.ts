@@ -31,7 +31,7 @@ test('Antigravity: JSON válido con serverUrl y headers', () => {
 });
 
 test('el hueco del token dice cuál pegar', () => {
-  expect(tokenPlaceholder('bw_WzQ6PU')).toBe('<TU_TOKEN bw_WzQ6PU…>');
+  expect(tokenPlaceholder('bw_WzQ6PU')).toBe('<YOUR_TOKEN bw_WzQ6PU…>');
   expect(placeholderNote('Local', 'bw_WzQ6PU')).toContain('«Local»');
 });
 
@@ -52,7 +52,7 @@ test('sin versión (servidor viejo) los comandos quedan como antes', () => {
 });
 
 test('la nota genérica dice qué pegar en el hueco', () => {
-  expect(ANY_TOKEN).toBe('<TU_TOKEN>');
-  expect(genericNote()).toContain('Replace <TU_TOKEN>');
+  expect(ANY_TOKEN).toBe('<YOUR_TOKEN>');
+  expect(genericNote()).toContain('Replace <YOUR_TOKEN>');
   expect(genericNote()).toContain('bw_');
 });

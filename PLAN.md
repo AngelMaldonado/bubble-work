@@ -1,13 +1,9 @@
 # Bubble Work — reshape plan
 
-**Status:** rounds 1 and 2 answered (2026-11-14) · round 3 has four questions ·
+**Status:** rounds 1–3 answered (2026-11-14) ·
 phases 1–3 committed on `wip`, not pushed · nothing is released until v2.0.0.
 
 The old `PLAN.md` (3,473 lines) is in git: `git show 0ed596f:PLAN.md`.
-
-**How to answer round 3.** Write under each `✍️`. **"yes"** accepts the ➡️
-recommendation; anything else, say what and why. Strike any line under
-"Assumptions" you disagree with.
 
 ---
 
@@ -19,7 +15,7 @@ Reshape
 ├── Language
 │   ├── ✅ English-native everywhere, now: docs, UI, server messages
 │   ├── ✅ prompts ship in English and Spanish
-│   └── ❓ T1  who flips the language: the instance, the person, or both
+│   └── ✅ T1  the global lead sets the instance default; each person may override their UI
 ├── Docs ........... ✅ no decision log; README, AGENTS, docs/ incl. roadmap.md
 ├── Repo
 │   ├── ✅ MIT · web/dist untracked · three recipes · stray files out
@@ -34,9 +30,9 @@ Reshape
 │   ├── ✅ flow log; `started` on first evidence; buoyancy untouched
 │   ├── ✅ review is optional, per thread, chosen by whoever works it
 │   ├── ✅ intervals are automatic: the lead sets a length, the rest is computed
-│   │   └── ❓ T3  its name, and what counts as "the plan" at a boundary
+│   │   └── ✅ T3  an *iteration*; the plan is what is committed or started at a boundary
 │   ├── ✅ integrations behind one provider-agnostic contract; GitHub first
-│   │   └── ❓ T4  how far GitHub drives a thread
+│   │   └── ✅ T4  GitHub adds evidence and moves review; it never completes a thread
 │   └── ✅ thread templates per team, offered, never enforced
 ├── Features ....... ✅ three tiers; MCP tools follow the switches
 └── Last ........... ✅ one migration baseline at v2.0
@@ -49,7 +45,7 @@ Reshape
 | Area | Decision |
 |---|---|
 | Product | The sentence, six goals and three non-goals stand as drafted; they open `docs/concepts.md`. |
-| Language | English is native, now: docs, `AGENTS.md`, recipes, CI, UI source strings and server messages. Spanish becomes a catalogue. Prompts ship in both languages. |
+| Language | English is native, now: docs, `AGENTS.md`, recipes, CI, UI source strings and server messages. Spanish becomes a catalogue. Prompts ship in both languages. The **global lead** sets the instance's default language, which picks the prompts agents receive and what a new person sees; **each person** may choose their own UI language, which changes nothing for anyone else or for agents. Existing instances are migrated to Spanish (nothing changes for Cuby or AYE Tec); a fresh install starts in English. UI routes become English (`/planner`, `/sequence`, `/settings`, `/inventory`, `/space`, `/artifact`, `/all`) **without redirects**: old links break, knowingly. |
 | Docs | No decision log, no `CHANGELOG.md` (GitHub release notes are the changelog). `docs/` holds `concepts.md`, `architecture.md`, `self-hosting.md`, `mcp.md`, `development.md`, `roadmap.md`. This file is deleted when the last phase closes. |
 | Licence | MIT. |
 | Bundle | `web/dist` is no longer committed; CI and the image build it. |
@@ -63,8 +59,8 @@ Reshape
 | Backup | Backup-by-default is deferred. |
 | Lifecycle | `review` is added as a state group. Every state change is logged and never warms. `started` is set on a thread's first evidence. Old bubbles still sink exactly as today. |
 | Review | Never mandatory. Whoever works a thread may ask for a review on that thread; otherwise it completes directly. Review waiting time is measured only on threads that asked. |
-| Intervals | A lead sets a length (1 week, 2 weeks…) per team. Boundaries, commitment and interruptions are computed from the flow log; nobody presses anything. AYE Tec sets none. |
-| Integrations | One provider-agnostic contract; GitHub is the first provider. A commit, branch or PR names a thread as `BW-3`. |
+| Iterations | Called **iterations**; the heat *cycle* keeps its name and behaviour. A lead sets a length and a start weekday per team. A thread is **committed** when it enters the new *Committed* state (group `unstarted`), which every workspace gets, new and existing. **The plan at a boundary** is every thread committed or started at that instant, read back from the flow log, never stored. **An interruption** is a thread that becomes committed or started during the iteration and was not in the plan; "who asked" is an optional note. The sequence is not part of the definition. AYE Tec sets none. |
+| Integrations | One provider-agnostic contract; GitHub is the first provider, connected by one webhook and secret per linked repo. Facts: commit pushed, change opened, review asked, review answered, change merged, deploy succeeded, deploy failed. For a thread named `BW-n`: a commit or PR adds evidence and sets `started`; a review request moves it to `review`; changes requested move it back to `started` (rework); a merge adds evidence and **never** completes it; a failed deploy or rollback is a failed-deployment event on the workspace. Nothing is written back to GitHub. |
 | Templates | A lead writes named templates per team. They are offered when a thread is created, to people and agents; nothing is enforced afterwards. |
 | Features | Core / per-team switch / experimental, as in the round-2 table. MCP tools follow the switches. MCP is shared by every kind of team. |
 | Migrations | One baseline at v2.0, last. |
@@ -89,74 +85,10 @@ Reshape
 
 ---
 
-## Round 3
+## Questions
 
-**T1 — Who flips the language.** You wrote "offer the user both options to
-toggle their instance". Two things have a language: what a person reads (UI,
-messages) and what agents are told (prompts, shared by the whole team).
-➡️ Both levels:
-- The **instance** has a default language, set by the global lead. It decides
-  which prompt version agents receive and what a new person sees first.
-- Each **person** may override the UI language for themselves. It changes
-  nothing for anyone else and nothing for agents.
-
-✍️
-
-**T2 — The self-hosted runner.** Two facts to weigh:
-- This repo is public. A self-hosted runner that runs pull requests from forks
-  lets a stranger run code on your machine.
-- CI already lived on a self-hosted runner (`reko-ci`, a VM on the Mac mini)
-  and left it because a PR sat queued forever while the VM was off.
-
-➡️
-- The runner is a container on **reko-3**, recreated for every job, with no
-  access to the host's docker socket or to any instance's data.
-- The workflow runs only for branches of this repository; a fork's PR is
-  skipped, never queued on the runner.
-- Both `check` and `release` use it. If the runner is offline, `just release`
-  says so within a minute and stops; it does not fall back to hosted runners
-  on its own.
-
-✍️
-Yes, lest's keep runner secure from 3rd parties
-
-**T3 — The interval: its name, and what "the plan" is at a boundary.**
-"Cycle" already means the rolling heat window (`cycle_hours`), which decides
-buoyancy and which you asked me not to touch. A calendar interval is a
-different thing.
-
-➡️
-- Call the new one an **iteration** (extreme programming's own word). The heat
-  cycle keeps its name and its behaviour.
-- A team sets an iteration length and the weekday it starts on.
-- **The plan at a boundary** is every thread that is committed or started at
-  that instant. It is read back from the flow log, never stored.
-- **An interruption** is a thread that becomes committed or started during the
-  iteration and was not in the plan. "Who asked" is an optional note on it.
-- The sequence is not part of the definition, so a team that does not use the
-  sequence still gets interruptions measured.
-
-✍️
-
-**T4 — How far GitHub drives a thread.** "Fully" could mean GitHub only adds
-evidence, or that it also moves threads.
-
-➡️ Every provider speaks one small set of facts: commit pushed, change opened,
-review asked, review answered, change merged, deploy succeeded, deploy failed.
-For a thread named with `BW-n`:
-
-| GitHub says | Bubble Work does |
-|---|---|
-| commit pushed, PR opened | adds evidence (heat), sets `started` if it was not |
-| review requested on the PR | thread enters `review` on its own |
-| changes requested | thread goes back to `started` (counts as rework) |
-| PR merged | adds evidence; the thread is **not** completed automatically |
-| deploy failed, or a rollback | failed-deployment event on the workspace |
-
-Connection is one webhook and a secret per linked repo, so another forge only
-needs an adapter. Bubble Work writes nothing back to GitHub in this phase.
-
-✍️
+Rounds 1–3 are answered and folded into "Settled". Follow-ups are asked in
+the session and folded in the same way.
 
 ---
 
@@ -200,7 +132,7 @@ Done when: pushing `wip` releases nothing, and one `just release` ends with a pu
 
 Done when: a newcomer installs it and connects an agent from the README alone. (Install steps verified against `:stable` on reko-3; connecting an agent not yet tried from the README.)
 
-### Phase 4 — Language (waits on T1)
+### Phase 4 — Language
 
 - [ ] Instance language and per-person override.
 - [ ] UI strings: English source, Spanish catalogue.
@@ -218,12 +150,12 @@ Done when: a default agent session loads the core tools only.
 
 ### Phase 6 — Flow log and optional review
 
-- [ ] Migration: the `review` group and state-change events.
+- [ ] Migration: the `review` group, a *Committed* state (group `unstarted`) in every workspace, and state-change events.
 - [ ] Every state change goes through the shared operation (REST and MCP) and is logged.
 - [ ] `started` on first evidence; "ask for review" on a thread; reopen recorded.
 - [ ] Test: no state change warms anything; buoyancy results are unchanged.
 
-### Phase 7 — Iterations and metrics (waits on T3)
+### Phase 7 — Iterations and metrics
 
 - [ ] Iteration length and start day per team.
 - [ ] Pure functions over the flow log with `now` as a parameter: plan at a boundary, interruptions, and the six metrics.
@@ -231,10 +163,10 @@ Done when: a default agent session loads the core tools only.
 
 Done when: a week of real Cuby work shows cycle time, review wait and interruptions without anyone typing a number.
 
-### Phase 8 — Integrations (waits on T4)
+### Phase 8 — Integrations
 
 - [ ] The provider contract and the `BW-n` resolver through repo links.
-- [ ] GitHub adapter: webhook, secret, the facts in T4.
+- [ ] GitHub adapter: webhook, secret, the facts in "Settled → Integrations".
 - [ ] Deploy and rollback facts feed "failed deployments".
 
 Done when: an agent finishes a thread with two Bubble calls and its commits show up as evidence on their own.

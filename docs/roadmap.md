@@ -24,12 +24,12 @@ the other docs.
 - Review becomes a state group. It is never mandatory: whoever works a thread
   may ask for one.
 
-## Intervals and flow metrics
+## Iterations and flow metrics
 
-- A lead sets an interval length per team (a week, two weeks…). Boundaries,
+- A lead sets an iteration length and start day per team. Boundaries,
   the plan and interruptions are computed from the flow log; nobody presses
   anything.
-- Metrics per team and interval: cycle time, active item age, review waiting
+- Metrics per team and iteration: cycle time, active item age, review waiting
   time, rework, escaped defects and failed deployments, post-commitment
   interruptions.
 

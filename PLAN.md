@@ -180,9 +180,9 @@ Done when: an agent finishes a thread with two Bubble calls and its commits show
 
 ### Phase 10 — Structure
 
-- [ ] Split `internal/bubble` by domain and `mcpapi.go` by tool group.
+- [x] Split `internal/bubble` by domain (`ops.go` → `ops_*.go`, `agentops.go` gone) and `mcpapi.go` by tool group (`tools_*.go`). Same packages, no behaviour change; separate packages were not attempted.
 - [ ] Port live checks to Go tests as areas are touched; `test.sh` shrinks.
-- [ ] Sweep the remaining Spanish comments.
+- [x] Sweep the remaining Spanish comments, test names and log lines. Left on purpose: the 70 migrations (the baseline replaces them), fixture data, strings tests and the fake AI proxy match, git commit subjects written to workspaces, and `antes-de-<tag>.zip`.
 - [ ] Migration baseline at v2.0, with both instances on the same version and backed up.
 - [ ] Delete this file.
 
@@ -199,7 +199,7 @@ Done when: an agent finishes a thread with two Bubble calls and its commits show
 | Update | In-app button exists (`POST /api/update`, global lead); daily pull timer also exists |
 | CI | Self-hosted runner `bubble-work` on reko-3 via Runner Fleet, DinD, chosen by repo variable `RUNS_ON` (unset → `ubuntu-latest`); fork PRs go to GitHub. Moved there 2026-11-09 after hosted jobs stopped over a $0 Actions budget. `main` also has `just hotfix start\|ship` and `backmerge.yml` (main→wip PR after each push to main). |
 | Heat | The heat cycle is a rolling window (`cycle_hours`), not a calendar interval |
-| Code | Go 20k lines (`internal/bubble` 10.7k, `mcpapi.go` 2,027); frontend 40k lines, 94 components; 70 migrations |
+| Code (start of reshape) | Go 20k lines (`internal/bubble` 10.7k, `mcpapi.go` 2,027); frontend 40k lines, 94 components; 70 migrations |
 | Agents | 68 MCP tools, about 4k tokens of descriptions, plus a 15 KB guide |
 | Language | UI and server messages hard-coded in Spanish; no language setting; prompts in Spanish |
 | Switches | `team_features` covers sequence and roadmap; fury and personal space are global switches |

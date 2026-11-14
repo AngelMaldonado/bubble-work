@@ -2,7 +2,6 @@ package bubble
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -14,6 +13,7 @@ import (
 	"github.com/pocketbase/pocketbase/tools/types"
 
 	"github.com/AngelMaldonado/bubble-work/internal/flow"
+	"github.com/AngelMaldonado/bubble-work/internal/i18n"
 )
 
 // A team's iterations and flow metrics, read back from the flow log
@@ -45,7 +45,7 @@ type IterationSettings struct {
 func applyIterationSettings(t *core.Record, in IterationSettings) error {
 	if in.Weeks != nil {
 		if *in.Weeks < 0 || *in.Weeks > 8 {
-			return fmt.Errorf("una iteración dura de 1 a 8 semanas (0 es ninguna)")
+			return i18n.Errorf("an iteration lasts 1 to 8 weeks (0 is none)")
 		}
 		t.Set("iteration_weeks", *in.Weeks)
 	}
@@ -55,13 +55,13 @@ func applyIterationSettings(t *core.Record, in IterationSettings) error {
 			t.Set("iteration_start", "")
 		} else {
 			if _, err := time.Parse("2006-01-02", d); err != nil {
-				return fmt.Errorf("el inicio es un día: 2026-11-02, no %q", d)
+				return i18n.Errorf("the start is a day: 2026-11-02, not %q", d)
 			}
 			t.Set("iteration_start", d+" 00:00:00.000Z")
 		}
 	}
 	if t.GetInt("iteration_weeks") > 0 && t.GetDateTime("iteration_start").IsZero() {
-		return fmt.Errorf("una iteración necesita el día en que empezó la primera")
+		return i18n.Errorf("an iteration needs the day the first one started")
 	}
 	return nil
 }

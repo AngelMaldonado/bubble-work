@@ -21,56 +21,57 @@ import (
 	"github.com/pocketbase/pocketbase/tools/filesystem"
 	"github.com/pocketbase/pocketbase/tools/security"
 	xdraw "golang.org/x/image/draw"
-	_ "golang.org/x/image/webp" // decodifica webp para reducirla
+	_ "golang.org/x/image/webp" // decodes webp so it can be shrunk
 
+	"github.com/AngelMaldonado/bubble-work/internal/i18n"
 	"github.com/AngelMaldonado/bubble-work/internal/tree"
 )
 
-// Adjuntos para el agente.
+// Attachments for the agent.
 //
-// Un adjunto vive en uno de cuatro lugares: `assets/` de un proyecto (en git),
-// los archivos de una idea del inbox, los de Mi espacio y la imagen de algo del
-// inventario. El agente entra sólo por `/mcp`, así que hasta aquí no podía ni
-// verlos ni subir uno. Ahora:
+// An attachment lives in one of four places: a project's `assets/` (in git),
+// an inbox idea's files, My space's files and an inventory thing's image. The
+// agent only comes in through `/mcp`, so until now it could neither see them
+// nor upload one. Now:
 //
-//   - VER: `attachment_read` manda la imagen como contenido `image` (reducida un
-//     poco), un texto como texto, y SIEMPRE un enlace de descarga de un solo uso:
-//     no todos los harness pasan una imagen de una tool al modelo, pero todos
-//     tienen terminal y saben leer un archivo del disco.
-//   - SUBIR: `attachment_upload` da un enlace firmado de un solo uso al que el
-//     agente sube con `curl -F`. Los bytes no pasan por el modelo (en base64,
-//     una imagen de 1 MB serían cientos de miles de tokens) y el token del agente
-//     no tiene que estar en la terminal.
+//   - SEE: `attachment_read` sends the image as `image` content (shrunk a
+//     little), a text as text, and ALWAYS a single-use download link: not
+//     every harness passes a tool's image to the model, but all of them have a
+//     terminal and can read a file from disk.
+//   - UPLOAD: `attachment_upload` gives a signed single-use link the agent
+//     uploads to with `curl -F`. The bytes do not go through the model (in
+//     base64, a 1 MB image would be hundreds of thousands of tokens) and the
+//     agent's token does not have to be in the terminal.
 //
-// Las reglas son las de siempre, repetidas aquí como en cada puerta del agente:
-// un proyecto que ves, una idea tuya o de un equipo que lideras, Mi espacio sólo
-// de su dueño, el inventario si te lo asignaron.
+// The rules are the usual ones, repeated here as at every agent door: a
+// project you see, an idea of yours or of a team you lead, My space only for
+// its owner, the inventory if you were assigned it.
 
-// AttachRef dice dónde está un adjunto. Uno de cuatro, con sus campos.
+// AttachRef says where an attachment is. One of four, with its fields.
 type AttachRef struct {
 	Project string `json:"project,omitempty"` // + Path
 	Path    string `json:"path,omitempty"`    // assets/…
 	Idea    string `json:"idea,omitempty"`    // + File
-	File    string `json:"file,omitempty"`    // el nombre que da inbox_read
-	Space   string `json:"space,omitempty"`   // el id de un archivo de Mi espacio
+	File    string `json:"file,omitempty"`    // the name inbox_read gives
+	Space   string `json:"space,omitempty"`   // the id of a My space file
 	Inv     string `json:"inventory,omitempty"`
 }
 
-// Attachment es un adjunto leído.
+// Attachment is an attachment that was read.
 type Attachment struct {
 	Name  string
 	MIME  string
 	Bytes []byte
-	Where string // dónde está, en palabras
+	Where string // where it is, in words
 }
 
-// AttachInfo es una fila de `attachment_list`.
+// AttachInfo is a row of `attachment_list`.
 type AttachInfo struct {
 	Ref   AttachRef `json:"ref"`
 	Name  string    `json:"name"`
 	Image bool      `json:"image"`
 	Bytes int64     `json:"bytes,omitempty"`
-	Note  string    `json:"note,omitempty"` // la nota de Mi espacio a la que va pegado
+	Note  string    `json:"note,omitempty"` // the My space note it is stuck to
 }
 
 func (r AttachRef) kind() string {
@@ -87,9 +88,9 @@ func (r AttachRef) kind() string {
 	return ""
 }
 
-var errWhich = fmt.Errorf("di cuál adjunto: `project`+`path` (assets/…), `idea`+`file`, `space` o `inventory`")
+var errWhich = i18n.Errorf("say which attachment: `project`+`path` (assets/…), `idea`+`file`, `space` or `inventory`")
 
-// ReadAttachment lee un adjunto, con las reglas del lugar donde está.
+// ReadAttachment reads an attachment, with the rules of the place it is in.
 func ReadAttachment(app core.App, auth *core.Record, t *tree.Tree, ref AttachRef) (Attachment, error) {
 	if !isPersonAuth(auth) {
 		return Attachment{}, ErrNotAPerson
@@ -102,11 +103,11 @@ func ReadAttachment(app core.App, auth *core.Record, t *tree.Tree, ref AttachRef
 		}
 		p := path.Clean(strings.TrimPrefix(ref.Path, "/"))
 		if !strings.HasPrefix(p, tree.DirAssets+"/") || !tree.IsAttachment(p) {
-			return Attachment{}, fmt.Errorf("un adjunto de proyecto vive en assets/ (imágenes, pdf, txt, csv, json)")
+			return Attachment{}, i18n.Errorf("a project attachment lives in assets/ (images, pdf, txt, csv, json)")
 		}
 		body, err := t.ReadBytes(repo, p)
 		if err != nil {
-			return Attachment{}, fmt.Errorf("no hay %s en %s", p, ws.GetString("slug"))
+			return Attachment{}, i18n.Errorf("there is no %s in %s", p, ws.GetString("slug"))
 		}
 		return Attachment{Name: path.Base(p), MIME: mimeOf(p), Bytes: body, Where: ws.GetString("slug") + "/" + p}, nil
 	case "idea":
@@ -115,7 +116,7 @@ func ReadAttachment(app core.App, auth *core.Record, t *tree.Tree, ref AttachRef
 			return Attachment{}, err
 		}
 		if !contains(r.GetStringSlice("files"), ref.File) {
-			return Attachment{}, fmt.Errorf("la idea no tiene un archivo %q: inbox_read dice cuáles tiene", ref.File)
+			return Attachment{}, i18n.Errorf("the idea has no file %q: inbox_read says which it has", ref.File)
 		}
 		return recordFile(app, r, ref.File, "idea «"+r.GetString("note")+"»")
 	case "space":
@@ -123,7 +124,7 @@ func ReadAttachment(app core.App, auth *core.Record, t *tree.Tree, ref AttachRef
 		if err != nil || r.GetString("owner") != auth.Id {
 			return Attachment{}, ErrDenied
 		}
-		a, err := recordFile(app, r, r.GetString("file"), "Mi espacio")
+		a, err := recordFile(app, r, r.GetString("file"), i18n.T(InstanceLang(app), "My space"))
 		if err == nil && r.GetString("name") != "" {
 			a.Name = r.GetString("name")
 		}
@@ -135,9 +136,9 @@ func ReadAttachment(app core.App, auth *core.Record, t *tree.Tree, ref AttachRef
 		for _, col := range []string{"inventory_items", "inventory_groups"} {
 			if r, err := app.FindRecordById(col, ref.Inv); err == nil {
 				if r.GetString("image") == "" {
-					return Attachment{}, fmt.Errorf("«%s» no tiene imagen", r.GetString("name"))
+					return Attachment{}, i18n.Errorf("«%s» has no image", r.GetString("name"))
 				}
-				return recordFile(app, r, r.GetString("image"), "inventario «"+r.GetString("name")+"»")
+				return recordFile(app, r, r.GetString("image"), i18n.Sprintf(InstanceLang(app), "inventory «%s»", r.GetString("name")))
 			}
 		}
 		return Attachment{}, ErrDenied
@@ -145,8 +146,8 @@ func ReadAttachment(app core.App, auth *core.Record, t *tree.Tree, ref AttachRef
 	return Attachment{}, errWhich
 }
 
-// ListAttachments: los adjuntos de un lugar. `where` es project, idea, space o
-// inventory; project e idea piden su id.
+// ListAttachments: the attachments of a place. `where` is project, idea, space
+// or inventory; project and idea ask for their id.
 func ListAttachments(app core.App, auth *core.Record, t *tree.Tree, where, id string) ([]AttachInfo, error) {
 	if !isPersonAuth(auth) {
 		return nil, ErrNotAPerson
@@ -201,14 +202,14 @@ func ListAttachments(app core.App, auth *core.Record, t *tree.Tree, where, id st
 			}
 		}
 	default:
-		return nil, fmt.Errorf("`where` es project, idea, space o inventory")
+		return nil, i18n.Errorf("`where` is project, idea, space or inventory")
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
 }
 
-// RecordFile lee el archivo `name` de un registro (Grill Me: las imágenes y
-// audios de una sesión), con el mismo límite que un adjunto.
+// RecordFile reads the file `name` of a record (Grill Me: a session's images
+// and audio), with the same limit as an attachment.
 func RecordFile(app core.App, r *core.Record, name string) (Attachment, error) {
 	return recordFile(app, r, name, r.Collection().Name+"/"+r.Id)
 }
@@ -221,7 +222,7 @@ func recordFile(app core.App, r *core.Record, name, where string) (Attachment, e
 	defer fsys.Close()
 	rd, err := fsys.GetReader(r.BaseFilesPath() + "/" + name)
 	if err != nil {
-		return Attachment{}, fmt.Errorf("el archivo %s ya no está", name)
+		return Attachment{}, i18n.Errorf("the file %s is no longer there", name)
 	}
 	defer rd.Close()
 	body, err := io.ReadAll(io.LimitReader(rd, 64<<20))
@@ -247,20 +248,20 @@ func contains(xs []string, x string) bool {
 	return false
 }
 
-// ---- reducción ligera -------------------------------------------------------
+// ---- light shrinking --------------------------------------------------------
 
-// maxEdge: el lado largo con el que una imagen llega al modelo. Ligera: los
-// modelos de visión trabajan alrededor de 1500–2000 px y reducen solos lo que
-// pasa de ahí; mandar más es pagar contexto por píxeles que no se miran.
+// maxEdge: the long side an image reaches the model with. Light: vision models
+// work around 1500–2000 px and shrink what goes beyond by themselves; sending
+// more is paying context for pixels nobody looks at.
 const maxEdge = 2000
 
-// maxInline: lo que se manda tal cual, sin reencodear, si ya cabe en maxEdge.
+// maxInline: what is sent as is, without re-encoding, if it already fits in maxEdge.
 const maxInline = 2 << 20
 
-// ForModel prepara una imagen para mandarla como contenido `image`: la original
-// si ya es chica, si no reducida a maxEdge y en PNG (con transparencia o pocas
-// tintas) o JPEG. `ok` es false si no se puede decodificar (AVIF, rota): queda
-// la descarga.
+// ForModel prepares an image to be sent as `image` content: the original if it
+// is already small, otherwise shrunk to maxEdge and as PNG (with transparency or
+// few colours) or JPEG. `ok` is false if it cannot be decoded (AVIF, broken):
+// the download remains.
 func ForModel(a Attachment) (body []byte, mimeType string, ok bool) {
 	switch a.MIME {
 	case "image/png", "image/jpeg", "image/gif", "image/webp":
@@ -275,7 +276,7 @@ func ForModel(a Attachment) (body []byte, mimeType string, ok bool) {
 	if small && len(a.Bytes) <= maxInline && a.MIME != "image/gif" {
 		return a.Bytes, a.MIME, true
 	}
-	src, _, err := image.Decode(bytes.NewReader(a.Bytes)) // un GIF animado: su primer cuadro
+	src, _, err := image.Decode(bytes.NewReader(a.Bytes)) // an animated GIF: its first frame
 	if err != nil {
 		return nil, "", false
 	}
@@ -310,9 +311,9 @@ func ForModel(a Attachment) (body []byte, mimeType string, ok bool) {
 	return buf.Bytes(), "image/jpeg", true
 }
 
-var _ = gif.Decode // registra el decodificador de GIF
+var _ = gif.Decode // registers the GIF decoder
 
-// IsText dice si un adjunto se puede mandar como texto.
+// IsText says whether an attachment can be sent as text.
 func IsText(a Attachment) bool {
 	switch a.MIME {
 	case "text/plain", "text/csv", "application/json", "image/svg+xml", "text/markdown":
@@ -321,26 +322,26 @@ func IsText(a Attachment) bool {
 	return strings.HasPrefix(a.MIME, "text/")
 }
 
-// ---- enlaces de un solo uso -------------------------------------------------
+// ---- single-use links -------------------------------------------------------
 
-// linkTTL: cuánto vale un enlace. Lo que tarda un agente en correr el curl que
-// se le acaba de dar, con holgura.
+// linkTTL: how long a link is valid. What an agent takes to run the curl it
+// was just given, with room to spare.
 const linkTTL = 10 * time.Minute
 
 type oneLink struct {
-	user    string    // quién lo pidió: se re-comprueba al usarlo
-	expires time.Time // vence solo
+	user    string    // who asked for it: re-checked when it is used
+	expires time.Time // expires by itself
 	get     *AttachRef
 	put     *UploadTarget
 }
 
-// UploadTarget dice a dónde va lo que se sube.
+// UploadTarget says where an upload goes.
 type UploadTarget struct {
-	Project string `json:"project,omitempty"` // a assets/ del proyecto
-	Idea    string `json:"idea,omitempty"`    // a los archivos de una idea
-	Space   bool   `json:"space,omitempty"`   // a Mi espacio
-	Note    string `json:"note,omitempty"`    // …pegado a esta nota
-	Name    string `json:"name,omitempty"`    // el nombre con el que se guarda
+	Project string `json:"project,omitempty"` // to the project's assets/
+	Idea    string `json:"idea,omitempty"`    // to an idea's files
+	Space   bool   `json:"space,omitempty"`   // to My space
+	Note    string `json:"note,omitempty"`    // …stuck to this note
+	Name    string `json:"name,omitempty"`    // the name it is saved under
 }
 
 var links = struct {
@@ -353,7 +354,7 @@ func newLink(l oneLink) string {
 	links.Lock()
 	defer links.Unlock()
 	now := time.Now()
-	for k, v := range links.m { // los vencidos se van al pedir otro
+	for k, v := range links.m { // expired ones go when another is asked for
 		if now.After(v.expires) {
 			delete(links.m, k)
 		}
@@ -362,7 +363,7 @@ func newLink(l oneLink) string {
 	return key
 }
 
-// takeLink consume un enlace: vale una vez.
+// takeLink consumes a link: it is valid once.
 func takeLink(key string) (oneLink, bool) {
 	links.Lock()
 	defer links.Unlock()
@@ -378,7 +379,7 @@ func takeLink(key string) (oneLink, bool) {
 	return oneLink{}, false
 }
 
-// DownloadLink comprueba que la persona ve el adjunto y da un enlace para bajarlo.
+// DownloadLink checks that the person sees the attachment and gives a link to download it.
 func DownloadLink(app core.App, auth *core.Record, t *tree.Tree, base string, ref AttachRef) (string, Attachment, error) {
 	a, err := ReadAttachment(app, auth, t, ref)
 	if err != nil {
@@ -388,7 +389,7 @@ func DownloadLink(app core.App, auth *core.Record, t *tree.Tree, base string, re
 	return strings.TrimRight(base, "/") + "/api/attachments/" + key, a, nil
 }
 
-// UploadLink comprueba que la persona puede escribir ahí y da un enlace para subir.
+// UploadLink checks that the person can write there and gives a link to upload.
 func UploadLink(app core.App, auth *core.Record, base string, to UploadTarget) (string, error) {
 	if !isPersonAuth(auth) {
 		return "", ErrNotAPerson
@@ -417,13 +418,13 @@ func UploadLink(app core.App, auth *core.Record, base string, to UploadTarget) (
 		}
 	}
 	if n != 1 {
-		return "", fmt.Errorf("di a dónde se sube: `project`, `idea` o `space`")
+		return "", i18n.Errorf("say where it is uploaded: `project`, `idea` or `space`")
 	}
 	key := newLink(oneLink{user: auth.Id, expires: time.Now().Add(linkTTL), put: &to})
 	return strings.TrimRight(base, "/") + "/api/attachments/" + key, nil
 }
 
-// whoFor re-lee a quien pidió el enlace: si la borraron entretanto, ya no vale.
+// whoFor re-reads whoever asked for the link: if they were deleted meanwhile, it is no longer valid.
 func whoFor(app core.App, l oneLink) (*core.Record, error) {
 	u, err := app.FindRecordById("users", l.user)
 	if err != nil || !u.GetDateTime("deleted_at").IsZero() {
@@ -434,11 +435,12 @@ func whoFor(app core.App, l oneLink) (*core.Record, error) {
 
 func registerAttachments(app core.App, t *tree.Tree) {
 	app.OnServe().BindFunc(func(se *core.ServeEvent) error {
-		// Sin sesión: el enlace ES la credencial, de un solo uso y de 10 minutos.
+		// No session: the link IS the credential, single-use and for 10 minutes.
 		se.Router.GET("/api/attachments/{key}", func(e *core.RequestEvent) error {
 			l, ok := takeLink(e.Request.PathValue("key"))
 			if !ok || l.get == nil {
-				return e.NotFoundError("este enlace ya se usó o venció: pide otro con attachment_read", nil)
+				err := i18n.Errorf("this link was already used or expired: ask for another with attachment_read")
+				return e.NotFoundError(err.Error(), err)
 			}
 			u, err := whoFor(e.App, l)
 			if err != nil {
@@ -461,7 +463,8 @@ func registerAttachments(app core.App, t *tree.Tree) {
 		se.Router.POST("/api/attachments/{key}", func(e *core.RequestEvent) error {
 			l, ok := takeLink(e.Request.PathValue("key"))
 			if !ok || l.put == nil {
-				return e.NotFoundError("este enlace ya se usó o venció: pide otro con attachment_upload", nil)
+				err := i18n.Errorf("this link was already used or expired: ask for another with attachment_upload")
+				return e.NotFoundError(err.Error(), err)
 			}
 			u, err := whoFor(e.App, l)
 			if err != nil {
@@ -473,16 +476,19 @@ func registerAttachments(app core.App, t *tree.Tree) {
 			}
 			e.Request.Body = http.MaxBytesReader(e.Response, e.Request.Body, limit+1024)
 			if err := e.Request.ParseMultipartForm(limit + 1024); err != nil {
-				return e.BadRequestError(fmt.Sprintf("no se pudo leer el archivo (máximo %d bytes)", limit), err)
+				err := i18n.Errorf("could not read the file (at most %d bytes)", limit)
+				return e.BadRequestError(err.Error(), err)
 			}
 			file, header, err := e.Request.FormFile("file")
 			if err != nil {
-				return e.BadRequestError("manda el archivo como `file`: curl -F file=@ruta", err)
+				err := i18n.Errorf("send the file as `file`: curl -F file=@path")
+				return e.BadRequestError(err.Error(), err)
 			}
 			defer file.Close()
 			body, err := io.ReadAll(io.LimitReader(file, limit+1))
 			if err != nil || int64(len(body)) > limit {
-				return e.BadRequestError(fmt.Sprintf("el archivo pasa de %d bytes", limit), err)
+				err := i18n.Errorf("the file is over %d bytes", limit)
+				return e.BadRequestError(err.Error(), err)
 			}
 			name := strings.TrimSpace(l.put.Name)
 			if name == "" {
@@ -498,7 +504,7 @@ func registerAttachments(app core.App, t *tree.Tree) {
 	})
 }
 
-// storeUpload guarda lo subido donde dice el enlace, como lo haría la app.
+// storeUpload stores the upload where the link says, as the app would.
 func storeUpload(app core.App, u *core.Record, t *tree.Tree, to UploadTarget, name string, body []byte) (map[string]any, error) {
 	switch {
 	case to.Project != "":
@@ -508,7 +514,7 @@ func storeUpload(app core.App, u *core.Record, t *tree.Tree, to UploadTarget, na
 		}
 		p := path.Join(tree.DirAssets, name)
 		if !tree.IsAttachment(p) {
-			return nil, fmt.Errorf("assets/ guarda imágenes (png, jpg, gif, webp, svg, avif) y documentos (pdf, txt, csv, json)")
+			return nil, i18n.Errorf("assets/ holds images (png, jpg, gif, webp, svg, avif) and documents (pdf, txt, csv, json)")
 		}
 		p, err = placeAsset(t, repo, p, body, actorLabel(u))
 		if err != nil {
@@ -518,9 +524,9 @@ func storeUpload(app core.App, u *core.Record, t *tree.Tree, to UploadTarget, na
 		if tree.IsImage(p) {
 			cite = "!" + cite
 		}
-		// Una imagen no es producción: no calienta nada. Lo que la usa, sí.
+		// An image is not production: it warms nothing. What uses it does.
 		return map[string]any{"project": ws.GetString("slug"), "path": p, "bytes": len(body),
-			"markdown": cite, "next": "cítalo en el documento del hilo con document_edit: " + cite}, nil
+			"markdown": cite, "next": i18n.Sprintf(InstanceLang(app), "cite it in the thread's document with document_edit: %s", cite)}, nil
 	case to.Idea != "":
 		r, err := ideaFor(app, u, to.Idea)
 		if err != nil {
@@ -533,7 +539,7 @@ func storeUpload(app core.App, u *core.Record, t *tree.Tree, to UploadTarget, na
 		}
 		r.Set("files+", f)
 		if err := app.Save(r); err != nil {
-			return nil, fmt.Errorf("la idea no aceptó el archivo (png, jpg, webp, gif o avif, hasta 10 MB): %w", err)
+			return nil, i18n.Errorf("the idea did not accept the file (png, jpg, webp, gif or avif, up to 10 MB): %v", err)
 		}
 		added := ""
 		for _, n := range r.GetStringSlice("files") {

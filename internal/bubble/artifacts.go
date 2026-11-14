@@ -17,6 +17,7 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tools/security"
 
+	"github.com/AngelMaldonado/bubble-work/internal/i18n"
 	"github.com/AngelMaldonado/bubble-work/internal/md"
 )
 
@@ -240,7 +241,7 @@ func canTouchArtifact(app core.App, auth, art *core.Record) bool {
 	if art.GetString("creator") == auth.Id {
 		return true
 	}
-	// Un lead del equipo de la idea de la que cuelga.
+	// A lead of the team of the idea it hangs from.
 	if item, err := app.FindRecordById("inbox_items", art.GetString("inbox_item")); err == nil {
 		return LeadsTeam(app, auth, item.GetString("team"))
 	}
@@ -429,7 +430,7 @@ type ArtifactView struct {
 	Watched bool   `json:"watched"`
 	URL     string `json:"url,omitempty"`
 	// What an agent with a shell runs to be told when the person presses
-	// «Enviar». Only over MCP: it carries the watch key.
+	// «Send». Only over MCP: it carries the watch key.
 	WatchCommand string            `json:"watch_command,omitempty"`
 	Questions    []Question        `json:"questions,omitempty"`
 	Total        int               `json:"total"`
@@ -474,23 +475,27 @@ func WithLinks(app core.App, v ArtifactView, base string) ArtifactView {
 	if entries, err := loadEntries(app, v.ID); err == nil && len(entries) > 0 {
 		since = entries[len(entries)-1].Seq
 	}
-	v.WatchCommand = watchCommand(base, v.ID, art.GetString("watch_key"), since)
+	v.WatchCommand = watchCommand(InstanceLang(app), base, v.ID, art.GetString("watch_key"), since)
 	return v
 }
 
-// watchCommand prints ONE line per «Enviar» and nothing else — under Claude
+// watchCommand prints ONE line per «Send» and nothing else — under Claude
 // Code's Monitor every line wakes the agent, so there is no heartbeat. It asks
 // again every 55 s so a proxy never sees an idle connection, backs off on an
 // error instead of hammering, and exits when the artifact is handed off or gone.
-func watchCommand(base, id, key string, since int) string {
+// The closing line starts with `fin:` (Spanish) or `end:` (English); the script
+// stops on either, so a script and a server that disagree on the language still
+// end.
+func watchCommand(lang, base, id, key string, since int) string {
 	url := fmt.Sprintf("%s/api/artifacts/%s/wait?key=%s", base, id, key)
-	return fmt.Sprintf(`S=%d; while :; do r=$(curl -s --max-time 60 -w '|HTTP:%%{http_code}' "%s&since=$S") || { sleep 5; continue; }; c=${r##*|HTTP:}; r=$(printf '%%s' "${r%%|HTTP:*}"); case "$c" in 404) echo "fin: el artefacto ya no está disponible seq=$S"; exit 0;; 204) continue;; 200) ;; *) sleep 5; continue;; esac; [ -z "$r" ] && continue; echo "$r"; case "$r" in fin*) exit 0;; esac; S=${r##*seq=}; done`, since, url)
+	gone := i18n.T(lang, "end: the artifact is no longer available")
+	return fmt.Sprintf(`S=%d; while :; do r=$(curl -s --max-time 60 -w '|HTTP:%%{http_code}' "%s&since=$S") || { sleep 5; continue; }; c=${r##*|HTTP:}; r=$(printf '%%s' "${r%%|HTTP:*}"); case "$c" in 404) echo "%s seq=$S"; exit 0;; 204) continue;; 200) ;; *) sleep 5; continue;; esac; [ -z "$r" ] && continue; echo "$r"; case "$r" in fin*|end*) exit 0;; esac; S=${r##*seq=}; done`, since, url, gone)
 }
 
 // ---- waiting for the person ----
 
 // waiters remembers which artifacts an agent is blocked on right now, so the
-// UI can say «tu agente está esperando» rather than guess. In memory: it is a
+// UI can say «your agent is waiting» rather than guess. In memory: it is a
 // fact about this process's open connections, and a restart ends them anyway.
 var waiters sync.Map // artifact id -> time.Time of the last wait call
 
@@ -511,7 +516,7 @@ type Answered struct {
 	Closed    bool     `json:"closed,omitempty"`
 }
 
-// WaitAnswers blocks until the person answers in the app (one «Enviar» is one
+// WaitAnswers blocks until the person answers in the app (one «Send» is one
 // batch), the artifact closes, `max` passes, or ctx ends. Answers recorded by
 // an agent from the terminal do not count: that agent already knows them.
 func WaitAnswers(ctx context.Context, app core.App, id string, since int, max time.Duration) (Answered, error) {
@@ -828,7 +833,7 @@ func registerArtifacts(app core.App) {
 		if errors.Is(err, ErrDenied) {
 			return e.NotFoundError("not found", nil)
 		}
-		return e.BadRequestError(err.Error(), nil)
+		return e.BadRequestError(err.Error(), err)
 	}
 
 	app.OnServe().BindFunc(func(se *core.ServeEvent) error {
@@ -854,7 +859,7 @@ func registerArtifacts(app core.App) {
 
 		// What a waiting agent's script asks. The watch key IS the credential —
 		// the script cannot hold the agent's token — and it opens only this:
-		// one line when the person presses «Enviar», nothing else. 204 when the
+		// one line when the person presses «Send», nothing else. 204 when the
 		// wait times out, so the script just asks again.
 		se.Router.GET("/api/artifacts/{id}/wait", func(e *core.RequestEvent) error {
 			id := e.Request.PathValue("id")
@@ -870,12 +875,13 @@ func registerArtifacts(app core.App) {
 			if err != nil {
 				return e.InternalServerError(err.Error(), err)
 			}
+			lang := InstanceLang(e.App)
 			switch {
 			case got.Closed:
-				return e.String(http.StatusOK, fmt.Sprintf("fin: el artefacto se cerró seq=%d\n", got.Seq))
+				return e.String(http.StatusOK, i18n.Sprintf(lang, "end: the artifact was closed seq=%d\n", got.Seq))
 			case len(got.Questions) > 0:
-				return e.String(http.StatusOK, fmt.Sprintf(
-					"respondidas %s — llama artifact_read(%q) seq=%d\n",
+				return e.String(http.StatusOK, i18n.Sprintf(lang,
+					"answered %s — call artifact_read(%q) seq=%d\n",
 					strings.Join(got.Questions, ","), id, got.Seq))
 			default:
 				return e.NoContent(http.StatusNoContent)

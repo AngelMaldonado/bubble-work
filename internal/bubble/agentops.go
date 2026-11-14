@@ -12,22 +12,24 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 
 	"github.com/AngelMaldonado/bubble-work/internal/fury"
+	"github.com/AngelMaldonado/bubble-work/internal/i18n"
+	"github.com/AngelMaldonado/bubble-work/prompts"
 )
 
-// Lo que un agente puede hacer además de escribir documentos: el inbox de
-// ideas, Mi espacio, los pines, repositorios e inventario, personas, cambios
-// del departamento, y los campos de un hilo que no son su nombre.
+// What an agent can do besides writing documents: the ideas inbox, My space,
+// pins, repositories and inventory, people, department changes, and the
+// fields of a thread that are not its name.
 //
-// Mismas reglas que la aplicación: `app.Save` no conoce las reglas de las
-// colecciones, así que cada función dice qué regla refleja y la comprueba aquí.
-// La ADMINISTRACIÓN (personas, roles, tokens, membresías, canales, acceso al
-// inventario, prompts) se queda en la aplicación, a mano, a propósito.
+// Same rules as the app: `app.Save` does not know the collections' rules, so
+// each function says which rule it mirrors and checks it here.
+// ADMINISTRATION (people, roles, tokens, memberships, channels, inventory
+// access, prompts) stays in the app, by hand, on purpose.
 
-// ---- personas ------------------------------------------------------------------
+// ---- people ---------------------------------------------------------------------
 
-// Person es alguien del departamento, como lo necesita un agente para asignar o
-// poner responsables: su id, su nombre y su rol. Sin correo: no hace falta para
-// nada de eso y no tiene por qué viajar.
+// Person is someone in the department, as an agent needs them to assign or
+// set owners: their id, name and role. No email: none of that needs it and
+// it has no reason to travel.
 type Person struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
@@ -41,12 +43,12 @@ func personName(u *core.Record) string {
 			return n
 		}
 	}
-	return "(sin nombre)"
+	return i18n.T(prompts.Lang(), "(no name)")
 }
 
-// People lista a las personas activas. Refleja `users.ListRule`: cualquiera con
-// sesión. Con `project`, sólo quienes ven ese proyecto (a quién tiene sentido
-// asignar o poner de responsable); con `team`, quienes están en ese equipo.
+// People lists the active people. Mirrors `users.ListRule`: anyone signed in.
+// With `project`, only those who see that project (whom it makes sense to
+// assign or make owner); with `team`, those in that team.
 func People(app core.App, auth *core.Record, project, team string) ([]Person, error) {
 	if !isPersonAuth(auth) {
 		return nil, ErrNotAPerson
@@ -84,11 +86,11 @@ func People(app core.App, auth *core.Record, project, team string) ([]Person, er
 	return out, nil
 }
 
-// joinAssigned: asignar es invitar. Quien queda de responsable de un módulo o
-// asignado a un hilo y no ve el proyecto se suma a él como miembro (ve ESE
-// proyecto, nada más del equipo), siempre que quien asigna pueda invitar: un
-// lead del proyecto o de su equipo. Si no puede, se rechaza: asignar no es una
-// puerta para saltarse quién invita. Devuelve a quién sumó.
+// joinAssigned: assigning is inviting. Whoever becomes owner of a module or
+// assignee of a thread and does not see the project joins it as a member (sees
+// THAT project, nothing else of the team), as long as the assigner can invite:
+// a lead of the project or of its team. If not, it is refused: assigning is
+// not a door to skip who invites. Returns whom it added.
 func joinAssigned(app core.App, auth *core.Record, ids []string, wsID string) ([]string, error) {
 	joined := []string{}
 	var col *core.Collection
@@ -98,7 +100,7 @@ func joinAssigned(app core.App, auth *core.Record, ids []string, wsID string) ([
 			continue
 		}
 		if IsSuperuser(auth) || !leadsWorkspace(app, auth, wsID) {
-			return nil, fmt.Errorf("%s no está en este proyecto, y sólo un lead del proyecto o de su equipo puede invitarlo: pídele que lo invite", personName(u))
+			return nil, i18n.Errorf("%s is not in this project, and only a lead of the project or of its team can invite them: ask them to invite them", personName(u))
 		}
 		if col == nil {
 			if col, err = app.FindCollectionByNameOrId("memberships"); err != nil {
@@ -117,9 +119,9 @@ func joinAssigned(app core.App, auth *core.Record, ids []string, wsID string) ([
 	return joined, nil
 }
 
-// assignedOnRequest hace lo mismo por la API REST (la interfaz): un campo de
-// personas (`owners` de un módulo, `assignees` de un hilo) que trae a alguien
-// que no ve el proyecto lo suma, en la misma transacción que la escritura.
+// assignedOnRequest does the same over the REST API (the UI): a people field
+// (a module's `owners`, a thread's `assignees`) that brings in someone who does
+// not see the project adds them, in the same transaction as the write.
 func assignedOnRequest(field string) func(e *core.RecordRequestEvent) error {
 	return func(e *core.RecordRequestEvent) error {
 		if !isPersonAuth(e.Auth) {
@@ -160,7 +162,7 @@ func peopleNamed(app core.App, ids []string) []Person {
 	return out
 }
 
-// activePeople comprueba que cada id sea una persona activa.
+// activePeople checks that each id is an active person.
 func activePeople(app core.App, ids []string) ([]string, error) {
 	out := []string{}
 	seen := map[string]bool{}
@@ -171,7 +173,7 @@ func activePeople(app core.App, ids []string) ([]string, error) {
 		}
 		u, err := app.FindRecordById("users", id)
 		if err != nil || u.GetString("deleted_at") != "" {
-			return nil, fmt.Errorf("no hay ninguna persona activa con id %q (people_list las dice)", id)
+			return nil, i18n.Errorf("there is no active person with id %q (people_list lists them)", id)
 		}
 		seen[id] = true
 		out = append(out, id)
@@ -179,11 +181,11 @@ func activePeople(app core.App, ids []string) ([]string, error) {
 	return out, nil
 }
 
-// ---- inbox: ideas, no trabajo ---------------------------------------------------
+// ---- inbox: ideas, not work -----------------------------------------------------
 
-// Idea es una nota del inbox. Es una IDEA: algo que alguien capturó y nadie ha
-// decidido. No es un hilo ni un módulo, y no se ejecuta hasta que una persona
-// decide volverla trabajo.
+// Idea is an inbox note. It is an IDEA: something someone captured and nobody
+// has decided on. It is neither a thread nor a module, and it is not executed
+// until a person decides to turn it into work.
 type Idea struct {
 	ID         string   `json:"id"`
 	Team       string   `json:"team"`
@@ -226,9 +228,9 @@ func ideaOf(app core.App, r *core.Record, full bool) Idea {
 	return v
 }
 
-// ideaFor refleja `inbox_items.ViewRule`: quien la capturó, o un lead de su
-// equipo. Lo que entra por el WhatsApp de un equipo lo captura quien encendió
-// ese canal, y es de ese equipo.
+// ideaFor mirrors `inbox_items.ViewRule`: whoever captured it, or a lead of its
+// team. What comes in through a team's WhatsApp is captured by whoever turned
+// that channel on, and belongs to that team.
 func ideaFor(app core.App, auth *core.Record, id string) (*core.Record, error) {
 	if !isPersonAuth(auth) {
 		return nil, ErrNotAPerson
@@ -240,9 +242,9 @@ func ideaFor(app core.App, auth *core.Record, id string) (*core.Record, error) {
 	return r, nil
 }
 
-// Ideas lista el inbox que la persona puede ver: lo suyo, y lo de los equipos
-// que lidera. `team` limita a un equipo; `source` filtra (`whatsapp`, `app`);
-// `decided` incluye las que ya se volvieron trabajo.
+// Ideas lists the inbox the person can see: their own, and that of the teams
+// they lead. `team` limits to one team; `source` filters (`whatsapp`, `app`);
+// `decided` includes those already turned into work.
 func Ideas(app core.App, auth *core.Record, team, source string, decided bool) ([]Idea, error) {
 	if !isPersonAuth(auth) {
 		return nil, ErrNotAPerson
@@ -285,7 +287,7 @@ func Ideas(app core.App, auth *core.Record, team, source string, decided bool) (
 	return out, nil
 }
 
-// IdeaRead trae una idea completa: su texto, su cuerpo y sus archivos.
+// IdeaRead fetches a whole idea: its text, its body and its files.
 func IdeaRead(app core.App, auth *core.Record, id string) (Idea, error) {
 	r, err := ideaFor(app, auth, id)
 	if err != nil {
@@ -294,9 +296,9 @@ func IdeaRead(app core.App, auth *core.Record, id string) (Idea, error) {
 	return ideaOf(app, r, true), nil
 }
 
-// IdeaCapture anota una idea en el inbox de un equipo del que la persona es
-// parte (vacío: su equipo por defecto). Refleja `inbox_items.CreateRule` y los
-// hooks que firman `captured_by` y completan `team`.
+// IdeaCapture records an idea in the inbox of a team the person is part of
+// (empty: their default team). Mirrors `inbox_items.CreateRule` and the hooks
+// that sign `captured_by` and fill in `team`.
 func IdeaCapture(app core.App, auth *core.Record, team, note, body string) (Idea, error) {
 	if !isPersonAuth(auth) {
 		return Idea{}, ErrNotAPerson
@@ -306,11 +308,11 @@ func IdeaCapture(app core.App, auth *core.Record, team, note, body string) (Idea
 		return Idea{}, err
 	}
 	if !InTeam(app, auth, teamID) {
-		return Idea{}, fmt.Errorf("una idea va al inbox de un equipo del que eres parte")
+		return Idea{}, i18n.Errorf("an idea goes to the inbox of a team you are part of")
 	}
 	note = strings.TrimSpace(note)
 	if note == "" {
-		return Idea{}, fmt.Errorf("una idea necesita un texto (`note`)")
+		return Idea{}, i18n.Errorf("an idea needs a text (`note`)")
 	}
 	col, err := app.FindCollectionByNameOrId("inbox_items")
 	if err != nil {
@@ -327,7 +329,7 @@ func IdeaCapture(app core.App, auth *core.Record, team, note, body string) (Idea
 	return ideaOf(app, r, true), nil
 }
 
-// IdeaUpdate corrige el texto de una idea. Refleja `inbox_items.UpdateRule`.
+// IdeaUpdate corrects an idea's text. Mirrors `inbox_items.UpdateRule`.
 func IdeaUpdate(app core.App, auth *core.Record, id string, note, body *string) (Idea, error) {
 	r, err := ideaFor(app, auth, id)
 	if err != nil {
@@ -335,7 +337,7 @@ func IdeaUpdate(app core.App, auth *core.Record, id string, note, body *string) 
 	}
 	if note != nil {
 		if strings.TrimSpace(*note) == "" {
-			return Idea{}, fmt.Errorf("una idea necesita un texto (`note`)")
+			return Idea{}, i18n.Errorf("an idea needs a text (`note`)")
 		}
 		r.Set("note", strings.TrimSpace(*note))
 	}
@@ -348,18 +350,18 @@ func IdeaUpdate(app core.App, auth *core.Record, id string, note, body *string) 
 	return ideaOf(app, r, true), nil
 }
 
-// IdeaDecide anota a qué trabajo fue una idea, como hace el triaje de la
-// aplicación: la nota no se borra, apunta al hilo o al módulo. Vacío las deja
-// sin decidir otra vez.
+// IdeaDecide records which work an idea became, as the app's triage does: the
+// note is not deleted, it points to the thread or the module. Empty leaves it
+// undecided again.
 func IdeaDecide(app core.App, auth *core.Record, id, thread, bubble string) (Idea, error) {
 	r, err := ideaFor(app, auth, id)
 	if err != nil {
 		return Idea{}, err
 	}
-	// Una idea se vuelve trabajo en SU equipo: el contexto en el que nació.
+	// An idea becomes work in ITS team: the context it was born in.
 	same := func(wsTeam string) error {
 		if wsTeam != r.GetString("team") {
-			return fmt.Errorf("esa idea es de otro equipo: se vuelve trabajo en un proyecto de su propio equipo")
+			return i18n.Errorf("that idea belongs to another team: it becomes work in a project of its own team")
 		}
 		return nil
 	}
@@ -393,7 +395,7 @@ func IdeaDecide(app core.App, auth *core.Record, id, thread, bubble string) (Ide
 	return ideaOf(app, r, true), nil
 }
 
-// IdeaDelete descarta una idea. Refleja `inbox_items.DeleteRule`.
+// IdeaDelete discards an idea. Mirrors `inbox_items.DeleteRule`.
 func IdeaDelete(app core.App, auth *core.Record, id string) error {
 	r, err := ideaFor(app, auth, id)
 	if err != nil {
@@ -402,9 +404,9 @@ func IdeaDelete(app core.App, auth *core.Record, id string) error {
 	return app.Delete(r)
 }
 
-// ---- Mi espacio ----------------------------------------------------------------
+// ---- My space -------------------------------------------------------------------
 
-// Los 24 colores de las notas, con su nombre, los mismos de
+// The 24 note colours, with their names, the same as
 // `frontend/src/lib/projectColors.svelte.ts`.
 var noteColors = map[string]string{
 	"fresa": "#ffb8b8", "coral": "#ffc9c2", "mandarina": "#ffd0a8", "durazno": "#ffdfc4",
@@ -417,8 +419,8 @@ var noteColors = map[string]string{
 
 var hexColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 
-// NoteColorNames es la lista de nombres que acepta `color`, para las
-// descripciones de las tools.
+// NoteColorNames is the list of names `color` accepts, for the tools'
+// descriptions.
 func NoteColorNames() string {
 	names := make([]string, 0, len(noteColors))
 	for k := range noteColors {
@@ -436,10 +438,10 @@ func noteColor(c string) (string, error) {
 	if hex, ok := noteColors[c]; ok {
 		return hex, nil
 	}
-	return "", fmt.Errorf("color %q: usa un nombre de la paleta (%s) o un #rrggbb", c, NoteColorNames())
+	return "", i18n.Errorf("color %q: use a palette name (%s) or a #rrggbb", c, NoteColorNames())
 }
 
-// SpaceNote es una nota de Mi espacio: el lienzo privado de cada persona.
+// SpaceNote is a My space note: each person's private canvas.
 type SpaceNote struct {
 	ID      string `json:"id"`
 	Title   string `json:"title"`
@@ -460,14 +462,14 @@ func spaceOf(r *core.Record) SpaceNote {
 	}
 }
 
-// SpaceEdit son los campos que se pueden cambiar de una nota; nil = igual.
+// SpaceEdit is the fields of a note that can change; nil = unchanged.
 type SpaceEdit struct {
 	Title, Body, Color, Project *string
 	X, Y, W, H                  *int
 }
 
-// noteFor refleja las reglas de `personal_notes`: SÓLO su dueño, ni siquiera
-// el lead global.
+// noteFor mirrors the rules of `personal_notes`: ONLY its owner, not even the
+// global lead.
 func noteFor(app core.App, auth *core.Record, id string) (*core.Record, error) {
 	if !isPersonAuth(auth) {
 		return nil, ErrNotAPerson
@@ -483,10 +485,10 @@ func applySpace(app core.App, auth *core.Record, r *core.Record, in SpaceEdit) e
 	if in.Title != nil {
 		t := strings.TrimSpace(*in.Title)
 		if t == "" {
-			return fmt.Errorf("una nota necesita un título")
+			return i18n.Errorf("a note needs a title")
 		}
 		if len([]rune(t)) > 150 {
-			return fmt.Errorf("el título pasa de 150 caracteres")
+			return i18n.Errorf("the title is over 150 characters")
 		}
 		r.Set("title", t)
 	}
@@ -503,7 +505,7 @@ func applySpace(app core.App, auth *core.Record, r *core.Record, in SpaceEdit) e
 	if in.Project != nil {
 		ws := ""
 		if *in.Project != "" {
-			// Refleja la regla: sólo un proyecto que la persona ve.
+			// Mirrors the rule: only a project the person sees.
 			w, _, err := WorkspaceFor(app, auth, *in.Project)
 			if err != nil {
 				return err
@@ -540,7 +542,7 @@ func applySpace(app core.App, auth *core.Record, r *core.Record, in SpaceEdit) e
 	return nil
 }
 
-// Space lista las notas de Mi espacio de quien llama.
+// Space lists the caller's My space notes.
 func Space(app core.App, auth *core.Record) ([]SpaceNote, error) {
 	if !isPersonAuth(auth) {
 		return nil, ErrNotAPerson
@@ -556,13 +558,13 @@ func Space(app core.App, auth *core.Record) ([]SpaceNote, error) {
 	return out, nil
 }
 
-// SpaceCreate crea una nota. Sin posición, queda a la derecha de las que ya hay.
+// SpaceCreate creates a note. Without a position, it goes right of the existing ones.
 func SpaceCreate(app core.App, auth *core.Record, in SpaceEdit) (SpaceNote, error) {
 	if !isPersonAuth(auth) {
 		return SpaceNote{}, ErrNotAPerson
 	}
 	if in.Title == nil {
-		return SpaceNote{}, fmt.Errorf("una nota necesita un título")
+		return SpaceNote{}, i18n.Errorf("a note needs a title")
 	}
 	col, err := app.FindCollectionByNameOrId("personal_notes")
 	if err != nil {
@@ -604,7 +606,7 @@ func SpaceCreate(app core.App, auth *core.Record, in SpaceEdit) (SpaceNote, erro
 	return spaceOf(r), nil
 }
 
-// SpaceUpdate cambia una nota.
+// SpaceUpdate changes a note.
 func SpaceUpdate(app core.App, auth *core.Record, id string, in SpaceEdit) (SpaceNote, error) {
 	r, err := noteFor(app, auth, id)
 	if err != nil {
@@ -619,7 +621,7 @@ func SpaceUpdate(app core.App, auth *core.Record, id string, in SpaceEdit) (Spac
 	return spaceOf(r), nil
 }
 
-// SpaceMove es dónde queda una nota al acomodar varias.
+// SpaceMove is where a note ends up when arranging several.
 type SpaceMove struct {
 	Note string `json:"note"`
 	X    int    `json:"x"`
@@ -628,20 +630,20 @@ type SpaceMove struct {
 	H    *int   `json:"h,omitempty"`
 }
 
-// SpaceArrange acomoda varias notas de una vez: todas o ninguna.
+// SpaceArrange arranges several notes at once: all or none.
 func SpaceArrange(app core.App, auth *core.Record, moves []SpaceMove) ([]SpaceNote, error) {
 	if !isPersonAuth(auth) {
 		return nil, ErrNotAPerson
 	}
 	if len(moves) == 0 {
-		return nil, fmt.Errorf("`notes` está vacío: no hay nada que acomodar")
+		return nil, i18n.Errorf("`notes` is empty: there is nothing to arrange")
 	}
 	out := []SpaceNote{}
 	err := app.RunInTransaction(func(tx core.App) error {
 		for _, m := range moves {
 			r, err := noteFor(tx, auth, m.Note)
 			if err != nil {
-				return fmt.Errorf("nota %q: %w", m.Note, err)
+				return i18n.Errorf("note %q: %v", m.Note, err)
 			}
 			x, y := m.X, m.Y
 			if err := applySpace(tx, auth, r, SpaceEdit{X: &x, Y: &y, W: m.W, H: m.H}); err != nil {
@@ -657,7 +659,7 @@ func SpaceArrange(app core.App, auth *core.Record, moves []SpaceMove) ([]SpaceNo
 	return out, err
 }
 
-// SpaceDelete borra una nota (y lo que tenía adjunto, en cascada).
+// SpaceDelete deletes a note (and what it had attached, in cascade).
 func SpaceDelete(app core.App, auth *core.Record, id string) error {
 	r, err := noteFor(app, auth, id)
 	if err != nil {
@@ -666,10 +668,10 @@ func SpaceDelete(app core.App, auth *core.Record, id string) error {
 	return app.Delete(r)
 }
 
-// ---- pines de hilo ---------------------------------------------------------------
+// ---- thread pins ----------------------------------------------------------------
 
-// Los pines son atajos PERSONALES a hilos, guardados en `prefs.value.thread_pins`
-// de cada quien. Refleja `prefs`: sólo el dueño.
+// Pins are PERSONAL shortcuts to threads, stored in each person's
+// `prefs.value.thread_pins`. Mirrors `prefs`: only the owner.
 
 func prefsOf(app core.App, auth *core.Record) (*core.Record, map[string]any, error) {
 	r, err := app.FindFirstRecordByData("prefs", "user", auth.Id)
@@ -698,15 +700,15 @@ func pinIDs(value map[string]any) []string {
 	return out
 }
 
-// Pin es un hilo fijado, con lo que hace falta para reconocerlo.
+// Pin is a pinned thread, with what it takes to recognise it.
 type Pin struct {
 	Thread  string `json:"thread"`
 	Name    string `json:"name"`
 	Project string `json:"project"`
 }
 
-// Pins lista los pines de quien llama, en su orden. Los de hilos que ya no
-// alcanza (o que se borraron) no salen.
+// Pins lists the caller's pins, in their order. Those of threads no longer
+// reachable (or deleted) are left out.
 func Pins(app core.App, auth *core.Record) ([]Pin, error) {
 	if !isPersonAuth(auth) {
 		return nil, ErrNotAPerson
@@ -726,7 +728,7 @@ func Pins(app core.App, auth *core.Record) ([]Pin, error) {
 	return out, nil
 }
 
-// SetPin fija o suelta un hilo.
+// SetPin pins or unpins a thread.
 func SetPin(app core.App, auth *core.Record, thread string, pinned bool) ([]Pin, error) {
 	if !isPersonAuth(auth) {
 		return nil, ErrNotAPerson
@@ -757,10 +759,10 @@ func SetPin(app core.App, auth *core.Record, thread string, pinned bool) ([]Pin,
 	return Pins(app, auth)
 }
 
-// ---- repositorios -------------------------------------------------------------
+// ---- repositories ---------------------------------------------------------------
 
-// leadsWorkspace refleja la regla de escritura de `workspace_repos`: un lead
-// del equipo del proyecto, o un lead de ese proyecto.
+// leadsWorkspace mirrors the write rule of `workspace_repos`: a lead of the
+// project's team, or a lead of that project.
 func leadsWorkspace(app core.App, auth *core.Record, wsID string) bool {
 	if LeadsWorkspaceTeam(app, auth, wsID) {
 		return true
@@ -775,10 +777,10 @@ func leadsWorkspace(app core.App, auth *core.Record, wsID string) bool {
 	return err == nil && n > 0
 }
 
-// RepoLink enlaza un repositorio a un proyecto.
+// RepoLink links a repository to a project.
 func RepoLink(app core.App, auth *core.Record, ws *core.Record, raw, name string) (Repo, error) {
 	if !leadsWorkspace(app, auth, ws.Id) {
-		return Repo{}, fmt.Errorf("sólo un lead del proyecto (o el lead global) enlaza repositorios")
+		return Repo{}, i18n.Errorf("only a lead of the project (or the global lead) links repositories")
 	}
 	raw = strings.TrimSpace(raw)
 	if raw != "" && !strings.HasPrefix(raw, "http://") && !strings.HasPrefix(raw, "https://") {
@@ -786,7 +788,7 @@ func RepoLink(app core.App, auth *core.Record, ws *core.Record, raw, name string
 	}
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" || strings.Trim(u.Path, "/") == "" {
-		return Repo{}, fmt.Errorf("%q no es la URL de un repositorio", raw)
+		return Repo{}, i18n.Errorf("%q is not a repository URL", raw)
 	}
 	col, err := app.FindCollectionByNameOrId("workspace_repos")
 	if err != nil {
@@ -802,7 +804,7 @@ func RepoLink(app core.App, auth *core.Record, ws *core.Record, raw, name string
 	return Repo{ID: r.Id, URL: raw, Name: r.GetString("name")}, nil
 }
 
-// RepoUnlink quita un repositorio enlazado.
+// RepoUnlink removes a linked repository.
 func RepoUnlink(app core.App, auth *core.Record, id string) error {
 	r, err := app.FindRecordById("workspace_repos", id)
 	if err != nil {
@@ -812,25 +814,25 @@ func RepoUnlink(app core.App, auth *core.Record, id string) error {
 		return err
 	}
 	if !leadsWorkspace(app, auth, r.GetString("workspace")) {
-		return fmt.Errorf("sólo un lead del proyecto (o el lead global) quita repositorios")
+		return i18n.Errorf("only a lead of the project (or the global lead) removes repositories")
 	}
 	return app.Delete(r)
 }
 
-// ---- inventario ------------------------------------------------------------------
+// ---- inventory ------------------------------------------------------------------
 
-// Escribir el inventario refleja `inventory_groups/items` Create/Update/Delete:
-// sólo el lead global. Quién lo ve (`inventory_access`) es administración y se
-// queda en la aplicación.
+// Writing the inventory mirrors `inventory_groups/items` Create/Update/Delete:
+// only the global lead. Who sees it (`inventory_access`) is administration and
+// stays in the app.
 
-// InvEdit son los campos de un grupo o una cosa; nil = igual.
+// InvEdit is the fields of a group or a thing; nil = unchanged.
 type InvEdit struct {
 	Group, Name, Provider, URL, Vault, Notes, Renews, Cost *string
 }
 
 func invLead(auth *core.Record) error {
 	if !isGlobalLead(auth) {
-		return fmt.Errorf("sólo el lead global escribe el inventario")
+		return i18n.Errorf("only the global lead writes the inventory")
 	}
 	return nil
 }
@@ -842,7 +844,7 @@ func optURL(field, v string) (string, error) {
 	}
 	u, err := url.Parse(v)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return "", fmt.Errorf("`%s` tiene que ser un enlace http(s), no %q", field, v)
+		return "", i18n.Errorf("`%s` must be an http(s) link, not %q", field, v)
 	}
 	return v, nil
 }
@@ -850,7 +852,7 @@ func optURL(field, v string) (string, error) {
 func applyInv(app core.App, r *core.Record, in InvEdit, item bool) error {
 	if in.Name != nil {
 		if strings.TrimSpace(*in.Name) == "" {
-			return fmt.Errorf("necesita un nombre")
+			return i18n.Errorf("it needs a name")
 		}
 		r.Set("name", strings.TrimSpace(*in.Name))
 	}
@@ -862,7 +864,7 @@ func applyInv(app core.App, r *core.Record, in InvEdit, item bool) error {
 	}
 	if in.Group != nil {
 		if _, err := app.FindRecordById("inventory_groups", *in.Group); err != nil {
-			return fmt.Errorf("no hay ningún grupo %q (inventory_list los dice)", *in.Group)
+			return i18n.Errorf("there is no group %q (inventory_list lists them)", *in.Group)
 		}
 		r.Set("group", *in.Group)
 	}
@@ -891,7 +893,7 @@ func applyInv(app core.App, r *core.Record, in InvEdit, item bool) error {
 			r.Set("renews_at", "")
 		} else {
 			if !dayOnly.MatchString(d) {
-				return fmt.Errorf("una fecha es un día: 2026-09-15, no %q", d)
+				return i18n.Errorf("a date is a day: 2026-09-15, not %q", d)
 			}
 			r.Set("renews_at", d+" 00:00:00.000Z")
 		}
@@ -899,7 +901,7 @@ func applyInv(app core.App, r *core.Record, in InvEdit, item bool) error {
 	return nil
 }
 
-// InvGroupSave crea (id vacío) o cambia un grupo del inventario.
+// InvGroupSave creates (empty id) or changes an inventory group.
 func InvGroupSave(app core.App, auth *core.Record, id string, in InvEdit) (*core.Record, error) {
 	if err := invLead(auth); err != nil {
 		return nil, err
@@ -912,7 +914,7 @@ func InvGroupSave(app core.App, auth *core.Record, id string, in InvEdit) (*core
 		}
 		r = core.NewRecord(col)
 		if in.Name == nil {
-			return nil, fmt.Errorf("un grupo necesita un nombre")
+			return nil, i18n.Errorf("a group needs a name")
 		}
 	} else {
 		found, err := app.FindRecordById("inventory_groups", id)
@@ -927,8 +929,9 @@ func InvGroupSave(app core.App, auth *core.Record, id string, in InvEdit) (*core
 	return r, app.Save(r)
 }
 
-// InvGroupDelete borra un grupo VACÍO. Borrarlo con cosas dentro se las llevaría
-// en cascada, y eso no se hace sin mirar: primero se mueven o se borran.
+// InvGroupDelete deletes an EMPTY group. Deleting it with things inside would
+// take them along in cascade, and that is not done without looking: first they
+// are moved or deleted.
 func InvGroupDelete(app core.App, auth *core.Record, id string) error {
 	if err := invLead(auth); err != nil {
 		return err
@@ -939,12 +942,12 @@ func InvGroupDelete(app core.App, auth *core.Record, id string) error {
 	}
 	items, _ := app.FindAllRecords("inventory_items", dbx.HashExp{"group": id})
 	if len(items) > 0 {
-		return fmt.Errorf("el grupo tiene %d cosas: muévelas o bórralas primero", len(items))
+		return i18n.Errorf("the group has %d things: move or delete them first", len(items))
 	}
 	return app.Delete(r)
 }
 
-// InvItemSave crea (id vacío) o cambia una cosa del inventario.
+// InvItemSave creates (empty id) or changes an inventory thing.
 func InvItemSave(app core.App, auth *core.Record, id string, in InvEdit) (*core.Record, error) {
 	if err := invLead(auth); err != nil {
 		return nil, err
@@ -957,7 +960,7 @@ func InvItemSave(app core.App, auth *core.Record, id string, in InvEdit) (*core.
 		}
 		r = core.NewRecord(col)
 		if in.Name == nil || in.Group == nil {
-			return nil, fmt.Errorf("una cosa del inventario necesita `name` y `group`")
+			return nil, i18n.Errorf("an inventory thing needs `name` and `group`")
 		}
 	} else {
 		found, err := app.FindRecordById("inventory_items", id)
@@ -972,7 +975,7 @@ func InvItemSave(app core.App, auth *core.Record, id string, in InvEdit) (*core.
 	return r, app.Save(r)
 }
 
-// InvItemDelete borra una cosa del inventario.
+// InvItemDelete deletes an inventory thing.
 func InvItemDelete(app core.App, auth *core.Record, id string) error {
 	if err := invLead(auth); err != nil {
 		return err
@@ -984,9 +987,9 @@ func InvItemDelete(app core.App, auth *core.Record, id string) error {
 	return app.Delete(r)
 }
 
-// ---- el hilo, completo -------------------------------------------------------------
+// ---- the whole thread -----------------------------------------------------------
 
-// ThreadInfo es la ficha de un hilo: todo lo que no es su documento.
+// ThreadInfo is a thread's record card: everything that is not its document.
 type ThreadInfo struct {
 	ID        string      `json:"id"`
 	Seq       int         `json:"seq"`
@@ -1000,7 +1003,7 @@ type ThreadInfo struct {
 	States    []StateView `json:"states"`
 	Assignees []Person    `json:"assignees"`
 	Labels    []string    `json:"labels"`
-	// Los tags del frontmatter de su documento: se cambian editándolo.
+	// The tags from its document's frontmatter: changed by editing it.
 	Tags      []string       `json:"tags"`
 	Due       string         `json:"due_date,omitempty"`
 	Priority  string         `json:"priority,omitempty"`
@@ -1009,11 +1012,11 @@ type ThreadInfo struct {
 	Evidence  []Evidence     `json:"evidence"`
 	DocPath   string         `json:"doc_path"`
 	Pinned    bool           `json:"pinned"`
-	// La furia de IA, si está encendida y alguna regla disparó (fury.go).
+	// The AI fury, if it is on and some rule fired (fury.go).
 	Fury *fury.Verdict `json:"fury,omitempty"`
 }
 
-// StateView es un estado posible del proyecto; `group` dice qué significa
+// StateView is a possible state of the project; `group` says what it means
 // (backlog, unstarted, started, completed, cancelled).
 type StateView struct {
 	Name  string `json:"name"`
@@ -1032,7 +1035,7 @@ type Evidence struct {
 	Title string `json:"title,omitempty"`
 }
 
-// ThreadGet arma la ficha de un hilo que la persona alcanza.
+// ThreadGet builds the record card of a thread the person reaches.
 func ThreadGet(app core.App, auth *core.Record, id string) (ThreadInfo, error) {
 	th, ws, _, err := ThreadFor(app, auth, id)
 	if err != nil {
@@ -1068,7 +1071,7 @@ func ThreadGet(app core.App, auth *core.Record, id string) (ThreadInfo, error) {
 		for _, r := range rels {
 			other, kind := r.GetString("related"), r.GetString("type")
 			if other == th.Id {
-				// La misma fila leída desde el otro lado.
+				// The same row read from the other side.
 				other = r.GetString("thread")
 				switch kind {
 				case "blocking":
@@ -1100,8 +1103,8 @@ func ThreadGet(app core.App, auth *core.Record, id string) (ThreadInfo, error) {
 	return v, nil
 }
 
-// setThreadMore aplica lo que ThreadEdit trae además de nombre, módulo y
-// prioridad. Refleja `threads.UpdateRule`: cualquier miembro.
+// setThreadMore applies what ThreadEdit brings besides name, module and
+// priority. Mirrors `threads.UpdateRule`: any member.
 func setThreadMore(app core.App, auth *core.Record, th, ws *core.Record, in ThreadEdit) (completed bool, err error) {
 	if in.Assignees != nil {
 		ids, err := activePeople(app, *in.Assignees)
@@ -1119,7 +1122,7 @@ func setThreadMore(app core.App, auth *core.Record, th, ws *core.Record, in Thre
 			th.Set("due_date", "")
 		} else {
 			if !dayOnly.MatchString(d) {
-				return false, fmt.Errorf("una fecha es un día: 2026-09-15, no %q", d)
+				return false, i18n.Errorf("a date is a day: 2026-09-15, not %q", d)
 			}
 			th.Set("due_date", d+" 00:00:00.000Z")
 		}
@@ -1154,7 +1157,7 @@ func setThreadMore(app core.App, auth *core.Record, th, ws *core.Record, in Thre
 			}
 		}
 		if hit == nil {
-			return false, fmt.Errorf("el proyecto no tiene el estado %q; tiene: %s", want, strings.Join(names, ", "))
+			return false, i18n.Errorf("the project has no state %q; it has: %s", want, strings.Join(names, ", "))
 		}
 		was := completedState(app, th.GetString("state"))
 		th.Set("state", hit.Id)
@@ -1170,7 +1173,7 @@ func setThreadMore(app core.App, auth *core.Record, th, ws *core.Record, in Thre
 			}
 			l, err := app.FindFirstRecordByFilter("labels", "workspace = {:ws} && name = {:n}", dbx.Params{"ws": ws.Id, "n": name})
 			if err != nil {
-				// Refleja `labels.CreateRule`: cualquier miembro crea una etiqueta.
+				// Mirrors `labels.CreateRule`: any member creates a label.
 				col, err := app.FindCollectionByNameOrId("labels")
 				if err != nil {
 					return false, err
@@ -1189,16 +1192,16 @@ func setThreadMore(app core.App, auth *core.Record, th, ws *core.Record, in Thre
 	return completed, nil
 }
 
-// ThreadRelate anota una relación entre dos hilos que la persona alcanza.
-// Refleja `thread_relations.CreateRule`.
+// ThreadRelate records a relation between two threads the person reaches.
+// Mirrors `thread_relations.CreateRule`.
 func ThreadRelate(app core.App, auth *core.Record, thread, related, kind string) (RelationView, error) {
 	switch kind {
 	case "relates_to", "duplicate", "blocking", "blocked_by":
 	default:
-		return RelationView{}, fmt.Errorf("una relación es relates_to, duplicate, blocking o blocked_by, no %q", kind)
+		return RelationView{}, i18n.Errorf("a relation is relates_to, duplicate, blocking or blocked_by, not %q", kind)
 	}
 	if thread == related {
-		return RelationView{}, fmt.Errorf("un hilo no se relaciona consigo mismo")
+		return RelationView{}, i18n.Errorf("a thread is not related to itself")
 	}
 	if _, _, _, err := ThreadFor(app, auth, thread); err != nil {
 		return RelationView{}, err
@@ -1209,7 +1212,7 @@ func ThreadRelate(app core.App, auth *core.Record, thread, related, kind string)
 	}
 	if dup, err := app.FindFirstRecordByFilter("thread_relations",
 		"(thread = {:a} && related = {:b}) || (thread = {:b} && related = {:a})", dbx.Params{"a": thread, "b": related}); err == nil {
-		return RelationView{}, fmt.Errorf("esos dos hilos ya están relacionados (%s, id %s); quítala primero para cambiarla", dup.GetString("type"), dup.Id)
+		return RelationView{}, i18n.Errorf("those two threads are already related (%s, id %s); remove it first to change it", dup.GetString("type"), dup.Id)
 	}
 	col, err := app.FindCollectionByNameOrId("thread_relations")
 	if err != nil {
@@ -1225,7 +1228,7 @@ func ThreadRelate(app core.App, auth *core.Record, thread, related, kind string)
 	return RelationView{ID: r.Id, Type: kind, Thread: related, Name: other.GetString("name")}, nil
 }
 
-// ThreadUnrelate quita una relación. Refleja `thread_relations.DeleteRule`.
+// ThreadUnrelate removes a relation. Mirrors `thread_relations.DeleteRule`.
 func ThreadUnrelate(app core.App, auth *core.Record, id string) error {
 	r, err := app.FindRecordById("thread_relations", id)
 	if err != nil {
@@ -1237,16 +1240,16 @@ func ThreadUnrelate(app core.App, auth *core.Record, id string) error {
 	return app.Delete(r)
 }
 
-// ---- secuencia -----------------------------------------------------------------------
+// ---- sequence -------------------------------------------------------------------
 
-// SetSequence pone un hilo o un módulo en la secuencia de su equipo.
-// Refleja `threads.UpdateRule`: `sequence` lo escribe un lead del equipo.
+// SetSequence puts a thread or a module in its team's sequence.
+// Mirrors `threads.UpdateRule`: `sequence` is written by a lead of the team.
 func SetSequence(app core.App, auth *core.Record, kind, id string, n int) (*core.Record, error) {
 	if !isPersonAuth(auth) {
 		return nil, ErrNotAPerson
 	}
 	if n < 0 {
-		return nil, fmt.Errorf("la secuencia es 0 (fuera) o un paso positivo")
+		return nil, i18n.Errorf("the sequence is 0 (out) or a positive step")
 	}
 	var r *core.Record
 	switch kind {
@@ -1266,18 +1269,18 @@ func SetSequence(app core.App, auth *core.Record, kind, id string, n int) (*core
 		}
 		r = b
 	default:
-		return nil, fmt.Errorf("da un `thread` o un `bubble`")
+		return nil, i18n.Errorf("give a `thread` or a `bubble`")
 	}
 	if !LeadsWorkspaceTeam(app, auth, r.GetString("workspace")) {
-		return nil, fmt.Errorf("sólo un lead del equipo ordena su secuencia")
+		return nil, i18n.Errorf("only a lead of the team orders its sequence")
 	}
 	r.Set("sequence", n)
 	return r, app.Save(r)
 }
 
-// ---- cambios del departamento ----------------------------------------------------------
+// ---- department changes ---------------------------------------------------------
 
-// Change es algo que pasó: un evento del registro, con nombres.
+// Change is something that happened: a log event, with names.
 type Change struct {
 	At      string         `json:"at"`
 	Kind    string         `json:"kind"`
@@ -1290,8 +1293,8 @@ type Change struct {
 	Meta    map[string]any `json:"meta,omitempty"`
 }
 
-// Changes es lo que pasó en los proyectos que la persona ve desde `since`.
-// Refleja `events.ListRule`: el lead global, o los miembros de cada proyecto.
+// Changes is what happened in the projects the person sees since `since`.
+// Mirrors `events.ListRule`: the global lead, or each project's members.
 func Changes(app core.App, auth *core.Record, since, project string, limit int) ([]Change, error) {
 	if !isPersonAuth(auth) {
 		return nil, ErrNotAPerson
@@ -1309,7 +1312,7 @@ func Changes(app core.App, auth *core.Record, since, project string, limit int) 
 	default:
 		t, err := time.Parse(time.RFC3339, s)
 		if err != nil {
-			return nil, fmt.Errorf("`since` es un día (2026-10-12), una fecha RFC 3339 o «cycle», no %q", s)
+			return nil, i18n.Errorf("`since` is a day (2026-10-12), an RFC 3339 date or «cycle», not %q", s)
 		}
 		from = t.UTC()
 	}
@@ -1387,10 +1390,10 @@ func Changes(app core.App, auth *core.Record, since, project string, limit int) 
 	return out, nil
 }
 
-// ---- artefactos ------------------------------------------------------------------------
+// ---- artifacts ------------------------------------------------------------------
 
-// ArtifactsOf lista los artefactos de quien llama (o, con `all`, también los
-// de los equipos que lidera), los abiertos primero. La misma lista que
+// ArtifactsOf lists the caller's artifacts (or, with `all`, also those of the
+// teams they lead), open ones first. The same list as
 // `GET /api/artifacts`.
 func ArtifactsOf(app core.App, auth *core.Record, all bool) ([]ArtifactView, error) {
 	if !isPersonAuth(auth) {
@@ -1401,7 +1404,7 @@ func ArtifactsOf(app core.App, auth *core.Record, all bool) ([]ArtifactView, err
 	if all {
 		led := LedTeams(app, auth)
 		if len(led) == 0 {
-			return nil, fmt.Errorf("sólo un lead de equipo lee los artefactos de su equipo")
+			return nil, i18n.Errorf("only a team lead reads their team's artifacts")
 		}
 		scope := []string{filter}
 		for i, t := range led {
@@ -1426,15 +1429,15 @@ func ArtifactsOf(app core.App, auth *core.Record, all bool) ([]ArtifactView, err
 	return list, nil
 }
 
-// InvGroup es un grupo del inventario.
+// InvGroup is an inventory group.
 type InvGroup struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	Note string `json:"note,omitempty"`
 }
 
-// InventoryGroups lista los grupos, también los vacíos, con la misma regla
-// de lectura que el inventario.
+// InventoryGroups lists the groups, empty ones too, with the same read rule as
+// the inventory.
 func InventoryGroups(app core.App, auth *core.Record) ([]InvGroup, error) {
 	if !SeesInventory(app, auth) {
 		return nil, ErrDenied

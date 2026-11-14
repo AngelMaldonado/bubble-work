@@ -93,10 +93,10 @@ func registerAssets(app core.App, t *tree.Tree) {
 				"workspace": ws.Id,
 				"path":      docPath,
 				"bytes":     len(body),
-				// Para que quien lo insertó sepa si escribe `![]()` —una imagen
-				// se ve— o `[]()` —un documento se abre—. Es lo único que
-				// distingue a los dos en el markdown, y adivinarlo por la
-				// extensión en el cliente sería una segunda lista que mantener.
+				// So whoever inserted it knows whether to write `![]()` —an image
+				// is seen— or `[]()` —a document is opened—. It is the only thing
+				// that tells the two apart in markdown, and guessing it from the
+				// extension in the client would be a second list to maintain.
 				"image": tree.IsImage(docPath),
 				"url":   fmt.Sprintf("/api/workspaces/%s/file?path=%s", ws.Id, docPath),
 			})
@@ -130,10 +130,10 @@ func registerAssets(app core.App, t *tree.Tree) {
 			// URL directly can run anything out of it.
 			h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
 			h.Set("X-Content-Type-Options", "nosniff")
-			// Un adjunto se abre con el nombre con el que se subió, no con
-			// `file?path=…`, que es lo que el navegador usaría si no se lo
-			// decimos. `inline` y no `attachment`: un PDF se mira antes de
-			// guardarse, y quien lo quiera guardar ya tiene el botón.
+			// An attachment opens with the name it was uploaded under, not
+			// `file?path=…`, which is what the browser would use unless told.
+			// `inline` and not `attachment`: a PDF is looked at before it is
+			// saved, and whoever wants to save it already has the button.
 			if !tree.IsImage(p) {
 				h.Set("Content-Disposition",
 					fmt.Sprintf("inline; filename=%q", path.Base(p)))

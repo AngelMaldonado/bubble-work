@@ -11,6 +11,7 @@ import (
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
 
+	"github.com/AngelMaldonado/bubble-work/internal/i18n"
 	"github.com/AngelMaldonado/bubble-work/internal/md"
 	"github.com/AngelMaldonado/bubble-work/internal/tree"
 )
@@ -59,8 +60,8 @@ func canSee(app core.App, auth *core.Record, workspace string) bool {
 	if auth == nil || auth.Collection().Name != "users" {
 		return false
 	}
-	// El lead del equipo del proyecto lo ve entero (el lead global lo es de
-	// todo equipo que no sea personal); los demás, por su membresía.
+	// The lead of the project's team sees all of it (the global lead is lead of
+	// every team that is not personal); everyone else, by their membership.
 	if LeadsWorkspaceTeam(app, auth, workspace) {
 		return true
 	}
@@ -248,7 +249,7 @@ func Apply(app core.App, auth *core.Record, t *tree.Tree,
 			actor = auth.Id
 		}
 		if threadID != "" {
-			// Sólo cambiaron los tags del frontmatter: clasificar, no producir.
+			// Only the frontmatter tags changed: classifying, not producing.
 			kind := EvDocumentChanged
 			if md.OnlyTagsChanged(cur, next) {
 				kind = EvDocumentClassified
@@ -422,8 +423,8 @@ func withAssets(html, workspace string) string {
 // the caller's own permissions, checked here, because `app.Save` does not know
 // about collection rules. Each one states which rule it is mirroring.
 
-// IsGlobalLead es isGlobalLead para otros paquetes (Grill Me: la clave de la IA
-// la pone el lead global).
+// IsGlobalLead is isGlobalLead for other packages (Grill Me: the AI key is set
+// by the global lead).
 func IsGlobalLead(auth *core.Record) bool { return isGlobalLead(auth) }
 
 // isGlobalLead is the department head — the role that sees every workspace and
@@ -515,12 +516,12 @@ func SetBubble(app core.App, auth *core.Record, id string, in BubbleEdit) (*core
 				return nil, fmt.Errorf("no objective %q", *in.Objective)
 			}
 			if obj.GetString("team") != teamOfWorkspace(app, b.GetString("workspace")) {
-				return nil, fmt.Errorf("un módulo cuelga de un objetivo del equipo de su proyecto")
+				return nil, i18n.Errorf("a module hangs from an objective of its project's team")
 			}
 		}
-		// Un objetivo es del DEPARTAMENTO, así que una burbuja de cualquier
-		// proyecto puede colgar de cualquiera. Eso es la capa estratégica, no una
-		// fuga: lo que la hace valer es que cruce proyectos.
+		// An objective belongs to the DEPARTMENT, so a bubble of any project
+		// can hang from any of them. That is the strategic layer, not a leak:
+		// what makes it worthwhile is that it crosses projects.
 		b.Set("objective", *in.Objective)
 	}
 	for field, v := range map[string]*string{"impact": in.Impact, "urgency": in.Urgency} {
@@ -557,16 +558,17 @@ func SetBubble(app core.App, auth *core.Record, id string, in BubbleEdit) (*core
 
 // ThreadEdit is what may be said about a thread that is not its document.
 //
-// Ni objetivo, ni prioridad, ni fecha: los tres subieron a la burbuja. Un
-// objetivo dice para qué sirve un cuerpo de trabajo, y el cuerpo de trabajo es
-// la burbuja; la prioridad y el plazo los decide quien orquesta, no quien
-// ejecuta. Lo que queda aquí es la ejecución: cómo se llama y de qué burbuja es.
+// No objective, no priority, no date: all three moved up to the bubble. An
+// objective says what a body of work is for, and the body of work is the
+// bubble; priority and deadline are decided by whoever orchestrates, not by
+// whoever executes. What remains here is execution: what it is called and
+// which bubble it belongs to.
 type ThreadEdit struct {
 	Name     *string `json:"name,omitempty" jsonschema:"renaming moves its file, and git follows"`
 	Bubble   *string `json:"bubble,omitempty" jsonschema:"a bubble id in the same workspace; empty takes it out"`
 	Priority *string `json:"priority,omitempty" jsonschema:"P1, P2, P3 or P4 — this piece's own priority, separate from its bubble's; empty clears it. Only the global lead sets it"`
-	// Lo demás que no es el documento: quién lo lleva, para cuándo, en qué
-	// estado y con qué etiquetas (por nombre; las que no existen se crean).
+	// The rest that is not the document: who carries it, by when, in which
+	// state and with which labels (by name; missing ones are created).
 	Assignees *[]string
 	Due       *string
 	State     *string
@@ -575,9 +577,9 @@ type ThreadEdit struct {
 
 var dayOnly = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
 
-// dueDay: un día tal como lo guarda un campo de fecha, o vacío para quitarlo.
-// Un día y no un instante: «para el 30» no tiene hora, y con hora cambiaría de
-// día según la zona de quien lo mire.
+// dueDay: a day as a date field stores it, or empty to clear it. A day and not
+// an instant: «by the 30th» has no time, and with a time it would change day
+// depending on the viewer's zone.
 func dueDay(in string) (string, error) {
 	day := strings.TrimSpace(in)
 	if day == "" {
@@ -592,8 +594,9 @@ func dueDay(in string) (string, error) {
 // SetThread edits the record around the document. Mirrors `threads.UpdateRule`
 // — any member of its workspace.
 //
-// La prioridad del hilo sí está, y sólo la pone el lead global: es la de esta
-// pieza, guardada y separada de la de su burbuja (ésa se deriva del mapa).
+// The thread's priority is here, and only the global lead sets it: it is this
+// piece's own, stored and separate from its bubble's (that one is derived from
+// the map).
 func SetThread(app core.App, auth *core.Record, id string, in ThreadEdit) (*core.Record, error) {
 	if !isPersonAuth(auth) {
 		return nil, ErrNotAPerson
@@ -638,9 +641,9 @@ func SetThread(app core.App, auth *core.Record, id string, in ThreadEdit) (*core
 	if err := app.Save(th); err != nil {
 		return nil, err
 	}
-	// Llegar a un estado completado ES terminar, por la puerta que sea: el hook
-	// que lo anota cuelga de la petición web, así que aquí se anota a mano,
-	// igual que en CompleteThread.
+	// Reaching a completed state IS finishing, through whichever door: the
+	// hook that records it hangs off the web request, so here it is recorded
+	// by hand, as in CompleteThread.
 	if completed {
 		record(app, ws.Id, "thread", th.Id, EvThreadCompleted, auth.Id, map[string]any{"name": th.GetString("name")})
 	}
@@ -679,7 +682,7 @@ func ReadPlan(app core.App, auth *core.Record) (Plan, error) {
 		return Plan{}, ErrDenied
 	}
 	out := Plan{Objectives: []PlanObjective{}, Inbox: []PlanNote{}}
-	// Los objetivos de cada equipo los leen sus leads.
+	// Each team's objectives are read by its leads.
 	led := map[string]string{}
 	if IsSuperuser(auth) {
 		ts, _ := app.FindAllRecords("teams")
@@ -703,7 +706,7 @@ func ReadPlan(app core.App, auth *core.Record) (Plan, error) {
 			continue
 		}
 		var n int
-		// Burbujas, no threads: un objetivo se sirve con cuerpos de trabajo.
+		// Bubbles, not threads: an objective is served by bodies of work.
 		_ = app.DB().NewQuery("SELECT COUNT(*) FROM bubbles WHERE objective = {:o}").
 			Bind(dbx.Params{"o": o.Id}).Row(&n)
 		out.Objectives = append(out.Objectives, PlanObjective{
@@ -746,7 +749,7 @@ func Capture(app core.App, auth *core.Record, team, note string) (*core.Record, 
 		return nil, err
 	}
 	if !InTeam(app, auth, teamID) {
-		return nil, fmt.Errorf("una idea va al inbox de un equipo del que eres parte")
+		return nil, i18n.Errorf("an idea goes to the inbox of a team you are part of")
 	}
 	col, err := app.FindCollectionByNameOrId("inbox_items")
 	if err != nil {
@@ -785,7 +788,7 @@ func SetObjective(app core.App, auth *core.Record, id, team, name, outcome, due 
 		if err != nil {
 			return nil, err
 		}
-		// Los objetivos son de un equipo, y los da forma un lead del equipo.
+		// Objectives belong to a team, and a lead of the team shapes them.
 		if !LeadsTeam(app, auth, t) {
 			return nil, ErrDenied
 		}
@@ -885,7 +888,7 @@ func CreateWorkspace(app core.App, auth *core.Record, name, slug, team string) (
 		return nil, err
 	}
 	if !InTeam(app, auth, team) {
-		return nil, fmt.Errorf("un proyecto nace en un equipo del que eres parte")
+		return nil, i18n.Errorf("a project is born in a team you are part of")
 	}
 	name = strings.TrimSpace(name)
 	if name == "" {
@@ -1002,7 +1005,7 @@ func Comment(app core.App, auth *core.Record, threadID, body string) (*core.Reco
 	return r, nil
 }
 
-// ---- lo que sólo se lee por esta puerta -------------------------------------
+// ---- what is only read through this door -----------------------------------
 
 // Repo is where a workspace's code lives, as an agent needs to hear it.
 type Repo struct {
@@ -1013,8 +1016,8 @@ type Repo struct {
 
 // Repos lists the repositories linked to a workspace.
 //
-// Enlazar o quitar uno es de un lead (`RepoLink`, `RepoUnlink`): una URL
-// equivocada manda a la gente al código equivocado sin que nada falle.
+// Linking or removing one is a lead's job (`RepoLink`, `RepoUnlink`): a wrong
+// URL sends people to the wrong code without anything failing.
 //
 // The boundary is already settled by the caller: `WorkspaceFor` refused if the
 // caller cannot see this workspace, and everybody who can see it can see these.
@@ -1034,7 +1037,7 @@ func Repos(app core.App, ws *core.Record) ([]Repo, error) {
 //
 // `Vault` is a LINK and never a secret — that is the rule the whole inventory is
 // built on, and it is repeated here because this door is the one where somebody
-// would be tempted to answer "¿cuál es la contraseña?".
+// would be tempted to answer "what's the password?".
 type InvThing struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`
@@ -1051,8 +1054,8 @@ type InvThing struct {
 // Inventory reads the department's inventory, mirroring the rule the collections
 // carry: the global lead, or whoever was ASSIGNED a row of `inventory_access`.
 //
-// Escribirlo es del lead global (`InvItemSave`, `InvGroupSave`); quién lo ve
-// (`inventory_access`) es administración y se asigna a mano en la aplicación.
+// Writing it is the global lead's (`InvItemSave`, `InvGroupSave`); who sees it
+// (`inventory_access`) is administration and assigned by hand in the app.
 func Inventory(app core.App, auth *core.Record) ([]InvThing, error) {
 	if !SeesInventory(app, auth) {
 		return nil, ErrDenied

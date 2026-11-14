@@ -68,9 +68,9 @@ func registerReadPlanner(app core.App) {
 			if err != nil {
 				return err
 			}
-			// Quien lidera un equipo ve el tablero entero de lo que alcanza; los
-			// demás, lo suyo. El inbox y los artefactos: lo propio y lo de los
-			// equipos que lidera, nunca el de otro equipo.
+			// A team lead sees the whole board of what they reach; everyone
+			// else, their own. Inbox and artifacts: one's own and those of the
+			// teams one leads, never another team's.
 			led := LedTeams(e.App, e.Auth)
 			if len(led) == 0 {
 				board = participantBoard(board, e.Auth.Id)

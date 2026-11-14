@@ -1,33 +1,35 @@
 package bubble
 
 import (
-	"github.com/AngelMaldonado/bubble-work/internal/tree"
 	"net/http"
+
+	"github.com/AngelMaldonado/bubble-work/internal/tree"
 
 	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
 )
 
-// defaultTextMax es lo que PocketBase aplica a un campo de texto sin `Max`: un
-// campo "sin tope" NO es ilimitado. Si el cliente no lo supiera, un nombre de
-// 5001 caracteres sería exactamente el rechazo silencioso que esto evita.
+// defaultTextMax is what PocketBase applies to a text field without `Max`: an
+// "uncapped" field is NOT unlimited. If the client didn't know it, a 5001-char
+// name would be exactly the silent rejection this avoids.
 const defaultTextMax = 5000
 
-// registerLimits publica cuánto cabe en cada campo de texto.
+// registerLimits publishes how much fits in each text field.
 //
-// El servidor ya lo sabe —es su esquema— y hasta ahora sólo lo decía al
-// RECHAZAR: un PATCH con un 400 que la pantalla, que guarda sola al dejar de
-// escribir, no tenía dónde enseñar. Así quien escribe se entera antes de
-// guardar, mientras aún puede recortar.
+// The server already knows it —it is its schema— and until now only said so
+// when REJECTING: a PATCH with a 400 that the screen, which saves on its own
+// when you stop typing, had nowhere to show. This way the writer learns before
+// saving, while they can still trim.
 //
-// Derivado del esquema en cada petición y no copiado en el cliente: dos listas
-// de topes se separan, y la que se queda atrás es la que dice «cabe» sobre algo
-// que el servidor rechaza. Una migración que cambie un tope cambia esto sola.
+// Derived from the schema on each request and not copied into the client: two
+// lists of caps drift apart, and the one left behind is the one saying «fits»
+// about something the server rejects. A migration that changes a cap changes
+// this by itself.
 func registerLimits(app core.App) {
 	app.OnServe().BindFunc(func(se *core.ServeEvent) error {
 		se.Router.GET("/api/limits", func(e *core.RequestEvent) error {
-			// Los topes y lo que se puede subir, por la misma puerta: las dos
-			// son «qué acepta el servidor», y el cliente ya pedía ésta una vez.
+			// The caps and what can be uploaded, through the same door: both
+			// are «what the server accepts», and the client already asked this once.
 			return e.JSON(http.StatusOK, map[string]any{
 				"fields": Limits(e.App),
 				"accept": tree.Accepts(),
@@ -38,8 +40,8 @@ func registerLimits(app core.App) {
 	})
 }
 
-// Limits: `colección.campo` → caracteres, de cada campo de texto de las
-// colecciones propias (ni las del sistema ni las vistas, que no se escriben).
+// Limits: `collection.field` → characters, of each text field of our own
+// collections (neither the system ones nor views, which are not written).
 func Limits(app core.App) map[string]int {
 	out := map[string]int{}
 	cols, err := app.FindAllCollections(core.CollectionTypeBase, core.CollectionTypeAuth)
@@ -62,9 +64,9 @@ func Limits(app core.App) map[string]int {
 				}
 				out[c.Name+"."+t.Name] = max
 			case *core.EditorField:
-				// Éste se mide en BYTES, no en caracteres. Se publica igual: a
-				// cinco megas, contar caracteres en vez de bytes sólo se equivoca
-				// con texto que nadie escribe a mano.
+				// This one is measured in BYTES, not characters. Published anyway:
+				// at five megabytes, counting characters instead of bytes is only
+				// wrong for text nobody writes by hand.
 				if t.Hidden || t.System {
 					continue
 				}

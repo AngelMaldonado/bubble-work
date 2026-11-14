@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/AngelMaldonado/bubble-work/internal/i18n"
 	"github.com/AngelMaldonado/bubble-work/internal/md"
 	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
@@ -222,9 +223,9 @@ func registerDocuments(app core.App, t *tree.Tree) {
 			if err != nil {
 				return e.BadRequestError(err.Error(), err)
 			}
-			// Los dos lados además del parche: un parche es lo que git imprime,
-			// y dos documentos es lo que una vista de diff necesita. Los dos
-			// salen de aquí para que nadie reconstruya un lado en el navegador.
+			// Both sides besides the patch: a patch is what git prints, and two
+			// documents is what a diff view needs. Both come from here so nobody
+			// rebuilds a side in the browser.
 			window := "last"
 			if since != "last" {
 				window = sinceOf(e.App, since)
@@ -288,8 +289,8 @@ func registerDocuments(app core.App, t *tree.Tree) {
 				return err
 			}
 			q := e.Request.URL.Query()
-			// La aplicación web no pide contexto: su lista de resultados enseña la
-			// línea, y el documento entero está a un clic.
+			// The web app asks for no context: its result list shows the line,
+			// and the whole document is one click away.
 			hits, err := t.Search(repo, q.Get("q"), atoiOr(q.Get("limit"), 50), 0)
 			if err != nil {
 				return e.BadRequestError(err.Error(), err)
@@ -339,21 +340,21 @@ func registerDocuments(app core.App, t *tree.Tree) {
 			return err
 		})
 
-		// La plantilla que una persona copia para configurar su asistente; lleva
-		// dentro la sección breve que el agente se instala (antes era
-		// `/api/house-rules`, una segunda copia de lo mismo). Markdown como la
-		// guía, por la misma razón: un navegador, un curl y la aplicación leen
-		// los mismos bytes.
+		// The template a person copies to configure their assistant; it carries
+		// inside the short section the agent installs (it used to be
+		// `/api/house-rules`, a second copy of the same thing). Markdown like the
+		// guide, for the same reason: a browser, a curl and the app read the same
+		// bytes.
 		//
-		// `connect.md` sale SIN rellenar. Los dos huecos —la URL del servidor y
-		// el token— los pone el cliente, que sabe con certeza por qué dirección
-		// llegó; el servidor tendría que adivinarla de `Host` y de las cabeceras
-		// que ponga el proxy de enfrente, y un prompt con la URL equivocada es
-		// un prompt que configura un servidor que no existe. Y el token no
-		// vuelve a viajar por una respuesta que nadie necesitaba.
+		// `connect.md` goes out UNFILLED. The two blanks —the server URL and the
+		// token— are filled by the client, which knows for certain which address
+		// it came through; the server would have to guess it from `Host` and from
+		// the headers the proxy in front sets, and a prompt with the wrong URL is
+		// a prompt that configures a server that does not exist. And the token
+		// does not travel again in a response nobody needed.
 		//
-		// `{{version}}` sí lo pone el servidor: es la huella de la sección
-		// (release.go). Va también en una cabecera, para los comandos por harness.
+		// `{{version}}` IS filled by the server: it is the section's fingerprint
+		// (release.go). It also goes in a header, for the per-harness commands.
 		se.Router.GET("/api/connect", func(e *core.RequestEvent) error {
 			e.Response.Header().Set("Content-Type", "text/markdown; charset=utf-8")
 			e.Response.Header().Set("X-Bubble-Connect-Version", ConnectVersion(e.App))
@@ -361,8 +362,8 @@ func registerDocuments(app core.App, t *tree.Tree) {
 			return err
 		})
 
-		// Renombrar (o mover) un archivo: una página de la wiki o una que un hilo
-		// escribió junto a su documento.
+		// Rename (or move) a file: a wiki page or one a thread wrote beside its
+		// document.
 		se.Router.POST("/api/workspaces/{id}/document/move", func(e *core.RequestEvent) error {
 			ws, repo, err := reachWorkspace(e, e.Request.PathValue("id"))
 			if err != nil {
@@ -373,7 +374,8 @@ func registerDocuments(app core.App, t *tree.Tree) {
 				To   string `json:"to"`
 			}
 			if err := e.BindBody(&body); err != nil {
-				return e.BadRequestError("no se pudo leer", err)
+				err := i18n.Errorf("could not read")
+				return e.BadRequestError(err.Error(), err)
 			}
 			to, err := RenameDoc(e.App, e.Auth, t, ws, repo, body.From, body.To)
 			if err != nil {
@@ -454,8 +456,8 @@ func reachWorkspace(e *core.RequestEvent, id string) (*core.Record, string, erro
 	if err != nil {
 		return nil, "", e.NotFoundError("", err)
 	}
-	// La misma pregunta que las reglas: el lead del equipo del proyecto, o
-	// quien es miembro de él.
+	// The same question as the rules: the lead of the project's team, or
+	// whoever is a member of it.
 	if !canSee(e.App, e.Auth, ws.Id) {
 		return nil, "", e.NotFoundError("", nil)
 	}
@@ -504,7 +506,7 @@ func pagesOf(t *tree.Tree, repo, docPath string) []string {
 	return pagesFrom(entries, docPath)
 }
 
-// pagesFrom es pagesOf sobre un árbol ya leído (al reindexar, uno por repo).
+// pagesFrom is pagesOf over an already-read tree (when reindexing, one per repo).
 func pagesFrom(entries []tree.Entry, docPath string) []string {
 	dir := pagesDir(docPath) + "/"
 	var out []string
@@ -627,15 +629,15 @@ func sinceOf(app core.App, since string) string {
 	return time.Now().UTC().Add(-tun.Cycle()).Format(time.RFC3339)
 }
 
-// RenameDoc renombra un archivo de un workspace: una página de la wiki (bajo
-// `docs/`, a cualquier otra ruta de `docs/`) o una que un hilo escribió junto a
-// su documento (`threads/<hilo>/…`, dentro de la misma carpeta). Lo demás no se
-// renombra por aquí: el README es la portada, el documento de un hilo sigue al
-// nombre del hilo, y un asset rompería las imágenes que lo citan.
+// RenameDoc renames a file of a workspace: a wiki page (under `docs/`, to any
+// other path in `docs/`) or one a thread wrote beside its document
+// (`threads/<thread>/…`, within the same folder). Nothing else is renamed here:
+// the README is the front page, a thread's document follows the thread's name,
+// and an asset would break the images that cite it.
 //
-// El archivo conserva su extensión y no pisa a otro: si ya hay uno en `to`, es
-// un error y no un reemplazo. Un renombre es un commit (git lo sigue con `-M`)
-// y no calienta nada, como renombrar un hilo.
+// The file keeps its extension and does not overwrite another: if there is
+// already one at `to`, it is an error and not a replacement. A rename is a
+// commit (git follows it with `-M`) and warms nothing, like renaming a thread.
 func RenameDoc(app core.App, auth *core.Record, t *tree.Tree, ws *core.Record, repo, from, to string) (string, error) {
 	if auth == nil || !isPersonAuth(auth) {
 		return "", ErrNotAPerson
@@ -648,25 +650,25 @@ func RenameDoc(app core.App, auth *core.Record, t *tree.Tree, ws *core.Record, r
 	}
 	switch {
 	case from == tree.Readme:
-		return "", fmt.Errorf("el README es la portada del proyecto: no se renombra")
+		return "", i18n.Errorf("the README is the project's front page: it is not renamed")
 	case area == tree.AreaThread && path.Dir(from) == tree.DirThreads:
-		return "", fmt.Errorf("el documento de un hilo se llama como el hilo: renombra el hilo")
+		return "", i18n.Errorf("a thread's document is named like the thread: rename the thread")
 	case area != tree.AreaDoc && area != tree.AreaThread:
-		return "", fmt.Errorf("sólo se renombran páginas de la wiki y archivos de un hilo")
+		return "", i18n.Errorf("only wiki pages and a thread's files are renamed")
 	}
 	if path.Ext(to) == "" {
 		to += path.Ext(from)
 	}
 	if !strings.EqualFold(path.Ext(to), path.Ext(from)) {
-		return "", fmt.Errorf("el archivo conserva su extensión (%s)", path.Ext(from))
+		return "", i18n.Errorf("the file keeps its extension (%s)", path.Ext(from))
 	}
 	if area == tree.AreaThread {
-		// Un archivo de un hilo se queda en la carpeta de su hilo: sólo cambia su nombre.
+		// A thread's file stays in its thread's folder: only its name changes.
 		if !strings.Contains(to, "/") {
 			to = path.Dir(from) + "/" + to
 		}
 		if path.Dir(to) != path.Dir(from) {
-			return "", fmt.Errorf("un archivo de un hilo se queda en su carpeta (%s)", path.Dir(from))
+			return "", i18n.Errorf("a thread's file stays in its folder (%s)", path.Dir(from))
 		}
 	} else if !strings.HasPrefix(to, tree.DirDocs+"/") {
 		to = tree.DirDocs + "/" + to
@@ -676,24 +678,24 @@ func RenameDoc(app core.App, auth *core.Record, t *tree.Tree, ws *core.Record, r
 		return "", err
 	}
 	if to == tree.Readme || toArea != area {
-		return "", fmt.Errorf("%q no es un lugar para este archivo", to)
+		return "", i18n.Errorf("%q is not a place for this file", to)
 	}
 	if to == from {
 		return to, nil
 	}
-	// ReadBytes, no Read: Read lee un archivo que no existe como vacío.
+	// ReadBytes, not Read: Read reads a missing file as empty.
 	raw, err := t.ReadBytes(repo, from)
 	if err != nil {
-		return "", fmt.Errorf("ese archivo no existe")
+		return "", i18n.Errorf("that file does not exist")
 	}
 	content := string(raw)
 	if _, err := t.ReadBytes(repo, to); err == nil {
-		return "", fmt.Errorf("ya hay un archivo en %s", to)
+		return "", i18n.Errorf("there is already a file at %s", to)
 	}
 	if err := t.Move(repo, from, to, actorLabel(auth), "rename: "+from+" → "+to); err != nil {
 		return "", err
 	}
-	// El índice del hilo dueño (etiquetas, búsqueda): fuera el de antes, el nuevo con su texto.
+	// The owning thread's index (labels, search): out with the old one, the new one with its text.
 	if id, _ := ownerOf(app, ws, to); id != "" {
 		indexThread(app, t, repo, id, from, "")
 		indexThread(app, t, repo, id, to, content)

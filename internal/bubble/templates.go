@@ -1,7 +1,6 @@
 package bubble
 
 import (
-	"fmt"
 	"net/http"
 	"strings"
 
@@ -9,6 +8,7 @@ import (
 	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
 
+	"github.com/AngelMaldonado/bubble-work/internal/i18n"
 	"github.com/AngelMaldonado/bubble-work/internal/tree"
 )
 
@@ -64,7 +64,7 @@ func SaveTemplate(app core.App, auth *core.Record, team, id string, in TemplateI
 	}
 	in.Name = strings.TrimSpace(in.Name)
 	if in.Name == "" || strings.EqualFold(in.Name, TemplateNone) {
-		return Template{}, fmt.Errorf("una plantilla necesita un nombre (y no puede llamarse «%s»)", TemplateNone)
+		return Template{}, i18n.Errorf("a template needs a name (and cannot be called «%s»)", TemplateNone)
 	}
 	var r *core.Record
 	if id != "" {
@@ -133,7 +133,7 @@ func pickTemplate(app core.App, team, choice string) (*core.Record, error) {
 	if choice == "" {
 		return nil, nil
 	}
-	return nil, fmt.Errorf("el equipo no tiene la plantilla %q; tiene: %s (o %s)", choice, strings.Join(names, ", "), TemplateNone)
+	return nil, i18n.Errorf("the team has no template %q; it has: %s (or %s)", choice, strings.Join(names, ", "), TemplateNone)
 }
 
 // StartFromTemplate writes a new thread's first document from a template of

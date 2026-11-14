@@ -39,6 +39,7 @@ ends the session. `just seed` fills the dev server with example data.
 | `just seed [tags\|docs\|fury\|agents\|artifacts]` | Example data in the dev server |
 | `just fury listen\|lab …` | Fury webhook receiver and the HTTPS lab on reko-3 |
 | `just release-preview` | The next version and its notes; publishes nothing |
+| `just hotfix start\|ship` | Fix what is released in a separate worktree (see below) |
 | `just reset` | Delete the local database (asks first) |
 
 Every recipe is a thin call into `scripts/`:
@@ -80,15 +81,27 @@ Heat, buoyancy and anything derived must stay pure functions of rows plus
 
 ## CI
 
-Two workflows on GitHub-hosted runners:
+Three workflows. They run wherever the repository variable `RUNS_ON` says
+(Settings → Secrets and variables → Actions → Variables). Today that is
+`["self-hosted","Linux","X64"]`: the runner `bubble-work` on reko-3, managed
+by Runner Fleet, running as an unprivileged user with its own Docker-in-Docker.
+Without the variable, jobs fall back to `ubuntu-latest`, so deleting it moves CI
+back to GitHub without a commit. A pull request from a fork never runs on
+reko-3.
 
 - **`check.yml`** runs `scripts/check.sh` on pull requests to `main`.
 - **`release.yml`** runs on pushes to `main`: it checks the tree (unless
   already seen), and when the commits since the last tag contain a `feat` or
-  `fix`, it tags the next version, builds the bundle and
-  the binaries (`linux/amd64`, `linux/arm64`, `darwin/arm64`, plus
-  `SHA256SUMS`), publishes a GitHub release with the generated notes, and pushes
-  the image as `:vX.Y.Z` and `:stable` for amd64 and arm64.
+  `fix`, it tags the next version, builds the bundle and the binaries
+  (`linux/amd64`, `linux/arm64`, `darwin/arm64`, plus `SHA256SUMS`), publishes a
+  GitHub release with the generated notes, and pushes the image as `:vX.Y.Z`
+  and `:stable` for amd64 and arm64.
+- **`backmerge.yml`** runs on pushes to `main`. If `main` has commits `wip`
+  lacks (merges aside), it opens or updates a `main → wip` pull request. It
+  needs "Allow GitHub Actions to create and approve pull requests" enabled.
+
+The runner has no `gh`; `scripts/release/ci-gh.sh` downloads it into the job's
+temp directory before anything can push a tag.
 
 **A passed tree is not checked twice.** After a pass, CI pushes `HEAD` to
 `refs/ci/check/<tree-hash>`. Before checking, `scripts/release/ci-seen.sh` looks
@@ -104,3 +117,15 @@ git push origin --delete refs/ci/check/<tree-hash>  # forget one
 
 Work happens on `wip`. `main` only moves through a release: merging to `main`
 is what publishes. Do not push to `main` by hand.
+
+A fix to what is released, while `wip` is mid-work, goes through a hotfix
+worktree:
+
+```sh
+just hotfix start   # ../bubble-work-hotfix, clean, on origin/main, own ports and tmux session
+# commit fix: … there
+just hotfix ship    # push `hotfix`, open the PR hotfix → main
+```
+
+The merge releases as usual (it must be `fix:` or `perf:` to publish), and
+`backmerge.yml` then opens the `main → wip` pull request.

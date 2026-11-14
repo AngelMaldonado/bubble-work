@@ -95,6 +95,12 @@ release-preview:
     @echo "siguiente: $(scripts/release/version.sh || echo '(nada que publicar)')"
     @scripts/release/notes.sh
 
+# Fix what is released without touching wip, in the worktree ../bubble-work-hotfix.
+# `just hotfix start` puts it on origin/main; `just hotfix ship` opens the PR to main.
+# After the release, CI opens the main→wip PR (docs/development.md).
+hotfix +ARGS:
+    scripts/release/hotfix.sh {{ARGS}}
+
 # ---- cleaning ----
 
 # Remove build output. Leaves the data directory alone, on purpose.

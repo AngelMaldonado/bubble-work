@@ -33,6 +33,14 @@ func personCommand(app *pocketbase.PocketBase) *cobra.Command {
 				return fmt.Errorf("role must be lead or member")
 			}
 
+			// The app's migrations first. Outside `serve` PocketBase applies only
+			// its own, so on a fresh data directory `role` did not exist yet: the
+			// lead was saved without it and came out a member once `serve` added
+			// the field. A no-op on an instance that has already started.
+			if err := app.RunAllMigrations(); err != nil {
+				return err
+			}
+
 			col, err := app.FindCollectionByNameOrId("users")
 			if err != nil {
 				return err

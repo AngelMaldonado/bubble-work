@@ -18,11 +18,10 @@ usage() {
   cat >&2 <<'USAGE'
 usage: just dev                      build and run everything in tmux
        just dev stop                 stop the session
-       just dev seed [what]          example data (tags | docs | fury | agents | artifacts)
+       just dev seed [what]          example data (flow | tags | docs | fury | agents | artifacts)
        just dev person <email> <password> [lead|member]
        just dev superuser upsert <email> <password>
        just dev migrate up | down 1 | history-sync
-       just dev reset                delete the local database (asks first)
        just dev build | bundle | install | clean
        just dev fury listen [port] | lab up|relay|test|state|logs|status|stop
        just dev hooks                run `just test` before every commit
@@ -46,13 +45,6 @@ case "${1:-}" in
   hooks)
     git config core.hooksPath .githooks
     echo "hooks installed: \`just test\` now runs before every commit"
-    exit 0
-    ;;
-  reset)
-    read -r -p "This deletes the local database ($BUBBLE_DATA). Type yes to continue: " answer
-    [[ "$answer" == yes ]] || { echo "nothing deleted"; exit 1; }
-    rm -rf "$BUBBLE_DATA"
-    echo "gone. \`just dev\` will migrate a fresh one."
     exit 0
     ;;
   -h | --help | help) usage; exit 0 ;;

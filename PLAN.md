@@ -1,7 +1,7 @@
 # Bubble Work — reshape plan
 
 **Status:** rounds 1 and 2 answered (2026-11-14) · round 3 has four questions ·
-phases 1 and 3 done in the working tree, not committed · phase 2 waits on T2.
+phases 1–3 committed on `wip`, not pushed · nothing is released until v2.0.0.
 
 The old `PLAN.md` (3,473 lines) is in git: `git show 0ed596f:PLAN.md`.
 
@@ -68,6 +68,7 @@ Reshape
 | Templates | A lead writes named templates per team. They are offered when a thread is created, to people and agents; nothing is enforced afterwards. |
 | Features | Core / per-team switch / experimental, as in the round-2 table. MCP tools follow the switches. MCP is shared by every kind of team. |
 | Migrations | One baseline at v2.0, last. |
+| Version | The reshape ships as **v2.0.0**, in one release when Angel says it is done. Until then: commit on `wip` as each piece finishes, never push, never release. The release needs a `BREAKING CHANGE:` footer (the migration baseline is one) so `version.sh` jumps to 2.0.0. |
 
 ### Assumptions I took from your answers — strike any that is wrong
 
@@ -165,7 +166,7 @@ Work happens on `wip` in small commits; `just release` publishes once phase 2
 exists. Phases 1–3 change nothing for people using the product, apart from the
 removed routes.
 
-### Phase 1 — Hygiene (done in the working tree, not committed)
+### Phase 1 — Hygiene (done, `f5f2f2b`)
 
 - [x] `LICENSE` (MIT).
 - [x] `.gitignore`: `__pycache__/`, `.pi/`, `.claude/`, `skills-lock.json`; drop the two tracked `.pyc`. Angel moves `hosted.md` out.
@@ -179,17 +180,18 @@ removed routes.
 
 Done when: the root holds docs, `go.mod`, `go.sum`, `justfile`, `.env.example` and directories only; an image builds from `docker/Dockerfile`; the whole suite passes.
 
-### Phase 2 — Recipes and release (waits on bringing `main` into `wip`)
+### Phase 2 — Recipes and release
 
-- [ ] `justfile` with three verbs and their sub-verbs.
-- [ ] Pre-commit runs the fast `just test`.
-- [ ] Commit phases 1 and 3 on `wip`, merge `origin/main`, re-run the suite.
-- [ ] Workflows keep the reko-3 runner; fork PRs skipped instead of sent to GitHub.
-- [ ] `just release`: guards, version and notes as the PR title and body, wait for green or red, fast-forward `main`.
+- [x] `justfile` with three verbs and their sub-verbs (`just dev help` lists them).
+- [x] Pre-commit runs the fast `just test` (~16 s); `just test all` is what CI runs.
+- [x] Commit phases 1 and 3 on `wip`, merge `origin/main` (`83440a5`), re-run the suite (1036/0).
+- [x] Workflows keep the reko-3 runner; fork PRs skipped instead of sent to GitHub.
+- [x] `just release`: guards, version and notes as the PR title and body, wait for green or red, fast-forward `main`.
+- [ ] First real `just release`: the v2.0.0 release, when Angel says the reshape is done.
 
 Done when: pushing `wip` releases nothing, and one `just release` ends with a published version or a named failing job.
 
-### Phase 3 — Docs in English (done in the working tree, not committed)
+### Phase 3 — Docs in English (done, `b90c432`)
 
 - [x] `README.md`, 120 lines or fewer (103).
 - [x] `docs/concepts.md` (opens with the product definition), `architecture.md`, `self-hosting.md` (absorbs `deploy/*.md`), `mcp.md`, `development.md`, `roadmap.md`.
@@ -261,11 +263,11 @@ Done when: an agent finishes a thread with two Bubble calls and its commits show
 | Scripts | 25 files; `test.sh` 3,313 lines, run by the pre-commit hook |
 | Release | 19 releases between 2026-09-10 and 2026-11-10, each published as `:stable` on push to `main` |
 | Update | In-app button exists (`POST /api/update`, global lead); daily pull timer also exists |
-| CI | On `main` (not yet on `wip`): self-hosted runner `bubble-work` on reko-3 via Runner Fleet, DinD, chosen by repo variable `RUNS_ON` (unset → `ubuntu-latest`); fork PRs go to GitHub. Moved there 2026-11-09 after hosted jobs stopped over a $0 Actions budget. `main` also has `just hotfix start\|ship` and `backmerge.yml` (main→wip PR after each push to main). |
+| CI | Self-hosted runner `bubble-work` on reko-3 via Runner Fleet, DinD, chosen by repo variable `RUNS_ON` (unset → `ubuntu-latest`); fork PRs go to GitHub. Moved there 2026-11-09 after hosted jobs stopped over a $0 Actions budget. `main` also has `just hotfix start\|ship` and `backmerge.yml` (main→wip PR after each push to main). |
 | Heat | The heat cycle is a rolling window (`cycle_hours`), not a calendar interval |
 | Code | Go 20k lines (`internal/bubble` 10.7k, `mcpapi.go` 2,027); frontend 40k lines, 94 components; 70 migrations |
 | Agents | 68 MCP tools, about 4k tokens of descriptions, plus a 15 KB guide |
 | Language | UI and server messages hard-coded in Spanish; no language setting; prompts in Spanish |
 | Switches | `team_features` covers sequence and roadmap; fury and personal space are global switches |
-| Branches | `wip` lacks 27 commits of `origin/main`: 22 merges and 5 real commits (two fixes, a test fix, the reko-3 runner, the hotfix flow). No tag is reachable from `wip`, so `release-preview` says `v1.0.0`. Phase 2's fast-forward needs `wip` to contain `main` first. |
+| Branches | `wip` contains `main` since `83440a5`; `release-preview` reads the tags again (next: `v1.7.0`). |
 | Metrics | `events` has 6 kinds, none for state changes; threads have `completed_at`, no `started_at`, no review state |

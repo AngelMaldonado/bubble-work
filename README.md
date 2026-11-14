@@ -78,10 +78,10 @@ Tools and conventions: [docs/mcp.md](docs/mcp.md).
 Requires Go 1.27, [bun](https://bun.sh), [just](https://just.systems) and tmux.
 
 ```sh
-cd frontend && bun install && cd ..
-just dev      # builds, then runs Go (:8090) and Vite (:5173) in tmux session `bubble`
-just test     # Go tests plus the live suite against a throwaway server
-just stop
+just dev install   # frontend toolchain, once
+just dev           # builds, then runs Go (:8090) and Vite (:5173) in tmux session `bubble`
+just test          # fast checks; `just test all` adds the live suite
+just release       # publish wip: PR to main, wait for green, fast-forward main
 ```
 
 Layout, checks and releases: [docs/development.md](docs/development.md).

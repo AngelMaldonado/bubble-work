@@ -1,18 +1,17 @@
-# Publicar. Nadie decide un número a mano y nadie escribe un changelog dos veces.
+# Publish. Nobody picks a number by hand and nobody writes a changelog twice.
 #
-# Al empujar a main: se comprueba, se calcula la versión desde los Conventional
-# Commits, se tagea, se escriben las notas desde esos mismos commits, y se suben
-# DOS cosas — los binarios y la imagen. Si no hay nada publicable —sólo `docs:` o
-# `chore:`— no pasa nada, a propósito: una versión que no cambia nada enseña a la
-# gente a ignorar las versiones.
+# On a push to main (`just release` fast-forwards it): check, compute the version
+# from Conventional Commits, tag, write the notes from the same commits, and
+# publish the binaries and the image. With nothing releasable (only `docs:` or
+# `chore:`) nothing happens, on purpose.
 name: release
 
 on:
   push:
     branches: [main]
 
-# Un release a la vez. Dos ejecuciones a la vez calcularían el mismo número
-# siguiente y la segunda pisaría el tag de la primera.
+# One release at a time: two runs would compute the same next number and the
+# second would clobber the first's tag.
 concurrency:
   group: bubble-work-release
   cancel-in-progress: false
@@ -31,21 +30,20 @@ jobs:
         with:
           fetch-depth: 0
 
-      # Antes de nada que pueda tagear: sin `gh`, el tag se empuja y el release
-      # muere a continuación.
+      # Before anything can tag: without `gh`, the tag is pushed and the release
+      # dies right after.
       - run: scripts/release/ci-gh.sh
         env:
           GH_TOKEN: ${{ github.token }}
 
-      # Go siempre: los binarios del release se compilan aquí.
+      # Go always: the release binaries are built here.
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
           cache: true
 
-      # La misma puerta que un commit local. Publicar sin comprobar es confiar en
-      # que la rama que se mezcló es la que se probó — salvo que ESTE árbol ya
-      # pasó en el CI, que es lo normal tras mergear un PR cuya base no se movió.
+      # The full check, unless THIS tree already passed in CI, which is the
+      # normal case: `just release` fast-forwards main to the PR's tested head.
       - id: seen
         run: scripts/release/ci-seen.sh
       - uses: oven-sh/setup-bun@v2
@@ -53,19 +51,17 @@ jobs:
       - if: steps.seen.outputs.hit != '1'
         run: cd frontend && bun install --frozen-lockfile
       - if: steps.seen.outputs.hit != '1'
-        run: scripts/check.sh
+        run: scripts/check.sh all
       - if: steps.seen.outputs.hit != '1'
         continue-on-error: true
         run: git push origin "HEAD:${{ steps.seen.outputs.ref }}"
 
-      # Qué versión toca, y si un intento anterior se quedó a medias.
+      # Which version, and whether an earlier attempt stopped halfway.
       #
-      # Tagear y publicar son dos pasos, así que hay un hueco entre ellos: la
-      # primera vez que esto corrió en la VM, el tag se empujó y `gh release`
-      # murió a continuación —`gh` no estaba instalado—, dejando un tag sin
-      # release y un reintento que no publicaba nada, porque desde ese tag ya no
-      # hay nada nuevo que contar. Ahora se mira: si HEAD lleva un tag sin
-      # release, lo que toca es terminar ESE.
+      # Tagging and publishing are two steps. Once the tag was pushed and
+      # `gh release` died, leaving a tag without a release and a retry with
+      # nothing new to count. So: if HEAD carries a tag without a release,
+      # finish THAT one.
       - id: version
         env:
           GH_TOKEN: ${{ github.token }}
@@ -75,17 +71,17 @@ jobs:
           if [[ -z "$next" ]]; then
             at="$(git tag --points-at HEAD | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1)"
             if [[ -n "$at" ]] && ! gh release view "$at" >/dev/null 2>&1; then
-              echo "$at está tageada y sin release: terminando lo que quedó a medias"
+              echo "$at is tagged without a release: finishing it"
               next="$at"; resume=1
             fi
           fi
           echo "next=$next"     >> "$GITHUB_OUTPUT"
           echo "resume=$resume" >> "$GITHUB_OUTPUT"
-          if [[ -z "$next" ]]; then echo "nada que publicar"; fi
+          if [[ -z "$next" ]]; then echo "nothing to release"; fi
 
-      # Al retomar, el rango se cuenta desde el tag ANTERIOR: el de HEAD es el
-      # que se está publicando, y medir desde él daría unas notas vacías.
-      - name: notas
+      # When resuming, count from the PREVIOUS tag: HEAD's tag is the one being
+      # published, and counting from it would give empty notes.
+      - name: notes
         if: steps.version.outputs.next != ''
         run: |
           from=
@@ -111,9 +107,9 @@ jobs:
         if: steps.version.outputs.next != ''
         run: cd frontend && bun install --frozen-lockfile && bun run build
 
-      # Los binarios que sirven para actualizar SIN docker. Linux es lo que corre
-      # en un VPS; macOS arm64 para trabajar en local contra datos de verdad.
-      - name: binarios
+      # Binaries for updating WITHOUT docker: Linux for a VPS, macOS arm64 for
+      # working locally against real data.
+      - name: binaries
         if: steps.version.outputs.next != ''
         run: |
           mkdir -p dist/release
@@ -123,8 +119,8 @@ jobs:
               -ldflags "-X main.version=${{ steps.version.outputs.next }}" \
               -o "dist/release/bubble-$os-$arch" ./cmd/bubble
           done
-          # Las sumas viajan con los archivos: un actualizador que baja un
-          # binario y lo ejecuta sin comprobarlo confía en la red.
+          # The sums travel with the files: an updater that runs a download
+          # without checking it trusts the network.
           (cd dist/release && sha256sum bubble-* > SHA256SUMS)
 
       - name: release
@@ -137,9 +133,9 @@ jobs:
             --notes-file /tmp/notes.md \
             dist/release/*
 
-      # QEMU sólo para los `RUN` de la etapa final en arm64 (`apk add`): Go se
-      # compila CRUZADO (`--platform=$BUILDPLATFORM`, `GOARCH=$TARGETARCH`), así
-      # que lo lento no se emula.
+      # QEMU only for the final stage's `RUN` on arm64 (`apk add`): Go and the
+      # bundle are built on the build platform, so the slow parts are not
+      # emulated.
       - uses: docker/setup-qemu-action@v3
         if: steps.version.outputs.next != ''
       - uses: docker/setup-buildx-action@v3
@@ -151,9 +147,8 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ github.token }}
 
-      # `:stable` es el CANAL — lo que sigue una instancia que no quiere pensar—
-      # y el tag con número es para congelar una. Las dos etiquetas apuntan a la
-      # misma imagen; elegir cuál seguir es una línea en el .env de la instancia.
+      # `:stable` is the CHANNEL an instance follows; the numbered tag pins one.
+      # Both point at the same image.
       - uses: docker/build-push-action@v6
         if: steps.version.outputs.next != ''
         with:
@@ -162,16 +157,13 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           build-args: VERSION=${{ steps.version.outputs.next }}
-          # En minúsculas y escrito a mano: el dueño del repositorio es
-          # `AngelMaldonado` y GHCR sólo acepta nombres en minúscula, así que
-          # `${{ github.repository_owner }}` aquí falla al empujar.
+          # Lowercase and by hand: GHCR only accepts lowercase names, so
+          # `${{ github.repository_owner }}` (`AngelMaldonado`) fails here.
           tags: |
             ghcr.io/angelmaldonado/bubble-work:${{ steps.version.outputs.next }}
             ghcr.io/angelmaldonado/bubble-work:stable
-          # Caché de GitHub Actions: en un runner efímero es la única forma de no
-          # reconstruir desde cero. `ignore-error` porque exportarla ya falló una
-          # vez DESPUÉS de haber publicado («results-receiver … unexpected EOF»),
-          # y un trabajo en rojo que sí publicó enseña a desconfiar del color en
-          # vez de del fallo.
+          # GitHub Actions cache. `ignore-error` because exporting it once failed
+          # AFTER publishing, and a red job that did publish teaches people to
+          # distrust the colour instead of the failure.
           cache-from: type=gha
           cache-to: type=gha,mode=max,ignore-error=true

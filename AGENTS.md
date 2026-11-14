@@ -32,9 +32,10 @@ Threads carry a document, not a template: a name is required, nothing else.
 | Need | Command |
 |---|---|
 | Run everything | `just dev` (tmux session `bubble`; Vite :5173, Go :8090). Re-run after a `.go` change. |
-| Fast checks | `go vet ./...`, `go test ./...`, `cd frontend && bun run check && bun test tests` |
-| Live suite | `scripts/build.sh` then `BUBBLE_TEST_PORT=8197 scripts/test.sh` (a stale `dist/bubble` gives false failures) |
-| Everything CI runs | `just check` (also the pre-commit hook) |
+| Fast checks | `just test` (also the pre-commit hook; seconds) |
+| Live suite | `BUBBLE_TEST_PORT=8197 just test live` (builds first) |
+| Everything CI runs | `just test all` |
+| Publish | `just release`, only when asked |
 
 The shell may be zsh: quote globs such as `--include='*.go'`. Use bun, never
 npm. If `.codegraph/` exists, use `codegraph explore "<question>"` before
@@ -65,7 +66,8 @@ grepping.
 
 ## Git
 
-- Work on `wip`. Never push to `main`: a merge to `main` publishes a release.
+- Work on `wip`. Never push to `main` by hand: `main` moves only through
+  `just release`, and that publishes.
 - Commit or push only when asked.
 - `v0-reko/` holds a copy of v0 data: it is gitignored and must never be
   committed. v0 itself is archived at the tag `v0-plane-as-record`.

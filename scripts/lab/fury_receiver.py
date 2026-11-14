@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Receptor SIMULADO del webhook de furia; no controla hardware.
 
-    BUBBLE_FURY_SECRET=bfs_… just fury listen [puerto]  # 8787 por omisión
+    BUBBLE_FURY_SECRET=bfs_… just dev fury listen [puerto]  # 8787 por omisión
 
 POST /fury verifica X-Bubble-Signature: sha256=<hex> (HMAC-SHA256 del cuerpo
 crudo). GET /health no revela datos. GET /state requiere un Bearer token

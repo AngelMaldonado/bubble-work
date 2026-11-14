@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Datos de ejemplo para ver la vista Blobs con algo parecido a la realidad.
 
-    just seed tags
+    just dev seed tags
 
 Escribe por la API REST del servidor de DESARROLLO (BUBBLE_HTTP, por defecto
 127.0.0.1:8090) como la persona lead de .env (BUBBLE_DEV_SUPERUSER_*). Se niega
@@ -149,7 +149,7 @@ AREA = {"demo-app-clientes": "móvil", "demo-portal-web": "web", "demo-plataform
 
 def document(name, tags):
     front = f"---\ntags: [{', '.join(tags)}]\n---\n" if tags else ""
-    return f"{front}# {name}\n\nEjemplo sembrado por `just seed tags`.\n\n- [ ] Siguiente paso\n"
+    return f"{front}# {name}\n\nEjemplo sembrado por `just dev seed tags`.\n\n- [ ] Siguiente paso\n"
 
 
 def write_tags(thread_id, name, tags):

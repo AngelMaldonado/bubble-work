@@ -3,14 +3,6 @@
 What is being built next, in order. Nothing here is shipped until it moves to
 the other docs.
 
-## Release flow
-
-- Three recipes: `just dev`, `just test`, `just release`. The pre-commit hook
-  runs the fast checks only.
-- `just release` opens a pull request from `wip` to `main`, waits for checks to
-  go green or red, and the merge publishes the release.
-- Checks and releases run on a self-hosted runner.
-
 ## English and Spanish
 
 - English becomes the source language of the UI and server messages; Spanish

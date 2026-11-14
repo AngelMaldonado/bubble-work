@@ -255,7 +255,7 @@
           cuando cambia y en un latido cada 5 minutos. Cada aviso va firmado
           (<code>X-Bubble-Signature</code>, HMAC-SHA256 del cuerpo). El receptor reparte a cada
           escritorio, y el semáforo se apaga si deja de oír latidos. Para probar sin hardware:
-          <code>BUBBLE_FURY_SECRET=… just fury listen</code>.
+          <code>BUBBLE_FURY_SECRET=… just dev fury listen</code>.
         </p>
         <form class="set-row" onsubmit={(e) => { e.preventDefault(); hookDo('save', () => api.saveFuryHook({ url: hookUrl.trim() })); }}>
           <input class="input grow" type="url" placeholder="https://receptor.oficina.local/fury" bind:value={hookUrl}

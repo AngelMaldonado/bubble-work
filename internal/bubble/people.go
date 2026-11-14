@@ -14,9 +14,9 @@ import (
 // Gestión de personas: el lead global da de alta, cambia el rol, borra y
 // restaura.
 //
-// Hasta aquí una persona sólo se creaba desde la terminal (`just person`), y no
-// se podía borrar: un comentario exige autor. Borrar es MARCAR (`deleted_at`),
-// ver la migración `soft_delete_users` para lo que eso implica.
+// Until this, a person could only be created from the terminal (`just dev person`)
+// and never deleted: a comment needs an author. Deleting is MARKING (`deleted_at`);
+// see the `soft_delete_users` migration for what that implies.
 //
 // Rutas propias y no la API de registros para lo que tiene candados que una
 // regla no sabe expresar: una regla contesta «¿puedes tocar esta fila?», nunca
@@ -153,8 +153,8 @@ func requireGlobalLead(e *core.RequestEvent) error {
 	return nil
 }
 
-// createPerson da de alta a una persona, verificada: es alguien por quien el
-// lead responde, igual que con `just person` desde la terminal.
+// createPerson adds a verified person: someone the lead vouches for, as with
+// `just dev person` in the terminal.
 func createPerson(e *core.RequestEvent) error {
 	if err := requireGlobalLead(e); err != nil {
 		return err

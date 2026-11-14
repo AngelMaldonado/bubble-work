@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Artefactos temporales de ejemplo: un interrogatorio y un markdown efímero.
 
-    just seed artifacts
+    just dev seed artifacts
 
 Los crea por MCP, como un agente, a nombre de la persona lead de .env: un
 interrogatorio «Demo: …» con preguntas en dos rondas (una contestada, otra en

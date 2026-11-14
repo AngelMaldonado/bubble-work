@@ -10,13 +10,13 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// Personas simuladas del dev: `just seed agents` las crea con un correo de
-// `simulatedDomain`, y esto las quita del todo cuando el dev se baja.
+// Simulated dev people: `just dev seed agents` creates them with an email at
+// `simulatedDomain`, and this removes them completely when dev stops.
 //
-// Corre sin servidor, contra el directorio de datos: `just stop`, `just dev`
-// (que reemplaza la sesión) y la ventana del servidor al terminar —con Ctrl-C o
-// porque se cayó— lo llaman con el servidor ya abajo, para que nada quede a
-// medias entre una sesión y la siguiente.
+// Runs without a server, against the data directory: `just dev stop`, `just dev`
+// (which replaces the session) and the server window when it ends (Ctrl-C or a
+// crash) call it with the server already down, so nothing is left half-done
+// between one session and the next.
 //
 // «Del todo» es BORRAR, no el borrado lógico de la aplicación: una persona
 // simulada no firmó trabajo de nadie. Se recorren todas las colecciones y toda

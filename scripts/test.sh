@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Every test: the Go ones, then the ones that need a running server.
 #
-#   just test
+#   just test live
 #
 # The second half is here because an API rule is not a function you can call.
 # Everything runs against a throwaway data directory on its own port.
@@ -39,7 +39,7 @@ R=${TMPDIR:-/tmp}/bubble-test-repos-$PORT
 #
 # That pattern matches every server on the machine, including the one somebody is
 # looking at in a browser. It ran at the start AND in the trap, so every
-# `just check` took down a running `just dev` twice. The tests are supposed to be
+# `just test` took down a running `just dev` twice. The tests are supposed to be
 # invisible to whoever is working.
 pkill -f "bubble serve.*$PORT" 2>/dev/null; sleep 0.3
 rm -rf "$D" "$R"

@@ -60,7 +60,7 @@ func main() {
 	}
 
 	app.RootCmd.AddCommand(personCommand(app))
-	// Las personas de `just seed agents`, y su limpieza al bajar el dev.
+	// The people `just dev seed agents` creates, and their purge when dev stops.
 	app.RootCmd.AddCommand(simulatedCommand(app))
 
 	// El arranque que puede deshacer una actualización. `serve` sigue estando y

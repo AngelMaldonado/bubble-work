@@ -1,5 +1,5 @@
 # Receptor SIMULADO, no el Bubble de producción ni hardware real.
-# just fury lab up | relay (opcional en Mac) | test | state | logs | status | stop
+# just dev fury lab up | relay (opcional en Mac) | test | state | logs | status | stop
 # .env lo genera el comando; nunca se versiona. Sin bind mounts remotos.
 name: bubble-fury-lab
 services:

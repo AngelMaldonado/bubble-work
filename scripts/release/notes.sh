@@ -28,23 +28,23 @@ section() { # $1 title, $2 regex of types
 
 breaking="$(git log --format='%s%n%b%n--' "$range" | sed -nE 's/^BREAKING CHANGE: (.*)/- \1/p')"
 if [[ -n "$breaking" ]]; then
-  echo "### Rompe algo"
+  echo "### Breaking"
   echo
   echo "$breaking"
   echo
-  echo "Esto es un binario autoalojado, así que lo que puede doler es tu base de"
-  echo "datos y tus agentes: una migración que no se puede revertir, o una tool de"
-  echo "MCP que desapareció. Haz una copia antes de actualizar."
+  echo "This is a self-hosted binary, so what can hurt is your database and your"
+  echo "agents: a migration that cannot be undone, or an MCP tool that is gone."
+  echo "Back up before updating."
   echo
 fi
 
-section "Nuevo" "feat"
-section "Arreglado" "fix|perf"
-section "Por dentro" "refactor|build|ci|test"
+section "New" "feat"
+section "Fixed" "fix|perf"
+section "Internal" "refactor|build|ci|test"
 
 # The FIRST release has no previous tag, so it says nothing rather than invent one.
 if [[ -n "$last" ]]; then
-  echo "Desde \`$last\`."
+  echo "Since \`$last\`."
 fi
 
 # Explicit, for the same reason: the last command is the exit code, and having

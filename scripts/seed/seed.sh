@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Example data in the DEVELOPMENT server.
 #
-#   just seed              everything below, in order
-#   just seed tags         "Demo" teams, projects and threads with tags, for the Blobs view
-#   just seed docs         the same at scale: ~450 documents with frontmatter in 3 teams
-#   just seed fury         "Demo Furia": threads and bubbles at every fury level, and
+#   just dev seed              everything below, in order
+#   just dev seed tags         "Demo" teams, projects and threads with tags, for the Blobs view
+#   just dev seed docs         the same at scale: ~450 documents with frontmatter in 3 teams
+#   just dev seed fury         "Demo Furia": threads and bubbles at every fury level, and
 #                          turns fury on in the dev server
-#   just seed agents       simulated people and agents (@simulado.test) for Users and
+#   just dev seed agents       simulated people and agents (@simulado.test) for Users and
 #                          Tokens; purged when the dev server stops (`bubble simulated purge`)
-#   just seed artifacts    a grill and an ephemeral markdown "Demo: …"
+#   just dev seed artifacts    a grill and an ephemeral markdown "Demo: …"
 #
 # Writes through the local server's API (BUBBLE_HTTP) as the person in .env,
 # never against another instance. Running it again duplicates nothing.
@@ -29,7 +29,7 @@ one() {
     agents) python3 scripts/seed/seed_agents.py ;;
     artifacts) python3 scripts/seed/seed_artifacts.py ;;
     *)
-      echo "usage: just seed [${ALL[*]// / | }]" >&2
+      echo "usage: just dev seed [${ALL[*]// / | }]" >&2
       exit 1
       ;;
   esac

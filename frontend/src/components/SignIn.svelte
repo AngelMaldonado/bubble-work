@@ -30,7 +30,7 @@
       // What the door says when it does not open: that it did not open.
       //
       // It used to guess WHY — "there is nobody on this server yet, create one
-      // with `just person`" — from an unauthenticated count of `users`, which
+      // with `just dev person`" — from an unauthenticated count of `users`, which
       // the collection's own rule hides from anonymous callers. The count came
       // back empty because it is not allowed to be seen, not because the server
       // is, and the screen sent people to set up a database that was already

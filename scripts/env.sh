@@ -52,7 +52,7 @@ BUBBLE_UI_PORT="${BUBBLE_UI_PORT:-5173}"
 # Where the binary is built.
 BUBBLE_BIN="${BUBBLE_BIN:-./dist/bubble}"
 
-# The tmux session `just dev` runs the services in, and `just stop` kills.
+# The tmux session `just dev` runs the services in, and `just dev stop` kills.
 BUBBLE_TMUX="${BUBBLE_TMUX:-bubble}"
 
 # Dev only: `just dev` creates this superuser if it does not exist, so a fresh

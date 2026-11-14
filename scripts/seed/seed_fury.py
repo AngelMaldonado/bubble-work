@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Hilos y burbujas en cada nivel de furia de IA, para ver cómo se ve.
 
-    just seed fury
+    just dev seed fury
 
 Un proyecto «Demo Furia» en el equipo «Demo Producto», y ENCIENDE la furia en
 el dev (`features.fury`). Con las reglas de serie deja:

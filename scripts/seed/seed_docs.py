@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Un volumen grande y realista de documentos con frontmatter, para la vista Blobs.
 
-    just seed docs
+    just dev seed docs
 
-Como `just seed tags`, pero en grande: tres equipos «Demo», once proyectos,
+Como `just dev seed tags`, pero en grande: tres equipos «Demo», once proyectos,
 ~80 burbujas y ~450 hilos. Cada hilo lleva un documento de verdad (para qué
 existe, hecho cuando con casillas, notas) y un frontmatter con uno a tres tags
 de un vocabulario compartido, con jerarquías (`cliente/acme`). Hay hilos sin

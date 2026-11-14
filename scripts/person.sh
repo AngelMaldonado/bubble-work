@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Create or update a PERSON — the account that works.
 #
-#   just person you@example.com <password> [lead|member]
+#   just dev person you@example.com <password> [lead|member]
 #
 # A superuser operates the box; it has no row in `users` and therefore nothing to
 # attribute a write to. The same human usually wants both, with the same email:
@@ -17,7 +17,7 @@ email="${1:-}"
 password="${2:-}"
 role="${3:-member}"
 if [[ -z "$email" || -z "$password" ]]; then
-  echo "usage: just person <email> <password> [lead|member]" >&2
+  echo "usage: just dev person <email> <password> [lead|member]" >&2
   exit 1
 fi
 

@@ -45,7 +45,7 @@ start() {
 
   if [[ -z "$wt" ]]; then
     if git show-ref --verify --quiet refs/heads/hotfix; then
-      landed || die "la rama hotfix tiene commits que no están en main; ciérrala a mano antes de empezar otro"
+      landed || die "the hotfix branch has commits that are not on main; close it by hand before starting another"
       git worktree add "$default_wt" hotfix
     else
       # No upstream: a bare `git push` has nowhere to go, least of all main.
@@ -56,8 +56,8 @@ start() {
   fi
 
   [[ -z "$(git -C "$wt" status --porcelain)" ]] ||
-    die "$wt tiene cambios sin commitear; termínalos o descártalos antes"
-  landed || die "hotfix tiene commits que no han entrado en main: \`just hotfix ship\` o descártalos a mano"
+    die "$wt has uncommitted changes; finish or discard them first"
+  landed || die "hotfix has commits that have not reached main: \`just release hotfix ship\`, or discard them by hand"
 
   git -C "$wt" reset --quiet --hard origin/main
 
@@ -66,7 +66,7 @@ start() {
   if [[ ! -f "$wt/.env" ]]; then
     {
       [[ -f "$main_wt/.env" ]] && grep -v -E '^BUBBLE_(HTTP|UI_PORT|TMUX|TEST_PORT)=' "$main_wt/.env"
-      printf '\n# ---- worktree hotfix: no chocar con %s ----\n' "$main_wt"
+      printf '\n# ---- hotfix worktree: do not collide with %s ----\n' "$main_wt"
       echo "BUBBLE_HTTP=127.0.0.1:8091"
       echo "BUBBLE_UI_PORT=5174"
       echo "BUBBLE_TMUX=bubble-hotfix"
@@ -80,25 +80,25 @@ start() {
     (cd "$wt/frontend" && bun install --frozen-lockfile)
   fi
 
-  echo "hotfix en $(git -C "$wt" log --oneline -1)"
+  echo "hotfix at $(git -C "$wt" log --oneline -1)"
   echo "  cd $wt"
 }
 
 ship() {
   local wt; wt="$(hotfix_wt)"
-  [[ -n "$wt" ]] || die "no hay worktree de hotfix: \`just hotfix start\`"
-  [[ -z "$(git -C "$wt" status --porcelain)" ]] || die "$wt tiene cambios sin commitear"
+  [[ -n "$wt" ]] || die "no hotfix worktree: \`just release hotfix start\`"
+  [[ -z "$(git -C "$wt" status --porcelain)" ]] || die "$wt has uncommitted changes"
 
   git fetch --quiet origin main
-  [[ -n "$(git rev-list origin/main..hotfix)" ]] || die "hotfix no tiene nada encima de main"
+  [[ -n "$(git rev-list origin/main..hotfix)" ]] || die "hotfix has nothing on top of main"
 
   # Say what the release will do before opening the PR: a hotfix written as
   # `chore:` merges and releases nothing.
   local next; next="$(cd "$wt" && scripts/release/version.sh || true)"
   if [[ -n "$next" ]]; then
-    echo "al mergear, el CI publica $next"
+    echo "on merge, CI releases $next"
   else
-    echo "al mergear, el CI NO publica nada: ningún commit es fix:/perf:/feat:/breaking"
+    echo "on merge, CI releases NOTHING: no commit is fix:/perf:/feat:/breaking"
   fi
 
   # `--force-with-lease`: `start` rebuilds the branch on main, so origin/hotfix
@@ -108,7 +108,7 @@ ship() {
 
   local url; url="$(gh pr list --head hotfix --base main --state open --json url --jq '.[0].url')"
   if [[ -n "$url" ]]; then
-    echo "PR ya abierto: $url"
+    echo "PR already open: $url"
   else
     (cd "$wt" && gh pr create --base main --head hotfix --fill)
   fi
@@ -117,5 +117,5 @@ ship() {
 case "${1:-}" in
   start) start ;;
   ship)  ship ;;
-  *) echo "uso: just hotfix start|ship" >&2; exit 2 ;;
+  *) echo "usage: just release hotfix start|ship" >&2; exit 2 ;;
 esac

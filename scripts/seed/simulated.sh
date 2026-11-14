@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Las personas simuladas de `just seed agents` (@simulado.test) viven lo que vive
+# Las personas simuladas de `just dev seed agents` (@simulado.test) viven lo que vive
 # el servidor de dev: se borran cuando se baja. Tres puertas, porque el dev se
 # baja por tres lados:
 #
-#   - `just stop` y `just dev` (que reemplaza la sesión) llaman a
+#   - `just dev stop` y `just dev` (que reemplaza la sesión) llaman a
 #     `purge_simulated` después de matar la sesión;
 #   - la ventana del servidor corre `bubble simulated purge` cuando `serve`
 #     termina por su cuenta: Ctrl-C en el panel, o una caída.

@@ -24,7 +24,7 @@ node frontend/tests/browser/people.mjs \
 - Con `--source` (Vite): además monta `BubbleDrawer` directamente con una opción cuyo `name` falta. Primero demuestra el crash al sustituir **sólo en ese navegador** el filtro por la expresión anterior; después demuestra que el componente actual permite buscar/seleccionar esa opción. Los archivos del repositorio y el servidor no se revierten.
 - Esta prueba no afirma haber reproducido la sesión/registro de la captura original. La apertura simple de Todos no hizo caer el bundle anterior: su selector no editable puede no evaluar ese derivado.
 
-La normalización, búsquedas, identidades repetidas y la expresión que fallaba también están cubiertas por `bun test tests/people.test.ts`, dentro de `just check`. El recorrido de navegador es manual: no forma parte de `just check` ni exige instalar un navegador para trabajar sólo en Go.
+La normalización, búsquedas, identidades repetidas y la expresión que fallaba también están cubiertas por `bun test tests/people.test.ts`, dentro de `just test`. El recorrido de navegador es manual: no forma parte de `just test` ni exige instalar un navegador para trabajar sólo en Go.
 
 ## Crear un equipo en Ajustes
 

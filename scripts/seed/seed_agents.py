@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Personas y agentes simulados en el dev, para ver Ajustes → Usuarios y Tokens.
 
-    just seed agents
+    just dev seed agents
 
 Todas llevan un correo `@simulado.test`, y se borran solas al bajar el dev
-(`just stop`, `just dev`, Ctrl-C o una caída: `bubble simulated purge`). Correrlo
+(`just dev stop`, `just dev`, Ctrl-C o una caída: `bubble simulated purge`). Correrlo
 otra vez regenera sus tokens; no duplica personas.
 
 Cada agente hace los handshakes MCP de verdad —`initialize` con su

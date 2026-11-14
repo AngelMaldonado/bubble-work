@@ -3,7 +3,7 @@
 #
 # tmux rather than a foreground process because of what v0 learned: the second
 # process is the one nobody remembers — left running against a server that was
-# rebuilt out from under it. Both live in one session, `just stop` takes the whole
+# rebuilt out from under it. Both live in one session, `just dev stop` takes the whole
 # thing down, and reattaching shows you both.
 #
 # Go has no hot reload: after a change to .go, `just dev` again. It rebuilds and
@@ -12,6 +12,52 @@
 . "$(dirname "$0")/env.sh"
 # shellcheck source=./seed/simulated.sh
 . "$(dirname "$0")/seed/simulated.sh"
+
+# Sub-verbs: everything about the local instance hangs off `just dev`.
+usage() {
+  cat >&2 <<'USAGE'
+usage: just dev                      build and run everything in tmux
+       just dev stop                 stop the session
+       just dev seed [what]          example data (tags | docs | fury | agents | artifacts)
+       just dev person <email> <password> [lead|member]
+       just dev superuser upsert <email> <password>
+       just dev migrate up | down 1 | history-sync
+       just dev reset                delete the local database (asks first)
+       just dev build | bundle | install | clean
+       just dev fury listen [port] | lab up|relay|test|state|logs|status|stop
+       just dev hooks                run `just test` before every commit
+USAGE
+}
+case "${1:-}" in
+  "") ;;
+  stop) exec scripts/stop.sh ;;
+  seed) shift; exec scripts/seed/seed.sh "$@" ;;
+  person) shift; exec scripts/person.sh "$@" ;;
+  superuser | migrate)
+    cmd="$1"; shift
+    scripts/build.sh
+    exec "$BUBBLE_BIN" "$cmd" "$@" --dir "$BUBBLE_DATA"
+    ;;
+  build) exec scripts/build.sh ;;
+  bundle) cd frontend && exec bun run build ;;
+  install) cd frontend && exec bun install ;;   # bun, never npm
+  clean) rm -rf dist; echo "removed dist/"; exit 0 ;;
+  fury) shift; exec scripts/lab/fury.sh "$@" ;;
+  hooks)
+    git config core.hooksPath .githooks
+    echo "hooks installed: \`just test\` now runs before every commit"
+    exit 0
+    ;;
+  reset)
+    read -r -p "This deletes the local database ($BUBBLE_DATA). Type yes to continue: " answer
+    [[ "$answer" == yes ]] || { echo "nothing deleted"; exit 1; }
+    rm -rf "$BUBBLE_DATA"
+    echo "gone. \`just dev\` will migrate a fresh one."
+    exit 0
+    ;;
+  -h | --help | help) usage; exit 0 ;;
+  *) usage; exit 2 ;;
+esac
 
 # Build FIRST, outside tmux. A compile error belongs on the terminal you are
 # looking at, not buried in a pane you have to go find.
@@ -50,7 +96,7 @@ if [[ -n "$BUBBLE_DEV_SUPERUSER_EMAIL" && -n "$BUBBLE_DEV_SUPERUSER_PASSWORD" ]]
       ${out##*: }
 
   fix BUBBLE_DEV_SUPERUSER_* in .env and run \`just dev\` again, or clear both to
-  manage superusers yourself with \`just superuser\`.
+  manage superusers yourself with \`just dev superuser\`.
 
 ERR
     exit 1
@@ -106,13 +152,13 @@ if [[ -d frontend/node_modules ]]; then
     "BUBBLE_DEV_BACKEND=http://$BUBBLE_HTTP bun run dev --port $BUBBLE_UI_PORT"
   tmux set-option -t "$BUBBLE_TMUX:ui" -w remain-on-exit on >/dev/null
 else
-  echo "frontend/node_modules is missing — run \`just install\` for the UI window" >&2
+  echo "frontend/node_modules is missing — run \`just dev install\` for the UI window" >&2
 fi
 
 banner
 cat <<MSG
   detach     Ctrl-b d          (services keep running)
-  stop       just stop
+  stop       just dev stop
 
 MSG
 

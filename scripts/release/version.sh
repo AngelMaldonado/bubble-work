@@ -65,5 +65,5 @@ fi
 
 # A tag this script cannot read fails loudly instead of being guessed at:
 # releasing on top of a series it does not understand skips or reuses a number.
-echo "no sé leer el último tag: $last" >&2
+echo "cannot read the last tag: $last" >&2
 exit 1

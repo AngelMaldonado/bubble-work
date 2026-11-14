@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Test DEV → reko-3 HTTPS/Traefik → SIMULATED gateway, without hardware.
 
-just fury lab up      build, configure ONLY the dev server's webhook, send a heartbeat
-just fury lab relay   optional bridge when the Mac stops the dev server reaching the LAN
-just fury lab test    send a heartbeat from the dev server to the container
-just fury lab state   show the lights received (authenticated GET, tokens not printed)
-just fury lab logs    follow the receiver's events
-just fury lab status  container status
-just fury lab stop    tear down only this lab and disconnect the dev server's webhook
+just dev fury lab up      build, configure ONLY the dev server's webhook, send a heartbeat
+just dev fury lab relay   optional bridge when the Mac stops the dev server reaching the LAN
+just dev fury lab test    send a heartbeat from the dev server to the container
+just dev fury lab state   show the lights received (authenticated GET, tokens not printed)
+just dev fury lab logs    follow the receiver's events
+just dev fury lab status  container status
+just dev fury lab stop    tear down only this lab and disconnect the dev server's webhook
 
 Never accepts a Bubble origin other than loopback. Uses the existing DEV
 credentials from .env and stores only lab secrets in docker/fury-lab/.env
@@ -71,7 +71,7 @@ def compose(*args):
 
 def env():
     if not ENV.exists():
-        sys.exit("fury lab: primero ejecuta `just fury lab up`")
+        sys.exit("fury lab: primero ejecuta `just dev fury lab up`")
     return dict(line.split("=", 1) for line in ENV.read_text().splitlines() if "=" in line)
 
 
@@ -103,7 +103,7 @@ def state():
 def heartbeat():
     login()
     if api("/api/fury/hook")["url"] not in (HOOK, RELAY):
-        sys.exit("fury lab: el webhook del dev no apunta al lab; usa `just fury lab up`")
+        sys.exit("fury lab: el webhook del dev no apunta al lab; usa `just dev fury lab up`")
     result = api("/api/fury/hook/test", "POST", {})
     print(result["status"])
     if result["failed"] or not result["sent"]:
@@ -133,7 +133,7 @@ def main():
                 pass
             time.sleep(1)
         else:
-            sys.exit("fury lab: no responde por HTTPS; revisa `just fury lab logs`")
+            sys.exit("fury lab: no responde por HTTPS; revisa `just dev fury lab logs`")
         # Keep the optional bridge if it was already chosen for this Mac.
         api("/api/fury/hook", "POST", {"url": previous["url"] or HOOK})
         heartbeat()
@@ -179,7 +179,7 @@ def main():
         elif pane.returncode == 0:
             print("Puente adjunto o ajeno: no se cerró la sesión " + SESSION)
     else:
-        sys.exit("usage: just fury lab up|relay|test|state|logs|status|stop")
+        sys.exit("usage: just dev fury lab up|relay|test|state|logs|status|stop")
 
 
 if __name__ == "__main__":

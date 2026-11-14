@@ -6,8 +6,8 @@ Requires Go 1.27, [bun](https://bun.sh) (never npm), [just](https://just.systems
 tmux, git and Python 3 (for the seed and lab scripts).
 
 ```sh
-cd frontend && bun install && cd ..
-just hooks    # once per clone: pre-commit runs `just check`
+just dev install   # frontend toolchain
+just dev hooks     # once per clone: pre-commit runs `just test`
 just dev
 ```
 
@@ -21,33 +21,31 @@ and opens tmux session `bubble`:
 | <http://127.0.0.1:8090> | The Go server with the last built bundle |
 | <http://127.0.0.1:8090/_/> | PocketBase dashboard |
 
-Go has no hot reload: after a `.go` change, run `just dev` again. `just stop`
-ends the session. `just seed` fills the dev server with example data.
+Go has no hot reload: after a `.go` change, run `just dev` again.
+`just dev stop` ends the session; `just dev seed` fills it with example data.
 
 ## Recipes
 
+Three verbs; everything else is a sub-verb.
+
 | Recipe | What it does |
 |---|---|
-| `just dev` / `just stop` | Run or stop the dev session |
-| `just check` | `go mod tidy` check, gofmt, vet, build, svelte-check, frontend tests, live suite |
-| `just test` | Go tests plus the live suite |
-| `just build` | Binary to `dist/bubble`; builds the bundle first if `web/dist` is empty |
-| `just bundle` | Rebuild the SPA into `web/dist` |
-| `just migrate up\|down 1\|history-sync` | Migrations against `BUBBLE_DATA` |
-| `just person <email> <password> [lead\|member]` | Create a person |
-| `just superuser upsert <email> <password>` | Create or update a superuser |
-| `just seed [tags\|docs\|fury\|agents\|artifacts]` | Example data in the dev server |
-| `just fury listen\|lab …` | Fury webhook receiver and the HTTPS lab on reko-3 |
-| `just release-preview` | The next version and its notes; publishes nothing |
-| `just hotfix start\|ship` | Fix what is released in a separate worktree (see below) |
-| `just reset` | Delete the local database (asks first) |
+| `just dev` | Build and run the dev session |
+| `just dev stop \| seed \| person \| superuser \| migrate \| reset` | Manage the local instance (`just dev help` lists them) |
+| `just dev build \| bundle \| install \| clean \| hooks \| fury` | Build, toolchain, hooks, the fury lab |
+| `just test` | Fast checks: tidy, gofmt, vet, Go tests, svelte-check, frontend tests. The pre-commit hook. |
+| `just test all` | Fast checks, then build and the live suite. What CI runs. |
+| `just test live` | Build and run the live suite alone |
+| `just release` | Publish `wip` (below) |
+| `just release preview` | The next version and its notes; publishes nothing |
+| `just release hotfix start \| ship` | Fix what is released in a separate worktree (below) |
 
 Every recipe is a thin call into `scripts/`:
 
 ```
 scripts/
   build.sh check.sh dev.sh stop.sh env.sh person.sh test.sh
-  release/   version.sh, notes.sh, ci-seen.sh
+  release/   release.sh, version.sh, notes.sh, ci-seen.sh, ci-gh.sh, hotfix.sh
   seed/      seed.sh, seed_*.py, simulated.sh
   lab/       fury webhook receiver and lab, webhook and AI proxy fakes
 ```
@@ -56,13 +54,13 @@ scripts/
 
 | Command | Scope |
 |---|---|
-| `go test ./...` | Go unit tests |
-| `cd frontend && bun run check && bun test tests` | Types and frontend tests |
-| `scripts/build.sh && BUBBLE_TEST_PORT=8197 scripts/test.sh` | The live suite |
+| `just test` | Everything except the live suite, in seconds |
+| `just test live` | The live suite, after a build |
+| `BUBBLE_TEST_PORT=8197 just test live` | The same on another port |
 
 The live suite starts a throwaway server and proves API rules, MCP tools and
-heat over HTTP. It uses `dist/bubble` as it finds it and only builds when the
-binary is missing, so **build first** or a stale binary gives false failures.
+heat over HTTP. Called directly, `scripts/test.sh` uses `dist/bubble` as it
+finds it, so a stale binary gives false failures; `just test live` builds first.
 `BUBBLE_TEST_PORT` (default 8099) sets the port and the scratch directories,
 so two suites can run side by side.
 
@@ -86,10 +84,10 @@ Three workflows. They run wherever the repository variable `RUNS_ON` says
 `["self-hosted","Linux","X64"]`: the runner `bubble-work` on reko-3, managed
 by Runner Fleet, running as an unprivileged user with its own Docker-in-Docker.
 Without the variable, jobs fall back to `ubuntu-latest`, so deleting it moves CI
-back to GitHub without a commit. A pull request from a fork never runs on
-reko-3.
+back to GitHub without a commit.
 
-- **`check.yml`** runs `scripts/check.sh` on pull requests to `main`.
+- **`check.yml`** runs `scripts/check.sh all` on pull requests to `main`. A
+  pull request from a fork is skipped.
 - **`release.yml`** runs on pushes to `main`: it checks the tree (unless
   already seen), and when the commits since the last tag contain a `feat` or
   `fix`, it tags the next version, builds the bundle and the binaries
@@ -115,16 +113,31 @@ git push origin --delete refs/ci/check/<tree-hash>  # forget one
 
 ## Branches and releases
 
-Work happens on `wip`. `main` only moves through a release: merging to `main`
-is what publishes. Do not push to `main` by hand.
+Work happens on `wip`; pushing it releases nothing. `main` only moves through
+`just release`:
+
+```
+guards ─▶ runner online? ─▶ push wip ─▶ PR wip → main ─▶ checks
+   green ─▶ main fast-forwards to wip ─▶ release.yml ─▶ "released vX.Y.Z <url>"
+   red   ─▶ failing job and step named; PR stays open; fix on wip, run again
+```
+
+- **Guards:** on `wip`, nothing uncommitted, `wip` contains `origin/main` and
+  `origin/wip`, and at least one `feat`, `fix` or `perf` since the last tag.
+- **Runner:** if `RUNS_ON` names the self-hosted runner and it is offline, it
+  stops at once (or within a minute, if it goes offline while checks wait).
+- **PR:** title `release vX.Y.Z`, body from the release notes. An open PR is
+  reused.
+- **Merge:** a fast-forward push of `main`, not GitHub's merge button, so
+  history stays linear and `wip` never diverges. GitHub marks the PR merged.
 
 A fix to what is released, while `wip` is mid-work, goes through a hotfix
 worktree:
 
 ```sh
-just hotfix start   # ../bubble-work-hotfix, clean, on origin/main, own ports and tmux session
+just release hotfix start   # ../bubble-work-hotfix, clean, on origin/main, own ports and tmux session
 # commit fix: … there
-just hotfix ship    # push `hotfix`, open the PR hotfix → main
+just release hotfix ship    # push `hotfix`, open the PR hotfix → main
 ```
 
 The merge releases as usual (it must be `fix:` or `perf:` to publish), and

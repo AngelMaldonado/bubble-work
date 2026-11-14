@@ -33,3 +33,11 @@ func TestRender(t *testing.T) {
 		t.Errorf("unknown language falls back to English: %q", got)
 	}
 }
+
+// The same English text must not get two different translations in two
+// catalogue files: one would silently lose. Make the English keys distinct.
+func TestNoConflicts(t *testing.T) {
+	for _, c := range conflicts {
+		t.Error(c)
+	}
+}

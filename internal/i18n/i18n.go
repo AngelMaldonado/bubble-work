@@ -40,9 +40,16 @@ func Add(lang string, entries map[string]string) {
 		catalogues[lang] = map[string]string{}
 	}
 	for k, v := range entries {
+		if old, ok := catalogues[lang][k]; ok && old != v {
+			conflicts = append(conflicts, lang+": "+k+" → "+old+" | "+v)
+		}
 		catalogues[lang][k] = v
 	}
 }
+
+// conflicts are keys two catalogue files translate differently: the second
+// silently wins, so a test fails on any (TestNoConflicts).
+var conflicts []string
 
 // T is the English text (or format) in a language; English when it has no
 // translation.

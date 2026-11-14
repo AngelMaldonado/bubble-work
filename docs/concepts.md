@@ -1,0 +1,132 @@
+# Concepts
+
+## What Bubble Work is
+
+> Bubble Work is where a small team turns ideas into a plan, executes it with
+> its AI agents, and sees from evidence (not status reports) what is moving,
+> what is stuck, and how fast work really flows.
+
+Goals:
+
+1. **One loop:** capture, plan, execute and review in one place.
+2. **Evidence over reporting:** state is derived from what happened; nobody
+   narrates progress, human or agent.
+3. **Measurable flow:** cycle time, active item age, review waiting time,
+   rework, escaped defects and failed deployments, post-commitment
+   interruptions.
+4. **The plan bends:** an interruption is a traced event, not a failure of the
+   plan.
+5. **Work-agnostic core:** tech extras (repos, commits, CI) are a module. MCP is
+   shared by every kind of team.
+6. **Each team sets its rhythm:** short iterations and experiments, or a
+   sequence and a contract.
+
+Non-goals: time tracking or surveillance · configurable workflows in the Jira
+sense · agents reporting continuously.
+
+Goals 3 and 4 are not built yet; see the [roadmap](roadmap.md).
+
+## Vocabulary
+
+| Term | Meaning |
+|---|---|
+| **Team** | A context of work: its workspaces, objectives, sequence, calendar, inbox and channel. A **personal team** is private to one person, even from a global lead. |
+| **Workspace** | The boundary of a body of work (a project) inside one team. It is one git repository of markdown. The UI calls it *proyecto*. |
+| **Bubble** | A durable grouping of related threads: the unit of *attention*. It has an outcome, owners, impact, urgency and a due date, and it can be closed. The UI calls it *módulo*. |
+| **Thread** | One executable unit of work, from hours to a few days, with one markdown document. |
+| **Heat** | Evidence that reality changed, counted inside the heat window. |
+| **Cycle** | The rolling heat window (`cycle_hours`, a week by default) that heat is measured against. Not a calendar interval. |
+| **Evidence** | A link on a thread to something outside the tool: a commit, a PR, a published deliverable. |
+| **Wiki** | A workspace's `docs/` folder: reference material that outlives any thread. |
+
+People belong to teams as **lead** or **member**. A **global lead** leads every
+shared team and administers people, tokens, prompts and settings.
+
+## Heat and buoyancy
+
+Every write goes through the server, which appends a row to `events`. These
+event kinds warm:
+
+| Event | Why it counts |
+|---|---|
+| a thread's document changes | writing is the work |
+| a thread is created | defining work is production |
+| a thread reaches a `completed` state | the outcome happened |
+| evidence is linked | proof that reality changed outside the tool |
+
+These are recorded and warm nothing: comments, renames, labels, tags,
+relations, assignments, priority, presence, writes to the wiki or a workspace
+`README.md`. A save that leaves the file identical records nothing.
+
+A **comment is pulse**: it keeps a bubble out of 🪦 but never wakes it.
+
+Heat, priority and lifecycle are **never stored**. They are pure functions of
+the stored rows and the current time (`internal/heat`).
+
+### The four bands
+
+| Band | Meaning | What to do |
+|---|---|---|
+| **Hot** 🔥 | Evidence inside the heat window | Leave it alone |
+| **Dormant** 😴 | Quiet, and somebody is accountable | Ask them |
+| **Rip** 🪦 | Quiet, and nobody is accountable | Decide: revive, redefine or close |
+| **Closed** 🏆 | Outcome reached | Read it once |
+
+A bubble takes the band of its hottest **open** thread. A bubble with no
+threads is Dormant. A new thread is hot from its first moment.
+
+Never manufacture activity to keep something warm. Revive it with real work,
+redefine it, or close it.
+
+## Threads and their documents
+
+A thread needs a **name**. Nothing about its document's shape is enforced. Worth
+writing anyway: why it exists, what is true when it is done, the next concrete
+action, and `- [ ]` checkboxes for the steps. Ticking a box is the smallest
+piece of evidence; boxes count anywhere in the document.
+
+Two headings carry machinery and are optional. Write each one **at most once**,
+because a second copy would make the first unreachable, so that write is refused:
+
+- `## Definition of Done`: its open items are reported when the thread is
+  completed. Write verifiable facts, not tasks.
+- `## Logbook`: its own addressable region, so the plan can be rewritten without
+  touching it.
+
+What kind of work a thread is, where its evidence lives and what it depends on
+are labels, links and relations (`relates_to`, `duplicate`, `blocking`,
+`blocked_by`), never fields in a template. **Tags** go in the document's
+frontmatter (`tags: [payments, customer/acme]`) and group threads on the board's
+Blobs view.
+
+States are rows per workspace in five groups: `backlog`, `unstarted`,
+`started`, `completed`, `cancelled`. Code matches on the group, never the name.
+
+## Planning
+
+| Piece | What it is |
+|---|---|
+| **Objective** | What the work is for. Belongs to a team; bubbles from any of its workspaces hang from it. |
+| **Priority** | A bubble's is derived from impact × urgency. A thread's (P1–P4) is set by a team lead. |
+| **Sequence** | The team's execution order, one line per team; equal numbers run in parallel. Completing a thread advances it. |
+| **Inbox** | Ideas nobody has decided to do, per team, including messages from the team's WhatsApp. An idea becomes work only when a person triages it into a thread or bubble of the same team. |
+| **Grill Me** | A planning chat with an AI that runs on the server and reads the team's work. It proposes bubbles and threads; nothing is written until the person accepts. |
+| **Roadmap** | A per-team view of bubbles over time. |
+
+**Ephemeral artifacts** are thinking before the work: a *grill* (structured
+questions a person answers) or a temporary markdown document an agent
+publishes. They warm nothing, are not committed, and expire after 30 days of
+inactivity unless pinned.
+
+**My space** (*Mi espacio*) is each person's private sticky-note canvas. It is
+not work and warms nothing.
+
+## Optional features
+
+Switches live in Settings. Today `sequence` and `roadmap` can be set per team;
+**AI fury** and **My space** are global.
+
+**AI fury** flags important work that is going wrong (overdue at high priority,
+an inflated bubble, forgotten, no owner) at levels 1–3. Rules are set by a
+global lead. Fury never changes heat or priority, and it is cleared by fixing
+the cause, not by touching the thread.

@@ -127,6 +127,11 @@ func Measure(moves []Move, it Iteration, now time.Time, failures []time.Time) Me
 	}
 	by := map[string][]Move{}
 	for _, m := range moves {
+		// A baseline says where a thread already was when the flow log began,
+		// whenever the log was seeded: it counts as before every boundary.
+		if m.Baseline {
+			m.At = time.Time{}
+		}
 		by[m.Thread] = append(by[m.Thread], m)
 	}
 	ids := make([]string, 0, len(by))

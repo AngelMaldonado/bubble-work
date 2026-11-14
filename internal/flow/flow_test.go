@@ -43,7 +43,9 @@ func TestMeasure(t *testing.T) {
 		{"b", day(2).Add(2 * time.Hour), Committed, Started, false},
 		// c: was in progress before the flow log existed (baseline): in the
 		// plan, but no known start, so no age and no cycle time.
-		{"c", day(-3), "", Started, true},
+		// The baseline is stamped mid-iteration (when the log was seeded), and
+		// still counts as before the start.
+		{"c", day(3), "", Started, true},
 		// d: completed last iteration, reopened in this one.
 		{"d", day(-5), Started, Completed, false},
 		{"d", day(6), Completed, Started, false},

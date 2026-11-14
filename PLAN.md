@@ -181,7 +181,7 @@ Done when: an agent finishes a thread with two Bubble calls and its commits show
 ### Phase 10 — Structure
 
 - [x] Split `internal/bubble` by domain (`ops.go` → `ops_*.go`, `agentops.go` gone) and `mcpapi.go` by tool group (`tools_*.go`). Same packages, no behaviour change; separate packages were not attempted.
-- [ ] Port live checks to Go tests as areas are touched; `test.sh` shrinks.
+- [x] Port live checks to Go tests as areas are touched; `test.sh` shrinks. The reshape's checks live in `internal/apitest` (real router and API rules); `test.sh` is in English (1034 checks; expected Spanish server messages stay, the suite runs its instance in Spanish).
 - [x] Sweep the remaining Spanish comments, test names and log lines. Left on purpose: the 70 migrations (the baseline replaces them), fixture data, strings tests and the fake AI proxy match, git commit subjects written to workspaces, and `antes-de-<tag>.zip`.
 - [ ] Migration baseline at v2.0, with both instances on the same version and backed up.
 - [ ] Delete this file.

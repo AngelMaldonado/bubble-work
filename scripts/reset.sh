@@ -2,8 +2,8 @@
 # Start the dev instance over.
 #
 #   just reset             delete the local data; restart dev if it was running
-#   just reset --dummy     and then fill it with the whole sample (`just dev seed`)
-#   just reset --yes       do not ask (also needed when not at a terminal)
+#   just reset dummy       and then fill it with the whole sample (`just dev seed`)
+#   just reset yes         do not ask (also needed when not at a terminal)
 #
 # The database and the workspace repositories go TOGETHER: a database without
 # its repos (or the other way round) is an instance that points at documents it
@@ -16,9 +16,9 @@ usage() { sed -n '4,6p' "$0" | sed 's/^# \{0,1\}//' >&2; }
 dummy="" yes=""
 for arg in "$@"; do
   case "$arg" in
-    --dummy) dummy=1 ;;
-    --yes | -y) yes=1 ;;
-    -h | --help | help) usage; exit 0 ;;
+    dummy) dummy=1 ;;
+    yes) yes=1 ;;
+    help) usage; exit 0 ;;
     *) usage; exit 2 ;;
   esac
 done
@@ -35,13 +35,13 @@ for dir in "$BUBBLE_DATA" "$BUBBLE_REPOS"; do
   esac
 done
 if [[ -n "$dummy" && ( -z "${BUBBLE_DEV_SUPERUSER_EMAIL:-}" || -z "${BUBBLE_DEV_SUPERUSER_PASSWORD:-}" ) ]]; then
-  echo "reset: --dummy writes as the person in .env; set BUBBLE_DEV_SUPERUSER_EMAIL / _PASSWORD" >&2
+  echo "reset: dummy writes as the person in .env; set BUBBLE_DEV_SUPERUSER_EMAIL / _PASSWORD" >&2
   exit 1
 fi
 
 if [[ -z "$yes" ]]; then
   if [[ ! -t 0 ]]; then
-    echo "reset: not a terminal; pass --yes to delete without asking" >&2
+    echo "reset: not a terminal; add yes (just reset yes) to delete without asking" >&2
     exit 1
   fi
   read -r -p "This deletes $BUBBLE_DATA and $BUBBLE_REPOS. Type yes to continue: " answer

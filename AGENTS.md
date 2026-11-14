@@ -36,7 +36,7 @@ Threads carry a document, not a template: a name is required, nothing else.
 | Need | Command |
 |---|---|
 | Run everything | `just dev` (tmux session `bubble`; Vite :5173, Go :8090). Re-run after a `.go` change. |
-| Start the local data over | `just reset` (`--dummy`: with the whole sample) |
+| Start the local data over | `just reset` (`just reset dummy`: with the whole sample) |
 | Fast checks | `just test` (also the pre-commit hook; seconds) |
 | Live suite | `BUBBLE_TEST_PORT=8197 just test live` (builds first) |
 | Everything CI runs | `just test all` |

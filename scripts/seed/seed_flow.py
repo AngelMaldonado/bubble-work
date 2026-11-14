@@ -19,7 +19,7 @@ default, Bug, Spike). In it, a project «Demo Flow: Checkout» with:
 The moves all happen now: earlier iterations stay empty, because faking dates
 would lie to the board. Writes like an agent, over MCP and REST, as the lead
 person from .env. Localhost only. If the project already exists it stops
-there: `just reset --dummy` is the way to get it fresh.
+there: `just reset dummy` is the way to get it fresh.
 """
 import json
 import os
@@ -132,7 +132,7 @@ def main():
             rest("POST", f"/api/teams/{team}/templates", {"name": name, "body": body, "is_default": default})
 
     if any(p.get("slug") == SLUG for p in tool("project_list", {}) or []):
-        print(f"seed flow: «{PROJECT}» already exists; `just reset --dummy` starts it fresh")
+        print(f"seed flow: «{PROJECT}» already exists; `just reset dummy` starts it fresh")
         return
     project = tool("project_create", {"team": TEAM, "name": PROJECT, "slug": SLUG})["id"]
 

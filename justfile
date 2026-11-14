@@ -14,7 +14,7 @@ default:
 dev *args:
     @scripts/dev.sh "$@"
 
-# Delete the local instance's data and start over. `--dummy`: then seed the whole sample. `--yes`: do not ask.
+# Delete the local instance's data and start over. `dummy`: then seed the whole sample. `yes`: do not ask.
 reset *args:
     @scripts/reset.sh "$@"
 

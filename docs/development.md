@@ -24,7 +24,7 @@ and opens tmux session `bubble`:
 Go has no hot reload: after a `.go` change, run `just dev` again.
 `just dev stop` ends the session; `just dev seed` fills it with example data.
 `just reset` deletes the local database and repositories and starts over;
-`just reset --dummy` then seeds the whole sample (about a minute and a half).
+`just reset dummy` then seeds the whole sample (about a minute and a half).
 
 ## Recipes
 
@@ -34,7 +34,7 @@ Four verbs; everything else is a sub-verb.
 |---|---|
 | `just dev` | Build and run the dev session |
 | `just dev stop \| seed \| person \| superuser \| migrate` | Manage the local instance (`just dev help` lists them) |
-| `just reset [--dummy] [--yes]` | Delete the local data and start over; `--dummy` seeds the whole sample |
+| `just reset [dummy] [yes]` | Delete the local data and start over; `dummy` seeds the whole sample |
 | `just dev build \| bundle \| install \| clean \| hooks \| fury` | Build, toolchain, hooks, the fury lab |
 | `just test` | Fast checks: tidy, gofmt, vet, Go tests, svelte-check, frontend tests. The pre-commit hook. |
 | `just test all` | Fast checks, then build and the live suite. What CI runs. |

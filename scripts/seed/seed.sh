@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Example data in the DEVELOPMENT server.
 #
-#   just dev seed              everything below, in order (`just reset --dummy` does it on a fresh instance)
+#   just dev seed              everything below, in order (`just reset dummy` does it on a fresh instance)
 #   just dev seed flow         "Demo Flow": the 2.0 features with data in them (states, iterations,
 #                          templates, roadmap, inbox, inventory, My space)
 #   just dev seed tags         "Demo" teams, projects and threads with tags, for the Blobs view

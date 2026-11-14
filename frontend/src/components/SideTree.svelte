@@ -7,16 +7,16 @@
     /** A lucide component, not an emoji: the emoji alphabet belongs to the
         lifecycle, and spending it on furniture makes the signal harder to see. */
     icon?: Component<{ class?: string }>;
-    /** o un ícono 3D de la casa (`Icon`), siempre a color */
+    /** or one of the house 3D icons (`Icon`), always in colour */
     face?: string;
-    /** el nombre en monoespaciada: identificadores, no títulos */
+    /** the name in monospace: identifiers, not titles */
     mono?: boolean;
-    /** un punto al final de la fila: editado, desactualizado… */
+    /** a dot at the end of the row: edited, outdated… */
     dot?: 'on' | 'warn';
     /** Shown right-aligned on the row: a relation type, a count, a hint. */
     badge?: string;
-    /** Cuánto se escribió en este archivo dentro de la ventana. Dos números y
-     *  no uno: «+120 −4» y «+124 −8» son dos tardes distintas. */
+    /** How much was written in this file within the window. Two numbers, not
+     *  one: «+120 −4» and «+124 −8» are two different afternoons. */
     churn?: { added: number; removed: number };
     href?: string;
     external?: boolean;
@@ -38,6 +38,7 @@
   import { collection as treeCollection } from '@zag-js/tree-view';
   import type { Snippet } from 'svelte';
   import Icon from './Icon.svelte';
+  import { t } from '../lib/i18n';
 
   let {
     nodes,
@@ -47,7 +48,7 @@
     itemActions,
   }: {
     nodes: TreeNode[];
-    /** el id del nodo seleccionado, cuando quien llama lo sabe (la dirección) */
+    /** the selected node's id, when the caller knows it (the address) */
     selected?: string;
     onselect?: (node: TreeNode) => void;
     /** Rendered at the right of a branch's row — the section's "+" button. */
@@ -119,7 +120,7 @@
           <span class="node-name" class:mono={node.mono}>{node.name}</span>
           {#if node.dot}<span class="dot" class:warn={node.dot === 'warn'}></span>{/if}
           {#if node.churn && (node.churn.added || node.churn.removed)}
-            <span class="churn" title="en este ciclo">
+            <span class="churn" title={t('in this cycle')}>
               {#if node.churn.added}<span class="plus">+{node.churn.added}</span>{/if}
               {#if node.churn.removed}<span class="minus">−{node.churn.removed}</span>{/if}
             </span>
@@ -185,9 +186,9 @@
     font-weight: 600;
   }
 
-  /* Los números van pegados al borde, en la misma cinta que el contador — pero
-     sin fondo: dos pastillas en una fila de 200px compiten con el nombre, que
-     es lo que se está leyendo. */
+  /* The numbers sit at the edge, on the same band as the count — but without a
+     background: two pills in a 200px row compete with the name, which is what
+     is being read. */
   .churn {
     margin-left: auto;
     flex: none;

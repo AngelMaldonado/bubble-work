@@ -22,6 +22,7 @@
   import SideTree, { type TreeNode } from './SideTree.svelte';
   import TreePanel from './TreePanel.svelte';
   import type { Heading } from '../lib/prose';
+  import { t } from '../lib/i18n';
 
   let {
     workspace,
@@ -56,14 +57,14 @@
     onsave?: (markdown: string) => void | boolean | Promise<void | boolean>;
     ontodo?: (index: number, done: boolean) => void | Promise<void>;
     scrollKey?: string;
-    /** adjuntar una imagen al workspace, desde el editor */
+    /** attach an image to the workspace, from the editor */
     onattach?: (file: File) => Promise<{ path: string } | null | void>;
-    /** qué cambió en este documento — lo calcula git, del lado del servidor */
+    /** what changed in this document — git computes it, on the server side */
     ondiff?: (since: string) => Promise<{ before: string; after: string; diff: string }>;
     onsearch?: () => void;
     onnew?: () => void;
     ondelete?: () => void;
-    /** Renombrar la página abierta (no la portada). */
+    /** Rename the open page (not the front page). */
     onrename?: () => void;
   } = $props();
 
@@ -91,26 +92,26 @@
 
   // No "+" here: the column already has it, pinned, and one screen offering the
   // same action twice is one of them going stale.
-  // No "edit" verb here: the document's own bar carries the renderizado /
+  // No "edit" verb here: the document's own bar carries the rendered /
   // markdown switch, exactly as a thread's does. A second way in would be a
   // second thing to look for.
   const actions = $derived(
     [
-      { k: 'search', face: '🔍', label: 'Buscar · ⌘K', go: onsearch },
-      onrename ? { k: 'rename', face: '✏', label: 'Renombrar la página', go: onrename } : null,
-      ondelete ? { k: 'delete', face: '🗑', label: 'Borrar la página', go: ondelete } : null,
+      { k: 'search', face: '🔍', label: t('Search · ⌘K'), go: onsearch },
+      onrename ? { k: 'rename', face: '✏', label: t('Rename the page'), go: onrename } : null,
+      ondelete ? { k: 'delete', face: '🗑', label: t('Delete the page'), go: ondelete } : null,
     ].filter(Boolean) as { k: string; face: string; label: string; go?: () => void }[],
   );
 </script>
 
 <div class="screen" aria-label="wiki">
   <div class="topbar">
-    <button class="back" onclick={onback} aria-label="volver al board">
-      <span aria-hidden="true">←</span> board
+    <button class="back" onclick={onback} aria-label={t('back to the board')}>
+      <span aria-hidden="true">←</span> {t('board')}
     </button>
     <!-- The breadcrumb is the path, in the order the filesystem has it: where
          this page lives is half of what it is. -->
-    <nav class="crumbs" aria-label="ruta">
+    <nav class="crumbs" aria-label={t('path')}>
       <span class="ws">{workspace}</span>
       {#each folders as f (f)}
         <span class="sep" aria-hidden="true">/</span><span class="dir">{f}</span>
@@ -131,7 +132,7 @@
         <Navigation.Header>
           <Navigation.Trigger
             onclick={() => (sideCollapsed = !sideCollapsed)}
-            title={sideCollapsed ? 'expandir' : 'colapsar'}>
+            title={sideCollapsed ? t('expand') : t('collapse')}>
             <PanelLeftIcon class={sideCollapsed ? 'size-5' : 'size-4'} />
             {#if !sideCollapsed}<span class="side-title">Wiki</span>{/if}
           </Navigation.Trigger>
@@ -142,7 +143,7 @@
                exactly what you lose by closing the column. -->
           <Navigation.Group class="wiki-tree">
             <Navigation.Menu>
-              <Navigation.Trigger title="{pages} páginas" onclick={() => (sideCollapsed = false)}>
+              <Navigation.Trigger title={t('{n} pages', { n: pages })} onclick={() => (sideCollapsed = false)}>
                 <FileTextIcon class="size-5" />
                 <Navigation.TriggerText>{pages}</Navigation.TriggerText>
               </Navigation.Trigger>
@@ -160,9 +161,9 @@
              rather than drifting down as pages are added. -->
         <Navigation.Footer>
           <Navigation.Menu>
-            <Navigation.Trigger onclick={onnew} title="nueva página">
+            <Navigation.Trigger onclick={onnew} title={t('new page')}>
               <PlusIcon class={sideCollapsed ? 'size-5' : 'size-4'} />
-              <Navigation.TriggerText>Nueva</Navigation.TriggerText>
+              <Navigation.TriggerText>{t('New wiki page')}</Navigation.TriggerText>
             </Navigation.Trigger>
           </Navigation.Menu>
         </Navigation.Footer>
@@ -197,7 +198,7 @@
            same kind of thing — markdown in a repository, rendered by the server
            — so they are read and written by the same component rather than by
            two that drift. -->
-      {#if loading}<Loading label="Leyendo página" />{:else}
+      {#if loading}<Loading label={t('Reading page')} />{:else}
       <DocEditor
     {onattach}
     {ondiff}

@@ -14,6 +14,7 @@
   //   · no `backdrop-filter` either — a fixed element nested under a stacking
   //     context samples an empty backdrop in Chromium. Solid fill.
   import type { Heading } from '../lib/prose';
+  import { t } from '../lib/i18n';
 
   let {
     headings,
@@ -74,9 +75,9 @@
 </script>
 
 {#if headings.length}
-  <aside class="rail" aria-label="en esta página">
+  <aside class="rail" aria-label={t('on this page')}>
     <div class="inner">
-      <div class="head">En esta página</div>
+      <div class="head">{t('On this page')}</div>
       <div class="list">
         {#each headings as h, i (h.id)}
           <button

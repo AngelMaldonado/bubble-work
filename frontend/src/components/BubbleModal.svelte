@@ -1,29 +1,30 @@
 <script module lang="ts">
   import type { IconName } from '../lib/icons';
-  /** Una cosa que «Bubblear» va a crear (o a escribir, o a acomodar). */
+  /** One thing "Bubble it" is going to create (or write, or arrange). */
   export type BubbleItem = { id: string; icon: IconName; kind: string; name: string; note?: string };
-  /** Cómo le fue, una vez creada: el servidor lo dice en su informe. */
+  /** How it went, once created: the server says so in its report. */
   export type BubbleResult = { ok: boolean; url?: string; note?: string };
 </script>
 
 <script lang="ts">
-  // «Bubblear», con ceremonia: un modal que enseña, con los íconos de la casa,
-  // lo que se va a crear; al confirmar, cada cosa gira y se marca hecha (o dice
-  // por qué no); al final, ir a lo creado o cerrar.
+  // "Bubble it", with ceremony: a modal that shows, with the house icons, what
+  // is going to be created; on confirm, each thing spins and is marked done (or
+  // says why not); at the end, go to what was created or close.
   //
-  // El servidor lo crea todo en UNA petición y contesta con su informe: los
-  // renglones giran mientras corre y se marcan en orden cuando llega, uno tras
-  // otro. No es un progreso en vivo de cada cosa —el servidor no lo emite—; es el
-  // informe real, leído renglón por renglón.
+  // The server creates everything in ONE request and answers with its report:
+  // the rows spin while it runs and are ticked in order when it arrives, one
+  // after another. It is not live progress per item —the server does not emit
+  // that—; it is the real report, read row by row.
   import { untrack } from 'svelte';
   import { Dialog, Portal } from '@skeletonlabs/skeleton-svelte';
   import XIcon from '@lucide/svelte/icons/x';
   import Icon from './Icon.svelte';
   import Loading from './Loading.svelte';
+  import { t } from '../lib/i18n';
 
   let {
     open = false,
-    title = '¿Lo bubbleamos?',
+    title = t('Shall we bubble it?'),
     items = [],
     run,
     onclose,
@@ -31,7 +32,7 @@
     open?: boolean;
     title?: string;
     items?: BubbleItem[];
-    /** Crea todo; devuelve cómo le fue a cada cosa, por id (lo que no venga, cuenta como hecho). */
+    /** Creates everything; returns how each thing went, by id (anything missing counts as done). */
     run: () => Promise<Record<string, BubbleResult>>;
     onclose: () => void;
   } = $props();
@@ -39,13 +40,13 @@
   type Phase = 'confirm' | 'working' | 'done';
   let phase = $state<Phase>('confirm');
   let results = $state<Record<string, BubbleResult>>({});
-  let shown = $state(0); // cuántos renglones ya se marcaron
+  let shown = $state(0); // how many rows have been ticked already
   let error = $state('');
-  // La lista se congela al abrir: lo que se confirma es lo que se vio.
+  // The list freezes on open: what is confirmed is what was seen.
   let list = $state<BubbleItem[]>([]);
   let wasOpen = false;
   $effect(() => {
-    // Sólo al ABRIR: el panel se refresca mientras se crea, y eso no reinicia nada.
+    // Only on OPEN: the panel refreshes while creating, and that resets nothing.
     if (open && !wasOpen) {
       list = untrack(() => items);
       phase = 'confirm';
@@ -65,7 +66,7 @@
     try {
       const got = await run();
       results = got;
-      // Uno tras otro: el informe, leído renglón por renglón.
+      // One after another: the report, read row by row.
       for (let i = 0; i < list.length; i++) {
         shown = i + 1;
         await wait(list.length > 12 ? 70 : 160);
@@ -83,24 +84,24 @@
   const failed = $derived(phase === 'done' ? list.filter((x) => results[x.id] && !results[x.id].ok).length : 0);
   const made = $derived(list.length - failed);
 
-  // A dónde ir: lo más grande que se creó (el proyecto, la página, el primer hilo).
+  // Where to go: the biggest thing created (the project, the page, the first thread).
   const go = $derived.by(() => {
     if (phase !== 'done') return null;
     for (const kind of ['project', 'doc', 'thread', 'spec']) {
       const it = list.find((x) => x.id.startsWith(kind + ':') && results[x.id]?.ok && results[x.id]?.url);
       if (it) {
-        const label = kind === 'project' ? `Ir al proyecto «${it.name}»` : kind === 'doc' ? 'Abrir la página en la wiki'
-          : kind === 'spec' ? 'Abrir el hilo' : `Ir al hilo «${it.name}»`;
+        const label = kind === 'project' ? t('Go to the project "{name}"', { name: it.name }) : kind === 'doc' ? t('Open the page in the wiki')
+          : kind === 'spec' ? t('Open the thread') : t('Go to the thread "{name}"', { name: it.name });
         return { url: results[it.id].url!, label };
       }
     }
     return null;
   });
-  /** Una dirección de esta misma aplicación, como ruta: el servidor las da enteras. */
+  /** An address of this same app, as a route: the server gives them whole. */
   function nav(e: MouseEvent, url: string) {
     const u = new URL(url, location.href);
     if (e.metaKey || e.ctrlKey || e.button !== 0) return;
-    if (u.origin !== location.origin) return; // otra dirección: que el enlace la abra
+    if (u.origin !== location.origin) return; // another address: let the link open it
     e.preventDefault();
     history.pushState({}, '', u.pathname + u.search + u.hash);
     dispatchEvent(new PopStateEvent('popstate'));
@@ -124,10 +125,10 @@
     <Dialog.Positioner class="fixed inset-0 flex items-center justify-center p-4" style="z-index: 56">
       <Dialog.Content class="card bg-surface-100-900 shadow-xl bubble-modal">
         {#if phase !== 'working'}
-          <!-- La ✕, en la esquina del modal: cerrar no necesita otro botón. -->
-          <Dialog.CloseTrigger class="bm-x" aria-label="Cerrar"><XIcon size={18} /></Dialog.CloseTrigger>
+          <!-- The ✕, in the modal's corner: closing needs no other button. -->
+          <Dialog.CloseTrigger class="bm-x" aria-label={t('Close')}><XIcon size={18} /></Dialog.CloseTrigger>
         {/if}
-        <!-- El héroe: la burbuja de la casa, con sus burbujitas. -->
+        <!-- The hero: the house bubble, with its little bubbles. -->
         <div class="hero" class:done={phase === 'done'} aria-hidden="true">
           <span class="b b1"></span><span class="b b2"></span><span class="b b3"></span><span class="b b4"></span>
           <span class="big">
@@ -137,14 +138,14 @@
         <header class="bm-head">
           <Dialog.Title class="bm-title">
             {#if phase === 'confirm'}{title}
-            {:else if phase === 'working'}Bubbleando…
-            {:else if failed}Listo, con {failed} pendiente{failed === 1 ? '' : 's'}
-            {:else}¡Bubbleado!{/if}
+            {:else if phase === 'working'}{t('Bubbling…')}
+            {:else if failed}{failed === 1 ? t('Done, with 1 pending') : t('Done, with {n} pending', { n: failed })}
+            {:else}{t('Bubbled!')}{/if}
           </Dialog.Title>
           <p class="bm-sub">
-            {#if phase === 'confirm'}Esto se crea en Bubble, con tu nombre:
-            {:else if phase === 'working'}Creando cada cosa…
-            {:else}{made} de {list.length} hecho{list.length === 1 ? '' : 's'}.{failed ? ' Lo que no, dice por qué.' : ''}{/if}
+            {#if phase === 'confirm'}{t('This is created in Bubble, under your name:')}
+            {:else if phase === 'working'}{t('Creating each thing…')}
+            {:else}{list.length === 1 ? t('{made} of 1 done.', { made }) : t('{made} of {n} done.', { made, n: list.length })}{failed ? ' ' + t('Whatever failed says why.') : ''}{/if}
           </p>
         </header>
 
@@ -163,11 +164,11 @@
                     {:else if it.note}<span class="nt">{it.note}</span>{/if}
                   </span>
                   <span class="st">
-                    {#if st === 'busy'}<Loading compact label="Creando" />
+                    {#if st === 'busy'}<Loading compact label={t('Creating')} />
                     {:else if st === 'ok'}
-                      {#if r?.url}<a class="open" href={r.url} onclick={(e) => nav(e, r.url!)} title="Abrir">abrir ↗</a>{/if}
-                      <span class="tick" aria-label="hecho">✓</span>
-                    {:else if st === 'fail'}<span class="warn" aria-label="no se pudo">!</span>{/if}
+                      {#if r?.url}<a class="open" href={r.url} onclick={(e) => nav(e, r.url!)} title={t('Open')}>{t('open')} ↗</a>{/if}
+                      <span class="tick" aria-label={t('done')}>✓</span>
+                    {:else if st === 'fail'}<span class="warn" aria-label={t('could not be done')}>!</span>{/if}
                   </span>
                 </li>
               {/each}
@@ -179,10 +180,10 @@
 
         <footer class="bm-foot">
           {#if phase === 'confirm'}
-            <button class="btn preset-tonal-surface" onclick={onclose}>Cancelar</button>
-            <button class="btn preset-filled-primary-500 ml-auto" disabled={!list.length} onclick={confirm}>🫧 Bubblear</button>
+            <button class="btn preset-tonal-surface" onclick={onclose}>{t('Cancel')}</button>
+            <button class="btn preset-filled-primary-500 ml-auto" disabled={!list.length} onclick={confirm}>🫧 {t('Bubble it')}</button>
           {:else if phase === 'working'}
-            <span class="faint ml-auto">No cierres esta ventana…</span>
+            <span class="faint ml-auto">{t("Don't close this window…")}</span>
           {:else if go}
             <a class="btn preset-filled-primary-500 ml-auto" href={go.url} onclick={(e) => nav(e, go.url)}>{go.label} →</a>
           {/if}
@@ -204,7 +205,7 @@
     border-radius: 20px;
     overflow: hidden;
   }
-  /* El héroe: una burbuja grande que flota, con otras chicas que suben. */
+  /* The hero: a big floating bubble, with small ones rising. */
   .hero { position: relative; height: 6.5rem; display: grid; place-items: center; margin: -0.25rem 0 -0.25rem; }
   .big { animation: bob 2.6s ease-in-out infinite; filter: drop-shadow(0 10px 18px rgb(0 0 0 / 0.18)); }
   .hero.done .big { animation: pop 0.5s cubic-bezier(0.34, 1.56, 0.4, 1) both; }

@@ -5,16 +5,16 @@
    *  the dialog setting it back — there is no second boolean to keep in step
    *  with the question. */
   export type Doom = {
-    /** the question, in the shape the product already asks it: «¿Borrar «X»?» */
+    /** the question, in the shape the product already asks it: `Delete "X"?` */
     title: string;
     /** what is actually lost, said plainly. Never omitted for a destructive
      *  action: "are you sure" without it is a speed bump, not a warning. */
     body?: string;
-    /** the affirmative button. "Borrar" unless this destroys something that is
+    /** the affirmative button. "Delete" unless this destroys something that is
      *  not deleted — closing a bubble, say. */
     verb?: string;
-    /** dónde estaba lo que se va a destruir. Lo llena quien escribe, que es
-     *  quien sabe de qué proyecto y de qué módulo cuelga. */
+    /** where the thing about to be destroyed lived. Filled by the writer, who
+     *  knows which project and module it hangs from. */
     crumbs?: (string | null | undefined)[];
     go: () => void;
   } | null;
@@ -35,6 +35,7 @@
   // would ask again in the mock, where nothing is deleted.
   import { Dialog, Portal } from '@skeletonlabs/skeleton-svelte';
   import Crumbs from './Crumbs.svelte';
+  import { t } from '../lib/i18n';
 
   let { ask = $bindable(null) }: { ask?: Doom } = $props();
 
@@ -62,7 +63,7 @@
           {/if}
           <div class="flex justify-end gap-2">
             <button class="btn btn-sm preset-tonal-surface" onclick={() => (ask = null)}>
-              Cancelar
+              {t('Cancel')}
             </button>
             <!-- Focused, because the keyboard path to a confirmation should end
                  somewhere: Enter answers the question that was asked, Escape
@@ -70,7 +71,7 @@
             <button
               class="btn btn-sm preset-filled-error-500"
               {@attach (el: HTMLButtonElement) => el.focus()}
-              onclick={yes}>{ask.verb ?? 'Borrar'}</button>
+              onclick={yes}>{ask.verb ?? t('Delete')}</button>
           </div>
         </Dialog.Content>
       </Dialog.Positioner>

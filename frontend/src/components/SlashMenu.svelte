@@ -10,6 +10,7 @@
   // which walks every scrollable ancestor and would nudge the page behind it.
   import { untrack } from 'svelte';
   import type { Command, SlashMenu } from '../lib/slashmenu.svelte';
+  import { t } from '../lib/i18n';
 
   let {
     menu,
@@ -66,7 +67,7 @@
     bind:this={box}>
     <div class="slash-list" bind:this={list}>
       {#if menu.matches.length === 0}
-        <p class="none">Ningún bloque con «{menu.open.query}»</p>
+        <p class="none">{t('No block with "{query}"', { query: menu.open.query })}</p>
       {:else}
         {#each menu.matches as c, i (c.id)}
           <button
@@ -87,7 +88,7 @@
       {/if}
     </div>
     <!-- Outside the scroller, so the keys stay readable while the list moves. -->
-    <p class="hint">↑↓ para elegir · ⏎ para insertar · esc para cerrar</p>
+    <p class="hint">{t('↑↓ to choose · ⏎ to insert · esc to close')}</p>
   </div>
 {/if}
 

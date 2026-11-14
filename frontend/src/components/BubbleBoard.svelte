@@ -10,13 +10,13 @@
     life: Lifecycle;
     /** how many of its threads are producing: the flame on the orb */
     burning?: number;
-    /** P1…P4 derivada de impacto × urgencia */
+    /** P1…P4 derived from impact × urgency */
     priority?: string;
     owner?: string;
     people?: string[];
-    /** nombre → URL del avatar, para quien lo tenga */
+    /** name → avatar URL, for whoever has one */
     faces?: Record<string, string>;
-    /** su workspace, cuando el board es de varios */
+    /** its workspace, when the board spans several */
     project?: string;
     canDelete?: boolean;
   };
@@ -35,6 +35,7 @@
   import Orb from './Orb.svelte';
   import { Menu, Portal } from '@skeletonlabs/skeleton-svelte';
   import { bandOrder, bandFace, bandName } from '../lib/bands';
+  import { t } from '../lib/i18n';
 
   let {
     title = '',
@@ -64,10 +65,10 @@
     const el = boardEl;
     if (!el || !onnew) return;
     priming = true;
-    // `bubbles: true`, como en el orbe. Svelte no escucha `contextmenu` en cada
-    // elemento: lo delega a la raíz de la aplicación, y un evento que no sube
-    // nunca llega a ella. Con `false` este cebado no hacía nada, y el primer
-    // clic derecho seguía saliendo arriba a la izquierda.
+    // `bubbles: true`, as in the orb. Svelte does not listen to `contextmenu` on
+    // each element: it delegates to the app root, and an event that does not
+    // bubble never reaches it. With `false` this priming did nothing, and the
+    // first right-click still showed up in the top-left corner.
     el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 0, clientY: 0 }));
     priming = false;
   });
@@ -107,7 +108,7 @@
         <span class="count">{items.length}</span>
       </header>
       {#if items.length === 0}
-        <p class="none">— nada aquí —</p>
+        <p class="none">{t('— nothing here —')}</p>
       {:else}
         <div class="orbs">
           {#each items as b, i (b.id)}
@@ -143,8 +144,8 @@
     <Portal>
       <Menu.Positioner>
         <Menu.Content>
-          <Menu.Item value="bubble"><Menu.ItemText>Nueva burbuja</Menu.ItemText></Menu.Item>
-          <Menu.Item value="thread"><Menu.ItemText>Nuevo hilo</Menu.ItemText></Menu.Item>
+          <Menu.Item value="bubble"><Menu.ItemText>{t('New bubble')}</Menu.ItemText></Menu.Item>
+          <Menu.Item value="thread"><Menu.ItemText>{t('New thread')}</Menu.ItemText></Menu.Item>
         </Menu.Content>
       </Menu.Positioner>
     </Portal>

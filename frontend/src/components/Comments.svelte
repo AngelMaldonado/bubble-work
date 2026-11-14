@@ -1,18 +1,17 @@
 <script lang="ts">
   import Loading from './Loading.svelte';
   import Icon from './Icon.svelte';
-  // Lo que se dijo sobre un thread, en un cajón.
+  // What was said about a thread, in a drawer.
   //
-  // Un cajón y no un panel al lado del documento: leer un documento y leer una
-  // conversación son dos modos distintos, y un panel que le roba ancho al texto
-  // empeora los dos. Es la misma forma que el cajón de la burbuja, que ya se
-  // sabe abrir y cerrar.
+  // A drawer and not a panel beside the document: reading a document and
+  // reading a conversation are two different modes, and a panel that steals
+  // width from the text makes both worse. Same shape as the bubble drawer.
   //
-  // De la receta de chat de Skeleton se toma la mitad que sirve —la lista y el
-  // compositor pegado abajo— y se tira la otra: su columna de contactos es
-  // nuestro board, y sus burbujas a izquierda y derecha codifican "dos partes
-  // hablando", que no es lo que pasa en un thread. Aquí todos están del mismo
-  // lado; lo que importa es quién lo dijo y cuándo.
+  // From Skeleton's chat recipe we take the useful half (the list and the
+  // composer pinned at the bottom) and drop the rest: its contacts column is our
+  // board, and left/right bubbles encode "two parties talking", which is not
+  // what happens in a thread. Everyone is on the same side here; what matters is
+  // who said it and when.
   import { Dialog, Portal } from '@skeletonlabs/skeleton-svelte';
   import { api, type Comment } from '../lib/api';
   import { live } from '../lib/live.svelte';
@@ -20,6 +19,7 @@
   import Prose from './Prose.svelte';
   import Crumbs from './Crumbs.svelte';
   import { limited } from '../lib/limits.svelte';
+  import { t } from '../lib/i18n';
 
   let {
     open = $bindable(false),
@@ -30,15 +30,15 @@
     onposted,
   }: {
     open?: boolean;
-    /** el id del thread; vacío mientras no hay ninguno abierto */
+    /** the thread's id; empty while none is open */
     thread: string;
-    /** el workspace del thread: sin él, una referencia a `assets/` no se
-     *  reescribe a la ruta que sirve el archivo y la imagen sale rota */
+    /** the thread's workspace: without it an `assets/` reference is not
+     *  rewritten to the path that serves the file, and the image breaks */
     workspace?: string;
     title?: string;
-    /** dónde estás: los niveles POR ENCIMA del título, que ya es la hoja */
+    /** where you are: the levels ABOVE the title, which is already the leaf */
     crumbs?: (string | null | undefined)[];
-    /** se dijo algo — el pulso del thread cambió */
+    /** something was said — the thread's pulse changed */
     onposted?: () => void;
   } = $props();
 
@@ -49,8 +49,8 @@
   let sending = $state(false);
   let list = $state<HTMLElement | null>(null);
 
-  // El mismo matiz que la presencia, derivado del id: dos pantallas que dibujan
-  // a la misma persona la dibujan igual, sin guardar un color en ningún lado.
+  // The same hue as presence, derived from the id: two screens draw the same
+  // person the same way, without storing a colour anywhere.
   const hue = (id: string) => {
     let h = 0;
     for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) % 360;
@@ -62,9 +62,9 @@
     try {
       items = await api.comments(thread);
       error = '';
-      // El cuerpo es markdown y lo renderiza el SERVIDOR, igual que el
-      // documento: dos renderers coinciden hasta que dejan de hacerlo, y
-      // entonces dos pantallas muestran lo mismo distinto.
+      // The body is markdown and the SERVER renders it, like the document: two
+      // renderers agree until they don't, and then two screens show the same
+      // thing differently.
       const missing = items.filter((c) => html[c.id] === undefined);
       if (missing.length) {
         const done = await Promise.all(missing.map((c) => api.renderMarkdown(c.body, workspace)));
@@ -72,7 +72,7 @@
         missing.forEach((c, i) => (next[c.id] = done[i]));
         html = next;
       }
-      // Abajo del todo: lo último dicho es lo que viniste a leer.
+      // At the very bottom: the last thing said is what you came to read.
       requestAnimationFrame(() => list && (list.scrollTop = list.scrollHeight));
     } catch (e) {
       error = (e as Error).message;
@@ -83,16 +83,16 @@
     if (!open) return;
     thread;
     load();
-    // Mientras el cajón está abierto, lo que otro diga aparece solo. El mensaje
-    // trae el registro pero no el nombre de quien lo escribió, así que esto sólo
-    // dice "algo se movió" y la lectura que sigue es una petición pequeña —
-    // filtrada por el servidor, que no manda lo que este miembro no puede ver.
+    // While the drawer is open, what others say shows up on its own. The message
+    // carries the record but not the author's name, so this only says
+    // "something moved" and the following read is a small request, filtered by
+    // the server, which does not send what this member cannot see.
     //
-    // Se escucha SÓLO con el cajón abierto: un stream por pantalla cerrada es
-    // una conexión que el servidor mantiene para algo que nadie está mirando.
+    // Listen ONLY with the drawer open: a stream per closed screen is a
+    // connection the server keeps for something nobody is looking at.
     return live.watch('comments', (data) => {
       const rec = (data as { record?: { thread?: string } } | null)?.record;
-      // Otro thread está hablando; no es esta conversación.
+      // Another thread is talking; not this conversation.
       if (rec?.thread && rec.thread !== thread) return;
       load();
     });
@@ -126,19 +126,18 @@
           <div class="min-w-0 flex-1">
             <Crumbs parts={crumbs} />
             <Dialog.Title class="truncate text-lg font-bold">
-              {title || 'Comentarios'}
+              {title || t('Comments')}
             </Dialog.Title>
           </div>
           <Dialog.CloseTrigger class="btn btn-sm preset-tonal-surface">✕</Dialog.CloseTrigger>
         </header>
 
-        <!-- La frase que evita el malentendido más caro del modelo. Sin ella, lo
-             primero que hace cualquiera es comentar para que algo "siga vivo". -->
+        <!-- The sentence that prevents the model's costliest misunderstanding.
+             Without it, everyone's first move is to comment to keep something "alive". -->
         <p class="pulse">
-          Comentar no calienta el hilo — mantiene el pulso: dice que alguien sigue atento, y
-          por eso no se le llama abandonado. Lo que lo calienta es escribir el trabajo.
+          {t('Commenting does not warm the thread — it keeps the pulse: it says someone is still paying attention, so it is not called abandoned. What warms it is writing the work.')}
           <br />
-          Lo dicho no se edita ni se borra: si algo salió mal, se dice otra cosa debajo.
+          {t('What was said cannot be edited or deleted: if something went wrong, say something else below.')}
         </p>
 
         {#if error}
@@ -153,36 +152,35 @@
               </span>
               <div class="min-w-0">
                 <p class="meta">
-                  <b>{c.mine ? 'tú' : c.name}</b>
+                  <b>{c.mine ? t('you') : c.name}</b>
                   <span class="faint">{ago(c.created)}</span>
                 </p>
                 <Prose compact html={html[c.id] ?? ''} />
               </div>
             </li>
           {:else}
-            <li class="faint text-sm">Nadie ha dicho nada todavía.</li>
+            <li class="faint text-sm">{t('Nobody has said anything yet.')}</li>
           {/each}
         </ul>
 
-        <!-- Pegado abajo, como el "+ thread" del cajón de la burbuja: escribir
-             es la acción que este panel siempre ofrece. -->
+        <!-- Pinned at the bottom, like the bubble drawer's "+ thread": writing
+             is the action this panel always offers. -->
         <form class="composer" onsubmit={(e) => { e.preventDefault(); send(); }}>
           <textarea
             rows="2"
-            placeholder="Escribe… (↵ envía, ⇧↵ salto de línea)"
+            placeholder={t('Write… (↵ sends, ⇧↵ new line)')}
             bind:value={draft} {@attach limited('comments.body')}
             onkeydown={(e) => {
-              // Enter envía, como en cualquier chat; Shift+Enter es el salto de
-              // línea. Mientras un IME compone, Enter confirma la palabra y no
-              // es un envío.
+              // Enter sends, as in any chat; Shift+Enter is a new line. While an
+              // IME is composing, Enter confirms the word and is not a send.
               if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
               e.preventDefault();
-              // Por el formulario y no llamando a `send`: así pasa por el tope
-              // del campo, que se engancha al `submit`.
+              // Through the form rather than calling `send`: that way it goes
+              // through the field's limit, which hooks into `submit`.
               e.currentTarget.form?.requestSubmit();
             }}></textarea>
           <button class="btn btn-sm preset-filled-primary-500" disabled={!draft.trim() || sending}>
-            {#if sending}<Loading compact label="Enviando comentario" />{:else}Comentar{/if}
+            {#if sending}<Loading compact label={t('Sending comment')} />{:else}{t('Comment')}{/if}
           </button>
         </form>
       </Dialog.Content>
@@ -191,8 +189,8 @@
 </Dialog>
 
 <style>
-  /* La columna: cabecera y compositor quietos, la conversación es lo único que
-     se mueve. */
+  /* The column: header and composer stay still, the conversation is the only
+     thing that scrolls. */
   :global(.talk) { display: flex; flex-direction: column; }
 
   .pulse {

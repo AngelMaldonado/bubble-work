@@ -1,28 +1,29 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
-  // Una fecha de entrega, con el calendario de Skeleton.
+  // A due date, with Skeleton's calendar.
   //
-  // Un componente y no una copia: el `DatePicker` de Skeleton se arma pieza a
-  // pieza —control, disparador, posicionador, tabla, cabecera, celdas— y son
-  // cincuenta líneas de marcado. Dos copias de eso divergen a la primera
-  // corrección, y la que se quede atrás es la que nadie mira.
+  // A component and not a copy: Skeleton's `DatePicker` is assembled piece by
+  // piece —control, trigger, positioner, table, header, cells— and it is fifty
+  // lines of markup. Two copies of that diverge at the first fix, and the one
+  // left behind is the one nobody looks at.
   //
-  // Un `<input type="date">` nativo no sirve aquí por lo mismo que un `<select>`
-  // no servía en los filtros: su calendario lo dibuja el sistema operativo,
-  // donde no llega ninguna hoja de estilo.
+  // A native `<input type="date">` does not work here for the same reason a
+  // `<select>` did not in the filters: the OS draws its calendar, where no
+  // stylesheet reaches.
   //
-  // El valor va y viene como `2026-12-24`. Vacío es «sin fecha», que es una
-  // respuesta y no un hueco.
+  // The value comes and goes as `2026-12-24`. Empty is "no date", which is an
+  // answer and not a gap.
   import { DatePicker, parseDate } from '@skeletonlabs/skeleton-svelte';
   import { weekStart } from '../lib/weekStart.svelte';
+  import { i18n, t } from '../lib/i18n';
 
   let {
     value = '',
     label = '',
-    placeholder = 'sin fecha',
+    placeholder = t('no date'),
     onchange,
   }: {
-    /** `2026-12-24`, o vacío */
+    /** `2026-12-24`, or empty */
     value?: string;
     label?: string;
     placeholder?: string;
@@ -34,18 +35,18 @@
     try {
       return [parseDate(value.slice(0, 10))];
     } catch {
-      // Un valor que no es una fecha —datos viejos, un texto libre— enseña el
-      // calendario vacío en vez de romper la pantalla que lo contiene.
+      // A value that is not a date —old data, free text— shows the empty
+      // calendar instead of breaking the screen that holds it.
       return [];
     }
   });
 
-  /** El día elegido, como `2026-12-24`.
+  /** The chosen day, as `2026-12-24`.
    *
-   *  NO `valueAsString`: Zag lo formatea para el LOCALE, así que con `es-MX`
-   *  devuelve `24/12/2026`, el servidor lo rechaza y el campo vuelve a «sin
-   *  fecha» al recargar. Una fecha con tres números es la misma en cualquier
-   *  idioma. */
+   *  NOT `valueAsString`: Zag formats it for the LOCALE, so with `es-MX` it
+   *  returns `24/12/2026`, the server rejects it and the field goes back to
+   *  "no date" on reload. A date with three numbers is the same in any
+   *  language. */
   function isoDate(d?: { year: number; month: number; day: number }) {
     if (!d) return '';
     const pad = (n: number) => String(n).padStart(2, '0');
@@ -58,18 +59,18 @@
   value={picked}
   onValueChange={(e: { value: { year: number; month: number; day: number }[] }) =>
     onchange?.(isoDate(e.value?.[0]))}
-  locale="es-MX"
+  locale={i18n.lang === 'es' ? 'es-MX' : 'en-US'}
   startOfWeek={weekStart.day}>
   {#if label}<DatePicker.Label class="cap">{label}</DatePicker.Label>{/if}
   <DatePicker.Control class="dp-control input">
-    <DatePicker.Input {placeholder} aria-label={label || 'Fecha'} autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" />
+    <DatePicker.Input {placeholder} aria-label={label || t('Date')} autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" />
     <DatePicker.Trigger><Icon of="calendar" /></DatePicker.Trigger>
   </DatePicker.Control>
-  <!-- SIN portal, al revés que el resto de los popups. Un diálogo modal apaga
-       los eventos de puntero fuera de sí y los devuelve capa a capa; un
-       calendario que aterriza en el `body` está fuera, así que se dibujaba bien
-       e ignoraba cada clic. Dentro del diálogo es parte de la capa activa, y
-       Zag lo posiciona `fixed` de todos modos, así que nada lo recorta. -->
+  <!-- NO portal, unlike the rest of the popups. A modal dialog turns off
+       pointer events outside itself and gives them back layer by layer; a
+       calendar that lands in the `body` is outside, so it drew fine and
+       ignored every click. Inside the dialog it is part of the active layer,
+       and Zag positions it `fixed` anyway, so nothing clips it. -->
   <DatePicker.Positioner>
     <DatePicker.Content class="dp-content">
       <DatePicker.View view="day">

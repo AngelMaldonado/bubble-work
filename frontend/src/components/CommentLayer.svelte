@@ -1,9 +1,9 @@
 <script module lang="ts">
   export type { DraftComment } from '../lib/anchor';
 
-  // El registro de resaltados es UNO por página (CSS.highlights, con nombres
-  // fijos en el CSS), y puede haber varias capas a la vez (el resumen y cada
-  // README): cada una deja aquí sus rangos y se pinta la unión.
+  // There is ONE highlight registry per page (CSS.highlights, with names fixed
+  // in the CSS), and several layers can exist at once (the summary and each
+  // README): each leaves its ranges here and the union is painted.
   const HL = 'grill-comment';
   const HL_ON = 'grill-comment-on';
   const canPaint = typeof CSS !== 'undefined' && 'highlights' in CSS;
@@ -24,20 +24,21 @@
 </script>
 
 <script lang="ts">
-  // Comentar lo que propuso la IA, como en los artefactos de Antigravity: se
-  // marca un pedazo del documento, aparece «Comentar», se escribe y queda
-  // resaltado. Los comentarios se juntan y se mandan a la IA de una vez.
+  // Commenting on what the AI proposed, as in Antigravity's artifacts: select a
+  // piece of the document, «Comment» appears, write, and it stays highlighted.
+  // Comments are gathered and sent to the AI at once.
   //
-  // Sin librería: Recogito Text Annotator ancla por posición (se rompe cuando el
-  // documento cambia, que aquí es lo normal) y trae su propio pintado. Lo que
-  // hace falta es poco: la selección del navegador, anclar por cita y pintar con
-  // la CSS Custom Highlight API, que resalta rangos SIN tocar el DOM — el
-  // documento lo dibuja Prose con {@html}, y mermaid cambia bloques por SVG;
-  // envolver el texto en <mark> pelearía con los dos.
+  // No library: Recogito Text Annotator anchors by position (breaks when the
+  // document changes, which is normal here) and brings its own painting. What
+  // is needed is small: the browser selection, anchoring by quote, and painting
+  // with the CSS Custom Highlight API, which highlights ranges WITHOUT touching
+  // the DOM — Prose draws the document with {@html}, and mermaid swaps blocks
+  // for SVG; wrapping text in <mark> would fight both.
   import type { Snippet } from 'svelte';
   import { anchor, blockKey, blocksOf, readable, type DraftComment } from '../lib/anchor';
   import Quote from './Quote.svelte';
   import { onDestroy } from 'svelte';
+  import { t } from '../lib/i18n';
   import MessageSquarePlusIcon from '@lucide/svelte/icons/message-square-plus';
 
   let {
@@ -54,12 +55,12 @@
     onadd: (c: DraftComment) => void;
     onupdate: (id: string, note: string) => void;
     onremove: (id: string) => void;
-    /** Qué comentarios siguen encontrando su cita en el documento. */
+    /** Which comments still find their quote in the document. */
     onfound?: (found: Record<string, boolean>) => void;
-    /** Los bloques que la IA cambió al atender comentarios (lib/anchor →
-     *  blockKey): van en amarillo hasta que la persona los ve. */
+    /** The blocks the AI changed while addressing comments (lib/anchor →
+     *  blockKey): yellow until the person sees them. */
     marks?: string[];
-    /** Un bloque marcado ya se vio: se desvaneció y deja de estar marcado. */
+    /** A marked block was seen: it faded and is no longer marked. */
     onseen?: (key: string) => void;
     children: Snippet;
   } = $props();
@@ -72,22 +73,22 @@
     '<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/><path d="M12 8v6"/><path d="M9 11h6"/></svg>';
 
   let host = $state<HTMLElement>();
-  /** La selección que se puede comentar, con dónde poner el botón. */
+  /** The selection that can be commented on, with where to put the button. */
   let pick = $state<{ x: number; y: number } | null>(null);
-  /** El comentario abierto: uno nuevo (sin id) o uno existente. */
+  /** The open comment: a new one (no id) or an existing one. */
   let editor = $state<{ id?: string; quote: string; shown?: string; prefix: string; suffix: string; note: string; x: number; y: number; above: boolean } | null>(null);
   let pickRange: Range | null = null;
   let editRange: Range | null = null;
   let ranges = new Map<string, Range>();
   let textarea = $state<HTMLTextAreaElement>();
 
-  /** El documento renderizado: sólo ahí se comenta (en «markdown» no). */
+  /** The rendered document: only there can one comment (not in «markdown»). */
   const root = () => host?.querySelector<HTMLElement>('.prose') ?? null;
 
   function index(el: HTMLElement) {
     const nodes: { node: Text; start: number }[] = [];
     let text = '';
-    // Sin el CSS que mermaid mete dentro de su SVG: no es texto que se lea.
+    // Without the CSS mermaid puts inside its SVG: it is not text anyone reads.
     const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
       acceptNode: (n) => (n.parentElement?.closest('style, script') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
     });
@@ -97,12 +98,12 @@
     }
     return { text, nodes };
   }
-  /** La posición de un punto del DOM en el texto del índice. */
+  /** The position of a DOM point in the index text. */
   function offsetOf(ix: ReturnType<typeof index>, node: Node, offset: number): number {
     const hit = ix.nodes.find((x) => x.node === node);
     if (hit) return hit.start + offset;
-    // Un punto entre elementos (o dentro de lo que no se indexa): el primer
-    // texto que viene después de él.
+    // A point between elements (or inside what is not indexed): the first text
+    // that comes after it.
     const at = document.createRange();
     at.setStart(node, offset);
     for (const x of ix.nodes) if (at.comparePoint(x.node, 0) >= 0) return x.start;
@@ -126,7 +127,7 @@
     return r;
   }
 
-  // ---- pintar --------------------------------------------------------------
+  // ---- painting -------------------------------------------------------------
   let frame = 0;
   function schedule() {
     cancelAnimationFrame(frame);
@@ -167,7 +168,7 @@
     schedule();
   });
 
-  // ---- diagramas: un botón para comentarlos entero -------------------------
+  // ---- diagrams: a button to comment on the whole of one -------------------
   function decorateDiagrams(el: HTMLElement) {
     for (const d of el.querySelectorAll<HTMLElement>(DIAGRAM)) {
       const tools = d.querySelector('.diagram-tools');
@@ -176,20 +177,20 @@
         b.type = 'button';
         b.className = 'diagram-btn';
         b.dataset.diagram = 'comment';
-        b.title = 'Comentar el diagrama';
-        b.setAttribute('aria-label', 'Comentar el diagrama');
+        b.title = t('Comment on the diagram');
+        b.setAttribute('aria-label', t('Comment on the diagram'));
         b.innerHTML = COMMENT_ICON;
         tools.prepend(b);
       }
-      // El que tiene un comentario lo dice con su borde; un clic lo abre.
+      // One with a comment shows it with its border; a click opens it.
       const id = comments.find((c) => ranges.get(c.id) && d.contains(ranges.get(c.id)!.commonAncestorContainer))?.id;
       d.classList.toggle('commented', !!id);
       if (id) d.dataset.commentId = id;
       else delete d.dataset.commentId;
     }
   }
-  /** Cita un diagrama entero: su texto, para volver a encontrarlo, y su fuente,
-   *  que es lo que la IA tiene que cambiar. */
+  /** Quotes a whole diagram: its text, to find it again, and its source, which
+   *  is what the AI has to change. */
   function startDiagram(d: HTMLElement) {
     const el = root();
     if (!el) return;
@@ -212,13 +213,13 @@
     schedule();
   }
 
-  // ---- lo que la IA atendió: en amarillo hasta que se ve --------------------
+  // ---- what the AI addressed: yellow until seen ----------------------------
   let watch: IntersectionObserver | null = null;
   const timers = new Map<Element, ReturnType<typeof setTimeout>>();
   function applyMarks(el: HTMLElement) {
     const want = new Set(marks);
     watch?.disconnect();
-    for (const t of timers.values()) clearTimeout(t);
+    for (const tm of timers.values()) clearTimeout(tm);
     timers.clear();
     const marked: Element[] = [];
     for (const b of blocksOf(el)) {
@@ -228,7 +229,7 @@
       if (!on) b.classList.remove('seen');
     }
     if (!marked.length || typeof IntersectionObserver === 'undefined') return;
-    // Visto = a la vista un rato, no sólo pasar por encima al hacer scroll.
+    // Seen = in view for a while, not just scrolled past.
     watch = new IntersectionObserver((entries) => {
       for (const e of entries) {
         if (e.isIntersecting) {
@@ -253,8 +254,8 @@
   }
   $effect(() => {
     if (!host) return;
-    // El documento se vuelve a dibujar (autoguardado, la IA lo cambia, mermaid
-    // termina): se vuelven a buscar las citas.
+    // The document is redrawn (autosave, the AI changes it, mermaid finishes):
+    // look for the quotes again.
     const mo = new MutationObserver(schedule);
     mo.observe(host, { childList: true, subtree: true, characterData: true });
     return () => mo.disconnect();
@@ -262,12 +263,12 @@
   onDestroy(() => {
     cancelAnimationFrame(frame);
     watch?.disconnect();
-    for (const t of timers.values()) clearTimeout(t);
+    for (const tm of timers.values()) clearTimeout(tm);
     painted.delete(me);
     flush();
   });
 
-  // ---- seleccionar ---------------------------------------------------------
+  // ---- selecting ---------------------------------------------------------
   function place(r: Range) {
     const rects = r.getClientRects();
     const last = rects[rects.length - 1] ?? r.getBoundingClientRect();
@@ -310,10 +311,10 @@
     const ix = index(el);
     let start = offsetOf(ix, pickRange.startContainer, pickRange.startOffset);
     let end = offsetOf(ix, pickRange.endContainer, pickRange.endOffset);
-    // Lo que se lee, con sus saltos de línea: así se muestra y así le llega a
-    // la IA. La cita del índice (sin saltos) es sólo para volver a encontrarla.
+    // What is read, with its line breaks: that is how it shows and how it
+    // reaches the AI. The index quote (no breaks) is only for finding it again.
     const shown = readable(getSelection()?.toString() ?? '');
-    // Sin los espacios de las orillas: la cita es lo que se leyó.
+    // Without the edge whitespace: the quote is what was read.
     while (start < end && /\s/.test(ix.text[start])) start++;
     while (end > start && /\s/.test(ix.text[end - 1])) end--;
     if (start >= end) return;
@@ -327,10 +328,10 @@
     schedule();
   }
 
-  /** Un clic sobre un pedazo comentado abre su comentario. */
+  /** A click on a commented piece opens its comment. */
   function click(e: MouseEvent) {
-    const t = e.target as Element | null;
-    const btn = t?.closest?.('[data-diagram="comment"]');
+    const tg = e.target as Element | null;
+    const btn = tg?.closest?.('[data-diagram="comment"]');
     if (btn) {
       const d = btn.closest<HTMLElement>(DIAGRAM);
       if (d?.dataset.commentId) {
@@ -340,12 +341,12 @@
       } else if (d) startDiagram(d);
       return;
     }
-    if (t?.closest?.('.diagram-tools')) return;
+    if (tg?.closest?.('.diagram-tools')) return;
     const sel = getSelection();
     if (sel && !sel.isCollapsed) return;
     const el = root();
     if (!el || !ranges.size) return;
-    const d = t?.closest?.<HTMLElement>('.commented[data-comment-id]');
+    const d = tg?.closest?.<HTMLElement>('.commented[data-comment-id]');
     if (d && el.contains(d)) {
       const c = comments.find((x) => x.id === d.dataset.commentId);
       const r = c && ranges.get(c.id);
@@ -374,7 +375,7 @@
     openAt(d ? d.getBoundingClientRect() : r, { id: c.id, quote: c.quote, shown: c.shown, prefix: c.prefix, suffix: c.suffix, note: c.note });
   }
 
-  /** Lleva a un comentario: desde la lista de pendientes. */
+  /** Goes to a comment: from the pending list. */
   export function focus(id: string) {
     const c = comments.find((x) => x.id === id);
     const r = ranges.get(id);
@@ -408,7 +409,7 @@
     else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); save(); }
   }
 
-  // El panel hace scroll: el botón y la ficha siguen a su texto.
+  // The panel scrolls: the button and the card follow their text.
   function follow() {
     if (pick && pickRange) pick = place(pickRange);
     const r = editor?.id ? ranges.get(editor.id) : editRange;
@@ -429,22 +430,22 @@
 {#if pick && !editor}
   <button type="button" class="pick btn btn-sm preset-filled-primary-500" style:left="{Math.min(pick.x, innerWidth - 130)}px" style:top="{pick.y + 6}px"
     onpointerdown={(e) => e.preventDefault()} onclick={startNew}>
-    <MessageSquarePlusIcon size={15} /> Comentar
+    <MessageSquarePlusIcon size={15} /> {t('Comment')}
   </button>
 {/if}
 
 {#if editor}
-  <div class="pop card preset-outlined-surface-200-800" class:above={editor.above} role="dialog" aria-label="Comentario"
+  <div class="pop card preset-outlined-surface-200-800" class:above={editor.above} role="dialog" aria-label={t('Comment box')}
     style:left="{editor.x}px" style:top="{editor.y}px">
     <Quote text={editor.shown || editor.quote} lines={3} />
     <textarea bind:this={textarea} bind:value={editor.note} rows="3" onkeydown={keys}
-      placeholder="Qué cambiarías, qué falta, qué no cuadra…" aria-label="Tu comentario"></textarea>
+      placeholder={t('What would you change, what is missing, what does not add up…')} aria-label={t('Your comment')}></textarea>
     <div class="row">
-      {#if editor.id}<button type="button" class="btn btn-sm preset-tonal-error" onclick={remove}>Borrar</button>{/if}
+      {#if editor.id}<button type="button" class="btn btn-sm preset-tonal-error" onclick={remove}>{t('Delete')}</button>{/if}
       <span class="kb">⌘↵</span>
-      <button type="button" class="btn btn-sm preset-tonal-surface ml-auto" onclick={close}>Cancelar</button>
+      <button type="button" class="btn btn-sm preset-tonal-surface ml-auto" onclick={close}>{t('Cancel')}</button>
       <button type="button" class="btn btn-sm preset-filled-primary-500" disabled={!editor.note.trim()} onclick={save}>
-        {editor.id ? 'Guardar' : 'Comentar'}
+        {editor.id ? t('Save') : t('Comment')}
       </button>
     </div>
   </div>
@@ -462,7 +463,7 @@
     text-decoration: underline 2px var(--color-primary-500);
     text-underline-offset: 3px;
   }
-  /* Lo que la IA cambió al atender comentarios: amarillo, que se apaga al verlo. */
+  /* What the AI changed while addressing comments: yellow, fading once seen. */
   .annot :global(.addressed) {
     border-radius: 4px;
     background-color: color-mix(in oklab, var(--color-warning-400) 32%, transparent);
@@ -477,7 +478,7 @@
   .annot :global(.addressed.seen) { background-color: transparent; box-shadow: 0 0 0 4px transparent; }
   .annot :global(.mermaid-diagram.addressed.seen),
   .annot :global(.excalidraw-diagram.addressed.seen) { background-color: var(--surface-solid); }
-  /* Un diagrama comentado: su borde, en el color de los comentarios. */
+  /* A commented diagram: its border, in the comments' colour. */
   .annot :global(.commented) { outline: 2px solid color-mix(in oklab, var(--color-warning-500) 80%, transparent); outline-offset: 2px; cursor: pointer; }
   @media (prefers-reduced-motion: reduce) { .annot :global(.addressed) { transition: none; } }
   .pick {

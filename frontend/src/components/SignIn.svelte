@@ -11,6 +11,7 @@
   import { ApiError, api } from '../lib/api';
   import BrandOrb from './BrandOrb.svelte';
   import RisingBubbles from './RisingBubbles.svelte';
+  import { t } from '../lib/i18n';
 
   let { onDone }: { onDone: () => void } = $props();
   let identity = $state('');
@@ -37,7 +38,7 @@
       // there. A guess dressed as a diagnosis is worse than no diagnosis.
       const msg = (err as Error).message;
       error = err instanceof ApiError && err.status === 400
-        ? 'No se pudo iniciar sesión. Revisa el correo y la contraseña.'
+        ? t('Could not sign in. Check the email and the password.')
         : msg;
     } finally {
       busy = false;
@@ -55,17 +56,17 @@
     </div>
     <!-- The claim, not a tagline: it is the sentence the whole model follows
          from, and somebody who reads it once understands the board. -->
-    <p class="claim">La atención se comporta como la flotabilidad.<br />
-      <span class="faint">Lo que produce sube; lo que se calla, se hunde.</span></p>
+    <p class="claim">{t('Attention behaves like buoyancy.')}<br />
+      <span class="faint">{t('What produces rises; what goes quiet sinks.')}</span></p>
 
     <label class="field">
-      <span class="muted">Correo</span>
+      <span class="muted">{t('Email')}</span>
       <input
         class="input mt-1"
         type="email" bind:value={identity} autocomplete="username" required />
     </label>
     <label class="field">
-      <span class="muted">Contraseña</span>
+      <span class="muted">{t('Password')}</span>
       <input
         class="input mt-1"
         type="password" bind:value={password} autocomplete="current-password" required />
@@ -78,7 +79,7 @@
     <!-- The app's accent, not Skeleton's `primary`: primary is a cyan nothing
          else on any screen uses, and the one button on the first screen should
          be the colour the product actually is. -->
-    <button class="enter" disabled={busy}>{#if busy}<Loading compact label="Entrando" />{:else}Entrar{/if}</button>
+    <button class="enter" disabled={busy}>{#if busy}<Loading compact label={t('Signing in')} />{:else}{t('Sign in')}{/if}</button>
   </form>
 </div>
 

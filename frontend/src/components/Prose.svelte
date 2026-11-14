@@ -60,8 +60,8 @@
      */
     key?: unknown;
     scrollKey?: string;
-    /** Imponer al montar la posición que se recordaba. Falso cuando quien la
-     *  monta ya sabe a dónde ir: al volver del markdown, al mismo sitio. */
+    /** Restore the remembered position on mount. False when the caller already
+     *  knows where to go: back from markdown, to the same place. */
     restore?: boolean;
     ontodo?: (index: number, done: boolean) => void | Promise<void>;
   } = $props();
@@ -108,8 +108,8 @@
     return () => { active = false; cancelAnimationFrame(frame); release?.(); };
   });
 
-  // El botón de la esquina de un diagrama lo abre en grande. Por delegación: el
-  // diagrama lo dibujó lib/prose.ts, fuera de Svelte.
+  // The button in a diagram's corner opens it large. By delegation: the diagram
+  // was drawn by lib/prose.ts, outside Svelte.
   let fullSvg = $state('');
   function clicked(e: MouseEvent) {
     const b = (e.target as Element | null)?.closest?.('[data-diagram="full"]');
@@ -201,9 +201,9 @@
   .prose :global(ol) {
     padding-left: 1.5em;
   }
-  /* El marcador, explícito. El preflight de Tailwind pone `list-style: none` a
-     toda `ul` y `ol`, así que una lista salía como párrafos sangrados sin
-     viñeta ni número. Cada nivel anidado cambia de forma, como en un editor. */
+  /* The marker, explicit. Tailwind's preflight sets `list-style: none` on every
+     `ul` and `ol`, so a list came out as indented paragraphs with no bullet or
+     number. Each nested level changes shape, as in an editor. */
   .prose :global(ul) { list-style: disc; }
   .prose :global(ul ul) { list-style: circle; }
   .prose :global(ul ul ul) { list-style: square; }
@@ -218,9 +218,9 @@
     text-decoration-thickness: 0.08em;
     text-underline-offset: 0.18em;
   }
-  /* Un adjunto no es un enlace más: es un archivo, y se dibuja como tal.
-     `data-attachment` lo pone `showAttachments`, sobre las referencias que el
-     documento YA tiene — no hay una segunda lista que mantener. */
+  /* An attachment is not just another link: it is a file, and is drawn as one.
+     `showAttachments` sets `data-attachment` on the references the document
+     ALREADY has — there is no second list to maintain. */
   .prose :global(a[data-attachment]) {
     display: inline-flex;
     align-items: center;
@@ -236,8 +236,8 @@
     text-decoration: none;
     vertical-align: middle;
   }
-  /* El clip es el ícono 3D: barro en reposo, color bajo el cursor. Un
-     pseudo-elemento no puede llevar un <img>, pero sí un fondo. */
+  /* The clip is the 3D icon: clay at rest, colour under the cursor. A
+     pseudo-element cannot hold an <img>, but it can have a background. */
   .prose :global(a[data-attachment])::before {
     content: '';
     width: 1.25em;
@@ -247,8 +247,8 @@
   }
   .prose :global(a[data-attachment]:hover)::before { background-image: url('/i3d/paperclip-color.png'); }
   .prose :global(a[data-attachment]:hover) { border-color: var(--accent); }
-  /* El que no se pudo traer se dice, en vez de parecer un adjunto sano que no
-     abre nada. */
+  /* One that could not be fetched says so, instead of looking like a healthy
+     attachment that opens nothing. */
   .prose :global(a[data-attachment='roto']) {
     border-style: dashed;
     color: var(--faint);
@@ -401,11 +401,10 @@
      stopped flowing as a sentence. Padding plus a negative margin gets the same
      hanging indent while leaving the content as ordinary inline text.
      1.55em = the checkbox's 1.05em width + its 0.5em right margin. */
-  /* La casilla va en el margen, centrada en la PRIMERA línea (`1lh` es la
-     altura de línea del propio <li>), así cuadra con cualquier tamaño de letra.
-     Y la lista "suelta" —con una línea en blanco entre elementos— mete la
-     casilla dentro de un <p>: sin el segundo selector, esa salía con viñeta Y
-     casilla. */
+  /* The checkbox sits in the margin, centred on the FIRST line (`1lh` is the
+     <li>'s own line height), so it lines up at any font size. And a "loose"
+     list (a blank line between items) puts the checkbox inside a <p>: without
+     the second selector, that one showed a bullet AND a checkbox. */
   .prose :global(li:has(> input[type='checkbox'])),
   .prose :global(li:has(> p:first-child > input[type='checkbox']:first-child)) {
     position: relative;
@@ -457,8 +456,8 @@
     box-shadow: 0 18px 48px var(--shadow);
     text-align: center;
   }
-  /* Las herramientas del diagrama, en su esquina: se ven al pasar por encima (y
-     siempre en pantallas táctiles, donde no hay «encima»). */
+  /* The diagram's tools, in its corner: shown on hover (and always on touch
+     screens, where there is no «hover»). */
   .prose :global(.mermaid-diagram),
   .prose :global(.excalidraw-diagram) { position: relative; }
   .prose :global(.diagram-tools) {

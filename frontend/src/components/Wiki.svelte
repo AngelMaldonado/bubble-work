@@ -11,6 +11,7 @@
   import WikiView from './WikiView.svelte';
   import Crumbs from './Crumbs.svelte';
   import { readTreeSelection, saveTreeSelection } from '../lib/treeSelection';
+  import { t } from '../lib/i18n';
 
   let {
     workspace,
@@ -28,8 +29,8 @@
   } = $props();
 
   let entries = $state<Entry[]>([]);
-  // Los mismos números que en el thread, de la misma llamada: cuánto se escribió
-  // en cada página dentro del ciclo.
+  // The same numbers as in the thread, from the same call: how much was written
+  // on each page within the cycle.
   let churn = $state<Record<string, { added: number; removed: number }>>({});
   let html = $state('');
   let error = $state('');
@@ -46,7 +47,7 @@
   let naming = $state(false);
   let fresh = $state('');
   let doomed = $state(false);
-  // Renombrar la página abierta: la ruta dentro de docs/, sin la extensión.
+  // Rename the open page: the path inside docs/, without the extension.
   let renaming = $state(false);
   let newName = $state('');
   function askRename() {
@@ -133,7 +134,7 @@
   }
 
   async function tickTodo(index: number, done: boolean) {
-    if (ticking || !loadedPath || loadedOwner !== workspace.id || loadedPath !== path) throw new Error('Espera a que se lea o guarde este documento.');
+    if (ticking || !loadedPath || loadedOwner !== workspace.id || loadedPath !== path) throw new Error(t('Wait until this document is read or saved.'));
     ticking = true;
     const at = loadedPath, owner = workspace.id;
     try {
@@ -154,7 +155,7 @@
     } catch (e) {
       error =
         e instanceof ApiError && e.conflict
-          ? 'Esta página cambió en otro lado, así que tu escritura no se guardó. Recárgala para ver lo que hay.'
+          ? t('This page changed elsewhere, so your writing was not saved. Reload it to see what is there.')
           : (e as Error).message;
       return false;
     }
@@ -219,7 +220,7 @@
 {#if error}
   <p class="failed" role="alert">
     {error}
-    <button onclick={() => (error = '')} aria-label="cerrar">×</button>
+    <button onclick={() => (error = '')} aria-label={t('close')}>×</button>
   </p>
 {/if}
 
@@ -256,24 +257,24 @@
         <Dialog.Content class="card bg-surface-100-900 w-full max-w-sm space-y-4 p-5 shadow-xl">
           <div>
             <Crumbs parts={[workspace.name, 'docs']} />
-            <Dialog.Title class="text-lg font-bold">Nueva página</Dialog.Title>
+            <Dialog.Title class="text-lg font-bold">{t('New page')}</Dialog.Title>
           </div>
           <Dialog.Description class="muted text-sm">
-            Va bajo <code>docs/</code>. Puedes anidarla escribiendo la ruta:
-            <code>arquitectura/decisiones.md</code>.
+            {t('Goes under')} <code>docs/</code>. {t('You can nest it by writing the path:')}
+            <code>{t('architecture/decisions.md')}</code>.
           </Dialog.Description>
           <form onsubmit={(e) => { e.preventDefault(); create(); }}>
             <input
               class="input"
-              placeholder="¿Cómo se llama?"
+              placeholder={t('What is it called?')}
               autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
               bind:value={fresh}
               {@attach (el: HTMLInputElement) => el.focus()} />
             <div class="mt-4 flex justify-end gap-2">
               <button type="button" class="btn btn-sm preset-tonal-surface" onclick={() => (naming = false)}>
-                Cancelar
+                {t('Cancel')}
               </button>
-              <button class="btn btn-sm preset-filled-primary-500" disabled={!fresh.trim()}>Crear</button>
+              <button class="btn btn-sm preset-filled-primary-500" disabled={!fresh.trim()}>{t('Create')}</button>
             </div>
           </form>
         </Dialog.Content>
@@ -292,11 +293,11 @@
         <Dialog.Content class="card bg-surface-100-900 w-full max-w-sm space-y-4 p-5 shadow-xl">
           <div>
             <Crumbs parts={[workspace.name, 'docs']} />
-            <Dialog.Title class="text-lg font-bold">Renombrar «{path}»</Dialog.Title>
+            <Dialog.Title class="text-lg font-bold">{t('Rename "{path}"', { path })}</Dialog.Title>
           </div>
           <Dialog.Description class="muted text-sm">
-            Sigue bajo <code>docs/</code>; escribe una ruta para moverla de carpeta:
-            <code>arquitectura/decisiones</code>. Los enlaces que otras páginas tengan a ella no cambian solos.
+            {t('Stays under')} <code>docs/</code>{t('; write a path to move it to another folder:')}
+            <code>{t('architecture/decisions')}</code>{t('. Links other pages have to it do not change on their own.')}
           </Dialog.Description>
           <form onsubmit={(e) => { e.preventDefault(); rename(); }}>
             <input
@@ -306,10 +307,10 @@
               {@attach (el: HTMLInputElement) => { el.focus(); el.select(); }} />
             <div class="mt-4 flex justify-end gap-2">
               <button type="button" class="btn btn-sm preset-tonal-surface" onclick={() => (renaming = false)}>
-                Cancelar
+                {t('Cancel')}
               </button>
               <button class="btn btn-sm preset-filled-primary-500"
-                disabled={!newName.trim() || `docs/${newName.trim().replace(/\.md$/, '')}.md` === path}>Renombrar</button>
+                disabled={!newName.trim() || `docs/${newName.trim().replace(/\.md$/, '')}.md` === path}>{t('Rename')}</button>
             </div>
           </form>
         </Dialog.Content>
@@ -328,15 +329,14 @@
         <Dialog.Content class="card bg-surface-100-900 w-full max-w-md space-y-4 p-5 shadow-xl">
           <div>
             <Crumbs parts={[workspace.name, 'docs']} />
-            <Dialog.Title class="text-lg font-bold">¿Borrar «{path}»?</Dialog.Title>
+            <Dialog.Title class="text-lg font-bold">{t('Delete "{path}"?', { path })}</Dialog.Title>
           </div>
           <Dialog.Description class="muted text-sm">
-            Sale del árbol y del repositorio. Lo escrito sigue en la historia de
-            git, que es de donde se recupera si hacía falta.
+            {t('It leaves the tree and the repository. What was written stays in the git history, which is where it is recovered from if needed.')}
           </Dialog.Description>
           <div class="flex justify-end gap-2">
-            <button class="btn btn-sm preset-tonal-surface" onclick={() => (doomed = false)}>Cancelar</button>
-            <button class="btn btn-sm preset-filled-error-500" onclick={remove}>Borrar</button>
+            <button class="btn btn-sm preset-tonal-surface" onclick={() => (doomed = false)}>{t('Cancel')}</button>
+            <button class="btn btn-sm preset-filled-error-500" onclick={remove}>{t('Delete')}</button>
           </div>
         </Dialog.Content>
       </Dialog.Positioner>

@@ -42,6 +42,7 @@
   import SearchIcon from '@lucide/svelte/icons/search';
   import { pieces, rank, type Range } from '../lib/fuzzy';
   import { tick } from 'svelte';
+  import { t } from '../lib/i18n';
 
   let {
     open = $bindable(false),
@@ -107,7 +108,7 @@
     // The server's hits are already the answer to this exact query; ranking them
     // again against the same string only reorders somebody else's ordering.
     if (found.length) {
-      out.push({ kind: 'head', key: 'h:texto', label: 'En el texto' });
+      out.push({ kind: 'head', key: 'h:texto', label: t('In the text') });
       for (const f of found) out.push({ kind: 'hit', key: 'f:' + f.id, hit: f, ranges: [] });
     }
     return out;
@@ -139,14 +140,14 @@
     return () => clearTimeout(timer);
   });
 
-  // La lista desplaza por dentro. Moverse con las flechas sin que ella siga
-  // al cursor es elegir algo que no se ve: se lleva la fila marcada a la vista
-  // —lo justo, sin centrarla—, y en la primera se sube del todo para que se lea
-  // el encabezado de su grupo.
+  // The list scrolls inside. Moving with the arrows without the list following
+  // the cursor is choosing something unseen: the marked row is brought into
+  // view —just enough, not centred—, and on the first one it scrolls all the
+  // way up so its group's heading can be read.
   let list = $state<HTMLUListElement | null>(null);
-  // Mientras se navega con el teclado, el ratón quieto no manda: al desplazarse
-  // la lista, la fila que queda bajo el puntero recibiría `mouseenter` y se
-  // llevaría el cursor. Moverlo de verdad lo devuelve.
+  // While navigating by keyboard, a still mouse does not rule: as the list
+  // scrolls, the row left under the pointer would get `mouseenter` and take the
+  // cursor. Actually moving the mouse gives it back.
   let byKeys = false;
   const hover = (i: number) => {
     if (!byKeys) cursor = i;
@@ -207,9 +208,9 @@
           <input autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
             bind:value={q}
             onkeydown={keys}
-            placeholder={prompt || 'Buscar, o «/» para un comando…'}
+            placeholder={prompt || t('Search, or "/" for a command…')}
             {@attach (el: HTMLInputElement) => el.focus()} />
-          {#if searching}<span class="wait"><Loading compact label="Buscando" /></span>{/if}
+          {#if searching}<span class="wait"><Loading compact label={t('Searching')} /></span>{/if}
           <kbd>esc</kbd>
         </label>
 
@@ -226,7 +227,7 @@
                     {#each pieces(r.cmd.title, r.ranges) as p}<span class:hi={p.on}>{p.text}</span>{/each}
                   </span>
                   {#if r.cmd.hint}<span class="hint">{r.cmd.hint}</span>{/if}
-                  <span class="kind">comando</span>
+                  <span class="kind">{t('command')}</span>
                 </button>
               </li>
             {:else}
@@ -245,9 +246,9 @@
           {/each}
           {#if !pickable.length}
             <li class="none">
-              {#if slash}Ningún comando con «{term}»
-              {:else if searching}Buscando «{term}»…
-              {:else}Nada con «{term}»{/if}
+              {#if slash}{t('No command with "{term}"', { term })}
+              {:else if searching}{t('Searching "{term}"…', { term })}
+              {:else}{t('Nothing with "{term}"', { term })}{/if}
             </li>
           {/if}
         </ul>

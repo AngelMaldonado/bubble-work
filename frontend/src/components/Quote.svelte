@@ -1,16 +1,17 @@
 <script lang="ts">
-  // Una cita de un documento, legible: con sus saltos de línea, recortada a unas
-  // pocas líneas y con «ver todo» cuando es larga. Una cita se lee para saber
-  // DE QUÉ habla el comentario; el comentario es lo que importa.
-  let { text = '', lines = 3, expandable = true }: { text?: string; lines?: number; /** sin «ver todo» (dentro de un botón) */ expandable?: boolean } = $props();
+  // A quote from a document, readable: with its line breaks, clipped to a few
+  // lines and with "see all" when it is long. A quote is read to know WHAT the
+  // comment is about; the comment is what matters.
+  import { t } from '../lib/i18n';
+  let { text = '', lines = 3, expandable = true }: { text?: string; lines?: number; /** without "see all" (inside a button) */ expandable?: boolean } = $props();
   let open = $state(false);
-  // Un diagrama citado llega como su bloque de código: se dice qué es y la
-  // fuente sólo se ve al abrirla.
+  // A quoted diagram arrives as its code block: say what it is, and the source
+  // is only seen when opened.
   const diagram = $derived.by(() => {
     const m = /^```(mermaid|excalidraw)\n([\s\S]*?)\n?```$/.exec(text.trim());
     if (!m) return null;
     const first = m[2].trim().split('\n')[0]?.trim() ?? '';
-    return { kind: m[1], type: m[1] === 'mermaid' ? first.split(/\s/)[0] : 'dibujo', source: m[2].trim() };
+    return { kind: m[1], type: m[1] === 'mermaid' ? first.split(/\s/)[0] : t('drawing'), source: m[2].trim() };
   });
   let box = $state<HTMLElement>();
   let long = $state(false);
@@ -24,16 +25,16 @@
 
 <div class="quote">
   {#if diagram}
-    <p class="dg"><span aria-hidden="true">◇</span> Diagrama · {diagram.type}</p>
+    <p class="dg"><span aria-hidden="true">◇</span> {t('Diagram · {type}', { type: diagram.type })}</p>
     {#if open}<pre class="src">{diagram.source}</pre>{/if}
     {#if expandable}
-      <button type="button" class="more" onclick={(e) => { e.stopPropagation(); open = !open; }}>{open ? 'ocultar la fuente' : 'ver la fuente'}</button>
+      <button type="button" class="more" onclick={(e) => { e.stopPropagation(); open = !open; }}>{open ? t('hide the source') : t('see the source')}</button>
     {/if}
   {:else}
     <p bind:this={box} class="qt" class:open style:--lines={lines}>{text}</p>
   {/if}
   {#if !diagram && expandable && (long || open)}
-    <button type="button" class="more" onclick={(e) => { e.stopPropagation(); open = !open; }}>{open ? 'ver menos' : 'ver todo'}</button>
+    <button type="button" class="more" onclick={(e) => { e.stopPropagation(); open = !open; }}>{open ? t('see less') : t('see all')}</button>
   {/if}
 </div>
 

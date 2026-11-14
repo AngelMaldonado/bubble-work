@@ -19,6 +19,7 @@
   import Crumbs from './Crumbs.svelte';
   import { lastOpenBubble } from '../lib/filters.svelte';
   import { boardUrl } from '../lib/routes';
+  import { t } from '../lib/i18n';
 
   let {
     thread,
@@ -44,16 +45,16 @@
   let states = $state<State[]>([]);
   let bubbles = $state<{ id: string; name: string }[]>([]);
 
-  // La prioridad que se enseña arriba es la de su BURBUJA. Un thread ya no tiene
-  // la suya: la decide quien orquesta, y repetirla por pieza diría que cada una
-  // vale distinto dentro del mismo cuerpo de trabajo. Vacía si el thread no está
-  // en ninguna burbuja, que es una respuesta y no un hueco.
+  // The priority shown at the top is its BUBBLE's. A thread no longer has its
+  // own: whoever orchestrates decides it, and repeating it per piece would say
+  // each is worth something different inside the same body of work. Empty if
+  // the thread is in no bubble, which is an answer and not a gap.
   let prios = $state<Record<string, string>>({});
   const bubblePriority = $derived(thread.bubble ? (prios[thread.bubble] ?? '') : '');
 
-  // Dónde está este hilo, para la cabecera de cada modal que se abre desde
-  // aquí. `bubbles` llega después que el thread: hasta entonces el nivel del
-  // módulo simplemente no está, y `Crumbs` no pinta lo que no existe.
+  // Where this thread lives, for the header of every modal opened from here.
+  // `bubbles` arrives after the thread: until then the module level is simply
+  // absent, and `Crumbs` does not draw what does not exist.
   const bubbleName = $derived(
     thread.bubble ? (bubbles.find((b) => b.id === thread.bubble)?.name ?? '') : '',
   );
@@ -68,9 +69,9 @@
       .catch(() => {});
   });
 
-  // Los comentarios. El conteo se lee al abrir el thread para poder ponerlo en
-  // el verbo: obligar a abrir el cajón para saber si hay algo que leer es
-  // exactamente lo que un contador evita.
+  // The comments. The count is read when the thread opens so it can go on the
+  // verb: making you open the drawer to learn whether there is anything to read
+  // is exactly what a counter avoids.
   let talking = $state(false);
   let talk = $state(0);
   async function countTalk() {
@@ -83,8 +84,8 @@
   $effect(() => {
     thread.id;
     countTalk();
-    // El contador se mueve aunque el cajón esté cerrado: saber que hay algo
-    // nuevo que leer es la mitad del valor de un contador.
+    // The counter moves even with the drawer closed: knowing there is something
+    // new to read is half of a counter's value.
     return live.watch('comments', (data) => {
       const rec = (data as { record?: { thread?: string } } | null)?.record;
       if (rec?.thread && rec.thread !== thread.id) return;
@@ -112,7 +113,7 @@
 
   async function setState(state?: State, leave = true) {
     if (!state) {
-      error = 'Este proyecto no tiene un estado para eso. Defínelo en su flujo de trabajo.';
+      error = t('This project has no state for that. Define it in its workflow.');
       return;
     }
     try {
@@ -156,9 +157,9 @@
   // read from. The others are ordinary documents that happen to belong here.
   let mainPath = $state('');
   let pages = $state<{ path: string; name: string }[]>([]);
-  // Cuánto se escribió en cada archivo dentro del ciclo. Una sola llamada para
-  // todo el repositorio: los números son para una columna, y una columna que
-  // cuesta una petición por fila deja de dibujarse.
+  // How much was written in each file within the cycle. One call for the whole
+  // repository: the numbers are for a column, and a column that costs one
+  // request per row stops being drawn.
   let churn = $state<Record<string, { added: number; removed: number }>>({});
   async function loadChurn() {
     try {
@@ -262,7 +263,7 @@
     }
   }
 
-  // Renombrar un archivo del hilo: dentro de su carpeta, sólo cambia el nombre.
+  // Renaming one of the thread's files: it stays in its folder, only the name changes.
   let renamingPage = $state('');
   let pageName = $state('');
   function askRenamePage(at: string) {
@@ -284,8 +285,8 @@
 
   function askRemovePage(at: string) {
     doom = {
-      title: `¿Borrar «${pages.find((p) => p.path === at)?.name ?? at}»?`,
-      body: 'Sale del hilo y del repositorio. Lo escrito sigue en la historia de git, que es de donde se recupera si hacía falta.',
+      title: t('Delete "{name}"?', { name: pages.find((p) => p.path === at)?.name ?? at }),
+      body: t('It leaves the thread and the repository. What was written stays in the git history, which is where it is recovered from if needed.'),
       crumbs: [...where, thread.name],
       go: async () => {
         try {
@@ -301,7 +302,7 @@
   }
 
   async function tickTodo(index: number, done: boolean) {
-    if (!doc || saving || elsewhere || doc.thread !== thread.id || doc.workspace !== workspace.id || doc.path !== (openPage || mainPath)) throw new Error('Espera o recarga el documento antes de marcar otro checkbox.');
+    if (!doc || saving || elsewhere || doc.thread !== thread.id || doc.workspace !== workspace.id || doc.path !== (openPage || mainPath)) throw new Error(t('Wait or reload the document before ticking another checkbox.'));
     const before = doc, who = thread.id, page = openPage;
     saving = true;
     try {
@@ -352,14 +353,14 @@
 {#if error}
   <p class="card glass m-6 p-4 text-sm text-error-500">{error}</p>
 {:else if !doc}
-  <Loading viewport label="Leyendo documento" />
+  <Loading viewport label={t('Reading document')} />
 {:else}
   <ThreadView
     scrollKey={`${doc.workspace}/${doc.path}`}
     ontodo={tickTodo}
     seq={thread.seq}
     title={thread.name}
-    context={[{name:workspace.name,href:boardUrl(workspace.slug)},{name:thread.bubble ? bubbleName || 'Módulo' : 'Sin módulo',href:thread.bubble ? boardUrl(workspace.slug)+'?bubble='+thread.bubble : undefined}]}
+    context={[{name:workspace.name,href:boardUrl(workspace.slug)},{name:thread.bubble ? bubbleName || t('Module') : t('No module'),href:thread.bubble ? boardUrl(workspace.slug)+'?bubble='+thread.bubble : undefined}]}
     oncontext={(href)=>{if(href.includes('?bubble=')&&thread.bubble)lastOpenBubble.set(thread.bubble);const target=boardUrl(workspace.slug);if(onnavigate)onnavigate(target);else location.assign(target);}}
     lifecycle={thread.heat.lifecycle}
     reason={thread.heat.reason}
@@ -379,8 +380,8 @@
     due={thread.due_date?.slice(0, 10) ?? ''}
     ondue={async (day) => {
       try {
-        // Un día, o nada. La fecha de la BURBUJA no se toca: aquélla es el
-        // compromiso del cuerpo de trabajo y ésta es cómo se reparte.
+        // A day, or nothing. The BUBBLE's date is not touched: that one is the
+        // body of work's commitment and this is how it is split up.
         await api.update('threads', thread.id, {
           due_date: day ? `${day} 00:00:00.000Z` : '',
         });
@@ -415,9 +416,9 @@
     {talk}
     ontalk={() => (talking = true)} />
 
-  <!-- Comentar es PULSO, no calor: mantiene al thread fuera de la tumba y no lo
-       despierta. Por eso al decir algo se vuelve a pedir el board —el pulso
-       cambió— y el documento no se toca. -->
+  <!-- Commenting is PULSE, not heat: it keeps the thread out of the grave and
+       does not wake it. So saying something re-fetches the board — the pulse
+       changed — and the document is not touched. -->
   <Comments
     bind:open={talking}
     thread={thread.id}
@@ -436,9 +437,9 @@
           <Dialog.Content class="card bg-surface-100-900 w-full max-w-sm space-y-4 p-5 shadow-xl">
             <div>
               <Crumbs parts={[...where, thread.name]} />
-              <Dialog.Title class="text-lg font-bold">Renombrar «{renamingPage.split('/').pop()}»</Dialog.Title>
+              <Dialog.Title class="text-lg font-bold">{t('Rename "{name}"', { name: renamingPage.split('/').pop() ?? '' })}</Dialog.Title>
             </div>
-            <Dialog.Description class="muted text-sm">Se queda en la carpeta del hilo; sólo cambia su nombre.</Dialog.Description>
+            <Dialog.Description class="muted text-sm">{t('It stays in the thread\'s folder; only its name changes.')}</Dialog.Description>
             <form onsubmit={(e) => { e.preventDefault(); renamePage(); }}>
               <input
                 class="input"
@@ -446,8 +447,8 @@
                 bind:value={pageName}
                 {@attach (el: HTMLInputElement) => { el.focus(); el.select(); }} />
               <div class="mt-4 flex justify-end gap-2">
-                <button type="button" class="btn btn-sm preset-tonal-surface" onclick={() => (renamingPage = '')}>Cancelar</button>
-                <button class="btn btn-sm preset-filled-primary-500" disabled={!pageName.trim()}>Renombrar</button>
+                <button type="button" class="btn btn-sm preset-tonal-surface" onclick={() => (renamingPage = '')}>{t('Cancel')}</button>
+                <button class="btn btn-sm preset-filled-primary-500" disabled={!pageName.trim()}>{t('Rename')}</button>
               </div>
             </form>
           </Dialog.Content>
@@ -466,16 +467,15 @@
           <Dialog.Content class="card bg-surface-100-900 w-full max-w-sm space-y-4 p-5 shadow-xl">
             <div>
               <Crumbs parts={[workspace.name, bubbleName, thread.name]} />
-              <Dialog.Title class="text-lg font-bold">¿A qué burbuja?</Dialog.Title>
+              <Dialog.Title class="text-lg font-bold">{t('To which bubble?')}</Dialog.Title>
             </div>
             <Dialog.Description class="muted text-sm">
-              Una burbuja es la unidad de atención: mover un hilo cambia lo que
-              flota y lo que se hunde.
+              {t('A bubble is the unit of attention: moving a thread changes what floats and what sinks.')}
             </Dialog.Description>
             <ul class="pick">
               <li>
                 <button class="one" class:on={!thread.bubble} onclick={() => moveTo('')}>
-                  Sin burbuja
+                  {t('No bubble')}
                 </button>
               </li>
               {#each bubbles as b (b.id)}
@@ -502,17 +502,16 @@
           <Dialog.Content class="card bg-surface-100-900 w-full max-w-md space-y-4 p-5 shadow-xl">
             <div>
               <Crumbs parts={where} />
-              <Dialog.Title class="text-lg font-bold">¿Borrar «{thread.name}»?</Dialog.Title>
+              <Dialog.Title class="text-lg font-bold">{t('Delete "{name}"?', { name: thread.name })}</Dialog.Title>
             </div>
             <Dialog.Description class="muted text-sm">
-              Se va el hilo y su documento del repositorio. Lo escrito sigue en
-              la historia de git, que es de donde se recupera si hizo falta.
+              {t('The thread and its document leave the repository. What was written stays in the git history, which is where it is recovered from if it was needed.')}
             </Dialog.Description>
             <div class="flex justify-end gap-2">
               <button class="btn btn-sm preset-tonal-surface" onclick={() => (doomed = false)}>
-                Cancelar
+                {t('Cancel')}
               </button>
-              <button class="btn btn-sm preset-filled-error-500" onclick={reallyDelete}>Borrar</button>
+              <button class="btn btn-sm preset-filled-error-500" onclick={reallyDelete}>{t('Delete')}</button>
             </div>
           </Dialog.Content>
         </Dialog.Positioner>

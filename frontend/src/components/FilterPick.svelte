@@ -1,28 +1,28 @@
 <script lang="ts">
   import Glyphs from './Glyphs.svelte';
   import { untrack } from 'svelte';
-  // Un filtro del tablero: el Combobox de Skeleton, no un `<select>` nativo.
+  // A board filter: Skeleton's Combobox, not a native `<select>`.
   //
-  // El menú de un `<select>` lo dibuja el sistema operativo, donde no llega
-  // ninguna hoja de estilo: en un tablero con el tema oscuro puesto aparecía una
-  // lista blanca del sistema. Y con veinte proyectos o veinte personas, escribir
-  // para encontrar uno es justamente el gesto que hace falta, y un `<select>` no
-  // lo tiene.
+  // A `<select>`'s menu is drawn by the OS, where no stylesheet reaches: on a
+  // board in the dark theme a white system list appeared. And with twenty
+  // projects or twenty people, typing to find one is exactly the gesture
+  // needed, and a `<select>` does not have it.
   //
-  // Un componente y no cuatro copias: cuatro filtros con el mismo
-  // comportamiento escrito cuatro veces son cuatro sitios donde arreglar lo
-  // mismo, y el que se quede atrás será el que nadie mire.
+  // One component and not four copies: four filters with the same behaviour
+  // written four times are four places to fix the same thing, and the one left
+  // behind will be the one nobody looks at.
   import { Combobox, Portal, useListCollection } from '@skeletonlabs/skeleton-svelte';
+  import { t } from '../lib/i18n';
 
   type Item = { label: string; value: string };
 
   let {
     items = [],
     value = $bindable(''),
-    /** Lo que se lee cuando no hay nada elegido. Es una opción de verdad —la
-     *  primera de la lista— y no sólo un texto en gris: quitar el filtro tiene
-     *  que ser tan fácil como ponerlo. */
-    any = 'cualquiera',
+    /** What reads when nothing is chosen. It is a real option —the first in
+     *  the list— and not just grey text: removing the filter has to be as easy
+     *  as setting it. */
+    any = t('any'),
     label = '',
     portal = true,
     onchange,
@@ -33,7 +33,7 @@
     value?: string;
     any?: string;
     label?: string;
-    /** Dentro de un modal, el menú pertenece a su capa, no al body. */
+    /** Inside a modal, the menu belongs to its layer, not to the body. */
     portal?: boolean;
     onchange?: (value: string) => void;
     allowEmpty?: boolean;
@@ -42,7 +42,7 @@
 
   const all = $derived<Item[]>(allowEmpty ? [{ label: any, value: '' }, ...items] : items);
 
-  // Lo que la lista enseña AHORA: todo, o lo que coincide con lo tecleado.
+  // What the list shows NOW: everything, or what matches what was typed.
   // The combobox resolves its initial label from the initial collection.
   // An empty first collection leaves a preselected value showing the placeholder.
   let shown = $state<Item[]>(untrack(() => all));
@@ -85,8 +85,8 @@
   onInputValueChange={(e: { inputValue: string }) => {
     const q = e.inputValue.toLowerCase();
     const hit = all.filter((i) => i.label.toLowerCase().includes(q));
-    // Sin coincidencias se enseña todo, no una lista vacía: un menú en blanco
-    // parece roto, y lo que pasa es que lo tecleado no está.
+    // No matches shows everything, not an empty list: a blank menu looks
+    // broken, when what happens is that what was typed is not there.
     shown = hit.length ? hit : all;
   }}
   placeholder={any}>

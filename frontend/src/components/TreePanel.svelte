@@ -1,8 +1,9 @@
 <script lang="ts">
-  // Marco compartido por todos los filetrees: el árbol no sabe cuánto ancho
-  // tiene, y el borde recuerda el ancho por pantalla y por persona.
+  // Frame shared by every file tree: the tree does not know how wide it is, and
+  // the edge remembers the width per screen and per person.
   import type { Snippet } from 'svelte';
   import { api } from '../lib/api';
+  import { t } from '../lib/i18n';
   let { name, initial = 320, collapsed = false, children }: {
     name: string; initial?: number; collapsed?: boolean; children: Snippet;
   } = $props();
@@ -22,7 +23,7 @@
   const max = () => Math.max(min, Math.min(720, innerWidth * 0.55));
   function update(n: number) { width = Math.round(Math.max(min, Math.min(max(), n))); }
   function save() {
-    try { localStorage.setItem(storageKey(), String(width)); } catch { /* sólo no se recuerda */ }
+    try { localStorage.setItem(storageKey(), String(width)); } catch { /* it is just not remembered */ }
   }
   function down(e: PointerEvent) {
     if (e.button !== 0) return;
@@ -44,9 +45,9 @@
   style:--tree-width="{width}px">
   {@render children()}
   {#if !collapsed}
-    <!-- Separador ajustable con teclado, según el patrón Window Splitter de ARIA. -->
+    <!-- Keyboard-adjustable separator, per ARIA's Window Splitter pattern. -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
-    <div class="edge" data-cursor={dragging ? 'grabbing' : 'resize'} role="separator" tabindex="0" aria-label="Ancho del árbol"
+    <div class="edge" data-cursor={dragging ? 'grabbing' : 'resize'} role="separator" tabindex="0" aria-label={t('Tree width')}
       aria-orientation="vertical" aria-valuemin={min} aria-valuemax={720} aria-valuenow={width}
       onpointerdown={down}
       onpointermove={(e) => dragging && update(startWidth + e.clientX - startX)}

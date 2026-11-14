@@ -30,6 +30,7 @@
   import ThemeToggle from './ThemeToggle.svelte';
   import type { Heading } from '../lib/prose';
   import DueDate from './DueDate.svelte';
+  import { t } from '../lib/i18n';
 
   let {
     seq,
@@ -86,13 +87,13 @@
     // `$state(...)` as a store subscription on the prop and every piece of local
     // reactivity in the component silently stops working.
     threadState?: string;
-    /** la prioridad PROPIA del hilo, separada de la de su burbuja (`priority`) */
+    /** the thread's OWN priority, separate from its bubble's (`priority`) */
     threadPriority?: string;
-    /** cambiarla; sólo se pasa al lead global */
+    /** change it; only passed to the global lead */
     onpriority?: (priority: string) => void;
-    /** cuándo vence este hilo, `2026-12-24`. Vacío es sin fecha. */
+    /** when this thread is due, `2026-12-24`. Empty is no date. */
     due?: string;
-    /** sin esto la fecha sólo se lee */
+    /** without this the date is read-only */
     ondue?: (day: string) => void;
     assignees?: string[];
     labels?: string[];
@@ -108,13 +109,13 @@
     /** hand the edited markdown back. The caller owns the write, the hash and
      *  what to do when somebody else got there first. */
     onsave?: (markdown: string) => void | boolean | Promise<void | boolean>;
-    /** adjuntar una imagen al workspace, desde el editor */
+    /** attach an image to the workspace, from the editor */
     onattach?: (file: File) => Promise<{ path: string } | null | void>;
-    /** qué cambió en este documento — lo calcula git, del lado del servidor */
+    /** what changed in this document — computed by git, server-side */
     ondiff?: (since: string) => Promise<{ before: string; after: string; diff: string }>;
     /** what this thread wrote BESIDE its document, by path */
     pages?: { path: string; name: string; churn?: { added: number; removed: number } }[];
-    /** cuánto se escribió en el documento propio, en este ciclo */
+    /** how much was written in the thread's own document, this cycle */
     mainChurn?: { added: number; removed: number };
     /** which of them is open; `''` is the thread's own document */
     openPage?: string;
@@ -136,9 +137,9 @@
     onchanges?: () => void;
     onmove?: () => void;
     ondelete?: () => void;
-    /** abrir los comentarios */
+    /** open the comments */
     ontalk?: () => void;
-    /** cuántos hay, para no tener que abrirlos para saberlo */
+    /** how many there are, so you need not open them to know */
     talk?: number;
   } = $props();
 
@@ -166,16 +167,16 @@
   // ask for review, request changes) first, then finishing, which is what the
   // thread is for; deleting last and tinted, because it cannot be taken back.
   const actions = $derived([
-    { k: 'commit', face: '📌', label: 'Comprometer', go: oncommit },
-    { k: 'review', face: '👀', label: 'Pedir revisión', go: onreview },
-    { k: 'changes', face: '✎', label: 'Pedir cambios', go: onchanges },
+    { k: 'commit', face: '📌', label: t('Commit'), go: oncommit },
+    { k: 'review', face: '👀', label: t('Ask for review'), go: onreview },
+    { k: 'changes', face: '✎', label: t('Request changes'), go: onchanges },
     lifecycle === 'closed'
-      ? { k: 'reopen', face: '↩', label: 'Reabrir', go: onreopen }
-      : { k: 'finish', face: '🏆', label: 'Terminar', go: onfinish },
-    { k: 'move', face: '↔', label: 'Mover de burbuja', go: onmove },
-    { k: 'talk', face: '💬', label: talk ? `Comentarios (${talk})` : 'Comentarios', go: ontalk },
-    { k: 'search', face: '🔍', label: 'Buscar · ⌘K', go: onsearch },
-    { k: 'delete', face: '🗑', label: 'Borrar el hilo', tone: 'danger', go: ondelete },
+      ? { k: 'reopen', face: '↩', label: t('Reopen'), go: onreopen }
+      : { k: 'finish', face: '🏆', label: t('Finish'), go: onfinish },
+    { k: 'move', face: '↔', label: t('Move to another bubble'), go: onmove },
+    { k: 'talk', face: '💬', label: talk ? t('Comments ({n})', { n: talk }) : t('Comments'), go: ontalk },
+    { k: 'search', face: '🔍', label: t('Search · ⌘K'), go: onsearch },
+    { k: 'delete', face: '🗑', label: t('Delete the thread'), tone: 'danger', go: ondelete },
     // A verb nobody gave a handler is not drawn. The alternative is a button
     // that swallows the click, which reads as broken rather than as absent —
     // and the real view wires these one at a time.
@@ -185,13 +186,13 @@
   const tree = $derived<TreeNode[]>([
     {
       id: 'work',
-      name: 'Trabajo',
+      name: t('Work'),
       count: 1 + pages.length,
-      // Los DOCUMENTOS del thread, y nada más. Los encabezados estuvieron aquí
-      // un rato y sobraban: el riel de la derecha ya es la tabla de contenidos
-      // —y además dice dónde vas leyendo, que un árbol no hace—, así que esto
-      // repetía el mismo índice con menos información y le robaba el sitio a lo
-      // único que esta columna contesta: qué archivos tiene este thread.
+      // The thread's DOCUMENTS, and nothing else. Headings lived here for a
+      // while and were redundant: the right-hand rail is already the table of
+      // contents — and it says where you are reading, which a tree does not —
+      // so this repeated the same index with less information and took the
+      // place of the one thing this column answers: what files this thread has.
       children: [
         { id: 'doc', name: title, icon: FileTextIcon, churn: mainChurn },
         ...pages.map((p) => ({
@@ -201,7 +202,7 @@
     },
     ...(revisions.length
       ? [{
-          id: 'revisions', name: 'Revisiones',
+          id: 'revisions', name: t('Revisions'),
           children: revisions.map((r) => ({ id: `rev:${r.id}`, name: r.title, icon: HistoryIcon })),
         }]
       : []),
@@ -211,22 +212,22 @@
   // emoji — an emoji is the LIFECYCLE's alphabet here, and reusing it for
   // furniture makes the one signal that matters harder to pick out.
   const rail = $derived([
-    { icon: FileTextIcon, label: 'secciones', n: headings.length },
-    { icon: HistoryIcon, label: 'revisiones', n: revisions.length },
+    { icon: FileTextIcon, label: t('sections'), n: headings.length },
+    { icon: HistoryIcon, label: t('revisions'), n: revisions.length },
   ]);
 </script>
 
-<div class="screen band-{lifecycle}" aria-label="hilo">
+<div class="screen band-{lifecycle}" aria-label={t('thread')}>
   <div class="topbar">
-    <button class="back" onclick={onback} aria-label="volver al board">
-      <span aria-hidden="true">←</span> board
+    <button class="back" onclick={onback} aria-label={t('back to the board')}>
+      <span aria-hidden="true">←</span> {t('board')}
     </button>
-    <!-- La ruta va en la misma barra, delante del nombre: proyecto / módulo /
-         #N nombre. Cada nivel es un botón (un enlace con forma de botón, para
-         que ⌘/Ctrl+clic siga abriendo otra pestaña). Una segunda barra repetía
-         el título. -->
+    <!-- The path sits in the same bar, before the name: project / module /
+         #N name. Each level is a button (a link shaped as a button, so
+         ⌘/Ctrl+click still opens another tab). A second bar repeated the
+         title. -->
     {#if context.length}
-      <nav class="crumbs" aria-label="Ubicación de la tarea">
+      <nav class="crumbs" aria-label={t('Task location')}>
         {#each context as c (c.name)}{#if c.href}<a class="crumb" href={c.href} title={c.name} onclick={(e)=>{if(oncontext&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.altKey){e.preventDefault();oncontext(c.href!);}}}>{c.name}</a>{:else}<span class="crumb still" title={c.name}>{c.name}</span>{/if}<span class="sep" aria-hidden="true">/</span>{/each}
       </nav>
     {/if}
@@ -239,10 +240,10 @@
       class="ttl edit"
       contenteditable="plaintext-only"
       role="textbox"
-      aria-label="renombrar"
+      aria-label={t('rename')}
       tabindex="0"
       spellcheck="true" lang="es"
-      title="clic para renombrar">{title}</h2>
+      title={t('click to rename')}>{title}</h2>
     {#if openPage}<span class="crumbs page"><span class="sep" aria-hidden="true">/</span><span class="crumb still">{pages.find((p) => p.path === openPage)?.name ?? openPage}</span></span>{/if}
 
     <div class="chips">
@@ -252,20 +253,20 @@
         <Icon of={bandFace(lifecycle)} tint /> {bandName(lifecycle)}
       </span>
       {#if threadState && threadState.toLocaleLowerCase() !== bandName(lifecycle).toLocaleLowerCase()}
-        <span class="chip who" title="estado">{threadState}</span>
+        <span class="chip who" title={t('state')}>{threadState}</span>
       {/if}
-      <!-- Dos prioridades, y se dicen las dos: la de este hilo (su badge) y la
-           de la burbuja que lo lleva, que es otra pregunta. -->
+      <!-- Two priorities, and both are said: this thread's (its badge) and that
+           of the bubble carrying it, which is another question. -->
       <PriorityBadge value={threadPriority} canEdit={!!onpriority} onchange={(p) => onpriority?.(p)} />
-      {#if priority && priority !== threadPriority}<span class="chip" title="prioridad de la burbuja">burbuja {priority}</span>{/if}
-      <!-- Cuándo vence ESTA pieza, separada del plazo de su burbuja: aquél es
-           el compromiso, ésta es cómo se reparte. -->
+      {#if priority && priority !== threadPriority}<span class="chip" title={t('bubble priority')}>{t('bubble {priority}', { priority })}</span>{/if}
+      <!-- When THIS piece is due, separate from its bubble's deadline: that one
+           is the commitment, this is how it is split up. -->
       {#if ondue}
         <span class="due" class:set={!!due}>
-          <DueDate value={due} placeholder="sin entrega" onchange={(d) => ondue?.(d)} />
+          <DueDate value={due} placeholder={t('no due date')} onchange={(d) => ondue?.(d)} />
         </span>
       {:else if due}
-        <span class="chip" title="entrega de este hilo"><Icon of="calendar" /> {due}</span>
+        <span class="chip" title={t("this thread's due date")}><Icon of="calendar" /> {due}</span>
       {/if}
       {#if assignees.length}<span class="chip who">{assignees.join(', ')}</span>{/if}
     </div>
@@ -286,9 +287,9 @@
         <Navigation.Header>
           <Navigation.Trigger
             onclick={() => (sideCollapsed = !sideCollapsed)}
-            title={sideCollapsed ? 'expandir' : 'colapsar'}>
+            title={sideCollapsed ? t('expand') : t('collapse')}>
             <PanelLeftIcon class={sideCollapsed ? 'size-5' : 'size-4'} />
-            {#if !sideCollapsed}<span class="side-title">Contenido</span>{/if}
+            {#if !sideCollapsed}<span class="side-title">{t('Contents')}</span>{/if}
           </Navigation.Trigger>
         </Navigation.Header>
 
@@ -318,15 +319,15 @@
                 {#if node.id.startsWith('page:') && onrenamepage}
                   <button
                     class="pin-x"
-                    aria-label="renombrar {node.name}"
-                    title="Renombrar"
+                    aria-label={t('rename {name}', { name: node.name })}
+                    title={t('Rename')}
                     onclick={() => onrenamepage?.(node.id.slice(5))}>✏</button>
                 {/if}
                 {#if node.id.startsWith('page:') && ondeletepage}
                   <button
                     class="pin-x"
                     {@attach (el) => rowSquare(el, '.row')}
-                    aria-label="borrar {node.name}"
+                    aria-label={t('delete {name}', { name: node.name })}
                     onclick={() => ondeletepage?.(node.id.slice(5))}>×</button>
                 {/if}
               {/snippet}
@@ -334,19 +335,19 @@
 
           </Navigation.Group>
         {/if}
-        <!-- Pinned to the bottom, like the wiki's: escribir otro documento no es
-             el último elemento del árbol, es la acción que la columna siempre
-             ofrece — así que vive donde la columna termina y no se va hacia
-             abajo conforme se agregan páginas. -->
+        <!-- Pinned to the bottom, like the wiki's: writing another document is
+             not the tree's last item, it is the action the column always offers
+             — so it lives where the column ends and does not drift down as
+             pages are added. -->
         {#if onnewpage}
           <Navigation.Footer>
             {#if addingPage && !sideCollapsed}
-              <!-- Un thread tiene su documento y, si el trabajo lo pide, otros
-                   al lado: una nota de investigación, un diseño, un registro
-                   que no cabe en la página principal. -->
+              <!-- A thread has its document and, if the work asks for it,
+                   others beside it: a research note, a design, a log that does
+                   not fit on the main page. -->
               <input
                 class="new-page"
-                placeholder="¿Cómo se llama?"
+                placeholder={t('What is it called?')}
                 autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
                 {@attach (el: HTMLInputElement) => el.focus()}
                 bind:value={freshPage}
@@ -363,9 +364,9 @@
               <Navigation.Menu>
                 <Navigation.Trigger
                   onclick={() => { sideCollapsed = false; addingPage = true; }}
-                  title="otro documento">
+                  title={t('another document')}>
                   <PlusIcon class={sideCollapsed ? 'size-5' : 'size-4'} />
-                  <Navigation.TriggerText>Nuevo</Navigation.TriggerText>
+                  <Navigation.TriggerText>{t('New')}</Navigation.TriggerText>
                 </Navigation.Trigger>
               </Navigation.Menu>
             {/if}
@@ -389,7 +390,7 @@
         <Tooltip positioning={{ placement: 'top' }} openDelay={120} closeDelay={60}>
           <Tooltip.Trigger>
             {#snippet element(attributes: Record<string, unknown>)}
-              <button class="hud-btn {a.tone ?? ''}" {...attributes} onclick={a.go}>
+              <button class="hud-btn {a.tone ?? ''}" {...attributes} aria-label={a.label} onclick={a.go}>
                 <Icon of={a.face} size="1.35rem" tint />
               </button>
             {/snippet}
@@ -425,8 +426,8 @@
 
 <style>
   .crumbs { display: flex; align-items: center; gap: 0.3rem; min-width: 0; color: var(--muted); font-size: 0.8rem; white-space: nowrap; }
-  /* Cada nivel, una píldora como «← board»; un nombre largo se corta con «…» y
-     queda entero en el title. */
+  /* Each level a pill like «← board»; a long name is cut with «…» and stays
+     whole in the title. */
   .crumb {
     flex: 0 1 auto; min-width: 2.5rem; max-width: 14rem;
     padding: 0.2rem 0.65rem; border-radius: 999px;
@@ -515,15 +516,15 @@
     white-space: nowrap;
   }
 
-  /* El calendario de Skeleton, con la forma de los chips de esta fila. Skeleton
-     lo dibuja por `[data-part]`, así que el estilo cruza la frontera del
-     componente; acotado a `.due` para no tocar ningún otro. Apagado mientras no
-     hay fecha: sin ella no dice nada y no tiene por qué llamar la atención. */
+  /* Skeleton's date picker, shaped like this row's chips. Skeleton draws it by
+     `[data-part]`, so the style crosses the component boundary; scoped to
+     `.due` so it touches no other. Dimmed while there is no date: without one
+     it says nothing and has no reason to draw attention. */
   .due :global([data-scope='date-picker'][data-part='control']) {
     display: flex;
     align-items: center;
     gap: 0.3rem;
-    /* La píldora manda: lo que lleve dentro no puede sobresalir de ella. */
+    /* The pill rules: nothing inside it may stick out of it. */
     overflow: hidden;
     line-height: 1.5;
     padding: 0.1rem 0.5rem;
@@ -545,9 +546,9 @@
   .due.set :global([data-scope='date-picker'][data-part='control']) {
     border-color: color-mix(in oklab, var(--accent) 35%, var(--line));
   }
-  /* El disparador trae su propio alto, su relleno y su fondo de Skeleton, y
-     dentro de una píldora de 0.72rem eso se sale por abajo. Aquí es sólo el
-     icono: sin caja propia y sin alto propio. */
+  /* The trigger brings its own height, padding and background from Skeleton,
+     and inside a 0.72rem pill that overflows at the bottom. Here it is only
+     the icon: no box and no height of its own. */
   .due :global([data-scope='date-picker'][data-part='trigger']) {
     flex: none;
     display: inline-flex;
@@ -595,9 +596,9 @@
      prop handed to a component, so Svelte never stamps its scope hash on the
      element. `.side { … }` compiled to `.side.svelte-xxx` and matched nothing —
      which is why the column kept ending where its contents did. */
-  /* La misma cadena flex que la wiki: la columna es una columna, el ÁRBOL es lo
-     que scrollea, y el pie se queda donde termina la columna. Sin esto el
-     contenido crecía y el botón se iba con él. */
+  /* The same flex chain as the wiki: the column is a column, the TREE is what
+     scrolls, and the footer stays where the column ends. Without this the
+     content grew and the button went with it. */
   .body :global(.side) { display: flex; flex-direction: column; overflow: hidden; }
   .body :global([data-part='content'][data-layout='sidebar']) {
     flex: 1 1 auto;
@@ -611,17 +612,17 @@
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
-    /* La barra va sobre el borde de la columna, no flotando en el padding. */
+    /* The scrollbar sits on the column's edge, not floating in the padding. */
     width: auto;
     margin-inline: -1rem;
     padding-inline: 1rem 1.5rem;
     scrollbar-width: thin;
     scrollbar-color: color-mix(in oklab, var(--muted) 35%, transparent) transparent;
   }
-  /* Colapsada, el pulgar es una segunda línea vertical en 100px de columna. */
+  /* Collapsed, the thumb is a second vertical line in a 100px column. */
   .body :global(.side[data-layout='rail'] .thread-tree) { scrollbar-width: none; }
   .body :global(.side[data-layout='rail'] .thread-tree::-webkit-scrollbar) { display: none; }
-  /* El separador: el pie es lo único que no se mueve, y la línea lo dice. */
+  /* The separator: the footer is the only thing that does not move, and the line says so. */
   .body :global([data-part='footer']) {
     margin-top: auto;
     align-self: stretch;

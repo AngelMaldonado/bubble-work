@@ -23,6 +23,7 @@
   import PriorityBadge from './PriorityBadge.svelte';
   import MarkdownField from './MarkdownField.svelte';
   import Crumbs from './Crumbs.svelte';
+  import { t } from '../lib/i18n';
 
   let {
     open = $bindable(false),
@@ -58,9 +59,9 @@
     open?: boolean;
     naming?: boolean;
     name: string;
-    /** el proyecto al que pertenece, para decir dónde estás sobre el título */
+    /** the project it belongs to, to say where you are above the title */
     project?: string;
-    /** su id: a qué burbuja pertenece lo que se lee y se guarda aquí */
+    /** its id: which bubble what is read and saved here belongs to */
     bubble?: string;
     lifecycle: Lifecycle;
     reason?: string;
@@ -74,7 +75,7 @@
     /** whether it has already been closed. The band says so too, but the panel
      *  offers a different verb depending on the answer. */
     closed?: boolean;
-    /** how it ended, if it did — la frase de quien la cerró */
+    /** how it ended, if it did — the sentence of whoever closed it */
     closure?: string;
     /** who could be accountable for this: the workspace's roster */
     people?: { id: string; name: string; avatar?: string }[];
@@ -82,7 +83,7 @@
     /** create one with the name typed here */
     onnewthread?: (name: string) => void;
     ondeletethread?: (seq: number) => void;
-    /** cambiar la prioridad PROPIA de un hilo. Sólo se pasa al lead global. */
+    /** change a thread's OWN priority. Only passed to the global lead. */
     onpriority?: (seq: number, priority: string) => void;
     /** An empty list hands it back to nobody, which is a real answer and has a
      *  cost: a quiet bubble with nobody accountable is 🪦, not 😴. */
@@ -90,14 +91,14 @@
     onclose?: () => void;
     onreopen?: () => void;
     ondelete?: () => void;
-    /** El brief que el planeador escribió, en markdown; vacío si no hay. Se
-     *  pide al abrirlo y no antes: es largo y casi nunca se lee. */
+    /** The brief the planner wrote, in markdown; empty if none. Fetched when
+     *  opened and not before: it is long and rarely read. */
     loadBrief?: (bubble: string) => Promise<string>;
-    /** markdown → html, con el workspace de la burbuja para sus imágenes */
+    /** markdown → html, with the bubble's workspace for its images */
     renderBrief?: (md: string) => Promise<string>;
-    /** guardarlo. Sólo se pasa a quien puede editar el plan: el lead global */
+    /** save it. Only passed to whoever can edit the plan: the global lead */
     saveBrief?: (bubble: string, md: string) => Promise<void>;
-    /** subir una imagen pegada mientras se edita */
+    /** upload an image pasted while editing */
     attachBrief?: (file: File) => Promise<{ path: string }>;
     threads?: {
       seq: number;
@@ -107,15 +108,14 @@
       state?: string;
       owner?: string;
       age?: string;
-      /** su lugar en la línea viva del departamento: 1 = ahora; 0, fuera */
+      /** its place in the department's live line: 1 = now; 0, out */
       step?: number;
     }[];
   } = $props();
 
-  // Dos órdenes para la misma lista. «Recientes» contesta qué se movió; «En
-  // secuencia», qué toca hacer de esta burbuja y en qué paso de la línea de
-  // TODO el departamento va cada pieza. Lo que no está en la secuencia va al
-  // final, en su orden de siempre.
+  // Two orders for the same list. "Recent" answers what moved; "Sequence",
+  // what is due in this bubble and at which step of the WHOLE department's line
+  // each piece is. What is not in the sequence goes last, in its usual order.
   let order = $state<'recent' | 'sequence'>('recent');
   const inLine = $derived(threads.some((t) => (t.step ?? 0) > 0));
   const shownThreads = $derived(
@@ -126,7 +126,7 @@
           ...threads.filter((t) => !(t.step ?? 0)),
         ],
   );
-  const stepText = (n: number) => (n === 1 ? 'ahora' : n === 2 ? 'siguiente' : `paso ${n}`);
+  const stepText = (n: number) => (n === 1 ? t('now') : n === 2 ? t('next') : t('step {n}', { n }));
 
   // The thread list fades at whichever edge still has list behind it, the same
   // as the project column and the board.
@@ -135,7 +135,7 @@
   let fresh = $state('');
   const nameOf = (id: string) => {
     const person = people.find((p) => p.id === id);
-    return person ? named({ display_name: person.name }) : 'Persona no disponible';
+    return person ? named({ display_name: person.name }) : t('Person not available');
   };
 
   // Skeleton's Combobox, multiple. Not a native `<select multiple>`, which on a
@@ -145,27 +145,27 @@
   // input shows what you are SEARCHING and the chips show what is true.
   let hunting = $state('');
   const shortlist = $derived(matchingPeople(people, hunting));
-  // «¿De qué trata?»: el brief del planeador, leído aquí mismo.
+  // "What is it about?": the planner's brief, read right here.
   //
-  // El brief es lo que el planeador escribe —por qué, qué incluye, lo que se
-  // sabe— y hasta ahora sólo se veía desde el planeador, así que quien ejecuta
-  // no leía lo que se planeó. Sustituye al outcome que iba bajo el nombre.
-  // Ocupa el sitio de la lista de threads en vez de abrir otra pantalla, y se
-  // vuelve con ←.
+  // The brief is what the planner writes —why, what it includes, what is
+  // known— and until now it was only visible from the planner, so whoever
+  // executes did not read what was planned. It replaces the outcome that sat
+  // under the name. It takes the place of the thread list instead of opening
+  // another screen, and you go back with ←.
   let reading = $state(false);
-  /** el brief como está guardado; `null` mientras no se ha leído */
+  /** the brief as stored; `null` until it has been read */
   let md = $state<string | null>(null);
   let html = $state('');
   let failed = $state('');
 
-  // Editar el plan: sólo el lead global, que es quien da forma a esa capa.
-  // Termina guardando por cualquier salida —«Listo», «← threads» o cerrar el
-  // cajón—; sólo «Cancelar» descarta. Es la misma regla que la tarjeta del
-  // planeador: lo escrito no se pierde por la forma de salir.
+  // Editing the plan: only the global lead, who shapes that layer. It ends by
+  // saving on any exit —"Done", "← threads" or closing the drawer—; only
+  // "Cancel" discards. Same rule as the planner's card: what was written is not
+  // lost because of how you left.
   let editingPlan = $state(false);
-  // De QUIÉN es lo que se está escribiendo, fijado al empezar. Al cambiar de
-  // burbuja se guarda lo pendiente, y guardarlo en la burbuja que acaba de
-  // abrirse sería escribir un plan en otra.
+  // WHOSE text is being written, fixed when it starts. Switching bubbles saves
+  // what is pending, and saving it into the bubble just opened would write one
+  // bubble's plan into another.
   let editingOf = '';
   let draft = $state('');
   let writing = $state(false);
@@ -179,7 +179,7 @@
     try {
       const got = await loadBrief(of);
       const out = got.trim() && renderBrief ? await renderBrief(got) : '';
-      // Llegó tarde, para una burbuja que ya no está abierta.
+      // Arrived late, for a bubble that is no longer open.
       if (of !== bubble) return;
       html = out;
       md = got;
@@ -204,7 +204,7 @@
     editingPlan = true;
   }
 
-  /** Guarda si cambió y vuelve a leerlo. `false` si no se pudo guardar. */
+  /** Saves if it changed and reads it again. `false` if it could not be saved. */
   async function finishEdit(): Promise<boolean> {
     if (!editingPlan) return true;
     if (md !== null && draft !== md && saveBrief) {
@@ -214,7 +214,7 @@
         md = draft;
         html = draft.trim() && renderBrief ? await renderBrief(draft) : '';
       } catch (e) {
-        failed = `No se guardó: ${(e as Error).message}`;
+        failed = t('Not saved: {error}', { error: (e as Error).message });
         return false;
       } finally {
         saving = false;
@@ -228,9 +228,9 @@
     if (await finishEdit()) reading = false;
   }
 
-  // Otra burbuja, o el cajón cerrado: se vuelve a la lista, guardando antes lo
-  // que se estuviera escribiendo. Abrir una burbuja y encontrarse leyendo el
-  // plan de la anterior sería leer lo que no es.
+  // Another bubble, or the drawer closed: back to the list, saving first
+  // whatever was being written. Opening a bubble and finding yourself reading
+  // the previous one's plan would be reading the wrong thing.
   $effect(() => {
     void bubble;
     void open;
@@ -280,15 +280,15 @@
 
       {#if reading}
         <div class="mt-3 flex items-center gap-2">
-          <button class="back" onclick={backToThreads} disabled={saving}>← hilos</button>
+          <button class="back" onclick={backToThreads} disabled={saving}>← {t('threads')}</button>
           <span class="flex-1"></span>
           {#if editingPlan}
-            <button class="back" onclick={() => (editingPlan = false)} disabled={saving}>Cancelar</button>
+            <button class="back" onclick={() => (editingPlan = false)} disabled={saving}>{t('Cancel')}</button>
             <button class="btn btn-sm preset-filled-primary-500" onclick={finishEdit} disabled={saving}>
-              {#if saving}<Loading compact label="Guardando burbuja" />{:else}Listo{/if}
+              {#if saving}<Loading compact label={t('Saving bubble')} />{:else}{t('Done')}{/if}
             </button>
           {:else if saveBrief && md !== null}
-            <button class="back" onclick={editBrief}>editar plan</button>
+            <button class="back" onclick={editBrief}>{t('edit plan')}</button>
           {/if}
         </div>
         {#if failed}<p class="failed mt-2" role="alert">{failed}</p>{/if}
@@ -301,45 +301,45 @@
               render={renderBrief}
               onattach={attachBrief}
               fill
-              placeholder="el plan de esto: por qué, qué incluye, lo que se sabe — pega imágenes o escribe /mermaid" />
+              placeholder={t('the plan for this: why, what it includes, what is known — paste images or type /mermaid')} />
           {:else if md === null && !failed}
-            <Loading label="Leyendo burbuja" />
+            <Loading label={t('Reading bubble')} />
           {:else if html}
             <Prose compact {html} />
           {:else if md !== null}
             <p class="faint text-sm">
               {saveBrief
-                ? 'Todavía no hay plan escrito. «editar plan» lo empieza aquí mismo.'
-                : 'El planeador todavía no escribió de qué trata. Se escribe en la tarjeta de esta burbuja, en «Descripción».'}
+                ? t('No plan written yet. "edit plan" starts one right here.')
+                : t('The planner has not written what this is about yet. It is written on this bubble\'s card, under "Description".')}
             </p>
           {/if}
         </div>
       {:else}
 
       {#if loadBrief}
-        <!-- Juntos, sin hueco en medio: la pregunta y sus respuestas se leen
-             como una frase. -->
+        <!-- Together, no gap between: the question and its answers read as one
+             sentence. -->
         <div class="about mt-2">
-          <span class="faint">¿de qué trata?</span>
-          <button class="about-go" onclick={readBrief}>leer el plan →</button>
+          <span class="faint">{t('what is it about?')}</span>
+          <button class="about-go" onclick={readBrief}>{t('read the plan →')}</button>
           {#if saveBrief}
             <span class="faint" aria-hidden="true">·</span>
-            <button class="about-go" onclick={editBrief}>editar plan</button>
+            <button class="about-go" onclick={editBrief}>{t('edit plan')}</button>
           {/if}
         </div>
       {/if}
 
       {#if onowners}
-        <!-- Quién está a cargo no es decoración: sin nadie, una burbuja que se
-             enfría cae a <Icon of="tombstone" /> en vez de a <Icon of="dormant" />, porque no hay a quién preguntarle.
-             Por eso se dice aquí lo que cuesta dejarlo vacío. -->
+        <!-- Who is in charge is not decoration: with nobody, a bubble that cools
+             falls to <Icon of="tombstone" /> instead of <Icon of="dormant" />, because there is nobody to ask.
+             That is why the cost of leaving it empty is said here. -->
         <div class="owners mt-2">
-          <span class="faint shrink-0">a cargo</span>
+          <span class="faint shrink-0">{t('in charge')}</span>
           <Combobox
             openOnClick
             class="min-w-0 flex-1"
             multiple
-            placeholder={owners.length ? 'agregar a alguien…' : 'nadie'}
+            placeholder={owners.length ? t('add someone…') : t('nobody')}
             collection={roster}
             value={owners}
             inputValue={hunting}
@@ -359,7 +359,7 @@
                       <Combobox.ItemIndicator />
                     </Combobox.Item>
                   {:else}
-                    <p class="faint px-2 py-1 text-xs">nadie más en este proyecto</p>
+                    <p class="faint px-2 py-1 text-xs">{t('nobody else in this project')}</p>
                   {/each}
                 </Combobox.Content>
               </Combobox.Positioner>
@@ -367,8 +367,8 @@
           </Combobox>
         </div>
         {#if owners.length}
-          <!-- Las fichas dicen lo que ES; el campo de arriba dice lo que estás
-               buscando. Quitar a alguien se hace aquí, en la ficha. -->
+          <!-- The chips say what IS; the field above says what you are
+               searching. Removing someone happens here, on the chip. -->
           <ul class="chips">
             {#each owners as id (id)}
               <li class="chip">
@@ -377,16 +377,16 @@
                 {/if}
                 {nameOf(id)}
                 <button
-                  aria-label="quitar a {nameOf(id)}"
+                  aria-label={t('remove {name}', { name: nameOf(id) })}
                   onclick={() => onowners?.(owners.filter((x) => x !== id))}>×</button>
               </li>
             {/each}
           </ul>
         {:else}
-          <p class="faint mt-1 text-xs">nadie a cargo · si se enfría, cae a <Icon of="tombstone" /></p>
+          <p class="faint mt-1 text-xs">{t('nobody in charge · if it cools, it falls to')} <Icon of="tombstone" /></p>
         {/if}
       {:else if owners.length}
-        <p class="faint mt-2 text-sm">a cargo: {owners.map(nameOf).join(', ')}</p>
+        <p class="faint mt-2 text-sm">{t('in charge: {names}', { names: owners.map(nameOf).join(', ') })}</p>
       {/if}
 
       <!-- The cycle, as a bar. It used to be a sentence about the last thing
@@ -407,58 +407,58 @@
 
       <div class="listhead mt-4">
         <p class="faint text-xs">
-          {threads.length} hilos · {order === 'recent' ? 'el más reciente primero' : 'en el orden de la secuencia'}
+          {t('{n} threads', { n: threads.length })} · {order === 'recent' ? t('most recent first') : t('in sequence order')}
         </p>
         {#if inLine || order === 'sequence'}
-          <div class="seg" role="group" aria-label="orden">
-            <button class:on={order === 'recent'} aria-pressed={order === 'recent'} onclick={() => (order = 'recent')}>Recientes</button>
-            <button class:on={order === 'sequence'} aria-pressed={order === 'sequence'} onclick={() => (order = 'sequence')}><Icon of="compass" tint /> Secuencia</button>
+          <div class="seg" role="group" aria-label={t('order')}>
+            <button class:on={order === 'recent'} aria-pressed={order === 'recent'} onclick={() => (order = 'recent')}>{t('Recent')}</button>
+            <button class:on={order === 'sequence'} aria-pressed={order === 'sequence'} onclick={() => (order = 'sequence')}><Icon of="compass" tint /> {t('Sequence')}</button>
           </div>
         {/if}
       </div>
       <ul class="threads mt-1 space-y-0.5" style={fade.style} {@attach fade.attach}>
-        {#each shownThreads as t (t.seq)}
+        {#each shownThreads as th (th.seq)}
           <!-- Two lines, because one was hiding the half that answers "should I
                open this?": its own band and why, who has it, and how old it is.
                The title alone only answers "what is it called". -->
-          <li class="tile band-{t.lifecycle}" class:sunk={t.lifecycle === 'dormant'}>
+          <li class="tile band-{th.lifecycle}" class:sunk={th.lifecycle === 'dormant'}>
             <button
               class="tile-open rounded-lg px-2 py-2 text-left"
-              onclick={() => onopenthread?.(t.seq)}>
+              onclick={() => onopenthread?.(th.seq)}>
               <!-- The first line keeps 28px clear on the right: that is where
                    the ✕ appears, and without the gap it landed on top of the
                    priority. Reserved rather than shifted on hover, so nothing
                    moves under the pointer. -->
               <span class="flex items-center gap-2 pr-7">
-                <span class="faint shrink-0 tabular-nums">#{t.seq}</span>
-                <span class="min-w-0 flex-1 truncate text-sm">{t.title}</span>
-                {#if t.step}
-                  <span class="step" class:now={t.step === 1} title="su lugar en la secuencia del departamento"><Icon of="compass" /> {stepText(t.step)}</span>
+                <span class="faint shrink-0 tabular-nums">#{th.seq}</span>
+                <span class="min-w-0 flex-1 truncate text-sm">{th.title}</span>
+                {#if th.step}
+                  <span class="step" class:now={th.step === 1} title={t("its place in the department's sequence")}><Icon of="compass" /> {stepText(th.step)}</span>
                 {/if}
                 <PriorityBadge
                   size="xs"
-                  value={t.priority ?? ''}
+                  value={th.priority ?? ''}
                   canEdit={!!onpriority}
-                  onchange={(p) => onpriority?.(t.seq, p)} />
+                  onchange={(p) => onpriority?.(th.seq, p)} />
               </span>
               <!-- The band, who has it, and how long since. The column's own
                    state — Backlog, En curso — is not on here: it is a place a
                    card sits in some other tool, and the band already answers
                    whether this is moving. -->
               <span class="faint mt-0.5 block truncate text-xs">
-                <Icon of={bandFace(t.lifecycle)} tint /> {bandName(t.lifecycle)}{t.owner
-                  ? ` · ${t.owner}`
-                  : ''}{t.age ? ` · ${t.age}` : ''}
+                <Icon of={bandFace(th.lifecycle)} tint /> {bandName(th.lifecycle)}{th.owner
+                  ? ` · ${th.owner}`
+                  : ''}{th.age ? ` · ${th.age}` : ''}
               </span>
             </button>
             <!-- Outside the tile's own button, so removing a thread is never a
-                 mis-aimed attempt to open it. Y sólo si hay a quién pedírselo:
-                 sin manejador esta × era un botón que no hacía nada. -->
+                 mis-aimed attempt to open it. And only if there is someone to
+                 ask: without a handler this × was a button that did nothing. -->
             {#if ondeletethread}
               <button
                 class="tile-x"
-                aria-label="eliminar hilo #{t.seq}"
-                onclick={() => ondeletethread?.(t.seq)}>×</button>
+                aria-label={t('delete thread #{seq}', { seq: th.seq })}
+                onclick={() => ondeletethread?.(th.seq)}>×</button>
             {/if}
 
           </li>
@@ -474,13 +474,13 @@
              somebody renames it — is the difference between a list of work and
              a list of placeholders. -->
         {#if !onnewthread}
-          <!-- Nada: en el board de TODOS no hay proyecto al que mandar un thread
-               nuevo, y un campo que no puede contestar «dónde» es un campo que
-               falla al enviarse. Se crea desde el board de su workspace. -->
+          <!-- Nothing: on the ALL board there is no project to send a new
+               thread to, and a field that cannot answer "where" fails on
+               submit. It is created from its workspace's board. -->
         {:else if naming}
           <input autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
             class="new-name"
-            placeholder="¿Cómo se llama?"
+            placeholder={t('What is it called?')}
             {@attach (el: HTMLInputElement) => el.focus()}
             bind:value={fresh} {@attach limited('threads.name')}
             onblur={() => (naming = false)}
@@ -494,21 +494,21 @@
             }} />
         {:else}
           <button class="btn btn-sm w-full preset-tonal-surface" onclick={() => (naming = true)}>
-            + hilo
+            {t('+ thread')}
           </button>
         {/if}
-        <!-- Debajo de "+ thread": crear es lo de todos los días y va primero;
-             cerrar o reabrir la burbuja es una decisión de vez en cuando. -->
+        <!-- Under "+ thread": creating is the everyday thing and goes first;
+             closing or reopening the bubble is an occasional decision. -->
         {#if closed && onreopen}
-          <!-- Una burbuja cerrada se reabre: cerrarla fue una decisión, no un
-               borrado, y el modelo dice que se puede redefinir. -->
-          <button class="verb mt-2" onclick={() => onreopen?.()}>Reabrir la burbuja</button>
+          <!-- A closed bubble can be reopened: closing it was a decision, not a
+               deletion, and the model says it can be redefined. -->
+          <button class="verb mt-2" onclick={() => onreopen?.()}>{t('Reopen the bubble')}</button>
         {:else if onclose}
-          <button class="verb mt-2" onclick={() => onclose?.()}>Cerrar la burbuja</button>
+          <button class="verb mt-2" onclick={() => onclose?.()}>{t('Close the bubble')}</button>
         {/if}
       </div>
       {/if}
-      {#if ondelete}<button class="delete-bubble" onclick={ondelete}><Icon of="trash" danger /> Eliminar burbuja</button>{/if}
+      {#if ondelete}<button class="delete-bubble" onclick={ondelete}><Icon of="trash" danger /> {t('Delete bubble')}</button>{/if}
     </Dialog.Content>
     </Dialog.Positioner>
   </Portal>
@@ -528,10 +528,10 @@
   }
 
   .owners { display: flex; align-items: center; gap: 0.5rem; font-size: 0.82rem; }
-  /* La misma densidad que los campos del planeador: un solo tipo de caja en
-     todo el producto, para que un combobox aquí no parezca de otra aplicación.
-     El input trae el estilo de campo de Skeleton — su propio radio y padding —
-     que dentro del control se lee como una caja dibujada dentro de otra. */
+  /* The same density as the planner's fields: one kind of box across the
+     product, so a combobox here does not look like another app's. The input
+     brings Skeleton's field style — its own radius and padding — which inside
+     the control reads as a box drawn inside another. */
   .owners :global([data-scope='combobox'][data-part='root']) { min-width: 0; width: 100%; }
   .owners :global([data-scope='combobox'][data-part='control']) {
     display: flex;
@@ -563,8 +563,8 @@
     color: var(--faint);
     font-size: 0.8rem;
   }
-  /* La lista está portada a <body>, fuera del alcance de un selector con
-     ancestro: se estiliza por su clase, que es lo único que viaja con ella. */
+  /* The list is portalled to <body>, out of reach of an ancestor selector:
+     it is styled by its class, the only thing that travels with it. */
   :global(.who-list) { min-width: max(var(--reference-width, 0px), 13rem); }
   :global(.who-list [data-part='item']) {
     display: flex;
@@ -575,9 +575,9 @@
     font-size: 0.84rem;
   }
 
-  /* El margen vive AQUÍ, no en una utilidad: `.chips { margin: 0 }` con el
-     atributo de scope de Svelte le gana en especificidad a `mt-2.5`, así que la
-     clase de Tailwind se aplicaba y no movía nada. */
+  /* The margin lives HERE, not in a utility: `.chips { margin: 0 }` with
+     Svelte's scope attribute beats `mt-2.5` in specificity, so the Tailwind
+     class applied and moved nothing. */
   .chips {
     display: flex;
     flex-wrap: wrap;
@@ -601,8 +601,8 @@
   .chip button { color: var(--faint); font-size: 0.9rem; line-height: 1; }
   .chip button:hover { color: var(--text); }
 
-  /* El verbo destructivo del panel, tono bajo: está siempre a la vista y no
-     debe competir con "+ thread", que es lo que se pulsa todos los días. */
+  /* The panel's destructive verb, low-key: always in view and must not
+     compete with "+ thread", which is what gets pressed every day. */
   .verb {
     width: 100%;
     padding: 0.35rem 0.6rem;
@@ -630,10 +630,10 @@
     display: flex;
     flex-direction: column;
   }
-  /* Una fila como la de «a cargo»: etiqueta tenue a la izquierda, lo que se
-     puede hacer a la derecha. */
-  /* Una fila como la de «a cargo»: la pregunta, y justo a su lado lo que se
-     puede hacer con ella. */
+  /* A row like "in charge": faint label on the left, what can be done on the
+     right. */
+  /* A row like "in charge": the question, and right beside it what can be done
+     with it. */
   .listhead { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 0.5rem; }
   .listhead p { margin: 0; }
   .seg { display: inline-flex; padding: 2px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
@@ -675,15 +675,15 @@
     font-size: 0.82rem;
   }
   .back:hover { background: var(--hover); color: var(--text); }
-  /* Editando, el campo se estira hasta abajo y desplaza por dentro: el
-     contenedor no desplaza, sólo le da el alto. */
+  /* While editing, the field stretches to the bottom and scrolls inside: the
+     container does not scroll, it only gives it the height. */
   .brief.editing {
     display: flex;
     flex-direction: column;
     overflow: hidden;
     padding-bottom: 0.25rem;
   }
-  /* El brief ocupa lo que ocupaba la lista, y se desplaza igual que ella. */
+  /* The brief takes the list's place, and scrolls the same way. */
   .brief {
     flex: 1 1 auto;
     min-height: 0;

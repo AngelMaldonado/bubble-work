@@ -5,6 +5,7 @@
   import { rowSquare } from '../lib/rowSquare';
   import { threadPins } from '../lib/threadPins.svelte';
   import { threadUrl } from '../lib/routes';
+  import { t } from '../lib/i18n';
   let { thread, left = false, onopen }: {
     thread?: { id: string; name: string };
     left?: boolean;
@@ -39,8 +40,8 @@
   onfocusin={() => (open = true)}
   onfocusout={(e) => { if (!root?.contains(e.relatedTarget as Node)) open = false; }}>
   <button class="pin-button" class:on={pinned} aria-pressed={thread ? pinned : undefined}
-    aria-label={thread ? pinned ? 'Quitar pin del hilo' : 'Fijar hilo' : 'Hilos fijados'}
-    title={thread ? pinned ? 'Quitar pin del hilo' : 'Fijar este hilo' : 'Hilos fijados'}
+    aria-label={thread ? pinned ? t('Unpin thread') : t('Pin thread') : t('Pinned threads')}
+    title={thread ? pinned ? t('Unpin thread') : t('Pin this thread') : t('Pinned threads')}
     aria-expanded={open} disabled={threadPins.saving || (!!thread && threadPins.loading)}
     onclick={() => thread && threadPins.loaded ? threadPins.toggle(thread.id) : (open = true)}>
     <Icon of="pin" size="52px" tint={threadPins.items.length > 0} clay={!threadPins.items.length} />
@@ -48,24 +49,24 @@
   </button>
   {#if open}
     <div class="bridge" style:transform={`translateX(${shift}px)`}>
-      <section class="panel" aria-label="Hilos fijados">
-        <h3><Icon of="pin" tint /> Hilos fijados</h3>
+      <section class="panel" aria-label={t('Pinned threads')}>
+        <h3><Icon of="pin" tint /> {t('Pinned threads')}</h3>
         {#if threadPins.error}
           <p class="error" role="alert">{threadPins.error}</p>
-          <button class="link retry" disabled={threadPins.loading || threadPins.saving} onclick={() => threadPins.load()}>Reintentar</button>
+          <button class="link retry" disabled={threadPins.loading || threadPins.saving} onclick={() => threadPins.load()}>{t('Retry')}</button>
         {/if}
-        {#if threadPins.loading}<Loading size={32} label="Cargando fijados" />
+        {#if threadPins.loading}<Loading size={32} label={t('Loading pinned threads')} />
         {:else}
           <ul>
-            {#each threadPins.items as t (t.id)}
+            {#each threadPins.items as pin (pin.id)}
               <li>
-                <a href={threadUrl(t.slug, t.seq)} onclick={(e) => navigate(e, threadUrl(t.slug, t.seq))}>
-                  <span class="name">{t.name}</span><span class="meta">{t.project} · #{t.seq}</span>
+                <a href={threadUrl(pin.slug, pin.seq)} onclick={(e) => navigate(e, threadUrl(pin.slug, pin.seq))}>
+                  <span class="name">{pin.name}</span><span class="meta">{pin.project} · #{pin.seq}</span>
                 </a>
-                <button class="remove" {@attach (el) => rowSquare(el, 'li')} disabled={threadPins.saving} aria-label="Desfijar {t.name}" onclick={() => threadPins.toggle(t.id)}>×</button>
+                <button class="remove" {@attach (el) => rowSquare(el, 'li')} disabled={threadPins.saving} aria-label={t('Unpin {name}', { name: pin.name })} onclick={() => threadPins.toggle(pin.id)}>×</button>
               </li>
             {:else}
-              <li class="empty">Fija un hilo con el pin junto al cerebro para volver a él desde aquí.</li>
+              <li class="empty">{t('Pin a thread with the pin next to the brain to come back to it from here.')}</li>
             {/each}
           </ul>
         {/if}

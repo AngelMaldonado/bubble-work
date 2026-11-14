@@ -8,6 +8,7 @@
   // page scrolls, which is the whole point of putting it outside the layout.
   import { theme, type Mode } from '../lib/theme.svelte';
   import { Tooltip, Portal } from '@skeletonlabs/skeleton-svelte';
+  import { t } from '../lib/i18n';
 
   // Three states, not two: following the system IS a choice, and the default.
   // One control cycling through them beats three controls, at this size.
@@ -18,7 +19,7 @@
 
   const order: Mode[] = ['system', 'light', 'dark'];
   const face: Record<Mode, string> = { system: '🌗', light: '☀️', dark: '🌙' };
-  const name: Record<Mode, string> = { system: 'automático', light: 'claro', dark: 'oscuro' };
+  const name: Record<Mode, string> = { system: t('automatic'), light: t('light'), dark: t('dark') };
 
   const next = $derived(order[(order.indexOf(theme.mode) + 1) % order.length]);
 </script>
@@ -34,14 +35,14 @@
         class:floating
         {...attributes}
         onclick={() => theme.set(next)}
-        aria-label="tema: {name[theme.mode]}">
+        aria-label={t('theme: {mode}', { mode: name[theme.mode] })}>
         <Icon of={face[theme.mode]} size="1.6rem" tint />
       </button>
     {/snippet}
   </Tooltip.Trigger>
   <Portal>
     <Tooltip.Positioner>
-      <Tooltip.Content>Tema: {name[theme.mode]} → {name[next]}</Tooltip.Content>
+      <Tooltip.Content>{t('Theme: {mode} → {next}', { mode: name[theme.mode], next: name[next] })}</Tooltip.Content>
     </Tooltip.Positioner>
   </Portal>
 </Tooltip>

@@ -15,6 +15,7 @@
   // Fixed rather than in the pane: presence is about now, and it should not
   // scroll away with the board.
   import { Portal, Tooltip } from '@skeletonlabs/skeleton-svelte';
+  import { t } from '../lib/i18n';
 
   let { people = [], me = '' }: { people?: Around[]; me?: string } = $props();
 
@@ -30,7 +31,7 @@
 </script>
 
 {#if people.length}
-  <div class="presence" aria-label="en línea">
+  <div class="presence" aria-label={t('online')}>
     {#each people as who, i (who.id)}
       <!-- A real tooltip rather than `title`: the browser's takes a second to
            appear, is drawn by the OS where no stylesheet reaches it, and cannot
@@ -53,7 +54,7 @@
         <Portal>
           <Tooltip.Positioner>
             <Tooltip.Content>
-              {who.name}{who.id === me ? ' (tú)' : ''}{who.idle ? ' · pestaña abierta' : ''}
+              {who.name}{who.id === me ? ` ${t('(you)')}` : ''}{who.idle ? ` · ${t('tab open')}` : ''}
             </Tooltip.Content>
           </Tooltip.Positioner>
         </Portal>
@@ -104,7 +105,7 @@
   }
   /* You get the ring rather than a label: it is the only one you never need
      named. */
-  /* La foto llena el círculo; sin ella, la inicial sobre su color. */
+  /* The photo fills the circle; without one, the initial over its colour. */
   .who { overflow: hidden; }
   .who img { width: 100%; height: 100%; object-fit: cover; }
   .me { box-shadow: 0 0 0 2px var(--accent, oklch(0.68 0.2 40)); }

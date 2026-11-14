@@ -75,12 +75,12 @@ person +ARGS:
 # `just seed tags | docs | fury | agents | artifacts` runs one.
 # (`agents`: simulated people, purged when the dev goes down)
 seed *ARGS:
-    scripts/seed.sh {{ARGS}}
+    scripts/seed/seed.sh {{ARGS}}
 
 # Webhook without hardware: `BUBBLE_FURY_SECRET=bfs_… just fury listen [port]`.
 # Or DEV → HTTPS/Traefik on reko-3: `just fury lab up|relay|test|state|logs|status|stop`.
 fury +ARGS:
-    scripts/fury.sh {{ARGS}}
+    scripts/lab/fury.sh {{ARGS}}
 
 # Create or update a superuser. `just superuser upsert you@example.com <password>`
 superuser *ARGS:
@@ -92,12 +92,8 @@ superuser *ARGS:
 # Qué versión saldría de lo que hay commiteado, y con qué notas. No publica.
 # Publicar lo hace el CI al empujar a main: nadie decide un número a mano.
 release-preview:
-    @echo "siguiente: $(scripts/version.sh || echo '(nada que publicar)')"
-    @scripts/notes.sh
-
-# Actualizar ESTA máquina si aloja una instancia (necesita compose.yml y docker).
-update *ARGS:
-    scripts/update.sh {{ARGS}}
+    @echo "siguiente: $(scripts/release/version.sh || echo '(nada que publicar)')"
+    @scripts/release/notes.sh
 
 # ---- cleaning ----
 

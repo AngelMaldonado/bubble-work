@@ -3,9 +3,7 @@
   // A thread, against the real server.
   //
   // `ThreadView` draws; this holds the document, the hash it was read at, and
-  // what happens when the write comes back 409. Keeping those apart is what
-  // lets the view be looked at in /theme/mock with invented data and be the
-  // same component here.
+  // what happens when the write comes back 409.
   //
   // Every write carries the hash it read. That is the only thing standing
   // between two editors and a lost paragraph, and it is why a conflict is a

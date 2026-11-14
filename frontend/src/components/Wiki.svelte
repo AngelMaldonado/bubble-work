@@ -2,8 +2,7 @@
   // The wiki, against the real repository.
   //
   // Same split as `Thread.svelte`: `WikiView` draws, this holds the tree, the
-  // page and what a click on a file means. The two containers exist so the
-  // views stay drawable with invented data in /theme/mock.
+  // page and what a click on a file means.
   import { ApiError, api, type Entry, type Workspace } from '../lib/api';
   import { Dialog, Portal } from '@skeletonlabs/skeleton-svelte';
   import type { TreeNode } from './SideTree.svelte';

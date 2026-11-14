@@ -23,7 +23,7 @@ permissions:
 
 jobs:
   release:
-    # Alojado, como el `check` (deploy/CI.md): publicar no depende de que
+    # Alojado, como el `check` (docs/development.md): publicar no depende de que
     # ninguna máquina de casa esté encendida.
     runs-on: ubuntu-latest
     steps:
@@ -41,7 +41,7 @@ jobs:
       # que la rama que se mezcló es la que se probó — salvo que ESTE árbol ya
       # pasó en el CI, que es lo normal tras mergear un PR cuya base no se movió.
       - id: seen
-        run: scripts/ci-seen.sh
+        run: scripts/release/ci-seen.sh
       - uses: oven-sh/setup-bun@v2
         if: steps.seen.outputs.hit != '1'
       - if: steps.seen.outputs.hit != '1'
@@ -64,7 +64,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          next="$(scripts/version.sh)"
+          next="$(scripts/release/version.sh)"
           resume=
           if [[ -z "$next" ]]; then
             at="$(git tag --points-at HEAD | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1)"
@@ -87,7 +87,7 @@ jobs:
             from="$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' \
                     "${{ steps.version.outputs.next }}^" 2>/dev/null || true)"
           fi
-          scripts/notes.sh $from > /tmp/notes.md
+          scripts/release/notes.sh $from > /tmp/notes.md
 
       - name: tag
         if: steps.version.outputs.next != '' && steps.version.outputs.resume == ''
@@ -96,6 +96,14 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git tag -a "${{ steps.version.outputs.next }}" -F /tmp/notes.md
           git push origin "${{ steps.version.outputs.next }}"
+
+      # The browser bundle is not committed, and the binaries embed it. Always
+      # built here: the check above is skipped when this tree already passed.
+      - uses: oven-sh/setup-bun@v2
+        if: steps.version.outputs.next != ''
+      - name: bundle
+        if: steps.version.outputs.next != ''
+        run: cd frontend && bun install --frozen-lockfile && bun run build
 
       # Los binarios que sirven para actualizar SIN docker. Linux es lo que corre
       # en un VPS; macOS arm64 para trabajar en local contra datos de verdad.
@@ -107,7 +115,7 @@ jobs:
             os="${pair%/*}"; arch="${pair#*/}"
             CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath \
               -ldflags "-X main.version=${{ steps.version.outputs.next }}" \
-              -o "dist/release/bubble-$os-$arch" .
+              -o "dist/release/bubble-$os-$arch" ./cmd/bubble
           done
           # Las sumas viajan con los archivos: un actualizador que baja un
           # binario y lo ejecuta sin comprobarlo confía en la red.
@@ -144,6 +152,7 @@ jobs:
         if: steps.version.outputs.next != ''
         with:
           context: .
+          file: docker/Dockerfile
           platforms: linux/amd64,linux/arm64
           push: true
           build-args: VERSION=${{ steps.version.outputs.next }}

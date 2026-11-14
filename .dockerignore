@@ -1,0 +1,18 @@
+# Only what the image build reads.
+.git
+.github
+.codegraph
+.claude
+.pi
+**/.env
+**/.env.*
+dist
+pb_data
+repos
+v0-reko
+docs
+frontend/node_modules
+frontend/public/logos
+web/dist
+**/__pycache__
+**/.DS_Store

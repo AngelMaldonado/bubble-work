@@ -1,0 +1,9 @@
+# BuildKit receives only the receiver: no .env, no databases, not the repository.
+**
+!scripts/
+!scripts/lab/
+!scripts/lab/fury_receiver.py
+!docker/
+!docker/fury-lab/
+!docker/fury-lab/Dockerfile
+!docker/fury-lab/Dockerfile.dockerignore

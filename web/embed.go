@@ -1,10 +1,10 @@
 // Package web carries the built browser UI, embedded into the binary so the
 // server serves its own front end at "/" — one binary, one origin.
 //
-// The bundle is produced by frontend/ (`bun run build` → web/dist) and is
-// COMMITTED, so a plain `go build` never needs a JS toolchain. The consequence
-// worth knowing: a UI change is only visible after the bundle is rebuilt, so it
-// belongs in the same commit as the source that produced it.
+// The bundle is produced by frontend/ (`bun run build` → web/dist) and is NOT
+// committed: `scripts/build.sh`, CI and the image build it. A tracked
+// placeholder keeps the embed compiling in a fresh clone, where the binary
+// then serves the API and no UI until the bundle is built.
 package web
 
 import (

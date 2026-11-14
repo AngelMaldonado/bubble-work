@@ -8,5 +8,17 @@
 VERSION="$(git describe --tags --always --dirty 2>/dev/null || echo unknown)"
 
 mkdir -p "$(dirname "$BUBBLE_BIN")"
-go build -trimpath -ldflags "-X main.version=${VERSION}" -o "$BUBBLE_BIN" .
+# The browser bundle is embedded in the binary and is not committed. Build it
+# when it is missing, or when asked (`BUBBLE_BUNDLE=1`): day to day the UI comes
+# from Vite, so rebuilding it on every compile would only slow the loop down.
+if [[ ! -f web/dist/index.html || "${BUBBLE_BUNDLE:-0}" == "1" ]]; then
+  if ! command -v bun >/dev/null 2>&1; then
+    echo "build: bun is needed to build the browser bundle (https://bun.sh)" >&2
+    exit 1
+  fi
+  echo "==> bundle"
+  (cd frontend && { [[ -d node_modules ]] || bun install --frozen-lockfile; } && bun run build)
+fi
+
+go build -trimpath -ldflags "-X main.version=${VERSION}" -o "$BUBBLE_BIN" ./cmd/bubble
 echo "built $BUBBLE_BIN  ($VERSION)"

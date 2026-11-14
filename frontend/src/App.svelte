@@ -41,8 +41,6 @@
   import Settings from './components/Settings.svelte';
   import SequenceView from './components/SequenceView.svelte';
   import WorkspaceSwitcher from './components/WorkspaceSwitcher.svelte';
-  import ThemePage from './components/ThemePage.svelte';
-  import MockPage from './components/MockPage.svelte';
   import ThemeToggle from './components/ThemeToggle.svelte';
   import { limited } from './lib/limits.svelte';
 
@@ -102,7 +100,7 @@
         null),
   );
   // Only a BOARD with no slug gets filled in. Asking "does this route carry a
-  // slug?" caught `/planeador` and `/theme` too, and sent them straight back to
+  // slug?" caught `/planeador` too, and sent them straight back to
   // the board — the planner button looked like it did nothing, because the
   // address it set was rewritten before the screen could draw.
   $effect(() => {
@@ -728,7 +726,7 @@
 
 <!-- Estas pantallas ponen el tema en su HUD; el global quedaba debajo y
      dibujaba un segundo círculo (visible especialmente en el planeador). -->
-{#if !(signedIn && ready && ['planner', 'thread', 'wiki', 'inventory', 'mock'].includes(route.kind))}
+{#if !(signedIn && ready && ['planner', 'thread', 'wiki', 'inventory'].includes(route.kind))}
   <ThemeToggle />
 {/if}
 
@@ -756,19 +754,7 @@
      cambio parecía no hacer nada. Un error que congela la interfaz sin decir
      nada cuesta una tarde; dicho en pantalla, cuesta un minuto. -->
 <svelte:boundary onerror={(e: unknown) => (crash = e)}>
-{#if path === '/theme/mock'}
-  <!-- The interface as a whole, with invented data. No sign-in for the same
-       reason as /theme: there is nothing real behind it. The way back is the
-       wordmark in its own bar — a floating button here landed on top of it. -->
-  <MockPage />
-{:else if path === '/theme'}
-  <!-- No sign-in: it shows no data, and looking at the design system should not
-       require an account. -->
-  <div class="mx-auto max-w-4xl px-6 pt-6">
-    <button class="btn btn-sm preset-tonal-surface" onclick={() => go('/')}>← volver</button>
-  </div>
-  <ThemePage />
-{:else if route.kind === 'planner' && isLead && !route.inboxOnly && teams.viewing}
+{#if route.kind === 'planner' && isLead && !route.inboxOnly && teams.viewing}
   <!-- El planeador es de UN equipo: sus objetivos, su calendario, su inbox y
        su secuencia, y todo lo que se escribe ahí va a ese equipo. Desde
        «Todos los equipos» escribiría en uno que nadie eligió, así que se pide. -->
@@ -1088,7 +1074,7 @@
 <!-- No lo llevan el planeador (su esquina es de la HUD y de Grill Me) ni las
      pantallas que son un documento —hilo, wiki, prompts, artefacto—: ahí se lee,
      y la esquina se la comía el cerebro, la furia y los pines. -->
-{#if signedIn && ready && !onShell && !['planner', 'thread', 'wiki', 'prompts', 'artifact'].includes(route.kind) && path !== '/theme' && path !== '/theme/mock'}
+{#if signedIn && ready && !onShell && !['planner', 'thread', 'wiki', 'prompts', 'artifact'].includes(route.kind)}
   <div class="attention-dock">
     <ArtifactOrb docked onopen={(id) => attentionGo(artifactUrl(id))} onmore={() => attentionGo(readonlyInboxUrl)} ondeleted={artifactDeleted} />
     <FuryOrb onopen={openFury} />

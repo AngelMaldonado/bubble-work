@@ -10,8 +10,8 @@
 # replaces the running session rather than stacking a second one on the same port.
 # shellcheck source=./env.sh
 . "$(dirname "$0")/env.sh"
-# shellcheck source=./simulated.sh
-. "$(dirname "$0")/simulated.sh"
+# shellcheck source=./seed/simulated.sh
+. "$(dirname "$0")/seed/simulated.sh"
 
 # Build FIRST, outside tmux. A compile error belongs on the terminal you are
 # looking at, not buried in a pane you have to go find.

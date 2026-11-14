@@ -16,7 +16,7 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 
 echo "==> simulated fury gateway"
-PYTHONDONTWRITEBYTECODE=1 python3 scripts/test_fury_receiver.py || exit 1
+PYTHONDONTWRITEBYTECODE=1 python3 scripts/lab/test_fury_receiver.py || exit 1
 
 echo "==> go test"
 go test -race ./... || exit 1
@@ -1577,15 +1577,15 @@ chk ">>> borrar un grupo se lleva lo que había dentro" \
 # primera versión —que no tiene ninguna anterior— ese test es falso, el script
 # salía 1 y el workflow moría sin haber tageado nada.
 echo
-scripts/version.sh >/dev/null 2>&1
+scripts/release/version.sh >/dev/null 2>&1
 chk ">>> version.sh sale bien aunque no haya nada que publicar" "$?" 0
-scripts/notes.sh >/dev/null 2>&1
+scripts/release/notes.sh >/dev/null 2>&1
 chk ">>> notes.sh sale bien aunque una sección quede vacía" "$?" 0
 # Que además DIGA algo: este repositorio lleva `feat:` desde hace muchos
 # commits, así que unas notas sin una sola sección serían un sed que dejó de
 # reconocer la convención.
 chk ">>> ...y las notas traen al menos una sección" \
-  "$([ "$(scripts/notes.sh | grep -c '^### ')" -ge 1 ] && echo si || echo no)" si
+  "$([ "$(scripts/release/notes.sh | grep -c '^### ')" -ge 1 ] && echo si || echo no)" si
 
 # ------------------------------------------------------------- repos ----
 #
@@ -2059,7 +2059,7 @@ HOOK=$(curl -s -X POST "$API/api/fury/hook" -H "Authorization: $C" -H "$JS" -d "
 SECRET=$(echo "$HOOK" | j "['secret']")
 chk ">>> al configurarlo, el secreto sale una vez" "${SECRET:0:4}" "bfs_"
 chk "...y no vuelve a salir" "$(curl -s "$API/api/fury/hook" -H "Authorization: $C" | python3 -c 'import sys,json;d=json.load(sys.stdin);print("secret" in d, d["has_secret"])')" "False True"
-BUBBLE_FURY_SECRET="$SECRET" python3 scripts/fury_receiver.py "$HOOKPORT" --log "$HOOKLOG" >/dev/null 2>&1 &
+BUBBLE_FURY_SECRET="$SECRET" python3 scripts/lab/fury_receiver.py "$HOOKPORT" --log "$HOOKLOG" >/dev/null 2>&1 &
 HOOKPID=$!; sleep 0.6
 hooklast(){ python3 -c 'import sys,json
 rows=[json.loads(l) for l in open(sys.argv[1]) if l.strip()]
@@ -3030,7 +3030,7 @@ chk ">>> al crearlo, el secreto sale una vez" "${WHSECRET:0:4}" "bfs_"
 chk "...y no vuelve a salir" "$(curl -s "$API/api/webhooks" -H "Authorization: $C" | python3 -c 'import sys,json;w=json.load(sys.stdin)["webhooks"][0];print("secret" in w, w["has_secret"], w["skip_actor"])')" "False True carol@bubble.test"
 chk ">>> un evento que no existe se rechaza" \
   "$(code -X POST "$API/api/webhooks/$WHID" -H "Authorization: $C" -H "$JS" -d '{"events":["thread.exploded"]}')" 400
-BUBBLE_WEBHOOK_SECRET="$WHSECRET" python3 scripts/webhook_receiver.py "$HOOK2PORT" --log "$HOOK2LOG" >/dev/null 2>&1 &
+BUBBLE_WEBHOOK_SECRET="$WHSECRET" python3 scripts/lab/webhook_receiver.py "$HOOK2PORT" --log "$HOOK2LOG" >/dev/null 2>&1 &
 HOOK2PID=$!; sleep 0.6
 chk ">>> el ping llega firmado" "$(curl -s -X POST "$API/api/webhooks/$WHID/test" -H "Authorization: $C" -H "$JS" -d '{}' | j "['ok']")" True
 code -X POST "$API/api/threads/$ITH/complete" -H "Authorization: $A" >/dev/null
@@ -3060,10 +3060,10 @@ chk ">>> borrar el webhook se lleva su cola" "$(code -X DELETE "$API/api/webhook
 # ------------------------------ Grill Me --------------------------------------
 #
 # Una IA que corre EN el servidor, por un proxy compatible con OpenAI (uno de
-# mentiras aquí: scripts/ai_proxy_fake.py). Lee con las tools MCP de lectura
+# mentiras aquí: scripts/lab/ai_proxy_fake.py). Lee con las tools MCP de lectura
 # COMO la persona, deja una propuesta en cajas, y sólo la persona la crea.
 AIPORT=$((PORT + 3)); AILOG=${TMPDIR:-/tmp}/bubble-ai-$PORT.jsonl; rm -f "$AILOG"
-PYTHONDONTWRITEBYTECODE=1 python3 scripts/ai_proxy_fake.py "$AIPORT" --log "$AILOG" >/dev/null 2>&1 &
+PYTHONDONTWRITEBYTECODE=1 python3 scripts/lab/ai_proxy_fake.py "$AIPORT" --log "$AILOG" >/dev/null 2>&1 &
 AIPID=$!; sleep 0.6
 gm(){ curl -s "$@" -H "$JS"; }
 chk "sin configurar, la IA dice que no está" "$(gm "$API/api/ai/config" -H "Authorization: $A" | j "['configured']")" False

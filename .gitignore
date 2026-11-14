@@ -1,5 +1,10 @@
 .env
 /dist/
+
+# The browser bundle is built, never committed (`just dev`, CI and the image
+# build it). The placeholder keeps `go build` working in a fresh clone.
+/web/dist/*
+!/web/dist/.gitkeep
 /pb_data/
 /repos/
 *.db
@@ -13,3 +18,9 @@ frontend/public/logos/
 # datos y, sobre todo, es una copia de la única copia — el repositorio no es su
 # sitio, y un `git add -A` distraído la subiría para siempre.
 /v0-reko/
+
+# Local tooling and caches.
+__pycache__/
+.claude/
+.pi/
+skills-lock.json

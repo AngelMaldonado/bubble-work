@@ -28,7 +28,7 @@ permissions:
 jobs:
   check:
     # Alojado: el repositorio es público, así que no cuesta minutos, y no
-    # depende de que ninguna máquina de casa esté encendida (deploy/CI.md).
+    # depende de que ninguna máquina de casa esté encendida (docs/development.md).
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -43,7 +43,7 @@ jobs:
       # La marca es una ref (`refs/ci/check/<árbol>`) y no la caché de Actions,
       # porque la caché de un PR no la puede leer un push a main.
       - id: seen
-        run: scripts/ci-seen.sh
+        run: scripts/release/ci-seen.sh
 
       - uses: actions/setup-go@v5
         if: steps.seen.outputs.hit != '1'

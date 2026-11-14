@@ -53,26 +53,3 @@ node frontend/tests/browser/blobs.mjs http://localhost:5173 /ruta/playwright/ind
 ```
 
 No prueba el índice ni los permisos: la API es simulada. Leer el frontmatter, clasificar sin calor ni pulso y que un cliente no escriba el índice están en el live suite. Si falla, deja `/tmp/bw-blobs-failure.png`.
-
-## Prototipo del modelo
-
-Para revisión manual basta **http://localhost:5173/theme/model** con `just dev` corriendo. Arriba, **Burbujas / Hilos** cambia el nivel; abajo, **Blobs / Flotabilidad** cambia la disposición. Blobs es un grafo espacial con zoom/pan/arrastre, no cajas de tarjetas. `main.ts` monta los fixtures en vez de App sólo en DEV; Vite elimina esa rama y el chunk al construir producción. No requiere cuenta, runner ni acceso a datos reales; `/todos` sigue siendo el tablero normal.
-
-La misma capa vive dentro de la app maqueta en **http://localhost:5173/theme/mock** (sólo DEV): tablero real de orbes en Flotabilidad, grafo en Blobs, cajón y vista de hilo reales al pulsar. `model.mjs` la recorre también (`checkMockApp`): ambas pestañas × ambas disposiciones, minimapa sólo con orbes de burbuja, vista de hilo con el título pulsado, explicación de furia → cajón, recarga con preferencias y sin errores de página.
-
-`model.mjs` comprueba primero esa URL directa con sesión simulada, interacción, recarga y barra final: cero peticiones API. Después monta `frontend/src/prototypes/ModelEvolution.svelte` en una página interceptada por el runner para automatizar escenarios. **No está importado por App ni tiene ruta de producto; el runner bloquea cualquier `/api/`**. Los nombres, estados y niveles son fixtures; esto no implementa furia, compromisos ni permisos del backend. El grafo (`components/BlobGraph.svelte`, `lib/graph.ts`) es ya el mismo código que usa el tablero real; lo que sigue siendo fixture es la furia.
-
-Desde la raíz, con los mismos módulos/ejecutables del ejemplo anterior:
-
-```sh
-node frontend/tests/browser/model.mjs \
-  http://localhost:5173 \
-  /ruta/al/entorno/node_modules/playwright/index.mjs \
-  /ruta/a/chromium
-```
-
-- Comprueba tabs Burbujas/Hilos por ratón y teclado, Blobs/Flotabilidad, conservación de filtros, posiciones estables al buscar, zoom/pan/arrastre sin abrir detalle accidental, detalle de hilo, burbuja dormida/furiosa, explicación, tags compartidos entre equipos, secuencias paralelas, elección de equipo para crear, cerradas, preferencia aislada del fixture, viewport móvil y teclado básico. La simulación de miembro no ofrece Todos; no es una prueba de ACL real.
-- Guarda capturas inventadas en `docs/prototypes/model-evolution/` (cuarto argumento para cambiar salida).
-- Añadir `--review` ejecuta las comprobaciones y deja Chrome visible para interactuar; cerrar la pestaña termina. La URL interceptada sólo existe en esa sesión y se puede recargar. No se añade un endpoint ni un modo público del producto.
-- Requiere Vite: a diferencia de `people.mjs`, no corre contra el bundle. No forma parte de `just check`; `svelte-check` sí comprueba el componente.
-

@@ -17,7 +17,6 @@
  *     /prompts/agents/operators    what the AI is told: AGENTS.md, the system prompts, the tools
  *     /ajustes/tokens              settings, one tab per address
  *     /artefacto/<id>              an ephemeral artifact (a grill), where it is answered
- *     /theme, /theme/mock          the design system, and the whole product mocked
  *
  * The slug and the seq, not ids: both are what people already say out loud
  * ("alpha, catorce"), both are stable, and an id in an address is a string
@@ -35,14 +34,10 @@ export type Route =
   | { kind: 'prompts'; key: string }
   | { kind: 'settings'; tab: string }
   | { kind: 'artifact'; id: string }
-  | { kind: 'space' }
-  | { kind: 'theme' }
-  | { kind: 'mock' };
+  | { kind: 'space' };
 
 export function parse(pathname: string): Route {
   const p = pathname.replace(/\/+$/, '') || '/';
-  if (p === '/theme') return { kind: 'theme' };
-  if (p === '/theme/mock') return { kind: 'mock' };
   if (p === '/planeador') return { kind: 'planner' };
   if (p === '/planeador/inbox') return { kind: 'planner', inboxOnly: true };
   if (p === '/inventario') return { kind: 'inventory' };

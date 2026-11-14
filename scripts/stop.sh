@@ -2,8 +2,8 @@
 # Stop the dev session and everything running in it.
 # shellcheck source=./env.sh
 . "$(dirname "$0")/env.sh"
-# shellcheck source=./simulated.sh
-. "$(dirname "$0")/simulated.sh"
+# shellcheck source=./seed/simulated.sh
+. "$(dirname "$0")/seed/simulated.sh"
 
 if tmux kill-session -t "$BUBBLE_TMUX" 2>/dev/null; then
   echo "stopped $BUBBLE_TMUX"

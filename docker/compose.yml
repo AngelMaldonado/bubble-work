@@ -1,0 +1,36 @@
+# One instance. CI publishes the image on every release; this file only says
+# which channel to follow and where the state lives.
+#
+#   docker compose -f docker/compose.yml up -d
+#
+# Updating is a person's decision: the update button inside the app, or
+# pulling the image again.
+services:
+  bubble:
+    image: ghcr.io/angelmaldonado/bubble-work:${BUBBLE_CHANNEL:-stable}
+    restart: unless-stopped
+    # El puerto sólo en el loopback: delante va el proxy que ya termina TLS.
+    # Publicarlo en 0.0.0.0 pondría un servidor sin cifrar en internet, y el
+    # token de MCP viaja en una cabecera.
+    ports:
+      - "127.0.0.1:${BUBBLE_PORT:-8090}:8090"
+    volumes:
+      # UN volumen con las dos cosas dentro: la base y los repositorios de
+      # markdown son un solo estado —un commit sin su fila, o al revés, no
+      # significan nada— así que se respaldan y se restauran juntos o no sirve.
+      - bubble-data:/data
+    environment:
+      BUBBLE_DATA: /data/pb_data
+      BUBBLE_REPOS: /data/repos
+    healthcheck:
+      # `/api/version` contesta sin base de datos y sin sesión: es lo que hace
+      # que un arranque a medias —migración corriendo, disco lleno— se vea como
+      # lo que es en vez de como un contenedor "arriba".
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8090/api/version"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+
+volumes:
+  bubble-data:

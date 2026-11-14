@@ -80,7 +80,9 @@
   );
 </script>
 
-<div class="pool">
+<!-- El pool entero hace scroll —título incluido—: el título es la cabecera de
+     las esferas, no una barra fija que les quita alto. -->
+<div class="pool" onscroll={() => (hover = null)}>
   <header class="pool-head">
     <h1 class="display text-2xl">
       <Icon of="inbox" size="1.1em" tint /> Inbox <span class="count">{notes.length}</span>
@@ -89,7 +91,7 @@
   </header>
 
   {#if notes.length}
-    <div class="water" onscroll={() => (hover = null)}>
+    <div class="water">
       {#each bubbles as b (b.n.id)}
         <button
           class="bub"
@@ -142,7 +144,7 @@
 {/if}
 
 <style>
-  .pool { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+  .pool { display: flex; flex-direction: column; height: 100%; min-height: 0; overflow-y: auto; }
   /* Como el título del board de burbujas: centrado, en la fuente display. */
   .pool-head { text-align: center; padding: 1.4rem 1rem 0.2rem; }
   .pool-head h1 { display: inline-flex; align-items: center; gap: 0.5rem; }
@@ -157,8 +159,7 @@
   .hint { margin: 0.3rem 0 0; color: var(--faint); font-size: 0.8rem; }
 
   .water {
-    flex: 1;
-    overflow: auto;
+    flex: 1 0 auto;
     display: flex;
     flex-wrap: wrap;
     align-content: flex-start;

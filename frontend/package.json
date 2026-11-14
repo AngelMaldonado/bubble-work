@@ -11,6 +11,7 @@
     "predev": "node scripts/logos.mjs"
   },
   "devDependencies": {
+    "@huggingface/transformers": "4.3.2",
     "@skeletonlabs/skeleton": "^5.0.1",
     "@skeletonlabs/skeleton-svelte": "^5.0.1",
     "@sveltejs/vite-plugin-svelte": "^7.2.0",

@@ -20,6 +20,7 @@
   import InboxSheet, { type Note } from './InboxSheet.svelte';
   import type { Snippet } from 'svelte';
   import PlannerCalendar, { type CalEvent } from './PlannerCalendar.svelte';
+  import GrillMe from './GrillMe.svelte';
   import ThemeToggle from './ThemeToggle.svelte';
   import { limited } from '../lib/limits.svelte';
 
@@ -165,7 +166,7 @@
   // se miran a la vez.
   //
   // Recordada por navegador: es una costumbre de trabajo, no un ajuste.
-  type View = 'inbox' | 'cal' | 'sequence';
+  type View = 'inbox' | 'cal' | 'sequence' | 'grill';
   const VIEW = 'bubble.planner.view';
   // svelte-ignore state_referenced_locally
   let view = $state<View>(
@@ -174,7 +175,7 @@
       : (() => {
           try {
             const v = localStorage.getItem(VIEW);
-            return v === 'cal' || v === 'sequence' ? v : 'inbox';
+            return v === 'cal' || v === 'sequence' || v === 'grill' ? v : 'inbox';
           } catch {
             return 'inbox';
           }
@@ -298,6 +299,9 @@
           { k: 'inbox' as const, face: '📥', label: 'Inbox' },
           { k: 'cal' as const, face: '🗓', label: 'Calendario' },
           ...(boardPane ? [{ k: 'sequence' as const, face: '🧭', label: 'Secuencia' }] : []),
+          // Para todos, también en el planeador de lectura: planear con la IA no
+          // escribe nada hasta «Bubblear», y entonces con las reglas de quien pulsa.
+          { k: 'grill' as const, face: '💬', label: 'Grill Me' },
         ],
   );
   const opens = $derived(
@@ -351,7 +355,7 @@
 
   <div class="panes">
     {#if shownView === 'inbox'}
-      <section class="pane board">
+      <section class="pane board inbox">
         <div class="board-wrap">
           <InboxPool notes={inbox} {readonly} onopen={(n) => { note = n; noteOpen = true; }} />
         </div>
@@ -365,6 +369,8 @@
           onmove={readonly ? undefined : onmoveevent}
           onpick={readonly ? onpickevent : openById} />
       </section>
+    {:else if shownView === 'grill'}
+      <section class="pane grill"><GrillMe team={teams.current} lead={!readonly} /></section>
     {:else if boardPane}
       <section class="pane board">{@render boardPane()}</section>
     {/if}
@@ -668,7 +674,12 @@
   /* La barra de botones flota abajo a la derecha: el calendario y la secuencia
      dejan su alto libre, o la última fila queda debajo de los botones. */
   .pane.board { padding-bottom: 72px; }
+  /* El inbox hace scroll hasta el fondo de la ventana, por debajo de la HUD:
+     el aire para la última fila lo pone el propio pool. */
+  .pane.board.inbox { padding-bottom: 0; }
   .pane.cal { overflow-y: auto; padding-bottom: 0; }
+  /* Todo el alto: Grill Me decide dónde le estorba el HUD. */
+  .pane.grill { flex: 1 1 0; padding: 0; }
   .board-wrap { flex: 1; min-height: 0; }
   .empty { margin: auto; color: var(--faint); font-size: 0.85rem; }
 

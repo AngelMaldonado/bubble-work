@@ -24,6 +24,7 @@
   import SettingsTokens from './SettingsTokens.svelte';
   import SettingsTeams from './SettingsTeams.svelte';
   import SettingsFury from './SettingsFury.svelte';
+  import SettingsAI from './SettingsAI.svelte';
   import { teams } from '../lib/teams.svelte';
 
   let {
@@ -60,6 +61,8 @@
           { id: 'usuarios', label: 'Usuarios', face: '🚪' },
           { id: 'funciones', label: 'Funciones', face: '🛠' },
           { id: 'integraciones', label: 'Integraciones', face: '🔗' },
+          // La IA de la instancia, la que usa Grill Me: una clave para todos.
+          { id: 'ia', label: 'IA', face: '🧠' },
         ]
       : []),
     { id: 'equipos', label: 'Equipos', face: '👥' },
@@ -170,6 +173,7 @@
         {:else if current === 'usuarios'}<SettingsPeople {me} />
         {:else if current === 'funciones'}<SettingsFeatures {features} {onfeatures} />
         {:else if current === 'integraciones'}<SettingsIntegrations />
+        {:else if current === 'ia'}<SettingsAI />
         {:else if current === 'equipos'}<SettingsTeams {me} {features} />
         {:else if current === 'furia'}<SettingsFury {me} />
         {:else if current === 'canales'}<SettingsChannels />

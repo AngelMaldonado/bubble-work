@@ -522,6 +522,26 @@ chk ">>> un thread puede tener otro documento al lado" "$(wpatch "$A" "$BODY")" 
 chk ">>> ...y esa escritura calienta al THREAD, no al workspace" \
   "$(curl -s "$API/api/collections/events/records?perPage=1&sort=-at&filter=$(python3 -c "import urllib.parse;print(urllib.parse.quote(\"kind='document-changed'\"))")" \
      -H "Authorization: $SU" | j "['items'][0]['target_type']")" thread
+# Renombrar: una página de la wiki a otra ruta de docs/, y un archivo de un hilo
+# dentro de su carpeta. Sin pisar a nadie ni tocar lo que no se renombra.
+mv(){ curl -s -o /tmp/bubble-mv.json -w '%{http_code}' -X POST "$API/api/workspaces/$ALPHA/document/move" -H "Authorization: $1" -H "$JS" -d "$2"; }
+chk ">>> el archivo de un hilo se renombra dentro de su carpeta" \
+  "$(mv "$A" "{\"from\":\"$PG\",\"to\":\"apuntes\"}") $(j "['path']" </tmp/bubble-mv.json)" "200 threads/1-renombrado/apuntes.md"
+chk "...y su texto sigue ahí, bajo el nombre nuevo" \
+  "$(mcptext "$A" document_read "{\"project\":\"$ALPHA\",\"path\":\"threads/1-renombrado/apuntes.md\"}" | grep -c '# Notas')" 1
+chk ">>> ...pero no sale de su carpeta" "$(mv "$A" '{"from":"threads/1-renombrado/apuntes.md","to":"docs/apuntes.md"}')" 400
+chk ">>> el documento de un hilo no se renombra por aquí (sigue al hilo)" "$(mv "$A" '{"from":"threads/1-renombrado.md","to":"otro"}')" 400
+PG="threads/1-renombrado/apuntes.md"
+WP="{\"path\":\"docs/guia.md\",\"base\":\"$E0\",\"content\":\"# Guía\\n\"}"
+wpatch "$A" "$WP" >/dev/null
+WP2="{\"path\":\"docs/otra.md\",\"base\":\"$E0\",\"content\":\"# Otra\\n\"}"
+wpatch "$A" "$WP2" >/dev/null
+chk "una página de la wiki se renombra, también a una carpeta" \
+  "$(mv "$A" '{"from":"docs/guia.md","to":"manuales/guia-de-uso"}') $(j "['path']" </tmp/bubble-mv.json) $(curl -s "$API/api/workspaces/$ALPHA/tree" -H "Authorization: $A" | grep -c '"docs/guia.md"')" "200 docs/manuales/guia-de-uso.md 0"
+chk ">>> ...sin pisar otra que ya existe" "$(mv "$A" '{"from":"docs/manuales/guia-de-uso.md","to":"docs/otra.md"}')" 400
+chk ">>> ...ni cambiar de extensión" "$(mv "$A" '{"from":"docs/otra.md","to":"docs/otra.excalidraw"}')" 400
+chk ">>> el README no se renombra" "$(mv "$A" '{"from":"README.md","to":"docs/portada.md"}')" 400
+chk ">>> quien no ve el proyecto no renombra en él" "$(curl -s -o /dev/null -w '%{http_code}' -X POST "$API/api/workspaces/$BETA/document/move" -H "Authorization: $A" -H "$JS" -d '{"from":"docs/x.md","to":"docs/y.md"}')" 404
 chk ">>> ...y se borra como cualquier otro documento" \
   "$(code -X DELETE "$API/api/workspaces/$ALPHA/document?path=$PG" -H "Authorization: $A")" 200
 
@@ -3036,6 +3056,258 @@ chk ">>> con el receptor caído, el aviso queda pendiente para reintentar" \
   "$(curl -s "$API/api/webhooks" -H "Authorization: $C" | python3 -c 'import sys,json;w=json.load(sys.stdin)["webhooks"][0];print(w["pending"], "sin respuesta" in w["last_status"])')" "1 True"
 rm -f "$HOOK2LOG"
 chk ">>> borrar el webhook se lleva su cola" "$(code -X DELETE "$API/api/webhooks/$WHID" -H "Authorization: $C")" 204
+
+# ------------------------------ Grill Me --------------------------------------
+#
+# Una IA que corre EN el servidor, por un proxy compatible con OpenAI (uno de
+# mentiras aquí: scripts/ai_proxy_fake.py). Lee con las tools MCP de lectura
+# COMO la persona, deja una propuesta en cajas, y sólo la persona la crea.
+AIPORT=$((PORT + 3)); AILOG=${TMPDIR:-/tmp}/bubble-ai-$PORT.jsonl; rm -f "$AILOG"
+PYTHONDONTWRITEBYTECODE=1 python3 scripts/ai_proxy_fake.py "$AIPORT" --log "$AILOG" >/dev/null 2>&1 &
+AIPID=$!; sleep 0.6
+gm(){ curl -s "$@" -H "$JS"; }
+chk "sin configurar, la IA dice que no está" "$(gm "$API/api/ai/config" -H "Authorization: $A" | j "['configured']")" False
+chk ">>> sólo el lead global configura la IA" \
+  "$(code -X POST "$API/api/ai/config" -H "Authorization: $A" -H "$JS" -d '{"base_url":"http://x","api_key":"k","model":"m"}')" 403
+chk "...y sin IA no se abre una sesión" \
+  "$(code -X POST "$API/api/grillme/sessions" -H "Authorization: $A" -H "$JS" -d "{\"team\":\"$TI\",\"text\":\"hola\"}")" 400
+chk "probar con una clave mala da la frase del proxy" \
+  "$(gm -X POST "$API/api/ai/test" -H "Authorization: $C" -d "{\"base_url\":\"http://127.0.0.1:$AIPORT/v1\",\"api_key\":\"mala\"}" | python3 -c 'import sys,json;print("invalid api key" in json.load(sys.stdin)["message"])')" True
+chk "probar lista los modelos del proxy" \
+  "$(gm -X POST "$API/api/ai/test" -H "Authorization: $C" -d "{\"base_url\":\"http://127.0.0.1:$AIPORT/v1\",\"api_key\":\"test-key\"}" | j "['models']")" "['another-model', 'fake-model']"
+CFG=$(gm -X POST "$API/api/ai/config" -H "Authorization: $C" -d "{\"base_url\":\"http://127.0.0.1:$AIPORT/v1/\",\"api_key\":\"test-key\",\"model\":\"fake-model\"}")
+chk ">>> la clave no vuelve: sólo sus últimos cuatro" "$(echo "$CFG" | python3 -c 'import sys,json;d=json.load(sys.stdin);print(d["configured"], d["key_hint"], "api_key" in d, "test-key" in json.dumps(d))')" "True ••••-key False False"
+chk "...guardar sin clave conserva la que había" \
+  "$(gm -X POST "$API/api/ai/config" -H "Authorization: $C" -d '{"model":"fake-model","api_key":""}' | j "['key_hint']")" "••••-key"
+chk ">>> la fila de la IA no se lee por la API de registros" \
+  "$(code "$API/api/collections/ai_config/records" -H "Authorization: $C")" 403
+chk "...y quien no es lead global sólo sabe si hay IA y cuál" \
+  "$(gm "$API/api/ai/config" -H "Authorization: $A" | python3 -c 'import sys,json;d=json.load(sys.stdin);print(d["configured"], d["model"], "base_url" in d, "key_hint" in d)')" "True fake-model False False"
+
+gmwait(){ for _ in $(seq 1 60); do st=$(gm "$API/api/grillme/sessions/$1" -H "Authorization: $2" | j "['session']['status']"); [ "$st" != "thinking" ] && break; sleep 0.25; done; echo "$st"; }
+GEV0=$(list events "$C" | j "['totalItems']")
+GS=$(gm -X POST "$API/api/grillme/sessions" -H "Authorization: $A" -d "{\"team\":\"$TI\",\"mode\":\"plan\",\"text\":\"Quiero planear la infra de la IA\\n\\ncon detalle\"}")
+GSID=$(echo "$GS" | j "['id']")
+chk "abrir una sesión la titula con la primera línea" "$(echo "$GS" | j "['title']")" "Quiero planear la infra de la IA"
+chk "el turno termina" "$(gmwait "$GSID" "$A")" idle
+GD=$(gm "$API/api/grillme/sessions/$GSID" -H "Authorization: $A")
+chk "la conversación va en el orden del modelo" \
+  "$(echo "$GD" | python3 -c 'import sys,json;print(" ".join(m["role"] for m in json.load(sys.stdin)["messages"]))')" "user assistant tool assistant tool assistant"
+chk ">>> la IA lee COMO la persona: ve alpha y no beta" \
+  "$(echo "$GD" | python3 -c 'import sys,json;t=json.load(sys.stdin)["messages"][-1]["content"];s=t[4:].split(",");print("alpha" in s, "beta" in s)')" "True False"
+chk ">>> a la IA de dentro sólo se le ofrecen lecturas" \
+  "$(python3 -c 'import sys,json
+rows=[json.loads(l) for l in open(sys.argv[1])]
+t=set(rows[0]["tools"])
+print("project_board" in t, "plan_propose" in t, any(x in t for x in ["thread_create","document_replace","project_create","sequence_set","inbox_delete","artifact_wait"]))' "$AILOG")" "True True False"
+chk "el prompt dice el equipo y la persona" \
+  "$(python3 -c 'import sys,json;s=json.loads(open(sys.argv[1]).readline())["system"];print("Alice" in s, sys.argv[2] in s)' "$AILOG" "$TI")" "True True"
+chk "lo que leyó una tool no se manda a la pantalla" "$(echo "$GD" | python3 -c 'import sys,json;print(all(m["content"]=="" for m in json.load(sys.stdin)["messages"] if m["role"]=="tool"))')" True
+chk "la propuesta queda en la sesión, con los nombres de lo que ya existe" \
+  "$(echo "$GD" | python3 -c 'import sys,json;d=json.load(sys.stdin);b=d["board"]["boxes"][0];print(len(d["board"]["boxes"]), b["items"][0]["title"], d["names"][b["project"]["id"]], "<strong>infra</strong>" in d["summary_html"])')" \
+  "1 Montar el proxy de IA $(curl -s "$API/api/collections/workspaces/records/$ALPHA" -H "Authorization: $A" | j "['name']") True"
+chk "la persona corrige a mano el resumen de la propuesta" \
+  "$(gm -X PUT "$API/api/grillme/sessions/$GSID/summary" -H "Authorization: $A" -d '{"markdown":"Primero **infra**; corregido a mano."}' | python3 -c 'import sys,json;d=json.load(sys.stdin);print("corregido a mano" in d["summary"], "<strong>infra</strong>" in d["summary_html"])') $(gm "$API/api/grillme/sessions/$GSID" -H "Authorization: $A" | python3 -c 'import sys,json;b=json.load(sys.stdin)["board"];print(b["edited"], len(b["boxes"]))')" "True True True 1"
+chk ">>> bob no corrige la propuesta de alice" "$(code -X PUT "$API/api/grillme/sessions/$GSID/summary" -H "Authorization: $B" -H "$JS" -d '{"markdown":"x"}')" 404
+chk ">>> una conversación no calienta ni crea nada" \
+  "$(list events "$C" | j "['totalItems']") $(curl -s -G "$API/api/collections/threads/records" --data-urlencode "filter=name='Montar el proxy de IA'" -H "Authorization: $A" | j "['totalItems']")" "$GEV0 0"
+chk ">>> la sesión de alice no la ve bob" "$(code "$API/api/grillme/sessions/$GSID" -H "Authorization: $B")" 404
+chk "...ni por la API de registros" "$(list grillme_sessions "$B" | j "['totalItems']")$(list grillme_messages "$B" | j "['totalItems']")" 00
+chk "...ni el lead global: es una conversación privada" "$(list grillme_sessions "$C" | j "['totalItems']")" 0
+chk "alice sí la lee en vivo por la API de registros" "$(list grillme_messages "$A" | j "['totalItems']")" 6
+chk ">>> nadie escribe mensajes por la API de registros" \
+  "$(pcode grillme_messages "$A" "{\"session\":\"$GSID\",\"role\":\"user\",\"content\":\"x\",\"n\":99}")" 403
+chk "el historial lista la sesión" "$(gm "$API/api/grillme/sessions?team=$TI" -H "Authorization: $A" | python3 -c 'import sys,json;d=json.load(sys.stdin);print(len(d["sessions"]), d["sessions"][0]["boxes"], d["configured"])')" "1 1 True"
+
+GB=$(gm -X POST "$API/api/grillme/sessions/$GSID/bubble" -H "Authorization: $A" -d '{}')
+GTH=$(echo "$GB" | j "['threads']['infra-1']")
+chk "bubblear crea el módulo y el hilo en alpha" \
+  "$(echo "$GB" | python3 -c 'import sys,json;l=json.load(sys.stdin)["log"];print(" ".join(x["kind"]+":"+x["did"] for x in l))')" "bubble:created thread:created sequence:skipped"
+chk "...el hilo nace con su documento y sus casillas" \
+  "$(mcptext "$A" document_read "{\"thread\":\"$GTH\"}" | python3 -c 'import sys;t=sys.stdin.read();print("- [ ] paso uno" in t, "## Siguiente acción" in t)')" "True True"
+chk "...en el módulo nuevo, con su impacto y urgencia" \
+  "$(curl -s "$API/api/collections/bubbles/records/$(echo "$GB" | j "['bubbles']['infra']")" -H "Authorization: $A" | python3 -c 'import sys,json;b=json.load(sys.stdin);print(b["name"], b["impact"], b["urgency"])')" "Infra de Grill Me high mid"
+chk "...y no ordena la secuencia de un equipo que no lidera" \
+  "$(echo "$GB" | python3 -c 'import sys,json;print([x["note"] for x in json.load(sys.stdin)["log"] if x["kind"]=="sequence"][0])')" "sólo un lead del equipo ordena su secuencia"
+chk "...y la sesión enlaza cada tarjeta a su hilo" \
+  "$(gm "$API/api/grillme/sessions/$GSID" -H "Authorization: $A" | python3 -c 'import sys,json;l=json.load(sys.stdin)["links"];print(l["infra-1"].startswith("/w/alpha/t/"))')" True
+chk "bubblear otra vez no duplica nada" \
+  "$(gm -X POST "$API/api/grillme/sessions/$GSID/bubble" -H "Authorization: $A" -d '{}' | python3 -c 'import sys,json;d=json.load(sys.stdin);print(len(d["log"]), d["threads"]["infra-1"]=="'"$GTH"'")')" "1 True"
+chk ">>> bob no bubblea la sesión de alice" "$(code -X POST "$API/api/grillme/sessions/$GSID/bubble" -H "Authorization: $B" -H "$JS" -d '{}')" 404
+
+code -X POST "$API/api/grillme/sessions/$GSID/messages" -H "Authorization: $A" -H "$JS" -d '{"text":"hazme una pregunta"}' >/dev/null
+chk "ask_user termina el turno: le toca a la persona" "$(gmwait "$GSID" "$A")" idle
+chk "...con la ronda de preguntas como la última llamada" \
+  "$(gm "$API/api/grillme/sessions/$GSID" -H "Authorization: $A" | python3 -c 'import sys,json;m=json.load(sys.stdin)["messages"];a=[x for x in m if x["role"]=="assistant"][-1];print(m[-1]["role"], a["data"]["tool_calls"][0]["function"]["name"])')" "tool ask_user"
+chk "...y el cuerpo de cada pregunta llega dibujado, para que traiga diagramas" \
+  "$(gm "$API/api/grillme/sessions/$GSID" -H "Authorization: $A" | python3 -c 'import sys,json;m=json.load(sys.stdin)["messages"];a=[x for x in m if x["role"]=="assistant"][-1];q=a["data"].get("q_html",{});print(q.get("Q1","").startswith("<p>Infra desbloquea"), "Q2" in q)')" "True False"
+chk "...y el prompt le pide dibujar con mermaid" \
+  "$(tail -1 "$AILOG" | python3 -c 'import sys,json;d=json.load(sys.stdin);print("sequenceDiagram" in d["system"], "Muéstralo" in d["system"])')" "True True"
+
+# ---- un proyecto nuevo, con su README ----
+GN=$(gm -X POST "$API/api/grillme/sessions" -H "Authorization: $A" -d "{\"team\":\"$TI\",\"mode\":\"plan\",\"text\":\"quiero un proyecto nuevo de comandas\"}" | j "['id']")
+gmwait "$GN" "$A" >/dev/null
+chk "el plan puede proponer un proyecto nuevo, con su README dibujado" \
+  "$(gm "$API/api/grillme/sessions/$GN" -H "Authorization: $A" | python3 -c 'import sys,json;d=json.load(sys.stdin);b=d["board"];print(b["projects"][0]["name"], b["boxes"][0]["project"]["key"], "<h2" in d["readme_html"]["comandas"])')" "Comandas de prueba comandas True"
+chk "...y su README se corrige a mano antes de crearlo" \
+  "$(gm -X PUT "$API/api/grillme/sessions/$GN/projects/comandas/readme" -H "Authorization: $A" -d '{"markdown":"# Comandas de prueba\n\nCorregido a mano."}' | python3 -c 'import sys,json;print("Corregido a mano." in json.load(sys.stdin)["readme_html"])') $(gm "$API/api/grillme/sessions/$GN" -H "Authorization: $A" | python3 -c 'import sys,json;print(json.load(sys.stdin)["board"]["projects"][0]["edited"])')" "True True"
+chk ">>> un proyecto que no está en la propuesta no se corrige" \
+  "$(code -X PUT "$API/api/grillme/sessions/$GN/projects/otro/readme" -H "Authorization: $A" -H "$JS" -d '{"markdown":"x"}')" 404
+chk ">>> ni bob corrige el README de alice" \
+  "$(code -X PUT "$API/api/grillme/sessions/$GN/projects/comandas/readme" -H "Authorization: $B" -H "$JS" -d '{"markdown":"x"}')" 404
+GNB=$(gm -X POST "$API/api/grillme/sessions/$GN/bubble" -H "Authorization: $A" -d '{}')
+GNW=$(echo "$GNB" | j "['new_projects']['comandas']")
+chk "bubblear crea el proyecto, escribe su README y la caja va en él" \
+  "$(echo "$GNB" | python3 -c 'import sys,json;l=json.load(sys.stdin)["log"];print(" ".join(x["kind"]+":"+x["did"] for x in l))')" "project:created readme:written bubble:created thread:created"
+chk "...con el README corregido, y quien lo crea es su lead" \
+  "$(mcptext "$A" document_read "{\"project\":\"$GNW\",\"path\":\"README.md\"}" | python3 -c 'import sys;print("Corregido a mano." in sys.stdin.read())') $(curl -s -G "$API/api/collections/memberships/records" --data-urlencode "filter=workspace='$GNW'" -H "Authorization: $A" | python3 -c 'import sys,json;print([m["role"] for m in json.load(sys.stdin)["items"]])')" "True ['lead']"
+chk "...y el módulo nuevo está en ese proyecto" \
+  "$(curl -s "$API/api/collections/bubbles/records/$(echo "$GNB" | j "['bubbles']['cap']")" -H "Authorization: $A" | j "['workspace']")" "$GNW"
+chk "bubblear otra vez no crea otro proyecto ni reescribe el README" \
+  "$(gm -X POST "$API/api/grillme/sessions/$GN/bubble" -H "Authorization: $A" -d '{}' | python3 -c 'import sys,json;d=json.load(sys.stdin);print(d["new_projects"]["comandas"]=="'"$GNW"'", [x["kind"] for x in (d["log"] or []) if x["did"]=="created" or x["did"]=="written"])')" "True []"
+chk ">>> un README ya creado no se corrige desde la sesión" \
+  "$(code -X PUT "$API/api/grillme/sessions/$GN/projects/comandas/readme" -H "Authorization: $A" -H "$JS" -d '{"markdown":"x"}')" 409
+chk "un comentario puede ir sobre el README de un proyecto nuevo" \
+  "$(code -X POST "$API/api/grillme/sessions/$GN/messages" -H "Authorization: $A" -H "$JS" -d '{"text":"","comments":[{"on":"readme:comandas","quote":"Corregido","note":"di más"}]}')" 202
+gmwait "$GN" "$A" >/dev/null
+code -X POST "$API/api/grillme/sessions/$GN/messages" -H "Authorization: $A" -H "$JS" \
+  -d '{"text":"","comments":[{"on":"map","quote":"«Pantalla de captura» (hilo cap-1, área «Captura»)","note":"va antes"},{"on":"map","quote":"","note":"falta cocina"}]}' >/dev/null
+gmwait "$GN" "$A" >/dev/null
+chk "un comentario sobre un hilo del mapa, o el mapa entero, le llega a la IA" \
+  "$(tail -1 "$AILOG" | python3 -c 'import sys,json;t=json.load(sys.stdin)["user_text"];print("el mapa de tu propuesta" in t, "> «Pantalla de captura» (hilo cap-1" in t, "En general:\nComentario: falta cocina" in t)')" "True True True"
+
+# ---- la especificación del proyecto, en la wiki ----
+GW=$(gm -X POST "$API/api/grillme/sessions" -H "Authorization: $A" -d "{\"team\":\"$TI\",\"mode\":\"plan\",\"text\":\"especificacion $ALPHA\"}" | j "['id']")
+gmwait "$GW" "$A" >/dev/null
+chk "el plan puede proponer sólo la especificación, como página de la wiki" \
+  "$(gm "$API/api/grillme/sessions/$GW" -H "Authorization: $A" | python3 -c 'import sys,json;d=json.load(sys.stdin);x=d["board"]["docs"][0];print(x["path"], len(d["board"]["boxes"] or []), "<h2" in d["doc_html"]["spec"])')" "docs/especificacion-grill.md 0 True"
+chk "...que se corrige a mano antes de escribirla" \
+  "$(gm -X PUT "$API/api/grillme/sessions/$GW/docs/spec" -H "Authorization: $A" -d '{"markdown":"# Especificación de prueba\n\nCorregida a mano."}' | python3 -c 'import sys,json;print("Corregida a mano." in json.load(sys.stdin)["html"])')" True
+chk ">>> ni vacía" "$(code -X PUT "$API/api/grillme/sessions/$GW/docs/spec" -H "Authorization: $A" -H "$JS" -d '{"markdown":"  "}')" 400
+GWB=$(gm -X POST "$API/api/grillme/sessions/$GW/bubble" -H "Authorization: $A" -d '{}')
+chk "bubblear la escribe en la wiki del proyecto, corregida" \
+  "$(echo "$GWB" | python3 -c 'import sys,json;print([x["kind"]+":"+x["did"] for x in json.load(sys.stdin)["log"]])') $(mcptext "$A" document_read "{\"project\":\"$ALPHA\",\"path\":\"docs/especificacion-grill.md\"}" | python3 -c 'import sys;print("Corregida a mano." in sys.stdin.read())')" "['doc:written'] True"
+chk "...y la sesión enlaza a su página" \
+  "$(gm "$API/api/grillme/sessions/$GW" -H "Authorization: $A" | python3 -c 'import sys,json;print(json.load(sys.stdin)["doc_links"]["spec"])')" "/w/$(curl -s "$API/api/collections/workspaces/records/$ALPHA" -H "Authorization: $A" | j "['slug']")/wiki/docs/especificacion-grill.md"
+chk "bubblear otra vez no la reescribe" \
+  "$(gm -X POST "$API/api/grillme/sessions/$GW/bubble" -H "Authorization: $A" -d '{}' | python3 -c 'import sys,json;print(json.load(sys.stdin)["log"] or [])')" "[]"
+chk ">>> ya escrita, no se corrige desde la sesión" \
+  "$(code -X PUT "$API/api/grillme/sessions/$GW/docs/spec" -H "Authorization: $A" -H "$JS" -d '{"markdown":"x"}')" 409
+GW2=$(gm -X POST "$API/api/grillme/sessions" -H "Authorization: $A" -d "{\"team\":\"$TI\",\"mode\":\"plan\",\"text\":\"especificacion $ALPHA\"}" | j "['id']")
+gmwait "$GW2" "$A" >/dev/null
+chk ">>> una página que ya existe en esa ruta no se pisa" \
+  "$(gm -X POST "$API/api/grillme/sessions/$GW2/bubble" -H "Authorization: $A" -d '{}' | python3 -c 'import sys,json;l=json.load(sys.stdin)["log"][0];print(l["kind"], l["did"], "ya hay una página" in l["note"])') $(mcptext "$A" document_read "{\"project\":\"$ALPHA\",\"path\":\"docs/especificacion-grill.md\"}" | python3 -c 'import sys;print("Corregida a mano." in sys.stdin.read())')" "doc failed True True"
+chk "un comentario puede ir sobre una página de la wiki propuesta" \
+  "$(code -X POST "$API/api/grillme/sessions/$GW2/messages" -H "Authorization: $A" -H "$JS" -d '{"text":"","comments":[{"on":"doc:spec","quote":"Vender","note":"y cobrar"}]}')" 202
+gmwait "$GW2" "$A" >/dev/null
+chk "...y la IA sabe de qué página habla" \
+  "$(tail -1 "$AILOG" | python3 -c 'import sys,json;print("la página de la wiki `spec`" in json.load(sys.stdin)["user_text"])')" True
+chk "el prompt le ofrece elegir entre el mapa y la especificación" \
+  "$(tail -1 "$AILOG" | python3 -c 'import sys,json;t=json.load(sys.stdin)["system"];print("Qué sale de aquí" in t, "Descomponer una especificación" in t)')" "True True"
+
+# ---- modos, archivos, @ y spec ----
+lastlog(){ tail -1 "$AILOG" | python3 -c "import sys,json;d=json.load(sys.stdin);$1"; }
+lastmsg(){ gm "$API/api/grillme/sessions/$1" -H "Authorization: $A" | python3 -c 'import sys,json;m=[x for x in json.load(sys.stdin)["messages"] if x["role"]=="assistant"];print(m[-1]["content"])'; }
+chk "un modo que no existe no abre sesión" \
+  "$(code -X POST "$API/api/grillme/sessions" -H "Authorization: $A" -H "$JS" -d "{\"team\":\"$TI\",\"mode\":\"magia\",\"text\":\"hola\"}")" 400
+GC=$(gm -X POST "$API/api/grillme/sessions" -H "Authorization: $A" -d "{\"team\":\"$TI\",\"text\":\"hola, qué hay\"}" | j "['id']")
+chk "sin modo, la sesión es para chatear" "$(gmwait "$GC" "$A") $(gm "$API/api/grillme/sessions/$GC" -H "Authorization: $A" | j "['session']['mode']")" "idle chat"
+chk ">>> en el modo chat no se le ofrece proponer ni interrogar" \
+  "$(lastlog 't=set(d["tools"]);print("plan_propose" in t, "ask_user" in t, "spec_propose" in t, "project_board" in t)')" "False False False True"
+chk "...y si llama una tool de otro modo, no se ejecuta" \
+  "$(gm "$API/api/grillme/sessions/$GC" -H "Authorization: $A" | python3 -c 'import sys,json;d=json.load(sys.stdin);print([m["data"].get("failed") for m in d["messages"] if m["role"]=="tool" and m["data"]["name"]=="plan_propose"], d["board"]["boxes"] or [])')" "[True] []"
+
+PNG=${TMPDIR:-/tmp}/bubble-gm-$PORT.png
+python3 -c 'import zlib,struct,sys
+def ch(t,d): return struct.pack(">I",len(d))+t+d+struct.pack(">I",zlib.crc32(t+d)&0xffffffff)
+raw=b"".join(b"\x00"+b"\xff\x00\x00"*4 for _ in range(4))
+open(sys.argv[1],"wb").write(b"\x89PNG\r\n\x1a\n"+ch(b"IHDR",struct.pack(">IIBBBBB",4,4,8,2,0,0,0))+ch(b"IDAT",zlib.compress(raw))+ch(b"IEND",b""))' "$PNG"
+gup(){ curl -s -X POST "$API/api/grillme/files" -H "Authorization: $1" "${@:2}"; }
+IMG=$(gup "$A" -F "file=@$PNG;type=image/png;filename=pizarron.png" | j "['id']")
+chk "una imagen se sube suelta, antes del mensaje" "$(list grillme_files "$A" | python3 -c 'import sys,json;print([(i["kind"],i["session"]) for i in json.load(sys.stdin)["items"]])')" "[('image', '')]"
+chk ">>> la imagen de alice no la ve bob" "$(code "$API/api/collections/grillme_files/records/$IMG" -H "Authorization: $B")" 404
+chk "sólo imágenes y audios" "$(code -X POST "$API/api/grillme/files" -H "Authorization: $A" -F "file=@$PNG;type=text/plain;filename=x.txt")" 400
+AUD=$(gup "$A" -F "file=@$PNG;type=audio/webm;filename=nota.webm" | j "['id']")
+chk "un audio sin transcribir todavía no se manda" \
+  "$(gm -X POST "$API/api/grillme/sessions" -H "Authorization: $A" -d "{\"team\":\"$TI\",\"mode\":\"spec\",\"text\":\"spec nuevo\",\"files\":[\"$AUD\"]}" | python3 -c 'import sys,json;print("transcribiendo" in json.load(sys.stdin)["message"])')" True
+chk "...y esa sesión no queda a medias" "$(list grillme_sessions "$A" | python3 -c 'import sys,json;print(sum(1 for s in json.load(sys.stdin)["items"] if s["mode"]=="spec"))')" 0
+code -X PATCH "$API/api/grillme/files/$AUD" -H "Authorization: $A" -H "$JS" -d '{"transcript":"el cliente quiere comandas por mesa"}' >/dev/null
+GP=$(gm -X POST "$API/api/grillme/sessions" -H "Authorization: $A" -d "{\"team\":\"$TI\",\"mode\":\"spec\",\"text\":\"spec nuevo de comandas\",\"files\":[\"$IMG\",\"$AUD\"],\"refs\":[{\"kind\":\"thread\",\"id\":\"$GTH\",\"label\":\"#1 Montar\"}]}" | j "['id']")
+chk "el turno del spec termina" "$(gmwait "$GP" "$A")" idle
+chk "la imagen le llega al modelo como imagen" "$(lastlog 'print(d["user_image"])')" True
+chk "...la nota de voz, con su transcripción" "$(lastlog 'print("comandas por mesa" in d["user_text"])')" True
+chk "...y lo citado con @, con su documento" "$(lastlog 'print("paso uno" in d["user_text"], "Montar el proxy de IA" in d["user_text"])')" "True True"
+chk "en modo spec se le ofrece spec_propose y no el mapa" "$(lastlog 't=set(d["tools"]);print("spec_propose" in t, "ask_user" in t, "plan_propose" in t)')" "True True False"
+chk "los archivos quedan en la sesión" "$(list grillme_files "$A" | python3 -c 'import sys,json;print(sorted(i["session"]=="'"$GP"'" for i in json.load(sys.stdin)["items"]))')" "[True, True]"
+chk "un archivo de una sesión no se manda en otra" \
+  "$(gm -X POST "$API/api/grillme/sessions/$GC/messages" -H "Authorization: $A" -d "{\"text\":\"mira\",\"files\":[\"$IMG\"]}" | python3 -c 'import sys,json;print("otra sesión" in json.load(sys.stdin)["message"])')" True
+code -X POST "$API/api/grillme/sessions/$GC/messages" -H "Authorization: $A" -H "$JS" -d "{\"text\":\"mira\",\"refs\":[{\"kind\":\"project\",\"id\":\"$BETA\"}]}" >/dev/null
+gmwait "$GC" "$A" >/dev/null
+chk ">>> @ no cita lo que no ves: a la IA no le llega el proyecto de bob" "$(lastlog 'print("Beta" in d["user_text"])')" False
+chk "...ni queda guardado como cita en el mensaje" \
+  "$(gm "$API/api/grillme/sessions/$GC" -H "Authorization: $A" | python3 -c 'import sys,json;m=[x for x in json.load(sys.stdin)["messages"] if x["role"]=="user"][-1];print((m.get("data") or {}).get("refs"))')" None
+GPD=$(gm "$API/api/grillme/sessions/$GP" -H "Authorization: $A")
+chk "el spec del hilo nuevo queda propuesto, sin crear nada" \
+  "$(echo "$GPD" | python3 -c 'import sys,json;s=json.load(sys.stdin)["spec"];print(s["title"], "<h2" in s["html"], "thread" in s)') $(curl -s -G "$API/api/collections/threads/records" --data-urlencode "filter=name='Spec de prueba'" -H "Authorization: $A" | j "['totalItems']")" "Spec de prueba True False 0"
+GPB=$(gm -X POST "$API/api/grillme/sessions/$GP/bubble" -H "Authorization: $A" -d '{}')
+SPT=$(echo "$GPB" | j "['threads']['spec']")
+chk "bubblear crea el hilo con el spec" "$(mcptext "$A" document_read "{\"thread\":\"$SPT\"}" | python3 -c 'import sys;t=sys.stdin.read();print("Algo pasa." in t, "- [ ] uno" in t)')" "True True"
+# Comentarios sobre lo propuesto (como en Antigravity): viajan con el mensaje.
+chk ">>> un comentario vacío no se manda" \
+  "$(code -X POST "$API/api/grillme/sessions/$GP/messages" -H "Authorization: $A" -H "$JS" -d '{"text":"","comments":[{"on":"spec","quote":"Algo pasa.","note":"  "}]}')" 400
+chk ">>> un comentario va sobre el spec o el resumen, nada más" \
+  "$(code -X POST "$API/api/grillme/sessions/$GP/messages" -H "Authorization: $A" -H "$JS" -d '{"text":"","comments":[{"on":"hilo","quote":"x","note":"y"}]}')" 400
+code -X POST "$API/api/grillme/sessions/$GP/messages" -H "Authorization: $A" -H "$JS" \
+  -d '{"text":"","comments":[{"on":"spec","quote":"Algo pasa.","note":"di qué pasa y a quién"},{"on":"spec","quote":"uno","note":"falta el paso dos"}]}' >/dev/null
+gmwait "$GP" "$A" >/dev/null
+chk "los comentarios, sin texto, le llegan a la IA con lo que citan" \
+  "$(tail -1 "$AILOG" | python3 -c 'import sys,json;d=json.load(sys.stdin);t=d["user_text"];print("1. Sobre este pedazo:\n> Algo pasa.\nComentario: di qué pasa y a quién" in t, "2. Sobre este pedazo:\n> uno\nComentario: falta el paso dos" in t)')" "True True"
+chk "...y quedan en el historial, con su cita" \
+  "$(gm "$API/api/grillme/sessions/$GP" -H "Authorization: $A" | python3 -c 'import sys,json;m=[x for x in json.load(sys.stdin)["messages"] if x["role"]=="user"][-1];c=m["data"]["comments"];print(len(c), c[0]["quote"], m["content"]=="")')" "2 Algo pasa. True"
+code -X POST "$API/api/grillme/sessions/$GP/messages" -H "Authorization: $A" -H "$JS" -d '{"text":"spec nuevo otra vez"}' >/dev/null; gmwait "$GP" "$A" >/dev/null
+chk "...y lo que sigue son ediciones sobre ese hilo, no otro hilo" "$(lastmsg "$GP" | python3 -c 'import sys;print("ya está en el hilo" in sys.stdin.read())')" True
+code -X POST "$API/api/grillme/sessions/$GP/messages" -H "Authorization: $A" -H "$JS" -d "{\"text\":\"spec reemplazar $SPT\"}" >/dev/null; gmwait "$GP" "$A" >/dev/null
+chk ">>> un hilo que ya existe no se reemplaza entero" "$(lastmsg "$GP" | python3 -c 'import sys;print("no se reemplaza entero" in sys.stdin.read())')" True
+code -X POST "$API/api/grillme/sessions/$GP/messages" -H "Authorization: $A" -H "$JS" -d "{\"text\":\"spec malo $SPT\"}" >/dev/null; gmwait "$GP" "$A" >/dev/null
+chk "una edición que no está en el documento se rechaza al proponerla" "$(lastmsg "$GP" | python3 -c 'import sys;print("cita más texto" in sys.stdin.read())')" True
+code -X POST "$API/api/grillme/sessions/$GP/messages" -H "Authorization: $A" -H "$JS" -d "{\"text\":\"spec editar $SPT\"}" >/dev/null; gmwait "$GP" "$A" >/dev/null
+chk "las ediciones se ven como antes y después" \
+  "$(gm "$API/api/grillme/sessions/$GP" -H "Authorization: $A" | python3 -c 'import sys,json;s=json.load(sys.stdin)["spec"];print(s["thread"]=="'"$SPT"'", "Agregado" in s["after"], "Agregado" in s["before"], s["applied"])')" "True True False False"
+AFTER=$(gm "$API/api/grillme/sessions/$GP" -H "Authorization: $A" | python3 -c 'import sys,json;print(json.dumps(json.load(sys.stdin)["spec"]["markdown"]+"\n\nCorrección a mano."))')
+chk "la persona corrige el spec a mano" \
+  "$(gm -X PUT "$API/api/grillme/sessions/$GP/spec" -H "Authorization: $A" -d "{\"markdown\":$AFTER}" | python3 -c 'import sys,json;s=json.load(sys.stdin);print(s["manual"], "Corrección a mano." in s["markdown"], "Corrección a mano." in s["html"])')" "True True True"
+chk ">>> bob no corrige el spec de alice" "$(code -X PUT "$API/api/grillme/sessions/$GP/spec" -H "Authorization: $B" -H "$JS" -d '{"markdown":"x"}')" 404
+chk "...ni se corrige un spec que no existe" "$(code -X PUT "$API/api/grillme/sessions/$GC/spec" -H "Authorization: $A" -H "$JS" -d '{"markdown":"x"}')" 400
+code -X POST "$API/api/grillme/sessions/$GP/messages" -H "Authorization: $A" -H "$JS" -d "{\"text\":\"spec editar $SPT\"}" >/dev/null; gmwait "$GP" "$A" >/dev/null
+chk "la IA sabe que se corrigió a mano y edita SOBRE lo corregido" \
+  "$(lastlog 'print("EDITÓ este spec a mano" in d["system"])') $(gm "$API/api/grillme/sessions/$GP" -H "Authorization: $A" | python3 -c 'import sys,json;s=json.load(sys.stdin)["spec"];print("Corrección a mano." in s["markdown"], s["markdown"].count("Agregado por la IA."))')" "True True 2"
+gm -X POST "$API/api/grillme/sessions/$GP/bubble" -H "Authorization: $A" -d '{}' >/dev/null
+chk "bubblear escribe lo propuesto y lo corregido sin tocar lo demás" "$(mcptext "$A" document_read "{\"thread\":\"$SPT\"}" | python3 -c 'import sys;t=sys.stdin.read();print("Agregado por la IA." in t, "Corrección a mano." in t, "Algo pasa." in t, "- [ ] uno" in t)')" "True True True True"
+code -X POST "$API/api/grillme/sessions/$GP/messages" -H "Authorization: $A" -H "$JS" -d "{\"text\":\"spec editar $SPT\"}" >/dev/null; gmwait "$GP" "$A" >/dev/null
+H=$(mcptext "$A" document_read "{\"thread\":\"$SPT\"}" | python3 -c 'import sys;print(sys.stdin.readline().split("· hash ")[1].split()[0])')
+mcptext "$A" document_edit "{\"thread\":\"$SPT\",\"base\":\"$H\",\"edits\":[{\"old\":\"Algo pasa.\",\"new\":\"Algo pasa, y alguien lo cambió.\"}]}" >/dev/null
+chk ">>> unas ediciones viejas no pisan un documento que cambió" \
+  "$(gm -X POST "$API/api/grillme/sessions/$GP/bubble" -H "Authorization: $A" -d '{}' | python3 -c 'import sys,json;print("cambió" in json.load(sys.stdin)["message"])') $(mcptext "$A" document_read "{\"thread\":\"$SPT\"}" | python3 -c 'import sys;print("alguien lo cambió" in sys.stdin.read())')" "True True"
+
+GR=$(gm "$API/api/grillme/refs?team=$TI" -H "Authorization: $A")
+chk "el menú de @ empieza por los proyectos que ves" "$(echo "$GR" | python3 -c 'import sys,json;r=json.load(sys.stdin);print(all(x["kind"]=="project" for x in r), any(x["id"]=="'"$ALPHA"'" for x in r), any(x["id"]=="'"$BETA"'" for x in r))')" "True True False"
+chk "...se navega hasta los archivos de un hilo" "$(gm "$API/api/grillme/refs?kind=thread&id=$SPT" -H "Authorization: $A" | python3 -c 'import sys,json;r=json.load(sys.stdin);print(r[0]["kind"], r[0]["path"].startswith("threads/"))')" "file True"
+chk "...y se busca por nombre, sin acentos" "$(gm "$API/api/grillme/refs?team=$TI&q=spec%20de%20PRUEBA" -H "Authorization: $A" | python3 -c 'import sys,json;r=json.load(sys.stdin);print(r[0]["kind"], r[0]["id"]=="'"$SPT"'")')" "thread True"
+chk ">>> alice no navega el proyecto de bob" "$(code "$API/api/grillme/refs?kind=project&id=$BETA" -H "Authorization: $A")" 404
+for x in "$GC" "$GP"; do code -X DELETE "$API/api/grillme/sessions/$x" -H "Authorization: $A" >/dev/null; done
+for x in $(list grillme_sessions "$B" | python3 -c 'import sys,json;print(" ".join(s["id"] for s in json.load(sys.stdin)["items"]))'); do code -X DELETE "$API/api/grillme/sessions/$x" -H "Authorization: $B" >/dev/null; done
+chk "borrar las sesiones se lleva sus archivos" "$(list grillme_files "$A" | j "['totalItems']")" 0
+rm -f "$PNG"
+
+gm -X POST "$API/api/ai/config" -H "Authorization: $C" -d '{"api_key":"mala"}' >/dev/null
+code -X POST "$API/api/grillme/sessions/$GSID/messages" -H "Authorization: $A" -H "$JS" -d '{"text":"sigue"}' >/dev/null
+chk "un proxy que rechaza deja la sesión fallida, con su frase" \
+  "$(gmwait "$GSID" "$A") $(gm "$API/api/grillme/sessions/$GSID" -H "Authorization: $A" | python3 -c 'import sys,json;print("invalid api key" in json.load(sys.stdin)["session"]["error"])')" "failed True"
+# Lo que queda es lo de las OTRAS sesiones: el total menos los de ésta.
+GREST=$(( $(list grillme_messages "$A" | j "['totalItems']") - $(gm "$API/api/grillme/sessions/$GSID" -H "Authorization: $A" | python3 -c 'import sys,json;print(len(json.load(sys.stdin)["messages"]))') ))
+chk "borrar la sesión se lleva sus mensajes" \
+  "$(code -X DELETE "$API/api/grillme/sessions/$GSID" -H "Authorization: $A")$(list grillme_messages "$A" | j "['totalItems']")" "204$GREST"
+kill "$AIPID" 2>/dev/null; rm -f "$AILOG"
 
 echo; echo "  $pass pasaron, $fail fallaron"
 [ "$fail" = "0" ]

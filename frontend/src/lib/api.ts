@@ -1047,6 +1047,87 @@ class Api {
     return this.call<AgentReleases>('/api/agents/release');
   }
 
+  // ---- IA de la instancia y Grill Me ----
+
+  /** Si hay IA y con qué modelo. URL y pista de la clave, sólo al lead global. */
+  aiConfig() {
+    return this.call<AiConfig>('/api/ai/config');
+  }
+  /** Sólo el lead global. Una clave vacía conserva la guardada. */
+  saveAiConfig(body: { base_url?: string; api_key?: string; model?: string; clear?: boolean }) {
+    return this.call<AiConfig>('/api/ai/config', { method: 'POST', body: JSON.stringify(body) });
+  }
+  /** Lista los modelos del proxy: con lo escrito, o con lo guardado. */
+  testAi(body: { base_url?: string; api_key?: string } = {}) {
+    return this.call<{ models: string[]; ms: number }>('/api/ai/test', { method: 'POST', body: JSON.stringify(body) });
+  }
+  grillSessions(team = '') {
+    return this.call<{ sessions: GrillSession[]; configured: boolean }>(
+      `/api/grillme/sessions${team ? `?team=${encodeURIComponent(team)}` : ''}`);
+  }
+  /** Una sesión nace con su primer mensaje y su modo; el turno corre en el servidor. */
+  grillCreate(team: string, mode: GrillMode, msg: GrillOutgoing) {
+    return this.call<GrillSession>('/api/grillme/sessions', { method: 'POST', body: JSON.stringify({ team, mode, ...msg }) });
+  }
+  grillGet(id: string) {
+    return this.call<GrillDetail>(`/api/grillme/sessions/${id}`);
+  }
+  grillSend(id: string, msg: GrillOutgoing) {
+    return this.call<GrillSession>(`/api/grillme/sessions/${id}/messages`, { method: 'POST', body: JSON.stringify(msg) });
+  }
+  /** Sube una imagen o un audio suelto; se liga a la sesión al mandarse. */
+  grillUpload(file: File, transcript = '') {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    if (transcript) form.append('transcript', transcript);
+    return this.call<GrillFile>('/api/grillme/files', { method: 'POST', body: form });
+  }
+  /** La transcripción que hizo el navegador. */
+  grillTranscript(id: string, transcript: string) {
+    return this.call<GrillFile>(`/api/grillme/files/${id}`, { method: 'PATCH', body: JSON.stringify({ transcript }) });
+  }
+  async grillDropFile(id: string) {
+    await this.call<unknown>(`/api/grillme/files/${id}`, { method: 'DELETE' });
+  }
+  /** El menú de @: los proyectos (o lo que hay dentro de `kind`/`id`), o lo que se llama como `q`. */
+  grillRefs(p: { team?: string; kind?: string; id?: string; q?: string }) {
+    const qs = new URLSearchParams();
+    for (const [k, v] of Object.entries(p)) if (v) qs.set(k, v);
+    return this.call<GrillRef[]>(`/api/grillme/refs?${qs}`);
+  }
+  grillRename(id: string, title: string) {
+    return this.call<GrillSession>(`/api/grillme/sessions/${id}`, { method: 'PATCH', body: JSON.stringify({ title }) });
+  }
+  async grillDelete(id: string) {
+    await this.call<unknown>(`/api/grillme/sessions/${id}`, { method: 'DELETE' });
+  }
+  /** Lo que la persona corrigió a mano en el resumen de la propuesta. */
+  /** Corrige a mano el README de un proyecto nuevo de la propuesta. */
+  grillReadmeEdit(id: string, key: string, markdown: string) {
+    return this.call<{ readme: string; readme_html: string }>(`/api/grillme/sessions/${id}/projects/${encodeURIComponent(key)}/readme`, {
+      method: 'PUT', body: JSON.stringify({ markdown }),
+    });
+  }
+  /** Corrige a mano una página de la wiki propuesta, antes de escribirla. */
+  grillDocEdit(id: string, key: string, markdown: string) {
+    return this.call<{ markdown: string; html: string }>(`/api/grillme/sessions/${id}/docs/${encodeURIComponent(key)}`, {
+      method: 'PUT', body: JSON.stringify({ markdown }),
+    });
+  }
+  grillSummaryEdit(id: string, markdown: string) {
+    return this.call<{ summary: string; summary_html: string }>(`/api/grillme/sessions/${id}/summary`, {
+      method: 'PUT', body: JSON.stringify({ markdown }),
+    });
+  }
+  /** Lo que la persona corrigió a mano en el spec. */
+  grillSpecEdit(id: string, markdown: string) {
+    return this.call<GrillSpec>(`/api/grillme/sessions/${id}/spec`, { method: 'PUT', body: JSON.stringify({ markdown }) });
+  }
+  /** Crear la estructura de la propuesta, como quien la pulsa. */
+  grillBubble(id: string) {
+    return this.call<GrillBubbled>(`/api/grillme/sessions/${id}/bubble`, { method: 'POST', body: '{}' });
+  }
+
   // ---- furia de IA ----
 
   furyRules() {
@@ -1628,6 +1709,15 @@ class Api {
     );
   }
 
+  /** Renombra un archivo: una página de la wiki (en docs/) o una de un hilo
+   *  (en su carpeta). Devuelve la ruta nueva. No pisa a otro. */
+  renamePath(workspace: string, from: string, to: string) {
+    return this.call<{ from: string; path: string }>(`/api/workspaces/${workspace}/document/move`, {
+      method: 'POST',
+      body: JSON.stringify({ from, to }),
+    });
+  }
+
   patchPath(workspace: string, path: string, patch: Record<string, unknown>) {
     return this.call<Doc>(`/api/workspaces/${workspace}/document`, {
       method: 'PATCH',
@@ -1635,5 +1725,67 @@ class Api {
     });
   }
 }
+
+/** La IA de la instancia (Ajustes → IA). La clave nunca viaja: `key_hint`. */
+export type AiConfig = { configured: boolean; model: string; base_url?: string; key_hint?: string; updated?: string };
+
+export type GrillMode = 'chat' | 'plan' | 'spec';
+export type GrillSession = {
+  id: string; title: string; team: string; mode: GrillMode; status: 'idle' | 'thinking' | 'failed';
+  error: string; boxes: number; spec: boolean; created: string; updated: string;
+};
+/** Una imagen o un audio de una sesión (el audio, con la transcripción del navegador). */
+export type GrillFile = { id: string; kind: 'image' | 'audio'; name: string; file: string; transcript?: string };
+/** Algo citado con @: un proyecto, un módulo, un hilo o un archivo (de un proyecto: `id` + `path`). */
+export type GrillRef = {
+  kind: 'project' | 'bubble' | 'thread' | 'file'; id: string; path?: string; label: string;
+  sub?: string; more?: boolean; done?: boolean;
+};
+/** Un comentario sobre lo propuesto: el texto marcado y la nota. */
+export type GrillComment = { on: 'spec' | 'summary' | 'map' | `readme:${string}` | `doc:${string}`; quote: string; note: string };
+export type GrillOutgoing = { text: string; files?: string[]; refs?: GrillRef[]; comments?: GrillComment[] };
+export type GrillSpec = {
+  title: string; html: string; markdown: string; manual: boolean; summary_html: string; applied: boolean; edits: number;
+  where?: string; url?: string; thread?: string; before?: string; after?: string;
+};
+export type GrillToolCall = { id: string; type: string; function: { name: string; arguments: string } };
+export type GrillMessage = {
+  id: string; role: 'user' | 'assistant' | 'tool'; content: string; html?: string; created: string;
+  data?: { tool_calls?: GrillToolCall[]; tool_call_id?: string; name?: string; failed?: boolean;
+    files?: GrillFile[]; refs?: GrillRef[];
+    /** El cuerpo de cada pregunta de ask_user, ya en HTML: puede traer diagramas. */
+    q_html?: Record<string, string>; comments?: GrillComment[] };
+};
+export type GrillLevel = 'high' | 'mid' | 'low' | '';
+export type GrillItem = {
+  key: string; title: string; why?: string; next?: string; thread?: string;
+  steps?: string[]; priority?: string; step?: number;
+};
+export type GrillBox = {
+  key: string; title: string; why?: string; project: { id?: string; key?: string; name?: string };
+  bubble?: string; outcome?: string; impact?: GrillLevel; urgency?: GrillLevel; items: GrillItem[];
+};
+/** Un proyecto que la propuesta crea, con su README. */
+export type GrillNewProject = { key: string; name: string; why?: string; readme?: string; edited?: boolean };
+/** Una página de la wiki que la propuesta escribe: la especificación del proyecto. */
+export type GrillWikiDoc = { key: string; title: string; project: { id?: string; key?: string }; path: string; markdown: string; edited?: boolean };
+export type GrillBoard = { summary?: string; projects?: GrillNewProject[]; docs?: GrillWikiDoc[]; boxes: GrillBox[]; edited?: boolean };
+export type GrillLog = {
+  key: string; kind: 'project' | 'readme' | 'doc' | 'bubble' | 'thread' | 'sequence' | 'priority';
+  did: 'created' | 'linked' | 'set' | 'written' | 'skipped' | 'failed'; name?: string; id?: string; url?: string; note?: string;
+};
+export type GrillBubbled = {
+  projects?: Record<string, string>; bubbles?: Record<string, string>; threads?: Record<string, string>; log?: GrillLog[];
+  /** los proyectos nuevos ya creados, por key; y sus README ya escritos */
+  new_projects?: Record<string, string>; readmes?: Record<string, boolean>;
+  /** las páginas de la wiki ya escritas, por key */
+  docs?: Record<string, { workspace: string; path: string }>;
+};
+export type GrillDetail = {
+  session: GrillSession; messages: GrillMessage[]; board: GrillBoard; bubbled: GrillBubbled; spec: GrillSpec | null;
+  summary_html: string; readme_html?: Record<string, string>; project_links?: Record<string, string>;
+  doc_html?: Record<string, string>; doc_links?: Record<string, string>;
+  names: Record<string, string>; links: Record<string, string>; sequence: boolean; lead: boolean; running: boolean;
+};
 
 export const api = new Api();

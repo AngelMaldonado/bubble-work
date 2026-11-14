@@ -20,6 +20,7 @@ import (
 	"github.com/AngelMaldonado/bubble-work/internal/boot"
 	"github.com/AngelMaldonado/bubble-work/internal/bubble"
 	"github.com/AngelMaldonado/bubble-work/internal/channels"
+	"github.com/AngelMaldonado/bubble-work/internal/grillme"
 	"github.com/AngelMaldonado/bubble-work/internal/mcpapi"
 	"github.com/AngelMaldonado/bubble-work/internal/release"
 	"github.com/AngelMaldonado/bubble-work/internal/tree"
@@ -72,6 +73,7 @@ func main() {
 	// The agent surface. Every tool calls the same function the REST route calls,
 	// so the two cannot drift and neither can bypass what the other enforces.
 	mcpapi.Register(app, t)
+	grillme.Register(app, t)
 
 	// Por dónde entra al inbox lo que no se escribe en la app. Cada canal es un
 	// plugin compilado que se registra solo (ver `channels_*.go`); aquí sólo se

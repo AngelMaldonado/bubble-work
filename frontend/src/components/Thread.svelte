@@ -256,6 +256,26 @@
     }
   }
 
+  // Renombrar un archivo del hilo: dentro de su carpeta, sólo cambia el nombre.
+  let renamingPage = $state('');
+  let pageName = $state('');
+  function askRenamePage(at: string) {
+    renamingPage = at;
+    pageName = at.split('/').pop()?.replace(/\.md$/, '') ?? '';
+  }
+  async function renamePage() {
+    const from = renamingPage, to = pageName.trim();
+    renamingPage = '';
+    if (!to) return;
+    try {
+      const out = await api.renamePath(workspace.id, from, to);
+      await loadPages();
+      if (openPage === from) pickPage(out.path);
+    } catch (e) {
+      error = (e as Error).message;
+    }
+  }
+
   function askRemovePage(at: string) {
     doom = {
       title: `¿Borrar «${pages.find((p) => p.path === at)?.name ?? at}»?`,
@@ -377,6 +397,7 @@
     onopenpage={pickPage}
     onnewpage={newPage}
     ondeletepage={askRemovePage}
+    onrenamepage={askRenamePage}
     onreload={load}
     onfinish={thread.heat.lifecycle === 'closed' ? undefined : () => setState(completedState)}
     onreopen={thread.heat.lifecycle === 'closed' ? () => setState(openState) : undefined}
@@ -395,6 +416,36 @@
     crumbs={where}
     title="#{thread.seq} · {thread.name}"
     onposted={() => { countTalk(); onchanged?.(); }} />
+
+  {#if renamingPage}
+    <Dialog open onOpenChange={() => (renamingPage = '')}>
+      <Portal>
+        <Dialog.Backdrop class="scrim" style="z-index: var(--z-drawer-scrim)" />
+        <Dialog.Positioner
+          class="fixed inset-0 flex items-center justify-center p-4"
+          style="z-index: var(--z-drawer)">
+          <Dialog.Content class="card bg-surface-100-900 w-full max-w-sm space-y-4 p-5 shadow-xl">
+            <div>
+              <Crumbs parts={[...where, thread.name]} />
+              <Dialog.Title class="text-lg font-bold">Renombrar «{renamingPage.split('/').pop()}»</Dialog.Title>
+            </div>
+            <Dialog.Description class="muted text-sm">Se queda en la carpeta del hilo; sólo cambia su nombre.</Dialog.Description>
+            <form onsubmit={(e) => { e.preventDefault(); renamePage(); }}>
+              <input
+                class="input"
+                autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
+                bind:value={pageName}
+                {@attach (el: HTMLInputElement) => { el.focus(); el.select(); }} />
+              <div class="mt-4 flex justify-end gap-2">
+                <button type="button" class="btn btn-sm preset-tonal-surface" onclick={() => (renamingPage = '')}>Cancelar</button>
+                <button class="btn btn-sm preset-filled-primary-500" disabled={!pageName.trim()}>Renombrar</button>
+              </div>
+            </form>
+          </Dialog.Content>
+        </Dialog.Positioner>
+      </Portal>
+    </Dialog>
+  {/if}
 
   {#if moving}
     <Dialog open onOpenChange={() => (moving = false)}>

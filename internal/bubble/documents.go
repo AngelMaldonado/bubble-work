@@ -349,6 +349,27 @@ func registerDocuments(app core.App, t *tree.Tree) {
 			return err
 		})
 
+		// Renombrar (o mover) un archivo: una página de la wiki o una que un hilo
+		// escribió junto a su documento.
+		se.Router.POST("/api/workspaces/{id}/document/move", func(e *core.RequestEvent) error {
+			ws, repo, err := reachWorkspace(e, e.Request.PathValue("id"))
+			if err != nil {
+				return err
+			}
+			var body struct {
+				From string `json:"from"`
+				To   string `json:"to"`
+			}
+			if err := e.BindBody(&body); err != nil {
+				return e.BadRequestError("no se pudo leer", err)
+			}
+			to, err := RenameDoc(e.App, e.Auth, t, ws, repo, body.From, body.To)
+			if err != nil {
+				return e.BadRequestError(err.Error(), err)
+			}
+			return e.JSON(http.StatusOK, map[string]any{"from": body.From, "path": to})
+		}).Bind(apis.RequireAuth())
+
 		se.Router.DELETE("/api/workspaces/{id}/document", func(e *core.RequestEvent) error {
 			ws, repo, err := reachWorkspace(e, e.Request.PathValue("id"))
 			if err != nil {
@@ -592,4 +613,78 @@ func sinceOf(app core.App, since string) string {
 		return time.Now().UTC().Add(-168 * time.Hour).Format(time.RFC3339)
 	}
 	return time.Now().UTC().Add(-tun.Cycle()).Format(time.RFC3339)
+}
+
+// RenameDoc renombra un archivo de un workspace: una página de la wiki (bajo
+// `docs/`, a cualquier otra ruta de `docs/`) o una que un hilo escribió junto a
+// su documento (`threads/<hilo>/…`, dentro de la misma carpeta). Lo demás no se
+// renombra por aquí: el README es la portada, el documento de un hilo sigue al
+// nombre del hilo, y un asset rompería las imágenes que lo citan.
+//
+// El archivo conserva su extensión y no pisa a otro: si ya hay uno en `to`, es
+// un error y no un reemplazo. Un renombre es un commit (git lo sigue con `-M`)
+// y no calienta nada, como renombrar un hilo.
+func RenameDoc(app core.App, auth *core.Record, t *tree.Tree, ws *core.Record, repo, from, to string) (string, error) {
+	if auth == nil || !isPersonAuth(auth) {
+		return "", ErrNotAPerson
+	}
+	from = strings.TrimPrefix(strings.TrimSpace(from), "/")
+	to = strings.TrimPrefix(strings.TrimSpace(to), "/")
+	area, err := tree.Classify(from)
+	if err != nil {
+		return "", err
+	}
+	switch {
+	case from == tree.Readme:
+		return "", fmt.Errorf("el README es la portada del proyecto: no se renombra")
+	case area == tree.AreaThread && path.Dir(from) == tree.DirThreads:
+		return "", fmt.Errorf("el documento de un hilo se llama como el hilo: renombra el hilo")
+	case area != tree.AreaDoc && area != tree.AreaThread:
+		return "", fmt.Errorf("sólo se renombran páginas de la wiki y archivos de un hilo")
+	}
+	if path.Ext(to) == "" {
+		to += path.Ext(from)
+	}
+	if !strings.EqualFold(path.Ext(to), path.Ext(from)) {
+		return "", fmt.Errorf("el archivo conserva su extensión (%s)", path.Ext(from))
+	}
+	if area == tree.AreaThread {
+		// Un archivo de un hilo se queda en la carpeta de su hilo: sólo cambia su nombre.
+		if !strings.Contains(to, "/") {
+			to = path.Dir(from) + "/" + to
+		}
+		if path.Dir(to) != path.Dir(from) {
+			return "", fmt.Errorf("un archivo de un hilo se queda en su carpeta (%s)", path.Dir(from))
+		}
+	} else if !strings.HasPrefix(to, tree.DirDocs+"/") {
+		to = tree.DirDocs + "/" + to
+	}
+	toArea, err := tree.Classify(to)
+	if err != nil {
+		return "", err
+	}
+	if to == tree.Readme || toArea != area {
+		return "", fmt.Errorf("%q no es un lugar para este archivo", to)
+	}
+	if to == from {
+		return to, nil
+	}
+	// ReadBytes, no Read: Read lee un archivo que no existe como vacío.
+	raw, err := t.ReadBytes(repo, from)
+	if err != nil {
+		return "", fmt.Errorf("ese archivo no existe")
+	}
+	content := string(raw)
+	if _, err := t.ReadBytes(repo, to); err == nil {
+		return "", fmt.Errorf("ya hay un archivo en %s", to)
+	}
+	if err := t.Move(repo, from, to, actorLabel(auth), "rename: "+from+" → "+to); err != nil {
+		return "", err
+	}
+	// El índice del hilo dueño (etiquetas, búsqueda): fuera el de antes, el nuevo con su texto.
+	if id, _ := ownerOf(app, ws, to); id != "" {
+		indexThread(app, t, repo, id, from, "")
+		indexThread(app, t, repo, id, to, content)
+	}
+	return to, nil
 }

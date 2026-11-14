@@ -22,6 +22,7 @@
     type Heading,
   } from '../lib/prose';
   import { api } from '../lib/api';
+  import DiagramModal from './DiagramModal.svelte';
   import { rememberMarkdownScroll } from '../lib/markdownScroll';
 
   let {
@@ -106,6 +107,19 @@
     });
     return () => { active = false; cancelAnimationFrame(frame); release?.(); };
   });
+
+  // El botón de la esquina de un diagrama lo abre en grande. Por delegación: el
+  // diagrama lo dibujó lib/prose.ts, fuera de Svelte.
+  let fullSvg = $state('');
+  function clicked(e: MouseEvent) {
+    const b = (e.target as Element | null)?.closest?.('[data-diagram="full"]');
+    if (b) {
+      e.preventDefault();
+      fullSvg = b.closest('.mermaid-diagram, .excalidraw-diagram')?.querySelector('svg')?.outerHTML ?? '';
+      return;
+    }
+    onclick?.(e);
+  }
 </script>
 
 {#if checkError}<p class="check-error" role="alert">{checkError}</p>{/if}
@@ -115,9 +129,10 @@
 <!-- svelte-ignore a11y_click_events_have_key_events -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<article class="prose" class:ticking={ticking || checking} class:compact bind:this={el} {onclick} onchange={change}>
+<article class="prose" class:ticking={ticking || checking} class:compact bind:this={el} onclick={clicked} onchange={change}>
   {#if children}{@render children()}{:else}{@html html}{/if}
 </article>
+{#if fullSvg}<DiagramModal svg={fullSvg} onclose={() => (fullSvg = '')} />{/if}
 
 <style>
   .check-error { color: var(--color-error-500); font-size: 0.85rem; }
@@ -442,6 +457,38 @@
     box-shadow: 0 18px 48px var(--shadow);
     text-align: center;
   }
+  /* Las herramientas del diagrama, en su esquina: se ven al pasar por encima (y
+     siempre en pantallas táctiles, donde no hay «encima»). */
+  .prose :global(.mermaid-diagram),
+  .prose :global(.excalidraw-diagram) { position: relative; }
+  .prose :global(.diagram-tools) {
+    position: absolute;
+    top: 0.5rem;
+    right: 0.5rem;
+    z-index: 2;
+    display: flex;
+    gap: 0.25rem;
+    opacity: 0;
+    transition: opacity 0.15s ease;
+  }
+  .prose :global(.mermaid-diagram:hover .diagram-tools),
+  .prose :global(.excalidraw-diagram:hover .diagram-tools),
+  .prose :global(.diagram-tools:focus-within) { opacity: 1; }
+  @media (hover: none) { .prose :global(.diagram-tools) { opacity: 1; } }
+  .prose :global(.diagram-btn) {
+    display: grid;
+    place-items: center;
+    width: 1.9rem;
+    height: 1.9rem;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface-solid);
+    color: var(--muted);
+    cursor: pointer;
+    box-shadow: 0 2px 8px var(--shadow);
+  }
+  .prose :global(.diagram-btn:hover) { color: var(--text); background: var(--hover); }
   .prose :global(.mermaid-diagram svg),
   .prose :global(.excalidraw-diagram svg) {
     max-width: 100%;

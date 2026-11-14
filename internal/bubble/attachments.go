@@ -207,6 +207,12 @@ func ListAttachments(app core.App, auth *core.Record, t *tree.Tree, where, id st
 	return out, nil
 }
 
+// RecordFile lee el archivo `name` de un registro (Grill Me: las imágenes y
+// audios de una sesión), con el mismo límite que un adjunto.
+func RecordFile(app core.App, r *core.Record, name string) (Attachment, error) {
+	return recordFile(app, r, name, r.Collection().Name+"/"+r.Id)
+}
+
 func recordFile(app core.App, r *core.Record, name, where string) (Attachment, error) {
 	fsys, err := app.NewFilesystem()
 	if err != nil {

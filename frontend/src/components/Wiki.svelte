@@ -47,6 +47,26 @@
   let naming = $state(false);
   let fresh = $state('');
   let doomed = $state(false);
+  // Renombrar la página abierta: la ruta dentro de docs/, sin la extensión.
+  let renaming = $state(false);
+  let newName = $state('');
+  function askRename() {
+    newName = path.replace(/^docs\//, '').replace(/\.md$/, '');
+    renaming = true;
+  }
+  async function rename() {
+    const to = newName.trim().replace(/^\/+/, '');
+    renaming = false;
+    if (!to) return;
+    try {
+      const out = await api.renamePath(workspace.id, path, to.startsWith('docs/') ? to : `docs/${to}`);
+      await loadTree();
+      saveTreeSelection(api.me?.id ?? 'local', selectionScope, out.path);
+      onopen?.(out.path, true);
+    } catch (e) {
+      error = (e as Error).message;
+    }
+  }
 
   // The tree comes back FLAT — a list of paths, which is what the filesystem
   // has. The nesting is derived here rather than on the server for the same
@@ -220,6 +240,7 @@
   ondiff={(since) => api.diff(workspace.id, path, since)}
   onnew={() => (naming = true)}
   ondelete={() => (doomed = true)}
+  onrename={path.startsWith('docs/') ? askRename : undefined}
   onopen={(id) => {
     // A folder's row is not a page. Zag reports the selection either way, so
     // the filter lives here rather than in the tree.
@@ -254,6 +275,42 @@
                 Cancelar
               </button>
               <button class="btn btn-sm preset-filled-primary-500" disabled={!fresh.trim()}>Crear</button>
+            </div>
+          </form>
+        </Dialog.Content>
+      </Dialog.Positioner>
+    </Portal>
+  </Dialog>
+{/if}
+
+{#if renaming}
+  <Dialog open onOpenChange={() => (renaming = false)}>
+    <Portal>
+      <Dialog.Backdrop class="scrim" style="z-index: var(--z-drawer-scrim)" />
+      <Dialog.Positioner
+        class="fixed inset-0 flex items-center justify-center p-4"
+        style="z-index: var(--z-drawer)">
+        <Dialog.Content class="card bg-surface-100-900 w-full max-w-sm space-y-4 p-5 shadow-xl">
+          <div>
+            <Crumbs parts={[workspace.name, 'docs']} />
+            <Dialog.Title class="text-lg font-bold">Renombrar «{path}»</Dialog.Title>
+          </div>
+          <Dialog.Description class="muted text-sm">
+            Sigue bajo <code>docs/</code>; escribe una ruta para moverla de carpeta:
+            <code>arquitectura/decisiones</code>. Los enlaces que otras páginas tengan a ella no cambian solos.
+          </Dialog.Description>
+          <form onsubmit={(e) => { e.preventDefault(); rename(); }}>
+            <input
+              class="input"
+              autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
+              bind:value={newName}
+              {@attach (el: HTMLInputElement) => { el.focus(); el.select(); }} />
+            <div class="mt-4 flex justify-end gap-2">
+              <button type="button" class="btn btn-sm preset-tonal-surface" onclick={() => (renaming = false)}>
+                Cancelar
+              </button>
+              <button class="btn btn-sm preset-filled-primary-500"
+                disabled={!newName.trim() || `docs/${newName.trim().replace(/\.md$/, '')}.md` === path}>Renombrar</button>
             </div>
           </form>
         </Dialog.Content>

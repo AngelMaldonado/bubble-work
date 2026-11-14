@@ -77,6 +77,7 @@ func Register(app core.App, t *tree.Tree) {
 		}
 		return srv, tb
 	}
+	localCurrent, localTree = current, t
 
 	handler := mcp.NewStreamableHTTPHandler(
 		func(*http.Request) *mcp.Server { s, _ := current(); return s },

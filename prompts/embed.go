@@ -71,3 +71,24 @@ var Instructions string
 //
 //go:embed ephemeral-markdown.md
 var EphemeralMarkdown string
+
+// GrillMe es lo que lee la IA que corre DENTRO del servidor en una sesión de
+// Grill Me (el planeador): cómo interroga, cómo propone las cajas y que no
+// escribe nada. Lleva `{{person}}`, `{{team}}`, `{{date}}`, `{{sequence}}`,
+// `{{sequence_hint}}` y `{{lead_hint}}`.
+//
+//go:embed grill-me.md
+var GrillMe string
+
+// GrillMeSpec es el modo «spec de tarea» de Grill Me: interroga sobre una tarea
+// (con imágenes, notas de voz y lo citado con @) y entrega el documento de su
+// hilo, o ediciones si el hilo ya existe. Mismos huecos que GrillMe.
+//
+//go:embed grill-me-spec.md
+var GrillMeSpec string
+
+// GrillMeChat es el modo «sólo chatear» de Grill Me: conversa y lee Bubble, sin
+// protocolo ni propuesta.
+//
+//go:embed grill-me-chat.md
+var GrillMeChat string

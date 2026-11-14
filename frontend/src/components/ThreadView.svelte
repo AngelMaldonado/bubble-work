@@ -63,6 +63,7 @@
     onopenpage,
     onnewpage,
     ondeletepage,
+    onrenamepage,
     onsearch,
     onfinish,
     onreopen,
@@ -117,6 +118,7 @@
     onopenpage?: (path: string) => void;
     onnewpage?: (name: string) => void;
     ondeletepage?: (path: string) => void;
+    onrenamepage?: (path: string) => void;
     /** re-read the document, discarding what is in the editor */
     onreload?: () => void;
     /** open the omnibar — the one field that finds a thread, a bubble or a page */
@@ -301,6 +303,13 @@
                 else if (node.id.startsWith('page:')) onopenpage?.(node.id.slice(5));
               }}>
               {#snippet itemActions(node)}
+                {#if node.id.startsWith('page:') && onrenamepage}
+                  <button
+                    class="pin-x"
+                    aria-label="renombrar {node.name}"
+                    title="Renombrar"
+                    onclick={() => onrenamepage?.(node.id.slice(5))}>✏</button>
+                {/if}
                 {#if node.id.startsWith('page:') && ondeletepage}
                   <button
                     class="pin-x"

@@ -1085,7 +1085,10 @@
 <!-- En las pantallas del shell vive en su esquina, junto al cubo; en las que
      no tienen esquina (planeador, hilo, artefacto, ajustes) flota sobre el
      botón del tema. -->
-{#if signedIn && ready && !onShell && path !== '/theme' && path !== '/theme/mock'}
+<!-- No lo llevan el planeador (su esquina es de la HUD y de Grill Me) ni las
+     pantallas que son un documento —hilo, wiki, prompts, artefacto—: ahí se lee,
+     y la esquina se la comía el cerebro, la furia y los pines. -->
+{#if signedIn && ready && !onShell && !['planner', 'thread', 'wiki', 'prompts', 'artifact'].includes(route.kind) && path !== '/theme' && path !== '/theme/mock'}
   <div class="attention-dock">
     <ArtifactOrb docked onopen={(id) => attentionGo(artifactUrl(id))} onmore={() => attentionGo(readonlyInboxUrl)} ondeleted={artifactDeleted} />
     <FuryOrb onopen={openFury} />

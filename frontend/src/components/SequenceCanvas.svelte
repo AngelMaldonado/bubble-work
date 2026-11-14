@@ -51,6 +51,9 @@
     onentry,
     onentrydrop,
     titleMenu,
+    unordered = [],
+    plain = false,
+    store,
   }: {
     threads?: SeqThread[];
     queue?: SeqThread[];
@@ -82,11 +85,20 @@
     /** El título se vuelve un menú: elegir qué secuencia se ve (en «Todos los
      *  equipos», el equipo). `title` sigue siendo lo que se lee en la insignia. */
     titleMenu?: { label: string; options: { value: string; label: string }[]; value: string; onselect: (value: string) => void };
+    /** De sólo lectura: lo que no tiene paso todavía (una propuesta de Grill Me
+     *  en un equipo sin secuencia). Va en una cuadrícula «Sin orden» debajo. */
+    unordered?: SeqThread[];
+    /** Los pasos se rotulan «Paso N», sin «Ahora» ni «Siguiente»: una propuesta
+     *  no está corriendo todavía. */
+    plain?: boolean;
+    /** Con qué nombre recuerda la vista y las posiciones (por omisión, `what`):
+     *  otro lienzo con los mismos `what` no pisa los de la secuencia real. */
+    store?: string;
   } = $props();
 
   const W = 230; // ancho de un nodo
   const H = 128; // alto fijo: las flechas y el «+» anclan al borde real
-  const key = (k: string) => `bubble.seqcanvas.${api.me?.id ?? 'local'}.${k}.${what}`;
+  const key = (k: string) => `bubble.seqcanvas.${api.me?.id ?? 'local'}.${k}.${store ?? what}`;
   function readLS<T>(k: string, fallback: T): T {
     try {
       return JSON.parse(localStorage.getItem(key(k)) ?? 'null') ?? fallback;
@@ -128,15 +140,22 @@
   );
 
   /** Dónde va un nodo: donde lo dejaron, o donde le toca por su paso. */
+  const looseCols = $derived(Math.max(3, ...layers.map((l) => l.length)));
+  const looseTop = $derived(layers.length ? layers.length * (H + 90) + 50 : 0);
   function at(t: SeqThread): { x: number; y: number } {
     if (pos[t.id]) return pos[t.id];
     const li = layerOf.get(t.id);
+    const u = li === undefined ? unordered.findIndex((x) => x.id === t.id) : -1;
+    if (u >= 0) {
+      const cols = Math.min(looseCols, unordered.length);
+      return { x: ((u % cols) - (cols - 1) / 2) * (W + 40), y: looseTop + Math.floor(u / cols) * (H + 40) };
+    }
     if (li === undefined) return { x: 0, y: 0 };
     const row = layers[li];
     const i = row.findIndex((x) => x.id === t.id);
     return { x: (i - (row.length - 1) / 2) * (W + 40), y: li * (H + 90) };
   }
-  const nodes = $derived(readonly ? live : [...live, ...staged]);
+  const nodes = $derived(readonly ? [...live, ...unordered] : [...live, ...staged]);
   const parallel = $derived(parallelFrames(layers, at, W, H));
   const tray = $derived.by(() => {
     const placed = new Set(nodes.map((n) => n.id));
@@ -267,6 +286,17 @@
     view = { x: r.width / 2 - W / 2 + 120, y: 112, z: 1 };
   });
 
+  // Una propuesta se abre encuadrada, y se vuelve a encuadrar cuando cambian sus
+  // nodos (la IA la rehízo): no hay una vista que valga la pena recordar.
+  let fitted = '';
+  $effect(() => {
+    if (!plain || !canvas) return;
+    const ids = nodes.map((n) => n.id).join();
+    if (ids === fitted) return;
+    fitted = ids;
+    requestAnimationFrame(fit);
+  });
+
   // Una secuencia vacía se abre con su mensaje al centro.
   let emptyCentered = false;
   $effect(() => {
@@ -316,7 +346,7 @@
     const r = canvas.getBoundingClientRect();
     // Ancho de la barra lateral (sidebar 17.5rem / rail 4.25rem) más aire.
     // La barra es una columna aparte, no tapa el lienzo.
-    const left = 76;
+    const left = readonly ? 24 : 76; // sin barra lateral, sólo el aire
     const available = r.width - left - 60;
     const z = Math.min(1.4, Math.max(0.35, Math.min(available / (x1 - x0), (r.height - 210) / (y1 - y0))));
     view = { z, x: left + (available - (x1 - x0) * z) / 2 - x0 * z, y: 100 - y0 * z };
@@ -459,7 +489,8 @@
 
   function stepTag(t: SeqThread) {
     const i = layerOf.get(t.id);
-    if (i === undefined) return 'sin conectar';
+    if (i === undefined) return readonly ? 'sin orden' : 'sin conectar';
+    if (plain) return `Paso ${i + 1}`;
     return i === 0 ? '1 · Ahora' : i === 1 ? '2 · Siguiente' : `Paso ${i + 1}`;
   }
 </script>
@@ -655,13 +686,17 @@
         </div>
       {/if}
 
+      {#if readonly && unordered.length}
+        {@const cols = Math.min(looseCols, unordered.length)}
+        <span class="loose-label" style:left="{-((cols - 1) / 2) * (W + 40)}px" style:top="{looseTop - 34}px">Sin orden · {unordered.length} {what}</span>
+      {/if}
       {#each nodes as t (t.id)}
         {@const p = at(t)}
         {@const li = layerOf.get(t.id)}
         <div
           class="node"
           class:clickable={!!onopen}
-          class:now={li === 0}
+          class:now={li === 0 && !plain}
           class:loose={li === undefined}
           class:parallel-node={li !== undefined && layers[li].length > 1}
           class:target={hoverTarget === t.id}
@@ -672,15 +707,22 @@
           style:width="{W}px">
           <div class="top">
             <span class="step">{stepTag(t)}</span>
-            {#if t.priority}<span class="prio p-{t.priority.toLowerCase()}">{t.priority}</span>{/if}
+            {#if plain}
+              <!-- La propuesta: el proyecto arriba a la derecha; prioridad y módulo, al pie. -->
+              {#if t.project}<span class="proj top-proj" title={t.project}>{#if t.workspace && projectColors.get(t.workspace)}<span class="swatch" style:background={projectColors.get(t.workspace)}></span>{/if}{t.project}</span>{/if}
+            {:else if t.priority}<span class="prio p-{t.priority.toLowerCase()}">{t.priority}</span>{/if}
             {#if !readonly}<button class="x" title={li === undefined ? 'Quitar del lienzo' : 'Sacar de la secuencia'}
               onclick={() => remove(t.id)}>×</button>{/if}
           </div>
           <button class="name" title="Abrir"
             aria-describedby={li !== undefined && layers[li].length > 1 ? `parallel-step-${li}` : undefined}
             onclick={() => onopen?.(t)}>{t.name}</button>
-          {#if t.project || what !== 'módulos'}<span class="where" title={[t.project, what !== 'módulos' ? t.bubble || 'Sin módulo' : ''].filter(Boolean).join(' · ')}>{#if t.workspace && projectColors.get(t.workspace)}<span class="swatch" style:background={projectColors.get(t.workspace)}></span>{/if}<span class="proj">{t.project}</span>{#if what !== 'módulos'}<span class="sep" aria-hidden="true">·</span><span class="mod">{t.bubble || 'Sin módulo'}</span>{/if}</span>{/if}
+          {#if !plain && (t.project || what !== 'módulos')}<span class="where" title={[t.project, what !== 'módulos' ? t.bubble || 'Sin módulo' : ''].filter(Boolean).join(' · ')}>{#if t.workspace && projectColors.get(t.workspace)}<span class="swatch" style:background={projectColors.get(t.workspace)}></span>{/if}<span class="proj">{t.project}</span>{#if what !== 'módulos'}<span class="sep" aria-hidden="true">·</span><span class="mod">{t.bubble || 'Sin módulo'}</span>{/if}</span>{/if}
           <div class="foot">
+            {#if plain}
+              {#if t.priority}<span class="prio p-{t.priority.toLowerCase()}">{t.priority}</span>{/if}
+              {#if what !== 'módulos'}<span class="mod foot-mod" title={t.bubble || 'Sin módulo'}>{t.bubble || 'Sin módulo'}</span>{/if}
+            {/if}
             <span class="faces">
               {#each t.assignees.slice(0, 3) as a (a.id)}
                 {#if a.avatar}<img src={a.avatar} alt={a.name} title={a.name} />{:else}<span title={a.name}>{a.name.slice(0, 1)}</span>{/if}
@@ -906,6 +948,9 @@
   .where .sep { margin: 0 0.3rem; }
   .mod { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .foot .faces { margin-right: auto; }
+  .top-proj { margin-left: auto; max-width: 62%; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .foot-mod { flex: 1 1 auto; font-size: 0.74rem; color: var(--muted); }
+  .foot-mod + .faces { margin-right: 0; }
   .swatch { flex: none; display: inline-block; width: 0.55rem; height: 0.55rem; border-radius: 999px; margin-right: 0.3rem; vertical-align: middle; }
   .proj { padding: 0 0.45rem; border-radius: 999px; background: var(--hover); color: var(--muted); font-size: 0.7rem; white-space: nowrap; }
   .faces { display: flex; }
@@ -955,6 +1000,10 @@
   .ctrl span { min-width: 2.8rem; text-align: center; color: var(--muted); }
 
   .stage { flex: 1; min-height: 0; display: flex; }
+  .loose-label {
+    position: absolute; font-size: 0.78rem; font-weight: 700; color: var(--muted);
+    letter-spacing: 0.04em; text-transform: uppercase; white-space: nowrap;
+  }
   .stage > .canvas { min-width: 0; }
   /* La columna, con las reglas del sidebar principal (Shell.svelte): sin fondo,
      una línea a la derecha, el contenido como columna flexible, la LISTA es lo

@@ -40,6 +40,7 @@
     onsearch,
     onnew,
     ondelete,
+    onrename,
   }: {
     workspace: string;
     /** the file, as it sits on disk: docs/arquitectura/overview.md */
@@ -62,6 +63,8 @@
     onsearch?: () => void;
     onnew?: () => void;
     ondelete?: () => void;
+    /** Renombrar la página abierta (no la portada). */
+    onrename?: () => void;
   } = $props();
 
   let sideCollapsed = $state(false);
@@ -94,6 +97,7 @@
   const actions = $derived(
     [
       { k: 'search', face: '🔍', label: 'Buscar · ⌘K', go: onsearch },
+      onrename ? { k: 'rename', face: '✏', label: 'Renombrar la página', go: onrename } : null,
       ondelete ? { k: 'delete', face: '🗑', label: 'Borrar la página', go: ondelete } : null,
     ].filter(Boolean) as { k: string; face: string; label: string; go?: () => void }[],
   );

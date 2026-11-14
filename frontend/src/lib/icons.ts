@@ -50,4 +50,6 @@ export function iconFor(of: string): IconName | null {
  *  se muestra siempre encendido (menú, bandas, botones flotantes). */
 export type IconVariant = 'clay' | 'color' | 'tint';
 export const iconSrc = (n: IconName, v: IconVariant) =>
-  n === 'brain' ? `/brain/${v === 'clay' ? 'clay' : 'color'}.png` : `/i3d/${n}-${v}.png`;
+  // El cerebro vive aparte (public/brain/) y su color NATURAL es `tint.png`, el
+  // mismo del orbe de artefactos; `color.png` es la variante entintada.
+  n === 'brain' ? `/brain/${v}.png` : `/i3d/${n}-${v}.png`;

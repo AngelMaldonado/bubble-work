@@ -423,6 +423,10 @@ func withAssets(html, workspace string) string {
 // the caller's own permissions, checked here, because `app.Save` does not know
 // about collection rules. Each one states which rule it is mirroring.
 
+// IsGlobalLead es isGlobalLead para otros paquetes (Grill Me: la clave de la IA
+// la pone el lead global).
+func IsGlobalLead(auth *core.Record) bool { return isGlobalLead(auth) }
+
 // isGlobalLead is the department head — the role that sees every workspace and
 // owns the strategic layer.
 func isGlobalLead(auth *core.Record) bool {

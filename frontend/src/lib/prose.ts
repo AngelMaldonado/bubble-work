@@ -7,6 +7,30 @@
 // than in a component because "the same render" has to mean the same code, not
 // two copies that agree today.
 
+/** maximize-2, de lucide: el botón de ver un diagrama en grande. */
+const FULL_ICON =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"/><path d="m21 3-7 7"/><path d="m3 21 7-7"/><path d="M9 21H3v-6"/></svg>';
+
+/**
+ * Las herramientas de un diagrama, en su esquina: verlo en grande (lo maneja
+ * Prose, por delegación) y lo que otro le agregue (comentarlo, en Grill Me).
+ * `data-source` guarda de qué salió, para quien lo quiera citar.
+ */
+function diagramTools(holder: HTMLElement, source: string) {
+  holder.dataset.source = source;
+  const tools = document.createElement('div');
+  tools.className = 'diagram-tools';
+  const full = document.createElement('button');
+  full.type = 'button';
+  full.className = 'diagram-btn';
+  full.dataset.diagram = 'full';
+  full.title = 'Ver en grande';
+  full.setAttribute('aria-label', 'Ver el diagrama en grande');
+  full.innerHTML = FULL_ICON;
+  tools.append(full);
+  holder.prepend(tools);
+}
+
 /**
  * Replace ```excalidraw blocks with the drawing they describe.
  *
@@ -24,6 +48,7 @@ export async function renderExcalidraw(el: HTMLElement): Promise<void> {
     holder.className = 'excalidraw-diagram';
     try {
       holder.append(sceneToSvg(JSON.parse(code.textContent ?? '{}')));
+      diagramTools(holder, code.textContent ?? '');
     } catch (err) {
       // A scene that will not parse is a broken document, not a broken app: say
       // which one and leave the rest of the page alone.
@@ -62,6 +87,7 @@ export async function renderMermaid(el: HTMLElement): Promise<void> {
     try {
       const { svg } = await mermaidAPI.render(`mmd-${++mmdSeq}`, code.textContent ?? '');
       holder.innerHTML = svg;
+      diagramTools(holder, code.textContent ?? '');
     } catch (err) {
       holder.innerHTML = `<div class="mermaid-error">${String(err)}</div>`;
     }

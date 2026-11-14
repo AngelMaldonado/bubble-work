@@ -67,6 +67,12 @@ func init() {
 			Hint: "Llega en la respuesta de `artifact_create(kind: grill)`: cómo interroga un agente a través de Bubble."},
 		{Key: "ephemeral_markdown", Title: "Documentos Markdown efímeros", Group: "sistema", def: func() string { return prompts.EphemeralMarkdown },
 			Hint: "Llega en la respuesta de `artifact_create(kind: markdown)`: publicación por el agente, lectura temporal en Bubble."},
+		{Key: "grill_me", Title: "Grill Me · planeación", Group: "sistema", def: func() string { return prompts.GrillMe },
+			Hint: "Lo que lee la IA del servidor en una sesión de Grill Me de planeación (el mapa por área). Lleva `{{person}}`, `{{team}}`, `{{date}}`, `{{sequence}}`, `{{sequence_hint}}` y `{{lead_hint}}`."},
+		{Key: "grill_me_spec", Title: "Grill Me · spec de tarea", Group: "sistema", def: func() string { return prompts.GrillMeSpec },
+			Hint: "El modo spec de Grill Me: interroga sobre una tarea y escribe el documento de su hilo (o ediciones, si ya existe). Mismos huecos que el de planeación."},
+		{Key: "grill_me_chat", Title: "Grill Me · sólo chatear", Group: "sistema", def: func() string { return prompts.GrillMeChat },
+			Hint: "El modo de conversación libre de Grill Me: lee Bubble y contesta, sin protocolo ni propuesta. Mismos huecos que el de planeación."},
 		{Key: "connect", Title: "Prompt de conexión", Group: "sistema", def: func() string { return prompts.Connect },
 			Hint: "Lo que una persona copia para conectar su IA. Lleva `{{url}}`, `{{token}}` y `{{version}}`, y la sección que el agente se instala en su CLAUDE.md / AGENTS.md (el bloque ```markdown). Cambiar esa sección envejece las instalaciones; cambiar el resto, no."},
 	} {

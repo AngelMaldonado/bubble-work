@@ -43,6 +43,8 @@
     ontodo,
     scrollKey,
     autosave = true,
+    diffWindow = true,
+    onmode,
   }: {
     markdown?: string;
     scrollKey?: string;
@@ -66,6 +68,11 @@
      *  it. The caller owns the upload because it owns the workspace; this only
      *  puts the reference where the caret is. */
     onattach?: (file: File) => Promise<{ path: string } | null | void>;
+    /** Elegir contra qué se compara («este ciclo», «último cambio»). Sin él, el
+     *  diff es uno solo: el de una propuesta contra el documento (Grill Me). */
+    diffWindow?: boolean;
+    /** La vista cambió (para quien la ofrece también en su propia barra). */
+    onmode?: (m: 'read' | 'write' | 'diff') => void;
   } = $props();
 
   // Tres modos, no dos: leer, escribir, y ver qué cambió. El tercero no es una
@@ -211,6 +218,19 @@
     void save();
     if (mode === 'write' && editorLine !== null) { readTarget = editorLine; switched = true; }
     mode = 'read';
+  }
+
+  $effect(() => onmode?.(mode));
+  /** Cambiar de vista desde fuera: lo mismo que las pestañas de la barra. */
+  export function view(m: 'read' | 'write' | 'diff') {
+    if (m === mode) return;
+    if (m === 'read') toRead();
+    else if (m === 'write') toWrite();
+    else if (ondiff) {
+      if (editor) editorLine = editor.topLine();
+      void save();
+      mode = 'diff';
+    }
   }
 
   function toWrite() {
@@ -376,7 +396,7 @@
      the page is in the HUD, where the board keeps its verbs. -->
 <!-- Fija arriba al hacer scroll: cambiar de vista, el indicador de guardado y
      el formato se alcanzan desde cualquier parte de un documento largo. -->
-<div class="doc-bar" bind:this={bar}>
+<div class="doc-bar" class:writing={mode === 'write'} bind:this={bar}>
 <div class="edit-bar">
   {#if autosave && (mode === 'write' || saveState !== 'saved')}
     <span class="autosave" data-state={saveState} role="status" aria-live="polite">
@@ -424,7 +444,7 @@
         el.value = '';
       }} />
   {/if}
-  {#if mode === 'diff'}
+  {#if mode === 'diff' && diffWindow}
     <!-- Contra qué. El ciclo por defecto, porque es la ventana contra la que se
          mide todo lo demás; "último cambio" está para cuando el ciclo está
          vacío y lo que querías era ver lo último que alguien hizo. -->
@@ -465,9 +485,11 @@
       <div class="editors" {@attach mountDiff}></div>
     {:else}
       <p class="faint p-4 text-sm">
-        {since === 'cycle'
-          ? 'Nada cambió en este ciclo. Prueba «último cambio».'
-          : 'Este documento no tiene historia todavía.'}
+        {!diffWindow
+          ? 'No hay cambios.'
+          : since === 'cycle'
+            ? 'Nada cambió en este ciclo. Prueba «último cambio».'
+            : 'Este documento no tiene historia todavía.'}
       </p>
     {/if}
   </div>
@@ -500,7 +522,8 @@
 <style>
   .doc-bar {
     position: sticky;
-    top: 0;
+    /* Quien lo pone debajo de otra barra fija dice a qué altura. */
+    top: var(--doc-bar-top, 0);
     z-index: 6;
     margin-bottom: 1rem;
     padding-block: 0.4rem;
@@ -559,7 +582,8 @@
     margin-inline: auto;
   }
   .editors {
-    height: calc(100dvh - var(--topbar-h) - 8rem);
+    /* Quien lo aloja puede darle el alto que le queda (Grill Me). */
+    height: var(--editor-h, calc(100dvh - var(--topbar-h) - 8rem));
     border: 1px solid var(--line);
     border-radius: 12px;
     background: var(--surface-solid);

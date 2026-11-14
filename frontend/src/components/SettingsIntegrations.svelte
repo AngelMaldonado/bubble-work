@@ -1,11 +1,12 @@
 <script lang="ts">
-  // Integraciones: a qué otros sistemas avisa Bubble, y con qué.
+  // Integrations: which other systems Bubble notifies, and with what.
   //
-  // cuby.work es la primera. Deja trabajo aquí por /api/integrations con el token
-  // de agente de una cuenta suya (Ajustes → Agente de esa cuenta), y se entera
-  // por un webhook de cuándo terminó. Esto es lo segundo: los destinos, que
-  // configura el lead global, como el webhook de los semáforos.
+  // cuby.work is the first. It leaves work here through /api/integrations with
+  // the agent token of one of its accounts (Settings → Agent of that account),
+  // and learns from a webhook when it finished. This is the second part: the
+  // destinations, set by the global lead, like the traffic-light webhook.
   import Loading from './Loading.svelte';
+  import { t } from '../lib/i18n';
   import { api, type Webhook } from '../lib/api';
   import { ago } from '../lib/when';
 
@@ -69,31 +70,29 @@
       copied = true;
       setTimeout(() => (copied = false), 1800);
     } catch {
-      msg = 'El navegador no dejó copiar al portapapeles.';
+      msg = t('The browser did not allow copying to the clipboard.');
     }
   }
 </script>
 
 <section class="set-section">
   <p class="set-lead">
-    Otro sistema —cuby.work, el primero— deja trabajo aquí con el token de agente de una cuenta suya y
-    se entera de cuándo terminó por un webhook. Cada aviso va firmado
-    (<code>X-Bubble-Signature</code>, HMAC-SHA256 del cuerpo) y se reintenta hasta que el receptor
-    contesta 2xx.
+    {t('Another system —cuby.work, the first— leaves work here with the agent token of one of its accounts and learns when it finished through a webhook. Each notice is signed')}
+    (<code>X-Bubble-Signature</code>{t(', HMAC-SHA256 of the body) and retried until the receiver answers 2xx.')}
   </p>
 
   {#if !loaded}
-    <Loading label="Cargando integraciones" />
+    <Loading label={t('Loading integrations')} />
   {:else}
     {#if secret}
-      <!-- La única vez que el secreto sale del servidor. -->
+      <!-- The only time the secret leaves the server. -->
       <div class="set-card secret-box" role="status">
         <h3 class="m-0">«{secretFor}»</h3>
-        <p class="help">Secreto para verificar las firmas. Cópialo ahora: no se vuelve a enseñar.</p>
+        <p class="help">{t('Secret to verify the signatures. Copy it now: it is not shown again.')}</p>
         <code class="secret">{secret}</code>
         <div class="set-row">
-          <button class="btn btn-sm preset-filled-primary-500" onclick={copySecret}>{copied ? '✓ copiado' : 'Copiar secreto'}</button>
-          <button class="btn btn-sm preset-tonal-surface ml-auto" onclick={() => (secret = '')}>Ya lo guardé</button>
+          <button class="btn btn-sm preset-filled-primary-500" onclick={copySecret}>{copied ? t('✓ copied') : t('Copy secret')}</button>
+          <button class="btn btn-sm preset-tonal-surface ml-auto" onclick={() => (secret = '')}>{t('I saved it')}</button>
         </div>
       </div>
     {/if}
@@ -105,7 +104,7 @@
           <label class="toggle">
             <input type="checkbox" checked={h.active} disabled={!!busy}
               onchange={() => run(`active:${h.id}`, () => api.saveWebhook(h.id, { active: !h.active }))} />
-            <span>{h.active ? 'Activo' : 'Pausado'}</span>
+            <span>{h.active ? t('Active') : t('Paused')}</span>
           </label>
         </div>
         <p class="help mono">{h.url}</p>
@@ -118,42 +117,42 @@
           {/each}
         </div>
         {#if h.skip_actor}
-          <p class="help">No se le avisa lo que hace <b>{h.skip_actor}</b>: la cuenta de la integración no se oye a sí misma.</p>
+          <p class="help">{t('Not notified of what is done by')} <b>{h.skip_actor}</b>{t(': the integration account does not hear itself.')}</p>
         {/if}
         <div class="set-row">
           <button class="btn btn-sm preset-tonal-surface" disabled={!!busy} onclick={() => run(`test:${h.id}`, () => api.testWebhook(h.id))}>
-            {#if busy === `test:${h.id}`}<Loading compact label="Enviando" />{:else}Enviar ping{/if}
+            {#if busy === `test:${h.id}`}<Loading compact label={t('Sending')} />{:else}{t('Send ping')}{/if}
           </button>
           <button class="btn btn-sm preset-tonal-surface" disabled={!!busy}
             onclick={() => run(`rotate:${h.id}`, async () => { const r = await api.saveWebhook(h.id, { rotate: true }); if (r.secret) { secret = r.secret; secretFor = r.name; } })}>
-            Generar otro secreto
+            {t('Generate another secret')}
           </button>
           <button class="btn btn-sm preset-tonal-surface ml-auto" disabled={!!busy} onclick={() => run(`del:${h.id}`, () => api.deleteWebhook(h.id))}>
-            Borrar
+            {t('Delete')}
           </button>
         </div>
         <p class="help">
-          {#if h.last_at}Último envío {ago(h.last_at)}: {h.last_status}.{:else}Todavía no ha enviado nada.{/if}
-          {#if h.pending}{h.pending} pendiente{h.pending === 1 ? '' : 's'} de reintento.{/if}
-          {#if h.dead}{h.dead} sin entregar tras todos los intentos.{/if}
+          {#if h.last_at}{t('Last sent {ago}: {status}.', { ago: ago(h.last_at), status: h.last_status })}{:else}{t('Has not sent anything yet.')}{/if}
+          {#if h.pending}{h.pending === 1 ? t('1 pending retry.') : t('{n} pending retries.', { n: h.pending })}{/if}
+          {#if h.dead}{t('{n} undelivered after every attempt.', { n: h.dead })}{/if}
         </p>
       </div>
     {/each}
 
     <form class="set-card" onsubmit={create}>
-      <h3 class="m-0">Nuevo webhook</h3>
+      <h3 class="m-0">{t('New webhook')}</h3>
       <div class="fields">
-        <input class="input" placeholder="Nombre, p. ej. cuby.work" maxlength="80" bind:value={name}
+        <input class="input" placeholder={t('Name, e.g. cuby.work')} maxlength="80" bind:value={name}
           autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" />
         <input class="input" type="url" placeholder="https://cuby.work/api/integrations/bubble/webhook" bind:value={url}
           autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" />
-        <input class="input" type="email" placeholder="Correo de la cuenta de la integración (opcional)" bind:value={skip}
+        <input class="input" type="email" placeholder={t('Email of the integration account (optional)')} bind:value={skip}
           autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" />
-        <p class="help">Escucha todos los eventos que hay ({events.join(', ')}); se pueden quitar después.</p>
+        <p class="help">{t('Listens to every event there is ({events}); they can be removed later.', { events: events.join(', ') })}</p>
       </div>
       <div class="set-row">
         <button class="btn btn-sm preset-filled-primary-500" type="submit" disabled={!!busy || !name.trim() || !url.trim()}>
-          {#if busy === 'create'}<Loading compact label="Creando" />{:else}Crear{/if}
+          {#if busy === 'create'}<Loading compact label={t('Creating')} />{:else}{t('Create')}{/if}
         </button>
       </div>
     </form>

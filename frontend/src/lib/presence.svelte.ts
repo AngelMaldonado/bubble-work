@@ -111,15 +111,15 @@ class Presence {
     this.around = [...live.filter((p) => p.id === me), ...live.filter((p) => p.id !== me)];
   }
 
-  /** Los latidos de todos los demás, por el stream compartido.
+  /** Everybody else's heartbeats, over the shared stream.
    *
-   *  Antes esto abría su propio `EventSource` y devolvía el `clientId` por su
-   *  cuenta; ahora eso vive en `lib/live`, porque la segunda pantalla que quiso
-   *  enterarse de algo —los comentarios— habría abierto una segunda conexión con
-   *  su propio manejo de reconexión.
+   *  This used to open its own `EventSource` and hand back the `clientId` by
+   *  itself; now that lives in `lib/live`, because the second screen that
+   *  wanted to hear about something — comments — would have opened a second
+   *  connection with its own reconnect handling.
    *
-   *  El mensaje trae el registro pero no el NOMBRE de la persona, así que esto
-   *  sólo dice "algo se movió" y la lectura que sigue es una petición pequeña. */
+   *  The message carries the record but not the person's NAME, so this only
+   *  says "something moved" and the read that follows is a small request. */
   private listen() {
     if (this.unwatch) return;
     this.unwatch = live.watch('presence', () => this.nudge());

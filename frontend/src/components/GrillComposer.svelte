@@ -1,14 +1,14 @@
 <script lang="ts">
-  // El composer de Grill Me: el texto, lo adjunto (imágenes y audios) y lo
-  // citado con @.
+  // The Grill Me composer: the text, the attachments (images and audio) and
+  // what is cited with @.
   //
-  //   · Una imagen se sube en cuanto se adjunta (📎, pegar o arrastrar).
-  //   · Un audio (archivo o grabado con 🎙) se sube y a la vez se transcribe EN
-  //     EL NAVEGADOR (lib/transcribe.ts); no se puede mandar hasta que tenga su
-  //     transcripción, que es lo que le llega a la IA.
-  //   · `@` abre un menú: proyectos › módulos › hilos › archivos. Se navega
-  //     (→ entra, ← sale) o se escribe el nombre y se busca en todos los niveles.
-  //     Lo elegido queda como chip y viaja con el mensaje.
+  //   · An image is uploaded as soon as it is attached (📎, paste or drag).
+  //   · An audio (a file or recorded with 🎙) is uploaded and at the same time
+  //     transcribed IN THE BROWSER (lib/transcribe.ts); it cannot be sent until
+  //     it has its transcript, which is what reaches the AI.
+  //   · `@` opens a menu: projects › modules › threads › files. Navigate it
+  //     (→ enters, ← leaves) or type the name to search every level. What is
+  //     chosen stays as a chip and travels with the message.
   import type { Snippet } from 'svelte';
   import { onDestroy, tick } from 'svelte';
   import SendIcon from '@lucide/svelte/icons/send';
@@ -21,6 +21,7 @@
   import Loading from './Loading.svelte';
   import { api, type GrillRef, type GrillOutgoing } from '../lib/api';
   import { transcribe } from '../lib/transcribe';
+  import { t, i18n } from '../lib/i18n';
 
   let {
     team = '',
@@ -33,10 +34,10 @@
   }: {
     team?: string;
     disabled?: boolean;
-    /** la IA está contestando: se puede escribir, no mandar */
+    /** the AI is answering: typing is allowed, sending is not */
     busy?: boolean;
     placeholder?: string;
-    /** true si se mandó: entonces el composer se vacía */
+    /** true if it was sent: then the composer empties */
     onsend: (msg: GrillOutgoing) => Promise<boolean>;
     actions?: Snippet;
     hint?: boolean;
@@ -45,7 +46,7 @@
   let draft = $state('');
   let area = $state<HTMLTextAreaElement | null>(null);
 
-  // ---- adjuntos ----------------------------------------------------------------
+  // ---- attachments ----------------------------------------------------------------
 
   type Pending = {
     key: number; kind: 'image' | 'audio'; name: string; preview: string;
@@ -74,7 +75,7 @@
       if (!kind) continue;
       const key = ++keys;
       pending = [...pending, {
-        key, kind, name: f.name || (kind === 'audio' ? 'nota de voz' : 'imagen'),
+        key, kind, name: f.name || (kind === 'audio' ? t('voice note') : t('image')),
         preview: kind === 'image' ? URL.createObjectURL(f) : '', state: 'uploading',
       }];
       if (kind === 'image') {
@@ -84,14 +85,14 @@
         );
         continue;
       }
-      // Audio: subir y transcribir a la vez; listo cuando están las dos.
+      // Audio: upload and transcribe at once; ready when both are done.
       const up = api.grillUpload(f);
       const text = transcribe(f, (p) =>
         patch(key, p.stage === 'model' ? { state: 'model', pct: p.pct } : { state: 'transcribing' }));
       patch(key, { state: 'transcribing' });
       Promise.all([up, text]).then(
-        async ([r, t]) => {
-          const said = t.trim() || '(no se entendió nada en el audio)';
+        async ([r, heard]) => {
+          const said = heard.trim() || t('(nothing could be made out in the audio)');
           await api.grillTranscript(r.id, said);
           patch(key, { id: r.id, transcript: said, state: 'ready' });
         },
@@ -103,7 +104,7 @@
   async function remove(p: Pending) {
     pending = pending.filter((x) => x.key !== p.key);
     if (p.preview) URL.revokeObjectURL(p.preview);
-    if (p.id) api.grillDropFile(p.id).catch(() => { /* ya se fue */ });
+    if (p.id) api.grillDropFile(p.id).catch(() => { /* already gone */ });
   }
 
   let picker = $state<HTMLInputElement | null>(null);
@@ -121,7 +122,7 @@
     if (e.dataTransfer?.files.length) add(e.dataTransfer.files);
   }
 
-  // ---- grabar ---------------------------------------------------------------------
+  // ---- record ---------------------------------------------------------------------
 
   let recorder: MediaRecorder | null = null;
   let recording = $state(false);
@@ -142,8 +143,8 @@
         stream.getTracks().forEach((t) => t.stop());
         const mime = recorder?.mimeType || type || 'audio/webm';
         const ext = mime.includes('mp4') ? 'm4a' : 'webm';
-        const when = new Date().toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' });
-        add([new File(chunks, `nota de voz ${when}.${ext}`, { type: mime.split(';')[0] })]);
+        const when = new Date().toLocaleTimeString(i18n.lang, { hour: '2-digit', minute: '2-digit' });
+        add([new File(chunks, `${t('voice note {when}', { when })}.${ext}`, { type: mime.split(';')[0] })]);
         recorder = null;
       };
       recorder.start();
@@ -151,7 +152,7 @@
       seconds = 0;
       clock = setInterval(() => seconds++, 1000);
     } catch {
-      micError = 'El navegador no dejó usar el micrófono.';
+      micError = t('The browser did not allow the microphone.');
     }
   }
   function stop() {
@@ -170,13 +171,13 @@
   let refs = $state<GrillRef[]>([]);
   let menuOpen = $state(false);
   let query = $state('');
-  let trail = $state<GrillRef[]>([]); // dónde está el menú: proyecto › módulo › hilo
+  let trail = $state<GrillRef[]>([]); // where the menu is: project › module › thread
   let items = $state<GrillRef[]>([]);
   let active = $state(0);
   let loadingRefs = $state(false);
-  let at = -1; // dónde empieza el «@…» en el texto
+  let at = -1; // where the «@…» starts in the text
 
-  // El «@algo» que se está escribiendo justo antes del cursor.
+  // The «@something» being typed right before the cursor.
   function mention(): { start: number; q: string } | null {
     if (!area) return null;
     const upto = draft.slice(0, area.selectionStart ?? draft.length);
@@ -194,9 +195,9 @@
         ? await api.grillRefs({ team, q: query.trim() })
         : await api.grillRefs({ team, kind: where?.kind, id: where?.id });
       if (n !== reqs) return;
-      // Sólo una lista de entradas con su forma: cualquier otra respuesta (un
-      // error que llegó como texto, un servidor viejo) es un menú vacío, no
-      // caracteres sueltos que el menú dibuje como entradas.
+      // Only a list of well-shaped entries: any other answer (an error that
+      // came as text, an old server) is an empty menu, not loose characters
+      // the menu would draw as entries.
       items = Array.isArray(r) ? r.filter((x) => x && typeof x.kind === 'string' && typeof x.id === 'string') : [];
       active = 0;
     } catch {
@@ -226,7 +227,7 @@
   }
 
   async function choose(r: GrillRef) {
-    // El «@consulta» se vuelve «@Nombre»; la referencia queda como chip.
+    // The «@query» becomes «@Name»; the reference stays as a chip.
     const end = area?.selectionStart ?? draft.length;
     const label = r.kind === 'file' ? r.path?.split('/').pop() ?? r.label : r.label.replace(/^#\d+\s/, '');
     draft = draft.slice(0, at) + '@' + label + ' ' + draft.slice(end);
@@ -241,7 +242,7 @@
   function into(r: GrillRef) {
     if (!r.more) return choose(r);
     trail = [...trail, r];
-    // Lo escrito tras la @ era para buscar; dentro de un nivel se navega.
+    // What was typed after the @ was a search; inside a level, you navigate.
     if (query) {
       const end = area?.selectionStart ?? draft.length;
       draft = draft.slice(0, at + 1) + draft.slice(end);
@@ -273,11 +274,11 @@
 
   const icon = { project: '🗂', bubble: '🫧', thread: '🧵', file: '📄' } as const;
 
-  // ---- mandar ---------------------------------------------------------------------------
+  // ---- send ---------------------------------------------------------------------------
 
   const can = $derived(!disabled && !busy && !recording && ready && (!!draft.trim() || pending.length > 0));
 
-  /** Manda lo escrito (o `text`, si se da: la ronda de respuestas) con lo adjunto. */
+  /** Sends what is typed (or `text`, if given: the round of answers) with the attachments. */
   export async function submit(text?: string) {
     const body = (text ?? draft).trim();
     if (disabled || busy || recording || !ready || (!body && !pending.length)) return;
@@ -292,7 +293,7 @@
     refs = [];
     draft = '';
   }
-  /** Lo escrito, para quien arma el mensaje (la ronda de respuestas lo agrega). */
+  /** What is typed, for whoever builds the message (the round of answers adds it). */
   export function text() {
     return draft;
   }
@@ -302,22 +303,22 @@
   ondragover={(e) => { e.preventDefault(); dragging = true; }} ondragleave={() => (dragging = false)} ondrop={drop}
   onsubmit={(e) => { e.preventDefault(); submit(); }}>
   {#if menuOpen}
-    <!-- `mousedown` sin efecto: elegir no le quita el foco al texto. -->
-    <div class="menu card preset-filled-surface-50-950" role="listbox" aria-label="Citar con @" tabindex="-1"
+    <!-- `mousedown` does nothing: choosing does not take focus from the text. -->
+    <div class="menu card preset-filled-surface-50-950" role="listbox" aria-label={t('Cite with @')} tabindex="-1"
       onmousedown={(e) => e.preventDefault()}>
       <div class="m-head">
         {#if trail.length && !query}
-          <button type="button" class="m-back" onclick={back} aria-label="Subir un nivel"><ChevronLeftIcon size={14} /></button>
-          <span class="m-trail">{trail.map((t) => t.label).join(' › ')}</span>
+          <button type="button" class="m-back" onclick={back} aria-label={t('Up one level')}><ChevronLeftIcon size={14} /></button>
+          <span class="m-trail">{trail.map((x) => x.label).join(' › ')}</span>
         {:else if query}
-          <span class="m-trail">Buscando «{query}» en proyectos, módulos e hilos</span>
+          <span class="m-trail">{t('Searching «{query}» in projects, modules and threads', { query })}</span>
         {:else}
-          <span class="m-trail">Proyectos · → entra, Enter cita</span>
+          <span class="m-trail">{t('Projects · → enters, Enter cites')}</span>
         {/if}
-        {#if loadingRefs}<Loading compact label="Buscando" />{/if}
+        {#if loadingRefs}<Loading compact label={t('Searching')} />{/if}
       </div>
       {#if !items.length && !loadingRefs}
-        <p class="m-empty">{query ? 'Nada se llama así.' : 'Aquí no hay nada que citar.'}</p>
+        <p class="m-empty">{query ? t('Nothing is called that.') : t('There is nothing to cite here.')}</p>
       {/if}
       <ul>
         {#each items as r, i (`${i}:${r.kind}:${r.id}:${r.path ?? ''}`)}
@@ -329,7 +330,7 @@
               {#if r.sub && (query || r.kind === 'file')}<span class="m-sub">{r.sub}</span>{/if}
             </button>
             {#if r.more}
-              <button type="button" class="m-into" aria-label="Ver lo que hay dentro" title="Ver lo que hay dentro" onclick={() => into(r)}>
+              <button type="button" class="m-into" aria-label={t('See what is inside')} title={t('See what is inside')} onclick={() => into(r)}>
                 <ChevronRightIcon size={14} />
               </button>
             {/if}
@@ -344,18 +345,18 @@
       {#each refs as r, i (`${i}:${r.kind}:${r.id}:${r.path ?? ''}`)}
         <span class="chip ref" title={r.sub ? `${r.sub} › ${r.label}` : r.label}>
           {icon[r.kind]} {r.kind === 'file' ? (r.path?.split('/').pop() ?? r.label) : r.label}
-          <button type="button" aria-label="Quitar la cita" onclick={() => (refs = refs.filter((x) => x !== r))}><XIcon size={12} /></button>
+          <button type="button" aria-label={t('Remove the citation')} onclick={() => (refs = refs.filter((x) => x !== r))}><XIcon size={12} /></button>
         </span>
       {/each}
       {#each pending as p (p.key)}
         <span class="chip file" class:err={p.state === 'error'} title={p.error ?? p.transcript ?? p.name}>
           {#if p.kind === 'image'}<img src={p.preview} alt="" />{:else}🎙{/if}
           <span class="f-name">{p.name}</span>
-          {#if p.state === 'uploading'}<Loading compact label="Subiendo" />
-          {:else if p.state === 'model'}<span class="f-state">modelo de voz {p.pct ?? 0}%</span>
-          {:else if p.state === 'transcribing'}<span class="f-state"><Loading compact label="Transcribiendo" /> transcribiendo</span>
-          {:else if p.state === 'error'}<span class="f-state">no se pudo</span>{/if}
-          <button type="button" aria-label="Quitar" onclick={() => remove(p)}><XIcon size={12} /></button>
+          {#if p.state === 'uploading'}<Loading compact label={t('Uploading')} />
+          {:else if p.state === 'model'}<span class="f-state">{t('voice model {pct}%', { pct: p.pct ?? 0 })}</span>
+          {:else if p.state === 'transcribing'}<span class="f-state"><Loading compact label={t('Transcribing')} /> {t('transcribing')}</span>
+          {:else if p.state === 'error'}<span class="f-state">{t('could not')}</span>{/if}
+          <button type="button" aria-label={t('Remove')} onclick={() => remove(p)}><XIcon size={12} /></button>
         </span>
       {/each}
     </div>
@@ -363,21 +364,21 @@
 
   <textarea bind:this={area} rows="2" bind:value={draft} {oninput} onkeydown={keydown} onpaste={paste}
     onblur={() => setTimeout(() => (menuOpen = false), 150)}
-    disabled={disabled} aria-label="Mensaje para la IA" {placeholder}></textarea>
+    disabled={disabled} aria-label={t('Message for the AI')} {placeholder}></textarea>
 
   <div class="c-row">
     <input bind:this={picker} type="file" accept="image/*,audio/*" multiple hidden
       onchange={(e) => { const f = (e.currentTarget as HTMLInputElement).files; if (f) add(f); (e.currentTarget as HTMLInputElement).value = ''; }} />
-    <button type="button" class="tool" aria-label="Adjuntar imagen o audio" title="Adjuntar imagen o audio" {disabled}
+    <button type="button" class="tool" aria-label={t('Attach an image or audio')} title={t('Attach an image or audio')} {disabled}
       onclick={() => picker?.click()}><PaperclipIcon size={16} /></button>
     <button type="button" class="tool" class:rec={recording} {disabled} onclick={record}
-      aria-label={recording ? 'Terminar la grabación' : 'Grabar una nota de voz'} title={recording ? 'Terminar la grabación' : 'Grabar una nota de voz'}>
+      aria-label={recording ? t('Finish the recording') : t('Record a voice note')} title={recording ? t('Finish the recording') : t('Record a voice note')}>
       {#if recording}<SquareIcon size={14} /> <span class="t">{mmss(seconds)}</span>{:else}<MicIcon size={16} />{/if}
     </button>
     {@render actions?.()}
     {#if micError}<span class="f-state err-t">{micError}</span>
-    {:else if hint}<span class="hint">@ cita · Enter envía · Shift+Enter, otra línea</span>{/if}
-    <button class="btn-icon btn-icon-sm preset-filled-primary-500 send" type="submit" aria-label="Enviar" disabled={!can}>
+    {:else if hint}<span class="hint">{t('@ cites · Enter sends · Shift+Enter, another line')}</span>{/if}
+    <button class="btn-icon btn-icon-sm preset-filled-primary-500 send" type="submit" aria-label={t('Send')} disabled={!can}>
       <SendIcon size={16} />
     </button>
   </div>
@@ -409,7 +410,7 @@
   .f-state { display: inline-flex; align-items: center; gap: 0.25rem; font-size: 0.7rem; color: var(--faint); white-space: nowrap; }
   .err-t { color: var(--color-error-500); margin-left: auto; }
 
-  /* El menú de @ sale ENCIMA del composer: abajo no cabe. */
+  /* The @ menu opens ABOVE the composer: below it does not fit. */
   .menu { text-align: left; position: absolute; left: 0.5rem; right: 0.5rem; bottom: calc(100% + 0.4rem); z-index: 5; max-height: 18rem; display: flex; flex-direction: column; padding: 0.35rem; border-radius: 14px; box-shadow: 0 8px 30px color-mix(in oklab, black 18%, transparent); }
   .m-head { display: flex; align-items: center; gap: 0.35rem; padding: 0.15rem 0.4rem 0.35rem; font-size: 0.72rem; color: var(--faint); }
   .m-back { display: grid; place-content: center; width: 22px; height: 22px; border-radius: 6px; }

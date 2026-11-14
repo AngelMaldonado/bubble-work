@@ -1,12 +1,13 @@
 <script lang="ts">
   import Loading from './Loading.svelte';
   import Icon from './Icon.svelte';
-  // Flotabilidad: la calibración con la que el servidor decide qué flota.
+  import { t } from '../lib/i18n';
+  // Buoyancy: the calibration the server uses to decide what floats.
   //
-  // Son cinco números en una fila de `tuning`, y cambiarlos recalibra el board
-  // de TODO el departamento en el siguiente cálculo — sin migración ni backfill,
-  // porque nada guarda una banda. Por eso se dicen en palabras de lo que
-  // producen, y por eso lo edita sólo el lead global.
+  // Five numbers in one `tuning` row, and changing them recalibrates the board
+  // of the WHOLE department on the next computation — no migration or backfill,
+  // because nothing stores a band. That is why they are said in words of what
+  // they produce, and why only the global lead edits them.
   import { Slider, Switch } from '@skeletonlabs/skeleton-svelte';
   import { api, type Tuning } from '../lib/api';
   import { ago } from '../lib/when';
@@ -18,25 +19,25 @@
   let saving = $state(false);
   let done = $state('');
 
-  // El formulario, en las unidades en que se piensa: días, no horas.
+  // The form, in the units people think in: days, not hours.
   let cycleDays = $state(7);
   let dormant = $state(2);
   let decay = $state(2);
   let grace = $state(1);
   let ownerlessRip = $state(true);
-  // Los artefactos temporales: viven en la misma fila de calibración.
+  // Temporary artifacts: they live in the same calibration row.
   let artDays = $state(30);
 
-  function seed(t: Tuning) {
-    saved = t;
-    // Enteros: el slider se mueve de uno en uno. Un valor viejo con decimales
-    // se redondea al leerlo (y se guarda así sólo si se pulsa «Guardar»).
-    cycleDays = Math.max(1, Math.round(t.cycle_hours / 24));
-    dormant = Math.max(1, Math.round(t.dormant_cycles));
-    decay = Math.max(1, Math.round(t.decay_cycles));
-    grace = Math.max(0, Math.round(t.grace_cycles));
-    ownerlessRip = !!t.ownerless_is_rip;
-    artDays = t.artifact_days && t.artifact_days > 0 ? Math.round(t.artifact_days) : 30;
+  function seed(tu: Tuning) {
+    saved = tu;
+    // Integers: the slider moves one by one. An old value with decimals is
+    // rounded when read (and saved that way only if "Save" is pressed).
+    cycleDays = Math.max(1, Math.round(tu.cycle_hours / 24));
+    dormant = Math.max(1, Math.round(tu.dormant_cycles));
+    decay = Math.max(1, Math.round(tu.decay_cycles));
+    grace = Math.max(0, Math.round(tu.grace_cycles));
+    ownerlessRip = !!tu.ownerless_is_rip;
+    artDays = tu.artifact_days && tu.artifact_days > 0 ? Math.round(tu.artifact_days) : 30;
   }
 
   $effect(() => {
@@ -54,26 +55,26 @@
         artDays !== (saved.artifact_days && saved.artifact_days > 0 ? saved.artifact_days : 30)),
   );
 
-  // Lo que el servidor rechazaría o lo que dejaría el board sin sentido, dicho
-  // antes de guardar.
+  // What the server would refuse or what would leave the board meaningless,
+  // said before saving.
   const invalid = $derived(
     !(hours >= 1)
-      ? 'el ciclo tiene que durar al menos una hora'
+      ? t('the cycle has to last at least one hour')
       : !(dormant >= 1)
-        ? 'hace falta al menos un ciclo para dormirse'
+        ? t('it takes at least one cycle to fall asleep')
         : !(decay > 0)
-          ? 'el enfriamiento tiene que ser mayor que cero'
+          ? t('the cooling has to be greater than zero')
           : !(grace >= 0)
-            ? 'la gracia no puede ser negativa'
+            ? t('the grace cannot be negative')
             : '',
   );
 
-  // Cuánto flota algo según pasa el tiempo sin evidencia: e^(−ciclos / enfriamiento).
+  // How much something floats as time passes without evidence: e^(−cycles / cooling).
   const afterOne = $derived(decay > 0 ? Math.round(Math.exp(-1 / decay) * 100) : 0);
   const afterTwo = $derived(decay > 0 ? Math.round(Math.exp(-2 / decay) * 100) : 0);
   const days = (n: number) => {
     const d = Math.round(n * cycleDays * 10) / 10;
-    return d === 1 ? '1 día' : `${d} días`;
+    return d === 1 ? t('1 day') : t('{n} days', { n: d });
   };
 
   async function save() {
@@ -92,7 +93,7 @@
           artifact_days: artDays,
         }),
       );
-      done = 'Guardado. El board se recalibra al volver a pedirlo.';
+      done = t('Saved. The board recalibrates the next time it is requested.');
     } catch (e) {
       error = (e as Error).message;
     } finally {
@@ -101,17 +102,17 @@
   }
 </script>
 
-{#snippet cycleHelp()}La ventana contra la que se mide todo: lo que produjo evidencia dentro del ciclo está <Icon of="fire" tint />.{/snippet}
-{#snippet dormantHelp()}Cuánto silencio hace falta para pasar de <Icon of="fire" tint /> a <Icon of="dormant" tint />.{/snippet}
-{#snippet decayHelp()}Ordena dentro de cada banda: cuanto mayor, más tiempo sigue arriba algo que ya no produce. Hoy flota al {afterOne}% tras un ciclo y al {afterTwo}% tras dos.{/snippet}
-{#snippet artHelp()}Un grill o un borrador que nadie toca ni fija se borra solo a los {artDays} {artDays === 1 ? 'día' : 'días'} de su último movimiento: escribir o contestar en él, traspasarlo o quitarle el fijado reinician la cuenta, y fijado no caduca. Bajarlo borra en la siguiente hora los que ya pasaron del nuevo plazo.{/snippet}
-{#snippet graceHelp()}Un hilo recién creado sin evidencia se lee como nuevo, no como abandonado, durante este tiempo.{/snippet}
+{#snippet cycleHelp()}{t('The window everything is measured against: what produced evidence within the cycle is')} <Icon of="fire" tint />.{/snippet}
+{#snippet dormantHelp()}{t('How much silence it takes to go from')} <Icon of="fire" tint /> {t('to')} <Icon of="dormant" tint />.{/snippet}
+{#snippet decayHelp()}{t('Sorts within each band: the higher, the longer something that no longer produces stays on top. Today it floats at {one}% after one cycle and at {two}% after two.', { one: afterOne, two: afterTwo })}{/snippet}
+{#snippet artHelp()}{artDays === 1 ? t('A grill or a draft nobody touches or pins deletes itself 1 day after its last movement: writing or answering in it, handing it off or unpinning it restarts the count, and pinned does not expire. Lowering it deletes, within the next hour, the ones already past the new limit.') : t('A grill or a draft nobody touches or pins deletes itself {n} days after its last movement: writing or answering in it, handing it off or unpinning it restarts the count, and pinned does not expire. Lowering it deletes, within the next hour, the ones already past the new limit.', { n: artDays })}{/snippet}
+{#snippet graceHelp()}{t('A newly created thread without evidence reads as new, not as abandoned, during this time.')}{/snippet}
 
-<!-- Un número de la calibración: su nombre y su valor en palabras arriba, el
-     slider, y qué produce. -->
+<!-- One calibration number: its name and its value in words on top, the
+     slider, and what it produces. -->
 {#snippet tune(label: string, value: number, min: number, max: number, marks: number[], set: (v: number) => void, said: string, aside: string, help: import('svelte').Snippet)}
   <div class="field">
-    <!-- El Slider de Skeleton (`@skeletonlabs/skeleton-svelte`), de uno en uno. -->
+    <!-- Skeleton's Slider (`@skeletonlabs/skeleton-svelte`), one by one. -->
     <Slider value={[value]} {min} max={Math.max(max, value)} step={1} disabled={!canEdit || saving}
       onValueChange={(e: { value: number[] }) => set(e.value[0])}>
       <div class="head">
@@ -132,22 +133,21 @@
 
 <section class="set-section">
   <p class="set-lead">
-    Cómo decide el servidor qué flota. Un cambio aquí recalibra el board de todo el
-    departamento a la vez: nada guarda una banda, así que no hay nada que migrar.
-    {#if !canEdit}<br /><b>Sólo el lead global la cambia.</b>{/if}
+    {t('How the server decides what floats. A change here recalibrates the board of the whole department at once: nothing stores a band, so there is nothing to migrate.')}
+    {#if !canEdit}<br /><b>{t('Only the global lead changes it.')}</b>{/if}
   </p>
 
   {#if error}<p class="set-err" role="alert">{error}</p>{/if}
 
   {#if saved}
-    <!-- Planos sobre el fondo, y un slider por número: se calibra arrastrando y
-         mirando qué produce, no tecleando cifras. Los rangos cubren lo sensato;
-         lo que el servidor rechaza, igual se dice abajo. -->
+    <!-- Flat on the background, and one slider per number: you calibrate by
+         dragging and watching what it produces, not by typing figures. The
+         ranges cover what is sensible; what the server refuses is said below anyway. -->
     <fieldset class="grid" disabled={!canEdit || saving}>
-      {@render tune('Duración de un ciclo', cycleDays, 1, 30, [1, 7, 14, 21, 30], (v) => (cycleDays = v), `${cycleDays} ${cycleDays === 1 ? 'día' : 'días'}`, `= ${hours} horas`, cycleHelp)}
-      {@render tune('Se duerme tras', dormant, 1, 12, [1, 2, 3, 4, 6, 8, 10, 12], (v) => (dormant = v), `${dormant} ${dormant === 1 ? 'ciclo' : 'ciclos'} sin evidencia`, `= ${days(dormant)}`, dormantHelp)}
-      {@render tune('Enfriamiento', decay, 1, 10, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], (v) => (decay = v), `${decay} ${decay === 1 ? 'ciclo' : 'ciclos'}`, '', decayHelp)}
-      {@render tune('Gracia al nacer', grace, 0, 6, [0, 1, 2, 3, 4, 5, 6], (v) => (grace = v), `${grace} ${grace === 1 ? 'ciclo' : 'ciclos'}`, `= ${days(grace)}`, graceHelp)}
+      {@render tune(t('Length of a cycle'), cycleDays, 1, 30, [1, 7, 14, 21, 30], (v) => (cycleDays = v), cycleDays === 1 ? t('1 day') : t('{n} days', { n: cycleDays }), t('= {n} hours', { n: hours }), cycleHelp)}
+      {@render tune(t('Falls asleep after'), dormant, 1, 12, [1, 2, 3, 4, 6, 8, 10, 12], (v) => (dormant = v), dormant === 1 ? t('1 cycle without evidence') : t('{n} cycles without evidence', { n: dormant }), `= ${days(dormant)}`, dormantHelp)}
+      {@render tune(t('Cooling'), decay, 1, 10, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], (v) => (decay = v), decay === 1 ? t('1 cycle') : t('{n} cycles', { n: decay }), '', decayHelp)}
+      {@render tune(t('Grace at birth'), grace, 0, 6, [0, 1, 2, 3, 4, 5, 6], (v) => (grace = v), grace === 1 ? t('1 cycle') : t('{n} cycles', { n: grace }), `= ${days(grace)}`, graceHelp)}
 
       <div class="field">
         <Switch
@@ -155,40 +155,40 @@
           disabled={!canEdit || saving}
           onCheckedChange={(e: { checked: boolean }) => (ownerlessRip = e.checked)}>
           <Switch.Control><Switch.Thumb /></Switch.Control>
-          <Switch.Label>Sin nadie a cargo, lo dormido cae a <Icon of="tombstone" tint /></Switch.Label>
+          <Switch.Label>{t('With nobody in charge, what is dormant falls to')} <Icon of="tombstone" tint /></Switch.Label>
           <Switch.HiddenInput />
         </Switch>
-        <span class="help">Algo callado sin responsable no es una siesta: es una decisión pendiente. Lo que sigue produciendo se queda <Icon of="fire" tint /> igual.</span>
+        <span class="help">{t('Something quiet with no owner is not a nap: it is a pending decision. What keeps producing stays')} <Icon of="fire" tint /> {t('all the same.')}</span>
       </div>
 
-      <!-- No es flotabilidad, pero vive en la misma fila de calibración y se
-           guarda con el mismo botón. -->
-      <h3 class="sub">Artefactos temporales</h3>
-      {@render tune('Se borran tras', artDays, 1, 180, [1, 30, 60, 90, 120, 150, 180], (v) => (artDays = v), `${artDays} ${artDays === 1 ? 'día' : 'días'} sin movimiento`, '', artHelp)}
+      <!-- Not buoyancy, but it lives in the same calibration row and is saved
+           with the same button. -->
+      <h3 class="sub">{t('Temporary artifacts')}</h3>
+      {@render tune(t('Deleted after'), artDays, 1, 180, [1, 30, 60, 90, 120, 150, 180], (v) => (artDays = v), artDays === 1 ? t('1 day without movement') : t('{n} days without movement', { n: artDays }), '', artHelp)}
     </fieldset>
 
     {#if canEdit}
       <div class="set-row">
         <button class="btn btn-sm preset-filled-primary-500" onclick={save} disabled={!dirty || !!invalid || saving}>
-          {#if saving}<Loading compact label="Guardando ajustes" />{:else}Guardar{/if}
+          {#if saving}<Loading compact label={t('Saving settings')} />{:else}{t('Save')}{/if}
         </button>
         <button class="btn btn-sm preset-tonal-surface" onclick={() => saved && seed(saved)} disabled={!dirty || saving}>
-          Descartar
+          {t('Discard')}
         </button>
         {#if invalid}<span class="set-err">{invalid}</span>{:else if done}<span class="set-ok">{done}</span>{/if}
-        {#if saved.updated}<span class="faint ml-auto text-xs">cambiada {ago(saved.updated)}</span>{/if}
+        {#if saved.updated}<span class="faint ml-auto text-xs">{t('changed {ago}', { ago: ago(saved.updated) })}</span>{/if}
       </div>
     {/if}
   {:else if !error}
-    <Loading label="Leyendo ajustes" />
+    <Loading label={t('Reading settings')} />
   {/if}
 </section>
 
 <style>
   .grid { display: flex; flex-direction: column; gap: 1.6rem; margin: 0; padding: 0; border: 0; min-width: 0; }
   .field { display: flex; flex-direction: column; gap: 0.45rem; max-width: 36rem; }
-  /* Las marcas de Zag van en absoluto y su grupo no ocupa alto: se le da el de
-     una línea, para que no caigan sobre la ayuda. */
+  /* Zag's marks are absolutely positioned and their group takes no height: it
+     gets one line's worth, so they do not fall on the help. */
   .field :global([data-scope='slider'][data-part='marker-group']) { position: relative; height: 1.1rem; margin-top: 0.15rem; }
   .head { display: flex; align-items: baseline; gap: 0.75rem; margin-bottom: 0.35rem; }
   .field :global(.name) { font-size: 0.88rem; font-weight: 600; }

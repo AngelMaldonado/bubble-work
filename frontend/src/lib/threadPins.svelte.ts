@@ -30,7 +30,7 @@ class ThreadPins {
             const w = workspaces.find((w) => w.id === t.workspace);
             return w ? { id, name: t.name, seq: t.seq, slug: w.slug, project: w.name } : null;
           } catch (e) {
-            // Borrado o ya no alcanzable: no conservar su nombre en otra copia.
+            // Deleted or no longer reachable: do not keep its name in another copy.
             if (e instanceof ApiError && e.status === 404) return null;
             throw e;
           }

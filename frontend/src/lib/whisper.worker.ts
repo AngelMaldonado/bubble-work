@@ -1,14 +1,14 @@
-// Whisper en el navegador, en un worker: transcribir no congela la pantalla.
+// Whisper in the browser, in a worker: transcribing does not freeze the screen.
 //
-// El modelo se baja de Hugging Face la PRIMERA vez (y el navegador lo guarda en
-// su caché): por eso se avisa del progreso. WebGPU cuando hay, y si no, WASM.
-// Grill Me decidió transcribir aquí y no en el servidor: el proxy de la IA no
-// acepta audio, y un servicio de transcripción era otra clave que mantener.
+// The model is downloaded from Hugging Face the FIRST time (and the browser
+// caches it): hence the progress reports. WebGPU when there is one, else WASM.
+// Grill Me chose to transcribe here and not on the server: the AI proxy does
+// not accept audio, and a transcription service was one more key to maintain.
 //
-// transformers.js (y su runtime de ONNX, ~27 MB de WASM) se carga de jsDelivr
-// al usarse, con la versión fijada: empaquetado, el bundle —que va commiteado
-// y dentro del binario— crecía 27 MB por una función opcional. El modelo ya
-// viene de la red de todos modos. El paquete npm queda sólo para los tipos.
+// transformers.js (and its ONNX runtime, ~27 MB of WASM) loads from jsDelivr
+// on use, with the version pinned: bundled, the bundle — committed and inside
+// the binary — grew 27 MB for an optional feature. The model comes from the
+// network anyway. The npm package stays only for the types.
 import type * as Transformers from '@huggingface/transformers';
 import type { AutomaticSpeechRecognitionPipeline } from '@huggingface/transformers';
 
@@ -50,7 +50,7 @@ function load(progress: (p: unknown) => void): Promise<AutomaticSpeechRecognitio
           ...opts, device: 'webgpu', dtype: { encoder_model: 'fp32', decoder_model_merged: 'q4' },
         })) as AutomaticSpeechRecognitionPipeline;
       } catch {
-        // Una GPU que no alcanza (o un controlador raro): WASM, más lento y seguro.
+        // A GPU that is not enough (or an odd driver): WASM, slower and safe.
       }
     }
     return (await pipeline('automatic-speech-recognition', MODEL, {

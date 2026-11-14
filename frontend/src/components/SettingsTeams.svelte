@@ -1,12 +1,13 @@
 <script lang="ts">
   import FilterPick from './FilterPick.svelte';
-  // Equipos: los CONTEXTOS de trabajo.
+  import { t } from '../lib/i18n';
+  // Teams: the CONTEXTS of work.
   //
-  // Un equipo tiene sus proyectos, objetivos, secuencia, calendario, inbox y
-  // canal; lo de uno no se mezcla con lo de otro. Un lead global es lead de
-  // todo equipo que no sea personal. Un equipo personal es el contexto privado
-  // de una persona: sólo lo ve ella. A otra persona se la invita a un PROYECTO
-  // del equipo, no al equipo.
+  // A team has its projects, objectives, sequence, calendar, inbox and channel;
+  // one team's things do not mix with another's. A global lead is lead of every
+  // team that is not personal. A personal team is one person's private context:
+  // only they see it. Someone else is invited to a PROJECT of the team, not to
+  // the team.
   import { api, type Features, type Person, type Team, type TeamFeatureKey, type TeamFeatureValue } from '../lib/api';
   import { TEAM_FEATURES, teamFeatureOn } from '../lib/features';
   import TeamTemplates from './TeamTemplates.svelte';
@@ -16,7 +17,7 @@
   import Icon from './Icon.svelte';
   import PersonTile from './PersonTile.svelte';
 
-  // `features`: las del departamento, para decir qué hereda un equipo.
+  // `features`: the department's, to say what a team inherits.
   let { me, features }: { me: Person; features: Features } = $props();
   const isAdmin = $derived(me.role === 'lead');
 
@@ -28,7 +29,7 @@
   let adding = $state<Record<string, string>>({});
   let renaming = $state<Record<string, string>>({});
 
-  const hasPersonal = $derived(teams.list.some((t) => t.personal && t.owner === me.id));
+  const hasPersonal = $derived(teams.list.some((tm) => tm.personal && tm.owner === me.id));
 
   async function load() {
     try {
@@ -57,15 +58,15 @@
   const nameOf = (p: Person) => p.display_name || p.email;
   const byId = $derived(new Map(people.map((p) => [p.id, p])));
 
-  // Renombrar: el nombre ES el campo. Un clic lo abre, Enter o salir guarda,
-  // Escape lo deja como estaba.
-  function commitRename(t: Team) {
-    const n = (renaming[t.id] ?? '').trim();
-    delete renaming[t.id];
-    if (n && n !== t.name) run(`ren:${t.id}`, () => api.renameTeam(t.id, n));
+  // Renaming: the name IS the field. A click opens it, Enter or leaving saves,
+  // Escape leaves it as it was.
+  function commitRename(tm: Team) {
+    const n = (renaming[tm.id] ?? '').trim();
+    delete renaming[tm.id];
+    if (n && n !== tm.name) run(`ren:${tm.id}`, () => api.renameTeam(tm.id, n));
   }
   const ROLES = [{ value: 'member', label: 'member' }, { value: 'lead', label: 'lead' }];
-  const outside = (t: Team) => people.filter((p) => !t.members?.some((m) => m.user === p.id));
+  const outside = (tm: Team) => people.filter((p) => !tm.members?.some((m) => m.user === p.id));
 
   function createShared() {
     const name = newName.trim();
@@ -76,15 +77,15 @@
     });
   }
 
-  // Funciones por equipo: hereda (lo del departamento), encendida o apagada.
+  // Features per team: inherits (the department's), on or off.
   const CHOICES: { value: TeamFeatureValue; label: string }[] = [
-    { value: '', label: 'Hereda' },
-    { value: 'on', label: 'Sí' },
-    { value: 'off', label: 'No' },
+    { value: '', label: t('Inherits') },
+    { value: 'on', label: t('Yes') },
+    { value: 'off', label: t('No') },
   ];
-  function setFeature(t: Team, key: TeamFeatureKey, value: TeamFeatureValue) {
-    if ((t.features?.[key] ?? '') === value) return;
-    run(`feat:${t.id}`, () => api.setTeamFeature(t.id, key, value));
+  function setFeature(tm: Team, key: TeamFeatureKey, value: TeamFeatureValue) {
+    if ((tm.features?.[key] ?? '') === value) return;
+    run(`feat:${tm.id}`, () => api.setTeamFeature(tm.id, key, value));
   }
 
   // Iterations: a length, and the day the first one started (its weekday is
@@ -95,17 +96,17 @@
     d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
     return d.toISOString().slice(0, 10);
   }
-  function setIteration(t: Team, weeks: number, start: string) {
-    const day = weeks ? start || t.iteration_start || lastMonday() : '';
-    run(`iter:${t.id}`, () => api.setTeamIteration(t.id, weeks, day));
+  function setIteration(tm: Team, weeks: number, start: string) {
+    const day = weeks ? start || tm.iteration_start || lastMonday() : '';
+    run(`iter:${tm.id}`, () => api.setTeamIteration(tm.id, weeks, day));
   }
 
-  function askDelete(t: Team) {
+  function askDelete(tm: Team) {
     doom = {
-      title: `¿Borrar el equipo «${t.name}»?`,
-      body: 'Sólo se puede borrar un equipo sin proyectos. Sus objetivos, fechas, ideas y canal se van con él.',
-      verb: 'Borrar',
-      go: () => run(`del:${t.id}`, () => api.deleteTeam(t.id)),
+      title: t('Delete the team «{name}»?', { name: tm.name }),
+      body: t('Only a team without projects can be deleted. Its objectives, dates, ideas and channel go with it.'),
+      verb: t('Delete'),
+      go: () => run(`del:${tm.id}`, () => api.deleteTeam(tm.id)),
     };
   }
 </script>
@@ -116,75 +117,75 @@
 
   {#if isAdmin}
     <div class="set-card create">
-      <h3>Nuevo equipo</h3>
+      <h3>{t('New team')}</h3>
       <form class="set-row" onsubmit={(e) => { e.preventDefault(); createShared(); }}>
-        <input class="input grow" placeholder="Nombre del equipo (p. ej. Operaciones)" bind:value={newName}
+        <input class="input grow" placeholder={t('Team name (e.g. Operations)')} bind:value={newName}
           autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" />
         <button class="btn btn-sm preset-filled-primary-500" disabled={!newName.trim() || !!busy}>
-          {#if busy === 'new'}<Loading compact label="Creando" />{:else}Crear equipo{/if}
+          {#if busy === 'new'}<Loading compact label={t('Creating')} />{:else}{t('Create team')}{/if}
         </button>
       </form>
       {#if !hasPersonal}
         <div class="set-row personal">
-          <span class="faint text-sm">Tu contexto privado, para tus propios proyectos.</span>
+          <span class="faint text-sm">{t('Your private context, for your own projects.')}</span>
           <button class="btn btn-sm preset-tonal-primary" disabled={!!busy}
             onclick={() => run('personal', () => api.createPersonalTeam())}>
-            {#if busy === 'personal'}<Loading compact label="Creando" />{:else}🔒 Crear mi equipo personal{/if}
+            {#if busy === 'personal'}<Loading compact label={t('Creating')} />{:else}🔒 {t('Create my personal team')}{/if}
           </button>
         </div>
       {/if}
     </div>
   {/if}
 
-  {#each teams.list as t (t.id)}
-    {@const lead = t.role === 'lead'}
+  {#each teams.list as tm (tm.id)}
+    {@const lead = tm.role === 'lead'}
     <div class="set-card team">
       <header class="head">
-        {#if lead && renaming[t.id] !== undefined}
-          <input class="input name-edit" bind:value={renaming[t.id]} aria-label="Nombre del equipo"
+        {#if lead && renaming[tm.id] !== undefined}
+          <input class="input name-edit" bind:value={renaming[tm.id]} aria-label={t('Team name')}
             {@attach (el: HTMLInputElement) => { el.focus(); el.select(); }}
-            onblur={() => commitRename(t)}
-            onkeydown={(e) => { if (e.key === 'Enter') commitRename(t); if (e.key === 'Escape') delete renaming[t.id]; }}
+            onblur={() => commitRename(tm)}
+            onkeydown={(e) => { if (e.key === 'Enter') commitRename(tm); if (e.key === 'Escape') delete renaming[tm.id]; }}
             autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" />
         {:else if lead}
-          <!-- El nombre se edita pulsándolo, como el de un proyecto en la columna. -->
-          <button class="name editable" title="Renombrar" onclick={() => (renaming[t.id] = t.name)}>
-            {t.personal ? '🔒 ' : ''}{t.name}
+          <!-- The name is edited by clicking it, like a project's in the column. -->
+          <button class="name editable" title={t('Rename')} onclick={() => (renaming[tm.id] = tm.name)}>
+            {tm.personal ? '🔒 ' : ''}{tm.name}
           </button>
         {:else}
-          <h3 class="name">{t.personal ? '🔒 ' : ''}{t.name}</h3>
+          <h3 class="name">{tm.personal ? '🔒 ' : ''}{tm.name}</h3>
         {/if}
-        <span class="badge">{t.personal ? 'personal' : 'compartido'}</span>
-        <span class="badge">{t.implicit ? 'lead (global)' : t.role}</span>
-        {#if t.id === teams.current && !teams.viewing}<span class="badge here">trabajando aquí</span>{:else}
-          <button class="btn btn-sm preset-tonal-surface" onclick={() => teams.set(t.id)}>Trabajar aquí</button>{/if}
-        {#if lead && (t.personal || isAdmin)}
-          <button class="btn btn-sm preset-tonal-error ml-auto" aria-label={`Borrar el equipo ${t.name}`} onclick={() => askDelete(t)}>
-            <Icon of="trash" danger /> Borrar
+        <span class="badge">{tm.personal ? t('personal') : t('shared')}</span>
+        <span class="badge">{tm.implicit ? 'lead (global)' : tm.role}</span>
+        {#if tm.id === teams.current && !teams.viewing}<span class="badge here">{t('working here')}</span>{:else}
+          <button class="btn btn-sm preset-tonal-surface" onclick={() => teams.set(tm.id)}>{t('Work here')}</button>{/if}
+        {#if lead && (tm.personal || isAdmin)}
+          <button class="btn btn-sm preset-tonal-error ml-auto" aria-label={t('Delete the team {name}', { name: tm.name })} onclick={() => askDelete(tm)}>
+            <Icon of="trash" danger /> {t('Delete')}
           </button>
         {/if}
       </header>
 
-      <!-- Qué partes del producto tiene este equipo. Sin decidir, las del
-           departamento (Ajustes → Funciones). -->
+      <!-- Which parts of the product this team has. Undecided, the department's
+           (Settings → Features). -->
       <div class="feats">
         {#each TEAM_FEATURES as f (f.key)}
-          {@const own = t.features?.[f.key] ?? ''}
-          {@const on = teamFeatureOn(features, t, f.key)}
-          <!-- Una tarjeta por función: el ícono a color si está encendida, en
-               barro si no; abajo, quién lo decide. -->
+          {@const own = tm.features?.[f.key] ?? ''}
+          {@const on = teamFeatureOn(features, tm, f.key)}
+          <!-- One card per feature: the icon in colour if on, in clay if not;
+               below, who decides it. -->
           <div class="feat" class:on>
             <Icon of={f.icon} tint={on} clay={!on} size="2.4rem" />
             <div class="feat-body">
               <b class="feat-name">{f.label}{#if f.experimental} <span class="exp">experimental</span>{/if}</b>
               <span class="feat-state">
-                {on ? 'Encendida' : 'Apagada'}{own ? ' por el equipo' : ', heredada'}
+                {on ? (own ? t('On by the team') : t('On, inherited')) : own ? t('Off by the team') : t('Off, inherited')}
               </span>
               {#if lead}
-                <span class="seg" role="radiogroup" aria-label={`${f.label} en ${t.name}`}>
+                <span class="seg" role="radiogroup" aria-label={t('{feature} in {team}', { feature: f.label, team: tm.name })}>
                   {#each CHOICES as c (c.value)}
                     <button type="button" role="radio" aria-checked={own === c.value} class:sel={own === c.value}
-                      disabled={!!busy} onclick={() => setFeature(t, f.key, c.value)}>{c.label}</button>
+                      disabled={!!busy} onclick={() => setFeature(tm, f.key, c.value)}>{c.label}</button>
                   {/each}
                 </span>
               {/if}
@@ -193,72 +194,72 @@
         {/each}
       </div>
 
-      <!-- Sin iteraciones, nada se mide por iteración: el flujo lo dice. -->
+      <!-- Without iterations, nothing is measured per iteration: the flow says so. -->
       <div class="iter">
-        <b>Iteraciones</b>
+        <b>{t('Iterations')}</b>
         {#if lead}
-          <select value={t.iteration_weeks ?? 0} disabled={!!busy} aria-label={`Duración de la iteración de ${t.name}`}
-            onchange={(e) => setIteration(t, Number(e.currentTarget.value), t.iteration_start ?? '')}>
-            <option value={0}>Ninguna</option>
+          <select value={tm.iteration_weeks ?? 0} disabled={!!busy} aria-label={t('Iteration length of {team}', { team: tm.name })}
+            onchange={(e) => setIteration(tm, Number(e.currentTarget.value), tm.iteration_start ?? '')}>
+            <option value={0}>{t('None')}</option>
             {#each [1, 2, 3, 4] as w (w)}
-              <option value={w}>{w} {w === 1 ? 'semana' : 'semanas'}</option>
+              <option value={w}>{w === 1 ? t('1 week') : t('{n} weeks', { n: w })}</option>
             {/each}
           </select>
-          {#if t.iteration_weeks}
-            <label class="faint text-sm">la primera empezó el
-              <input type="date" value={t.iteration_start ?? ''} disabled={!!busy}
-                onchange={(e) => e.currentTarget.value && setIteration(t, t.iteration_weeks ?? 0, e.currentTarget.value)} />
+          {#if tm.iteration_weeks}
+            <label class="faint text-sm">{t('the first one started on')}
+              <input type="date" value={tm.iteration_start ?? ''} disabled={!!busy}
+                onchange={(e) => e.currentTarget.value && setIteration(tm, tm.iteration_weeks ?? 0, e.currentTarget.value)} />
             </label>
           {/if}
         {:else}
           <span class="faint text-sm">
-            {t.iteration_weeks ? `${t.iteration_weeks} ${t.iteration_weeks === 1 ? 'semana' : 'semanas'}, desde el ${t.iteration_start}` : 'ninguna'}
+            {tm.iteration_weeks ? (tm.iteration_weeks === 1 ? t('1 week, since {start}', { start: tm.iteration_start ?? '' }) : t('{n} weeks, since {start}', { n: tm.iteration_weeks, start: tm.iteration_start ?? '' })) : t('none')}
           </span>
         {/if}
       </div>
 
-      <TeamTemplates team={t.id} {lead} />
+      <TeamTemplates team={tm.id} {lead} />
 
-      {#if t.personal}
-        <p class="faint text-sm">Sólo tú. Para trabajar con alguien aquí, invítalo a un proyecto del equipo.</p>
+      {#if tm.personal}
+        <p class="faint text-sm">{t('Only you. To work with someone here, invite them to a project of the team.')}</p>
       {:else}
         <ul class="members">
-          {#each t.members ?? [] as m (m.user)}
+          {#each tm.members ?? [] as m (m.user)}
             {@const p = byId.get(m.user)}
-            <PersonTile person={p} name={m.name || 'Persona'} you={m.user === me.id}>
+            <PersonTile person={p} name={m.name || t('Person')} you={m.user === me.id}>
               {#snippet meta()}{p?.display_name ? p.email : ''}{/snippet}
               {#snippet actions()}
                 {#if m.global}
-                  <!-- Un lead global lo es de todo equipo compartido: su fila no
-                       cambia eso, así que no se ofrece cambiarla. -->
-                  <span class="role-fixed" title="Lead de todo equipo compartido">lead global</span>
+                  <!-- A global lead is lead of every shared team: their row does not
+                       change that, so changing it is not offered. -->
+                  <span class="role-fixed" title={t('Lead of every shared team')}>{t('global lead')}</span>
                 {:else if lead}
                   <span class="role-pick">
-                    <FilterPick items={ROLES} value={m.role} allowEmpty={false} label={`Papel de ${m.name} en ${t.name}`}
-                      onchange={(r) => r && r !== m.role && run(`role:${t.id}`, () => api.setTeamMember(t.id, m.user, r as 'lead' | 'member'))} />
+                    <FilterPick items={ROLES} value={m.role} allowEmpty={false} label={t('Role of {name} in {team}', { name: m.name, team: tm.name })}
+                      onchange={(r) => r && r !== m.role && run(`role:${tm.id}`, () => api.setTeamMember(tm.id, m.user, r as 'lead' | 'member'))} />
                   </span>
-                  <button class="btn btn-sm preset-tonal-surface" aria-label={`Quitar a ${m.name} de ${t.name}`}
-                    onclick={() => run(`rm:${t.id}`, () => api.removeTeamMember(t.id, m.user))}>Quitar</button>
+                  <button class="btn btn-sm preset-tonal-surface" aria-label={t('Remove {name} from {team}', { name: m.name, team: tm.name })}
+                    onclick={() => run(`rm:${tm.id}`, () => api.removeTeamMember(tm.id, m.user))}>{t('Remove')}</button>
                 {:else}
                   <span class="role-fixed">{m.role}</span>
                 {/if}
               {/snippet}
             </PersonTile>
           {:else}
-            <li class="faint text-sm">Nadie todavía.</li>
+            <li class="faint text-sm">{t('Nobody yet.')}</li>
           {/each}
         </ul>
-        {#if lead && outside(t).length}
-          <form class="set-row add" onsubmit={(e) => { e.preventDefault(); const u = adding[t.id]; if (u) run(`add:${t.id}`, () => api.setTeamMember(t.id, u, 'member')); adding[t.id] = ''; }}>
+        {#if lead && outside(tm).length}
+          <form class="set-row add" onsubmit={(e) => { e.preventDefault(); const u = adding[tm.id]; if (u) run(`add:${tm.id}`, () => api.setTeamMember(tm.id, u, 'member')); adding[tm.id] = ''; }}>
             <span class="grow">
-              <!-- Function binding, no `adding[t.id]` a secas: un equipo recién creado
-                   aún no tiene clave, y enlazar `undefined` a un prop con valor por
-                   defecto (`$bindable('')`) es un error de Svelte que tumba Ajustes. -->
-              <FilterPick items={outside(t).map((p) => ({ value: p.id, label: nameOf(p) }))}
-                bind:value={() => adding[t.id] ?? '', (v) => (adding[t.id] = v)}
-                any="Agregar a alguien…" label={`Agregar a ${t.name}`} />
+              <!-- Function binding, not plain `adding[tm.id]`: a freshly created team
+                   has no key yet, and binding `undefined` to a prop with a default
+                   (`$bindable('')`) is a Svelte error that takes Settings down. -->
+              <FilterPick items={outside(tm).map((p) => ({ value: p.id, label: nameOf(p) }))}
+                bind:value={() => adding[tm.id] ?? '', (v) => (adding[tm.id] = v)}
+                any={t('Add someone…')} label={t('Add to {team}', { team: tm.name })} />
             </span>
-            <button class="btn btn-sm preset-tonal-primary" disabled={!adding[t.id] || !!busy}>Agregar</button>
+            <button class="btn btn-sm preset-tonal-primary" disabled={!adding[tm.id] || !!busy}>{t('Add member')}</button>
           </form>
         {/if}
       {/if}
@@ -277,7 +278,7 @@
   .name.editable { padding: 0.1rem 0.35rem; margin-left: -0.35rem; border-radius: 8px; cursor: text; }
   .name.editable:hover { background: var(--hover); box-shadow: inset 0 0 0 1px var(--line); }
   .name-edit { width: min(18rem, 100%); font-size: 1rem; font-weight: 700; }
-  /* Más grandes que antes: dicen qué es el equipo y qué eres en él. */
+  /* Bigger than before: they say what the team is and what you are in it. */
   .badge { padding: 0.2rem 0.65rem; border-radius: 999px; font-size: 0.8rem; font-weight: 700; background: var(--hover); color: var(--muted); }
   .badge.here { background: color-mix(in oklab, var(--accent) 18%, transparent); color: var(--text); }
   .members { margin: 0; padding: 0; list-style: none; }

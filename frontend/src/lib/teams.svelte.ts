@@ -1,49 +1,49 @@
-// El equipo en el que se está trabajando: un CONTEXTO.
+// The team being worked in: a CONTEXT.
 //
-// Cada equipo tiene sus proyectos, objetivos, secuencia, calendario, inbox y
-// canal, y lo de uno no se mezcla con lo de otro. La elección se guarda en
-// `prefs.team`, que es justo lo que el servidor usa como equipo por defecto
-// —también para la IA—: lo que se ve aquí es a dónde va lo que no dice equipo.
+// Each team has its projects, objectives, sequence, calendar, inbox and
+// channel, and one's things do not mix with another's. The choice is stored in
+// `prefs.team`, which is exactly what the server uses as the default team —
+// also for the AI —: what is shown here is where anything without a team goes.
 //
-// «Todos los equipos» es otra cosa: una VISTA del lead global que junta los
-// equipos compartidos para leerlos a la vez. No es un equipo, así que nunca va
-// a `prefs.team` (el servidor seguiría mandando lo que no dice equipo al último
-// equipo real) y nunca es destino de creación: crear pide un equipo concreto.
-// Lo personal —también el tuyo— no entra. Se recuerda por persona en este
-// navegador, aparte de la preferencia.
+// "All teams" is something else: a VIEW for the global lead that gathers the
+// shared teams to read them at once. It is not a team, so it never goes to
+// `prefs.team` (the server would keep sending team-less things to the last
+// real team) and is never a creation target: creating asks for a concrete
+// team. Personal teams — yours too — are left out. It is remembered per person
+// in this browser, apart from the preference.
 import { api, type Team, type Workspace } from './api';
 
 const viewKey = (owner: string) => `bw.team-view.${owner}`;
 
-/** Lo que el selector de equipo manda al elegir «Todos los equipos». No es un
- *  id de PocketBase (15 caracteres a-z0-9): ningún equipo se llama así. */
+/** What the team picker sends when "All teams" is chosen. It is not a
+ *  PocketBase id (15 chars a-z0-9): no team is called that. */
 export const ALL_TEAMS = '*all';
 
 class Teams {
   list = $state<Team[]>([]);
   current = $state('');
   owner = '';
-  /** pidió la vista «Todos los equipos»; cuenta sólo si puede tenerla */
+  /** asked for the "All teams" view; counts only if allowed to have it */
   all = $state(false);
-  /** es lead global: el único que lidera todos los equipos compartidos */
+  /** is a global lead: the only one who leads all shared teams */
   global = $state(false);
 
-  /** El equipo elegido, o el primero. */
+  /** The chosen team, or the first one. */
   get team(): Team | undefined {
     return this.list.find((t) => t.id === this.current) ?? this.list[0];
   }
 
-  /** Los equipos que entran en «Todos los equipos»: los no personales. */
+  /** The teams included in "All teams": the non-personal ones. */
   get sharedTeams(): Team[] {
     return this.list.filter((t) => !t.personal);
   }
 
-  /** ¿Se le ofrece la vista? Lead global y al menos dos equipos que juntar. */
+  /** Is the view offered? Global lead and at least two teams to gather. */
   get canAll() {
     return this.global && this.sharedTeams.length > 1;
   }
 
-  /** ¿Está mirando «Todos los equipos»? */
+  /** Is "All teams" being viewed? */
   get viewing() {
     return this.all && this.canAll;
   }
@@ -65,7 +65,7 @@ class Teams {
     }
   }
 
-  /** Entrar a un equipo: sale de «Todos los equipos» y lo hace el actual. */
+  /** Entering a team: leaves "All teams" and makes it the current one. */
   async set(id: string) {
     this.showAll(false);
     if (id === this.current) return;
@@ -73,13 +73,13 @@ class Teams {
     await api.setPrefs({ team: id }).catch(() => {});
   }
 
-  /** Abrir o cerrar «Todos los equipos». No toca `prefs.team`. */
+  /** Open or close "All teams". Does not touch `prefs.team`. */
   showAll(on: boolean) {
     this.all = on;
     try {
       if (this.owner) localStorage.setItem(viewKey(this.owner), on ? 'all' : 'team');
     } catch {
-      // sin almacenamiento, la vista dura lo que la pestaña
+      // without storage, the view lasts as long as the tab
     }
   }
 
@@ -95,19 +95,19 @@ class Teams {
     return this.list.find((t) => t.id === teamId)?.name ?? '';
   }
 
-  /** ¿Entra lo de este equipo en lo que se mira? En «Todos los equipos», si es
-   *  uno compartido; si no, si es el elegido. Para lo que tiene equipo y no es
-   *  un proyecto: eventos, objetivos. */
+  /** Is this team's stuff in what is being viewed? In "All teams", if it is a
+   *  shared one; otherwise, if it is the chosen one. For things that have a
+   *  team and are not a project: events, objectives. */
   inView(teamId?: string) {
     if (this.viewing) return !!teamId && this.sharedTeams.some((t) => t.id === teamId);
     return teamId === this.current;
   }
 
-  /** ¿Va este proyecto en la vista? Uno sin equipo va siempre. En «Todos los
-   *  equipos», los de los compartidos y nada más: un equipo que no está en tu
-   *  lista, siendo lead global, es el personal de otro. Fuera de esa vista, los
-   *  del equipo elegido, y los de un equipo que no es tuyo (te invitaron a ESE
-   *  proyecto) van siempre, aparte. */
+  /** Is this project in the view? One without a team always is. In "All
+   *  teams", those of shared teams and nothing else: a team not in your list,
+   *  as global lead, is someone else's personal one. Outside that view, those
+   *  of the chosen team, and those of a team that is not yours (you were
+   *  invited to THAT project) always, apart. */
   inScope(w: Pick<Workspace, 'team'>) {
     if (!w.team) return true;
     if (this.viewing) return this.inView(w.team);

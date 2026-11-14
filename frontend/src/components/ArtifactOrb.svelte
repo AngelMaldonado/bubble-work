@@ -1,19 +1,20 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
-  // Lo que se está pensando ahora, en la esquina de abajo a la derecha.
+  import { t } from '../lib/i18n';
+  // What is being thought through now, in the bottom-right corner.
   //
-  // Encima del botón del tema, que tiene la esquina en todas las pantallas, y
-  // en TODAS las pantallas: un artefacto es del departamento, no de un
-  // workspace, así que no hay pantalla en la que no venga a cuento.
+  // Above the theme button, which owns the corner on every screen, and on EVERY
+  // screen: an artifact belongs to the department, not to a workspace, so there
+  // is no screen where it is out of place.
   //
-  // Cerrado es una burbuja de chat con cuántos hay abiertos; un anillo verde
-  // dice que tu agente está conectado (llamó al MCP hace poco). Al pasar por
-  // encima se abre hacia arriba: el estado del agente y tus artefactos, con su
-  // progreso. Clic en uno abre su pantalla, que es donde se contesta.
+  // Closed, it is a chat bubble with how many are open; a green ring says your
+  // agent is connected (it called the MCP recently). On hover it opens upwards:
+  // the agent's status and your artifacts, with their progress. Clicking one
+  // opens its screen, which is where answers are given.
   //
-  // Se entera solo: el stream de PocketBase avisa de cada entrada nueva. El
-  // estado del agente no viaja por el stream (el sello del token se escribe
-  // directo, sin eventos), así que ése se vuelve a pedir cada 30 s.
+  // It finds out by itself: the PocketBase stream announces every new entry.
+  // The agent's status does not travel through the stream (the token stamp is
+  // written directly, without events), so that one is asked for every 30 s.
   import { onDestroy, tick as settled } from 'svelte';
   import Confirm, { type Doom } from './Confirm.svelte';
   import Loading from './Loading.svelte';
@@ -30,13 +31,13 @@
     onopen: (id: string) => void;
     onmore: () => void;
     ondeleted?: (id: string) => void;
-    /** junto a la caja de repositorios, en la esquina del pane, en vez de flotar */
+    /** next to the repositories box, in the pane's corner, instead of floating */
     docked?: boolean;
   } = $props();
 
-  // Un cerebro: lo que guarda es lo que se está pensando. Si el dibujo todavía
-  // no está en `public/brain/`, la burbuja de chat ocupa su sitio en vez de una
-  // imagen rota.
+  // A brain: what it holds is what is being thought through. If the drawing is
+  // not in `public/brain/` yet, the chat bubble takes its place instead of a
+  // broken image.
   let still = $state('/brain/clay.png');
   let lit = $state('/brain/tint.png');
 
@@ -62,7 +63,7 @@
       artifacts = out.artifacts;
       agent = out.agent;
     } catch {
-      // Sin sesión o sin red: la caja se queda como estaba en vez de vaciarse.
+      // No session or no network: the box stays as it was instead of emptying.
     }
   }
 
@@ -75,9 +76,9 @@
     const owner=api.me?.id;
     open=false;
     doom={
-      title: `¿Eliminar «${a.title}»?`,
-      crumbs: ['Artefactos efímeros'],
-      body: 'Se eliminará el artefacto y todas sus publicaciones o preguntas y respuestas, sin recuperación. La nota del Inbox y los hilos y documentos duraderos se conservan. También se descartan las respuestas aún no enviadas de este artefacto.',
+      title: t('Delete “{title}”?', { title: a.title }),
+      crumbs: [t('Ephemeral artifacts')],
+      body: t('The artifact and all its publications or questions and answers will be deleted, with no recovery. The Inbox note and the durable threads and documents are kept. The unsent answers of this artifact are discarded too.'),
       go: async () => {
         if (stopped || owner!==api.me?.id) return;
         deleting=a.id; failed=''; ++readGeneration;
@@ -90,7 +91,7 @@
           await settled();
           if (!stopped) { brain?.focus(); void load(); }
         } catch (e) {
-          if (!stopped && owner===api.me?.id) { failed=(e as Error).message || 'No se pudo eliminar'; open=true; }
+          if (!stopped && owner===api.me?.id) { failed=(e as Error).message || t('Could not delete'); open=true; }
         } finally {
           if (!stopped && owner===api.me?.id) deleting='';
         }
@@ -98,7 +99,7 @@
     };
   }
 
-  // Varias entradas llegan juntas (una ronda entera); una sola relectura basta.
+  // Several entries arrive together (a whole round); one re-read is enough.
   let soon: ReturnType<typeof setTimeout> | undefined;
   function nudge() {
     clearTimeout(soon);
@@ -118,10 +119,10 @@
   });
 
   function left(a: Artifact) {
-    if (a.pinned) return 'fijado';
+    if (a.pinned) return t('pinned');
     if (!a.expires_at) return '';
     const days = Math.ceil((when(a.expires_at) - Date.now()) / 86_400_000);
-    return days <= 0 ? 'caduca hoy' : `${days} d`;
+    return days <= 0 ? t('expires today') : `${days} d`;
   }
   function soonGone(a: Artifact) {
     if (a.pinned || !a.expires_at) return false;
@@ -134,7 +135,7 @@
   class:docked
   class:open
   role="group"
-  aria-label="Artefactos"
+  aria-label={t('Artifacts')}
   onmouseenter={() => (open = true)}
   onmouseleave={() => (open = false)}
   onfocusin={() => (open = true)}
@@ -145,11 +146,11 @@
     <div class="agent" class:on={agent.live}>
       <span class="dot" aria-hidden="true"></span>
       {#if agent.live}
-        MCP en vivo · {ago(agent.last_used_at)}
+        {t('MCP live · {ago}', { ago: ago(agent.last_used_at) })}
       {:else if agent.last_used_at}
-        Tu agente no está conectado · {ago(agent.last_used_at)}
+        {t('Your agent is not connected · {ago}', { ago: ago(agent.last_used_at) })}
       {:else}
-        Tu agente nunca se ha conectado
+        {t('Your agent has never connected')}
       {/if}
     </div>
 
@@ -160,23 +161,23 @@
         <span class="face">{#if a.live && !a.watched}<span class="live-dot"></span>{:else}<Icon of={a.watched ? 'eyes' : a.status === 'open' ? 'fire' : 'check'} tint />{/if}</span>
         <span class="title">{a.title}</span>
         <span class="meta" id={`artifact-status-${a.id}`}>
-          {#if a.watched}<b class="ok">tu agente espera</b> ·{/if}
-          {#if a.status === 'open' && a.waiting}<b>{a.waiting} por contestar</b> ·{/if}
-          {#if a.kind === 'markdown'}<span class="filename" title={a.document?.filename}>{a.document?.filename ?? 'documento .md'}</span>{:else}{a.answered}/{a.total}{/if} ·
+          {#if a.watched}<b class="ok">{t('your agent is waiting')}</b> ·{/if}
+          {#if a.status === 'open' && a.waiting}<b>{t('{n} to answer', { n: a.waiting })}</b> ·{/if}
+          {#if a.kind === 'markdown'}<span class="filename" title={a.document?.filename}>{a.document?.filename ?? t('.md document')}</span>{:else}{a.answered}/{a.total}{/if} ·
           {#if a.pinned}<Icon of="pin" tint />{:else}<span class:warn={soonGone(a)}>{left(a)}</span>{/if}
         </span>
       </button>
-      {#if mayDelete(a)}<button class="row-remove" aria-label={`Eliminar «${a.title}»`} title="Eliminar artefacto" disabled={!!deleting} onclick={() => remove(a)}>
-        {#if deleting===a.id}<Loading compact label="Eliminando artefacto" />{:else}<Icon of="trash" danger />{/if}
+      {#if mayDelete(a)}<button class="row-remove" aria-label={t('Delete “{title}”', { title: a.title })} title={t('Delete artifact')} disabled={!!deleting} onclick={() => remove(a)}>
+        {#if deleting===a.id}<Loading compact label={t('Deleting artifact')} />{:else}<Icon of="trash" danger />{/if}
       </button>{/if}
       </div>
     {:else}
       <p class="empty">
-        Nada pensándose ahora. Pídele a tu agente: <i>«grill me on …»</i>
+        {t('Nothing being thought through now. Ask your agent:')} <i>{t('“grill me on …”')}</i>
       </p>
     {/each}
     {#if artifacts.length > 8}
-      <button class="more" onclick={() => { open = false; onmore(); }} aria-label={`Ver ${artifacts.length - 8} artefactos más en el Inbox de sólo lectura`}>+{artifacts.length - 8}</button>
+      <button class="more" onclick={() => { open = false; onmore(); }} aria-label={t('See {n} more artifacts in the read-only Inbox', { n: artifacts.length - 8 })}>+{artifacts.length - 8}</button>
     {/if}
   </div>
 
@@ -187,16 +188,16 @@
     class:has={artifacts.length > 0}
     aria-expanded={open}
     onclick={() => { open = false; onmore(); }}
-    aria-label="Abrir Inbox"
-    title="Inbox · artefactos{agent.live ? ' · agente conectado' : ''}">
+    aria-label={t('Open Inbox')}
+    title={t('Inbox · artifacts') + (agent.live ? t(' · agent connected') : '')}>
     <img class="still" src={still} alt="" onerror={() => (still = '/3dicons/clay/chat-bubble.png')} />
     <img class="lit" src={lit} alt="" aria-hidden="true"
       onerror={() => (lit = '/i3d/chat-tint.png')} />
-    <!-- Cuántos ARTEFACTOS abiertos. Encendido si alguno tiene preguntas
-         esperándote; cuántas, lo dice cada fila. -->
+    <!-- How many ARTIFACTS are open. Lit if any has questions waiting for
+         you; how many, each row says. -->
     {#if openOnes.length}
       <span class="count" class:hot={waiting > 0}
-        title="{openOnes.length} abierto{openOnes.length === 1 ? '' : 's'}{waiting ? ` · ${waiting} preguntas por contestar` : ''}">
+        title={(openOnes.length === 1 ? t('1 open') : t('{n} open', { n: openOnes.length })) + (waiting ? t(' · {n} questions to answer', { n: waiting }) : '')}>
         {openOnes.length}
       </span>
     {/if}
@@ -208,7 +209,7 @@
 <style>
   .more { width: 100%; padding: 0.65rem; border: 1px solid var(--border); border-radius: 10px; color: var(--accent); background: var(--surface); font-weight: 700; }
   .more:hover { background: var(--surface-hover); }
-  /* Encima del botón del tema (42px en bottom: 1rem), en la misma columna. */
+  /* Above the theme button (42px at bottom: 1rem), in the same column. */
   .orb {
     position: fixed;
     right: calc(1rem - 7px);
@@ -219,8 +220,8 @@
     align-items: flex-end;
   }
 
-  /* Al lado del cubo: el contenedor de la esquina lo coloca, y el abanico se
-     abre hacia arriba pegado a la IZQUIERDA, hacia la pantalla. */
+  /* Next to the cube: the corner container places it, and the fan opens
+     upwards aligned to the LEFT, towards the screen. */
   .orb.docked {
     position: relative;
     right: auto;
@@ -236,9 +237,9 @@
   .orb.docked .box img { width: 52px; height: 52px; }
   .orb.docked .row:hover { transform: translateX(2px); }
 
-  /* Hacia ARRIBA y pegado a la derecha. El hueco hasta la burbuja es padding y
-     no margen, por la misma razón que en la caja de repositorios: una banda
-     muerta entre los dos apagaba el hover a medio camino. */
+  /* UPWARDS and aligned to the right. The gap to the bubble is padding, not
+     margin, for the same reason as in the repositories box: a dead band
+     between the two killed the hover halfway. */
   .fan {
     position: absolute;
     right: 0;
@@ -295,8 +296,8 @@
     max-width: min(22rem, calc(100dvw - 8rem));
     transition: transform 0.15s ease, background 0.15s ease;
   }
-  /* Sólido: `--hover` es translúcido, y sobre el board se veían las burbujas
-     a través de la fila. */
+  /* Solid: `--hover` is translucent, and over the board the bubbles showed
+     through the row. */
   .row:hover {
     background: color-mix(in oklab, var(--accent) 12%, var(--surface-solid));
     transform: translateX(-2px);
@@ -355,8 +356,8 @@
   .box.has .still { opacity: 0; }
   .box.has .lit { opacity: 1; }
   .orb.open .box img { transform: scale(1.1) translateY(-2px); }
-  /* El agente conectado: un anillo, no un color de la burbuja — el dibujo
-     sigue diciendo qué es, y el anillo dice que hay alguien al otro lado. */
+  /* The agent connected: a ring, not a colour of the bubble — the drawing
+     still says what it is, and the ring says someone is on the other side. */
   .box.live::after {
     content: '';
     z-index: 0;

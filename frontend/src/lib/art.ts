@@ -1,35 +1,35 @@
-// La pieza que representa a una cosa del inventario.
+// The piece that represents an inventory item.
 //
-// Un solo juego: los renders de 3dicons, en sus dos temas. Hubo un segundo —SVG
-// dibujados a mano para servidor, nube, base de datos, dominio y red, que ese
-// set no cubre— y se quitó: dos familias visuales en la misma galería se ven
-// como dos aplicaciones pegadas, y tener el concepto exacto no compensa que la
-// cuadrícula se rompa a la mitad. Donde falta el objeto literal, gana el que
-// alguien reconoce: una computadora por un VPS, un candado por una credencial.
+// A single set: the 3dicons renders, in their two themes. There was a second —
+// hand-drawn SVGs for server, cloud, database, domain and network, which that
+// set does not cover — and it was removed: two visual families in the same
+// gallery look like two apps glued together, and having the exact concept does
+// not make up for the grid breaking in half. Where the literal object is
+// missing, the recognisable one wins: a computer for a VPS, a padlock for a
+// credential.
 //
-// Se guarda el NOMBRE de la pieza, nunca la imagen: la imagen ya está en el
-// disco de todos, y guardarla por fila sería una copia por grupo de algo que no
-// cambia.
+// The piece's NAME is stored, never the image: the image is already on
+// everyone's disk, and storing it per row would be a copy per group of
+// something that does not change.
 
-/** Cuando nadie eligió nada: una caja. Que exista un genérico es lo que evita
- *  que la galería se vea rota el día que alguien inventa un grupo llamado
- *  «otros». */
+/** When nobody chose anything: a box. Having a generic one is what keeps the
+ *  gallery from looking broken the day someone invents a group called
+ *  "other". */
 const ANY = 'cube';
 
-/** Qué se dibuja en una baldosa.
+/** What is drawn on a tile.
  *
- *  Dos clases, y no una con excepciones: un RENDER es una imagen que ya trae su
- *  volumen y su color, y una MARCA es una silueta monocroma a la que la pantalla
- *  le pone las dos cosas. Mezclarlas en un solo tipo obligaba a la baldosa a
- *  adivinar cuál tenía delante mirando la ruta. */
+ *  Two kinds, not one with exceptions: a RENDER is an image that already
+ *  carries its volume and colour, and a BRAND is a monochrome silhouette the
+ *  screen gives both. Mixing them into one type forced the tile to guess which
+ *  one it had by looking at the path. */
 export type Piece =
   | { kind: 'render'; still: string; lit: string }
   | { kind: 'brand'; mask: string; hex: string };
 
-/** `si:cloudflare` es una marca; cualquier otra cosa, una pieza de 3dicons. El
- *  prefijo va en el mismo campo a propósito: son la misma decisión —qué
- *  representa esto— y dos columnas para una decisión son dos sitios donde
- *  quedarse a medias. */
+/** `si:cloudflare` is a brand; anything else, a 3dicons piece. The prefix is in
+ *  the same field on purpose: it is the same decision — what this represents —
+ *  and two columns for one decision are two places to end up half-done. */
 export function piece(art: string, hex = ''): Piece {
   if (art.startsWith('si:')) {
     const slug = art.slice(3);
@@ -38,17 +38,18 @@ export function piece(art: string, hex = ''): Piece {
   return { kind: 'render', still: still(art), lit: lit(art) };
 }
 
-/** Reposo: el volumen sin color. Cuarenta piezas pintadas compiten entre ellas
- *  y no se lee ninguna; en barro, lo que se lee es la forma y el nombre. */
+/** At rest: the volume without colour. Forty painted pieces compete with each
+ *  other and none reads; in clay, what reads is the shape and the name. */
 export const still = (art: string) => `/3dicons/clay/${art || ANY}.png`;
 
-/** Y al pasar por encima, la misma pieza pintada — sobre la que estás mirando y
- *  sólo esa. */
+/** And on hover, the same piece painted — the one you are looking at and only
+ *  that one. */
 export const lit = (art: string) => `/3dicons/color/${art || ANY}.png`;
 
-/** Cuando nadie eligió: la palabra decide. Un grupo llamado «Dominios» no
- *  debería tener que elegir además un icono, y el orden de esta lista es parte
- *  de la respuesta — «servidores de correo» gana la primera que coincida. */
+/** When nobody chose: the word decides. A group called "Domains" should not
+ *  also have to pick an icon, and this list's order is part of the answer —
+ *  "mail servers" gets the first one that matches. The patterns match names
+ *  people write, in Spanish and English: they are data, not UI text. */
 const GUESS: [RegExp, string][] = [
   [/dominio|dns|domain|url/i, 'link'],
   [/vps|servidor|server|host|maquina|máquina|computad|equipo|laptop/i, 'computer'],

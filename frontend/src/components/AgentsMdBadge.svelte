@@ -1,9 +1,10 @@
 <script lang="ts">
-  // ¿Le llegó al agente el AGENTS.md vigente? Dos estados con un ícono: al día,
-  // o necesita actualizarse (una release anterior, o nunca la leyó). La versión
-  // va en el tooltip: un hash no le dice nada a quien recorre una lista, y sí a
-  // quien pregunta por ese agente. Tooltip de verdad y no `title`, como en
-  // Presence: sale al instante y lleva tema.
+  // Did the agent get the current AGENTS.md? Two states with an icon: up to date,
+  // or needs updating (an earlier release, or never read it). The version goes
+  // in the tooltip: a hash says nothing to someone scanning a list, and does to
+  // someone asking about that agent. A real Tooltip, not `title`, as in
+  // Presence: it shows at once and carries the theme.
+  import { t } from '../lib/i18n';
   import { Portal, Tooltip } from '@skeletonlabs/skeleton-svelte';
   import Icon from './Icon.svelte';
   import { short } from '../lib/agentHealth';
@@ -15,16 +16,16 @@
     want = '',
     role = 'operators',
   }: {
-    /** la release que se le entregó; vacía si nunca leyó agents_md */
+    /** the release it was given; empty if it never read agents_md */
     read?: string;
     at?: string;
-    /** la vigente de su rol; vacía si el servidor no lo dice */
+    /** the current one for its role; empty if the server does not say */
     want?: string;
     role?: string;
   } = $props();
 
   const ok = $derived(!!read && !!want && read === want);
-  const say = $derived(ok ? 'AGENTS.md al día' : 'AGENTS.md necesita actualizarse');
+  const say = $derived(ok ? t('AGENTS.md up to date') : t('AGENTS.md needs updating'));
 </script>
 
 <Tooltip openDelay={120} closeDelay={60} positioning={{ placement: 'top' }}>
@@ -39,13 +40,13 @@
     <Tooltip.Positioner>
       <Tooltip.Content>
         <span class="rel-tip">
-          <strong>{ok ? 'Al día' : 'Necesita actualizarse'}</strong>
+          <strong>{ok ? t('Up to date') : t('Needs updating')}</strong>
           {#if read}
-            <span>leyó <b class="ver">{short(read)}</b>{at ? ` · ${ago(at)}` : ''}</span>
+            <span>{t('read')} <b class="ver">{short(read)}</b>{at ? ` · ${ago(at)}` : ''}</span>
           {:else}
-            <span>nunca ha leído agents_md</span>
+            <span>{t('has never read agents_md')}</span>
           {/if}
-          {#if !ok && want}<span>vigente <b class="ver">{short(want)}</b> ({role})</span>{/if}
+          {#if !ok && want}<span>{t('current version')} <b class="ver">{short(want)}</b> ({role})</span>{/if}
         </span>
       </Tooltip.Content>
     </Tooltip.Positioner>
@@ -60,8 +61,8 @@
   }
   .agents-md.current { background: color-mix(in oklab, var(--color-success-500) 16%, transparent); color: var(--text); }
   .agents-md.stale { background: color-mix(in oklab, var(--color-warning-500) 20%, transparent); color: var(--text); }
-  /* El tooltip se dibuja en un portal: :global, como el resto de su estilo (app.css). */
+  /* The tooltip is drawn in a portal: :global, like the rest of its style (app.css). */
   :global(.rel-tip) { display: flex; flex-direction: column; gap: 0.1rem; }
-  /* La versión, en el texto: negrita y subrayada, sin caja de <code>. */
+  /* The version, in the text: bold and underlined, without a <code> box. */
   :global(.rel-tip .ver) { font-weight: 800; text-decoration: underline; text-underline-offset: 2px; font-variant-numeric: tabular-nums; }
 </style>

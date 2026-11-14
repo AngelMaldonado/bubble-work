@@ -5,6 +5,7 @@
    * creates it picks another or a blank one. Nothing is enforced afterwards.
    */
   import { api, type ThreadTemplate } from '../lib/api';
+  import { t } from '../lib/i18n';
 
   let { team, lead }: { team: string; lead: boolean } = $props();
 
@@ -55,39 +56,39 @@
 </script>
 
 <div class="tpl">
-  <b>Plantillas de hilo</b>
+  <b>{t('Thread templates')}</b>
   {#if !templates.length && !lead}
-    <span class="faint text-sm">ninguna: los hilos empiezan en blanco</span>
+    <span class="faint text-sm">{t('none: threads start blank')}</span>
   {/if}
   <ul>
-    {#each templates as t (t.id)}
+    {#each templates as tp (tp.id)}
       <li>
         {#if lead}
-          <button class="name" type="button" onclick={() => (editing = { ...t })}>{t.name}</button>
+          <button class="name" type="button" onclick={() => (editing = { ...tp })}>{tp.name}</button>
         {:else}
-          <span class="name">{t.name}</span>
+          <span class="name">{tp.name}</span>
         {/if}
-        {#if t.is_default}<span class="badge">por defecto</span>{/if}
+        {#if tp.is_default}<span class="badge">{t('default')}</span>{/if}
       </li>
     {/each}
     {#if lead && !editing}
-      <li><button class="add" type="button" onclick={() => (editing = { id: '', name: '', body: '# {{name}}\n\n', is_default: !templates.length })}>+ Nueva plantilla</button></li>
+      <li><button class="add" type="button" onclick={() => (editing = { id: '', name: '', body: '# {{name}}\n\n', is_default: !templates.length })}>{t('+ New template')}</button></li>
     {/if}
   </ul>
 
   {#if editing}
     <form class="edit" onsubmit={(e) => { e.preventDefault(); save(); }}>
-      <input placeholder="Nombre (Spike, Bug, Feature…)" bind:value={editing.name} maxlength="80" />
-      <textarea rows="8" bind:value={editing.body} aria-label="El documento con el que empieza un hilo"></textarea>
-      <p class="faint text-sm"><code>{'{{name}}'}</code> se vuelve el nombre del hilo. Es sólo un punto de partida: nada obliga a seguirla.</p>
-      <label class="text-sm"><input type="checkbox" bind:checked={editing.is_default} /> por defecto para los hilos nuevos</label>
+      <input placeholder={t('Name (Spike, Bug, Feature…)')} bind:value={editing.name} maxlength="80" />
+      <textarea rows="8" bind:value={editing.body} aria-label={t('The document a thread starts with')}></textarea>
+      <p class="faint text-sm"><code>{'{{name}}'}</code> {t('becomes the thread\'s name. It is only a starting point: nothing forces anyone to follow it.')}</p>
+      <label class="text-sm"><input type="checkbox" bind:checked={editing.is_default} /> {t('default for new threads')}</label>
       <div class="row">
         {#if editing.id}
-          <button type="button" class="danger" disabled={busy} onclick={() => editing && remove(editing.id)}>Borrar</button>
+          <button type="button" class="danger" disabled={busy} onclick={() => editing && remove(editing.id)}>{t('Delete')}</button>
         {/if}
         <span class="grow"></span>
-        <button type="button" disabled={busy} onclick={() => (editing = null)}>Cancelar</button>
-        <button class="primary" disabled={busy || !editing.name.trim()}>Guardar</button>
+        <button type="button" disabled={busy} onclick={() => (editing = null)}>{t('Cancel')}</button>
+        <button class="primary" disabled={busy || !editing.name.trim()}>{t('Save')}</button>
       </div>
     </form>
   {/if}

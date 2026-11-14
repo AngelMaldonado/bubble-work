@@ -1,11 +1,11 @@
 <script lang="ts">
-  // Ajustes: su propia barra y su propia vuelta, y una columna con las
-  // categorías —la `Navigation` de Skeleton, como la del hilo o la del toolbox
-  // de la secuencia—, que se encoge a rail igual que la de proyectos.
+  // Settings: its own bar and its own way back, and a column with the
+  // categories —Skeleton's `Navigation`, like the thread's or the sequence
+  // toolbox's—, which shrinks to a rail just like the projects one.
   //
-  // La categoría va en la DIRECCIÓN (`/ajustes/tokens`): «mira tus tokens» se
-  // manda como enlace, y recargar no te devuelve a la primera. Por eso cada fila
-  // es un ancla con su dirección, y elegirla es navegar.
+  // The category goes in the ADDRESS (`/ajustes/tokens`): "look at your tokens"
+  // is sent as a link, and reloading does not take you back to the first one.
+  // So each row is an anchor with its address, and picking it is navigating.
   import { Navigation, Portal, Tooltip } from '@skeletonlabs/skeleton-svelte';
   import InfoIcon from '@lucide/svelte/icons/info';
   import PanelLeftIcon from '@lucide/svelte/icons/panel-left';
@@ -26,6 +26,7 @@
   import SettingsFury from './SettingsFury.svelte';
   import SettingsAI from './SettingsAI.svelte';
   import { teams } from '../lib/teams.svelte';
+  import { t } from '../lib/i18n';
 
   let {
     me,
@@ -37,99 +38,99 @@
     onfeatures,
   }: {
     me: Person;
-    /** la de la dirección; vacía elige la primera que corresponde */
+    /** the one in the address; empty picks the first that applies */
     tab?: string;
     onback?: () => void;
     ontab?: (tab: string) => void;
-    /** lo mío cambió: el resto de la aplicación lee a la persona de arriba */
+    /** my own data changed: the rest of the app reads the person from above */
     onme?: (p: Person) => void;
     features: Features;
     onfeatures?: (f: Features) => void;
   } = $props();
 
   const isLead = $derived(me.role === 'lead');
-  /** Quien lidera un equipo conecta su canal, aunque no sea lead global. */
-  const leadsATeam = $derived(teams.list.some((t) => t.role === 'lead'));
+  /** Whoever leads a team connects its channel, even without being a global lead. */
+  const leadsATeam = $derived(teams.list.some((tm) => tm.role === 'lead'));
 
-  // En el orden en que se pidieron. Flotabilidad y Usuarios sólo existen para
-  // el lead global: son sus decisiones, y una tab que un member sólo puede
-  // mirar sin tocar es ruido en su pantalla.
+  // In the order they were asked for. Buoyancy and Users only exist for the
+  // global lead: they are its decisions, and a tab a member can only look at
+  // without touching is noise on their screen.
   const tabs = $derived([
     ...(isLead
       ? [
-          { id: 'buoyancy', label: 'Flotabilidad', face: '🫧' },
-          { id: 'people', label: 'Usuarios', face: '🚪' },
-          { id: 'features', label: 'Funciones', face: '🛠' },
-          { id: 'integrations', label: 'Integraciones', face: '🔗' },
-          // La IA de la instancia, la que usa Grill Me: una clave para todos.
-          { id: 'ai', label: 'IA', face: '🧠' },
+          { id: 'buoyancy', label: t('Buoyancy'), face: '🫧' },
+          { id: 'people', label: t('Users'), face: '🚪' },
+          { id: 'features', label: t('Features'), face: '🛠' },
+          { id: 'integrations', label: t('Integrations'), face: '🔗' },
+          // The instance's AI, the one Grill Me uses: one key for everyone.
+          { id: 'ai', label: t('AI'), face: '🧠' },
         ]
       : []),
-    { id: 'teams', label: 'Equipos', face: '👥' },
-    // Todos la leen: es por qué algo está furioso. La edita el lead global.
-    { id: 'fury', label: 'Furia', face: '😡' },
-    ...(isLead || leadsATeam ? [{ id: 'channels', label: 'Canales', face: '💬' }] : []),
-    { id: 'me', label: 'Mi usuario', face: '' },
-    // La dirección sigue siendo `tokens` (la enlaza «Conectar tu IA»); lo que se
-    // lee es lo que conecta: tu agente.
-    { id: 'tokens', label: 'Agente', face: '🤖' },
+    { id: 'teams', label: t('Teams'), face: '👥' },
+    // Everyone reads it: it is why something is furious. The global lead edits it.
+    { id: 'fury', label: t('Fury'), face: '😡' },
+    ...(isLead || leadsATeam ? [{ id: 'channels', label: t('Channels'), face: '💬' }] : []),
+    { id: 'me', label: t('My user'), face: '' },
+    // The address is still `tokens` (linked from "Connect your AI"); what reads
+    // is what it connects: your agent.
+    { id: 'tokens', label: t('Agent'), face: '🤖' },
   ]);
 
-  // Encogida o abierta, como la columna de proyectos (la misma preferencia); en
-  // una pantalla angosta, siempre rail.
+  // Shrunk or open, like the projects column (the same preference); on a
+  // narrow screen, always a rail.
   let railed = $state(rail.get());
   const shut = $derived(narrow.on || railed);
   const layout = $derived(shut ? 'rail' : 'sidebar');
-  // La lista se desvanece en el borde que aún tiene filas detrás, como la de proyectos.
+  // The list fades at the edge that still has rows behind it, like the projects one.
   const listFade = edgeFade();
 
-  // Una tab que no te corresponde —un enlace a `/ajustes/flotabilidad` pegado
-  // a un member— cae en la primera que sí.
+  // A tab that is not yours —a link to `/ajustes/flotabilidad` pasted to a
+  // member— falls to the first one that is.
   const current = $derived(
-    tabs.some((t) => t.id === tab) ? tab : isLead ? 'buoyancy' : 'me',
+    tabs.some((tb) => tb.id === tab) ? tab : isLead ? 'buoyancy' : 'me',
   );
 </script>
 
-<div class="screen" aria-label="ajustes">
+<div class="screen" aria-label={t('settings')}>
   <div class="topbar">
-    <button class="back" onclick={onback} aria-label="volver al board">
+    <button class="back" onclick={onback} aria-label={t('back to the board')}>
       <span aria-hidden="true">←</span> board
     </button>
-    <h2 class="ttl">Ajustes</h2>
+    <h2 class="ttl">{t('Settings')}</h2>
   </div>
 
   <div class="body">
     <Navigation {layout} class="set-nav">
       <Navigation.Content>
         <Navigation.Header>
-          <Navigation.Trigger onclick={() => { railed = !railed; rail.set(railed); }} title={shut ? 'expandir' : 'colapsar'}>
+          <Navigation.Trigger onclick={() => { railed = !railed; rail.set(railed); }} title={shut ? t('expand') : t('collapse')}>
             <PanelLeftIcon class={shut ? 'size-5' : 'size-4'} />
-            {#if !shut}<span class="side-title">Categorías</span>{/if}
+            {#if !shut}<span class="side-title">{t('Categories')}</span>{/if}
           </Navigation.Trigger>
         </Navigation.Header>
         <Navigation.Group class="cats" style={listFade.style} {@attach listFade.attach}>
           <Navigation.Menu>
-            {#each tabs as t (t.id)}
-              <div class="row" class:on={current === t.id}>
-                <!-- Un ancla y no un `Navigation.Trigger`: es un LUGAR, con
-                     dirección. Lleva a mano los `data-part` de Skeleton para
-                     verse como sus filas (lo mismo que las fijadas de la
-                     columna de proyectos). -->
+            {#each tabs as tb (tb.id)}
+              <div class="row" class:on={current === tb.id}>
+                <!-- An anchor and not a `Navigation.Trigger`: it is a PLACE, with
+                     an address. It carries Skeleton's `data-part` by hand to
+                     look like its rows (same as the pinned ones in the
+                     projects column). -->
                 <a class="cat" data-scope="navigation" data-part="trigger" data-layout={layout}
-                  href={settingsUrl(t.id)} title={t.label} aria-current={current === t.id ? 'page' : undefined}
+                  href={settingsUrl(tb.id)} title={tb.label} aria-current={current === tb.id ? 'page' : undefined}
                   onclick={(e) => {
                     if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0 || !ontab) return;
                     e.preventDefault();
-                    ontab(t.id);
+                    ontab(tb.id);
                   }}>
-                  {#if t.face}
-                    <Icon of={t.face} size="22px" tint />
+                  {#if tb.face}
+                    <Icon of={tb.face} size="22px" tint />
                   {:else}
                     <span class="me" aria-hidden="true">
                       {#if me.avatar}<img src={avatarUrl(me, '64x64')} alt="" />{:else}{(me.display_name || me.email || '?')[0].toUpperCase()}{/if}
                     </span>
                   {/if}
-                  <span data-scope="navigation" data-part="trigger-text" data-layout={layout}>{t.label}</span>
+                  <span data-scope="navigation" data-part="trigger-text" data-layout={layout}>{tb.label}</span>
                 </a>
               </div>
             {/each}
@@ -140,28 +141,25 @@
 
     <main class="pane">
       <div class="column">
-        <!-- El título de la sección, como el de cualquier pantalla: en display. -->
+        <!-- The section's title, like any screen's: in display. -->
         <header class="sec-head">
-          <h1 class="display sec-title">{tabs.find((t) => t.id === current)?.label}</h1>
+          <h1 class="display sec-title">{tabs.find((tb) => tb.id === current)?.label}</h1>
           {#if current === 'teams'}
-            <!-- Qué es un equipo, a un clic: quien ya lo leyó no lo vuelve a
-                 cargar encima de la lista cada vez que entra. -->
+            <!-- What a team is, one click away: whoever already read it does not
+                 carry it above the list every time they come in. -->
             <Tooltip positioning={{ placement: 'bottom-start' }} openDelay={80} closeDelay={80} interactive>
-              <Tooltip.Trigger class="info" aria-label="Qué es un equipo">
+              <Tooltip.Trigger class="info" aria-label={t('What a team is')}>
                 <InfoIcon class="size-4" />
               </Tooltip.Trigger>
               <Portal>
                 <Tooltip.Positioner>
                   <Tooltip.Content class="team-help">
                     <p>
-                      Un equipo es un <b>contexto</b>: sus proyectos, objetivos, secuencia, calendario, inbox de ideas y
-                      canal de WhatsApp son suyos y no se mezclan con los de otro. El equipo en el que trabajas se elige
-                      arriba de la columna de proyectos, y es también a dónde va lo que tu IA crea sin decir equipo.
+                      {t('A team is a')} <b>{t('context')}</b>{t(': its projects, objectives, sequence, calendar, ideas inbox and WhatsApp channel are its own and do not mix with another one\'s. The team you work in is picked at the top of the projects column, and it is also where what your AI creates without naming a team goes.')}
                     </p>
-                    <p>Un lead global es lead de todo equipo que no sea personal.</p>
+                    <p>{t('A global lead is lead of every team that is not personal.')}</p>
                     <p>
-                      Un <b>equipo personal</b> es tu contexto privado: sólo lo ves tú, ni siquiera otro lead global.
-                      Para trabajar con alguien ahí, invítalo a un <b>proyecto</b> del equipo: verá ese proyecto y nada más.
+                      {t('A')} <b>{t('personal team')}</b> {t('is your private context: only you see it, not even another global lead. To work with someone there, invite them to a')} <b>{t('project')}</b> {t('of the team: they will see that project and nothing else.')}
                     </p>
                   </Tooltip.Content>
                 </Tooltip.Positioner>
@@ -219,15 +217,15 @@
 
   .body { flex: 1; min-height: 0; display: flex; align-items: stretch; }
 
-  /* La columna: sin fondo, una línea a la derecha, todo el alto (las mismas
-     reglas que la del hilo). `class="set-nav"` va a un componente, así que se
-     ancla en `.body`, que sí es nuestro. */
+  /* The column: no background, a line on the right, full height (the same
+     rules as the thread's). `class="set-nav"` goes to a component, so it is
+     anchored on `.body`, which is ours. */
   .body :global(.set-nav) { flex: none; height: 100%; display: flex; flex-direction: column; overflow: hidden; border-right: 1px solid var(--line); background: transparent; }
   .body :global(.set-nav [data-part='content'][data-layout='sidebar']) { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; align-items: stretch; gap: 0.75rem; }
   .body :global(.set-nav [data-part='group']) { align-items: stretch; min-width: 0; }
-  /* La LISTA desplaza, no la columna: las mismas reglas que la de proyectos
-     (Shell.svelte). En rail el grupo es `display: contents` y no tiene caja que
-     desplazar, así que se le da una. La barra va sobre el borde de la columna. */
+  /* The LIST scrolls, not the column: the same rules as the projects one
+     (Shell.svelte). In rail the group is `display: contents` and has no box to
+     scroll, so it gets one. The scrollbar sits on the column's edge. */
   .body :global(.set-nav[data-layout='rail'] .cats) { display: flex; flex-direction: column; gap: 1rem; }
   .body :global(.set-nav .cats) {
     flex: 1 1 auto; min-height: 0; overflow-y: auto;
@@ -240,41 +238,40 @@
   .side-title { font-size: 0.7rem; font-weight: 800; letter-spacing: 0.09em; text-transform: uppercase; color: var(--faint); }
   .row { display: flex; width: 100%; }
   .cat, .cat:visited { text-decoration: none; color: inherit; }
-  /* La elegida lleva fondo y borde, como el proyecto elegido en la columna. */
+  /* The picked one gets background and border, like the picked project in the column. */
   .row.on .cat { background: var(--hover); box-shadow: inset 0 0 0 1px var(--line); font-weight: 600; }
   .me { flex: none; display: grid; place-content: center; width: 22px; height: 22px; overflow: hidden; border-radius: 999px; background: var(--hover); color: var(--muted); font-size: 0.7rem; font-weight: 700; }
   .me img { width: 100%; height: 100%; object-fit: cover; }
 
-  /* El contenido desplaza solo, en una columna legible y centrada: son
-     formularios, y uno a todo el ancho de un monitor se lee de lado a lado. */
-  /* `position: relative`: el pane es el bloque contenedor de lo que lleva dentro.
-     Sin él, un hijo `position: absolute` (el `label.sr-only` de cada FilterPick)
-     se posicionaba contra <body>, escapaba del recorte del pane y alargaba el
-     documento: dos barras de scroll, la del pane y la de la página, en cuanto
-     la lista de Usuarios pasaba del pliegue. */
+  /* The content scrolls on its own, in a readable centred column: they are
+     forms, and one across a monitor's full width reads side to side. */
+  /* `position: relative`: the pane is the containing block of what it holds.
+     Without it, a `position: absolute` child (each FilterPick's `label.sr-only`)
+     was positioned against <body>, escaped the pane's clipping and lengthened
+     the document: two scrollbars, the pane's and the page's, as soon as the
+     Users list went past the fold. */
   .pane { position: relative; flex: 1; min-width: 0; overflow-y: auto; }
   .sec-head { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 1rem; }
   .sec-title { margin: 0; font-size: 1.9rem; line-height: 1.1; }
   .sec-head :global(.info) { display: grid; place-content: center; width: 26px; height: 26px; border-radius: 999px; color: var(--muted); }
   .sec-head :global(.info:hover), .sec-head :global(.info[data-state='open']) { background: var(--hover); color: var(--text); }
-  /* El tooltip del tema es de una línea; éste es un párrafo. */
+  /* The theme tooltip is one line; this one is a paragraph. */
   :global([data-scope='tooltip'][data-part='content'].team-help) { display: grid; gap: 0.5rem; width: max-content; max-width: min(26rem, calc(100vw - 2rem)); white-space: normal; padding: 0.65rem 0.8rem; font-size: 0.8rem; font-weight: 500; line-height: 1.45; }
   :global(.team-help p) { margin: 0; }
   .column { width: 100%; max-width: 860px; margin: 0 auto; padding: 1.25rem 1rem 4rem; }
 
-  /* Lo común a las cuatro secciones, una vez aquí. */
+  /* What the four sections share, once here. */
   .body :global(.set-section) { display: flex; flex-direction: column; gap: 1.25rem; }
   .body :global(.set-lead) { margin: 0; color: var(--muted); font-size: 0.88rem; line-height: 1.5; }
-  /* Las secciones van PLANAS sobre el fondo, sin caja: una línea fina las
-     separa. Una caja por bloque era ruido en una pantalla que sólo tiene
-     bloques. */
+  /* Sections sit FLAT on the background, without a box: a thin line separates
+     them. A box per block was noise on a screen that only has blocks. */
   .body :global(.set-card) { padding: 0; border: 0; border-radius: 0; background: none; }
   .body :global(.set-card + .set-card),
   .body :global(.set-err + .set-card) { padding-top: 1.25rem; border-top: 1px solid var(--line); }
   .body :global(.set-card h3) { margin: 0 0 0.6rem; font-size: 0.95rem; font-weight: 700; }
   .body :global(.set-row) { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
-  /* Un título dentro de una fila se centra con lo que lleva al lado (el logo, un
-     badge): sin el margen inferior del título de una sección. */
+  /* A title inside a row centres with what is beside it (the logo, a badge):
+     without a section title's bottom margin. */
   .body :global(.set-row > h3) { margin: 0; line-height: 1.2; }
   .body :global(.set-err) {
     margin: 0;

@@ -2,12 +2,13 @@
   import FilterPick from './FilterPick.svelte';
   import Loading from './Loading.svelte';
   import Icon from './Icon.svelte';
-  // Tokens: las llaves con que los agentes de una persona entran al MCP.
+  import { t } from '../lib/i18n';
+  // Tokens: the keys a person's agents enter the MCP with.
   //
-  // Un token es del agente, no de la sesión: se revoca uno sin cerrar nada más,
-  // caduca cuando se decidió (o nunca) y dice cuándo se usó por última vez. El
-  // servidor guarda sólo su huella, así que el token se enseña UNA vez, al
-  // generarlo, junto al prompt que conecta al asistente.
+  // A token belongs to the agent, not the session: one is revoked without
+  // closing anything else, it expires when decided (or never) and says when it
+  // was last used. The server keeps only its hash, so the token is shown ONCE,
+  // when generated, next to the prompt that connects the assistant.
   import { Menu, Portal, Tooltip } from '@skeletonlabs/skeleton-svelte';
   import ClientLogo from './ClientLogo.svelte';
   import AgentsMdBadge from './AgentsMdBadge.svelte';
@@ -27,12 +28,12 @@
   let loaded = $state(false);
   let error = $state('');
   let doom = $state<Doom>(null);
-  // El lead global ve los de todos; por defecto, los suyos: es lo que viene a
-  // administrar casi siempre.
+  // The global lead sees everyone's; by default, their own: that is what they
+  // come to manage almost always.
   let everyone = $state(false);
 
-  // Contra qué se compara lo que leyó cada agente. Si falla (un servidor
-  // anterior a esto), la lista sale como antes, sin estado.
+  // What each agent's reading is compared against. If it fails (a server older
+  // than this), the list shows as before, without state.
   let releases = $state<AgentReleases | null>(null);
   let version = $state('');
 
@@ -55,13 +56,13 @@
   const shown = $derived(everyone ? rows : rows.filter((r) => r.owner === me.id));
 
   const EXPIRY = [
-    { days: 30, label: '30 días' },
-    { days: 90, label: '90 días' },
-    { days: 365, label: '1 año' },
-    { days: 0, label: 'Sin caducidad' },
+    { days: 30, label: t('30 days') },
+    { days: 90, label: t('90 days') },
+    { days: 365, label: t('1 year') },
+    { days: 0, label: t('No expiry') },
   ];
 
-  // ---- generar ----
+  // ---- generate ----
   let name = $state('');
   let days = $state(90);
   let creating = $state(false);
@@ -92,27 +93,27 @@
       copied = what;
       setTimeout(() => (copied = ''), 1800);
     } catch {
-      error = 'El navegador no dejó copiar al portapapeles.';
+      error = t('The browser did not allow copying to the clipboard.');
     }
   }
 
-  // Copiar el prompt de un token que ya existe. El servidor sólo tiene su
-  // huella: el prompt va con un hueco y una nota que dice cuál token pegar.
+  // Copy the prompt of a token that already exists. The server only has its
+  // hash: the prompt carries a gap and a note saying which token to paste.
   let rowCopied = $state('');
-  async function copyRow(t: Row) {
+  async function copyRow(tk: Row) {
     try {
-      const text = placeholderNote(t.name, t.prefix) + (await setupPrompt(mcpUrl, tokenPlaceholder(t.prefix)));
+      const text = placeholderNote(tk.name, tk.prefix) + (await setupPrompt(mcpUrl, tokenPlaceholder(tk.prefix)));
       await navigator.clipboard.writeText(text);
-      rowCopied = t.id;
+      rowCopied = tk.id;
       setTimeout(() => (rowCopied = ''), 1800);
     } catch {
-      error = 'El navegador no dejó copiar al portapapeles.';
+      error = t('The browser did not allow copying to the clipboard.');
     }
   }
   const mcpUrl = `${location.origin}/mcp`;
 
-  // Siempre a mano, haya tokens o no: con el recién generado lo lleva dentro;
-  // sin él, un hueco y una nota que dice qué pegar.
+  // Always at hand, tokens or not: with a freshly generated one it carries it;
+  // without one, a gap and a note saying what to paste.
   let anyCopied = $state(false);
   async function copyAny() {
     try {
@@ -123,19 +124,19 @@
       anyCopied = true;
       setTimeout(() => (anyCopied = false), 1800);
     } catch {
-      error = 'El navegador no dejó copiar al portapapeles.';
+      error = t('The browser did not allow copying to the clipboard.');
     }
   }
 
-  // ---- lo demás ----
+  // ---- the rest ----
   type Status = { key: 'revoked' | 'expired' | 'soon' | 'ok' | 'forever'; text: string };
-  function status(t: AgentToken): Status {
-    if (t.revoked_at) return { key: 'revoked', text: `revocado ${ago(t.revoked_at)}` };
-    if (!t.expires_at) return { key: 'forever', text: 'sin caducidad' };
-    const left = when(t.expires_at) - Date.now();
-    if (left <= 0) return { key: 'expired', text: `caducó ${ago(t.expires_at)}` };
+  function status(tk: AgentToken): Status {
+    if (tk.revoked_at) return { key: 'revoked', text: t('revoked {ago}', { ago: ago(tk.revoked_at) }) };
+    if (!tk.expires_at) return { key: 'forever', text: t('no expiry') };
+    const left = when(tk.expires_at) - Date.now();
+    if (left <= 0) return { key: 'expired', text: t('lapsed {ago}', { ago: ago(tk.expires_at) }) };
     const d = Math.ceil(left / 86_400_000);
-    return { key: d <= 7 ? 'soon' : 'ok', text: `caduca en ${d === 1 ? '1 día' : `${d} días`}` };
+    return { key: d <= 7 ? 'soon' : 'ok', text: d === 1 ? t('expires in 1 day') : t('expires in {n} days', { n: d }) };
   }
 
   async function run(p: Promise<unknown>) {
@@ -150,91 +151,89 @@
 
   let renaming = $state('');
   let draft = $state('');
-  function commitRename(t: Row) {
+  function commitRename(tk: Row) {
     const next = draft.trim();
     renaming = '';
-    if (next && next !== t.name) run(api.renameToken(t.id, next));
+    if (next && next !== tk.name) run(api.renameToken(tk.id, next));
   }
 
-  function act(t: Row, value: string) {
+  function act(tk: Row, value: string) {
     if (value === 'rename') {
-      renaming = t.id;
-      draft = t.name;
+      renaming = tk.id;
+      draft = tk.name;
     } else if (value === 'revoke') {
       doom = {
-        title: `¿Revocar «${t.name}»?`,
-        body:
-          'El agente que lo use deja de entrar al MCP en su siguiente llamada. No se deshace: si hace falta otra vez, se genera uno nuevo.',
-        verb: 'Revocar',
-        go: () => run(api.revokeToken(t.id)),
+        title: t('Revoke «{name}»?', { name: tk.name }),
+        body: t(
+          'The agent using it stops entering the MCP on its next call. It cannot be undone: if it is needed again, a new one is generated.',
+        ),
+        verb: t('Revoke'),
+        go: () => run(api.revokeToken(tk.id)),
       };
     } else if (value.startsWith('extend:')) {
-      run(api.extendToken(t.id, Number(value.slice(7))));
+      run(api.extendToken(tk.id, Number(value.slice(7))));
     }
   }
 </script>
 
 <section class="set-section">
   <p class="set-lead">
-    Cada agente —Claude Code, Codex, Antigravity— entra al MCP con un token propio y trabaja como tú:
-    mismas reglas, y lo que escribe queda firmado con tu nombre. Revocar uno no toca a los demás
-    ni cierra tu sesión.
+    {t('Each agent —Claude Code, Codex, Antigravity— enters the MCP with a token of its own and works as you: same rules, and what it writes stays signed with your name. Revoking one does not touch the others or close your session.')}
   </p>
 
   {#if error}<p class="set-err" role="alert">{error}</p>{/if}
 
-  <!-- Siempre disponible: configurar el agente no debería depender de tener a
-       la vista un token recién generado. -->
+  <!-- Always available: setting up the agent should not depend on having a
+       freshly generated token in view. -->
   <div class="set-card connect">
     <Icon of="robot" tint size="2.6rem" />
     <div class="grow">
-      <h3>Conectar tu agente</h3>
+      <h3>{t('Connect your agent')}</h3>
       <p class="help">
-        Pégalo en tu asistente y se configura solo.{fresh?.token ? ' Lleva el token que acabas de generar.' : ''}
+        {t('Paste it into your assistant and it sets itself up.')}{fresh?.token ? ' ' + t('It carries the token you just generated.') : ''}
       </p>
     </div>
     <button class="btn btn-sm preset-filled-primary-500" onclick={copyAny}>
-      {anyCopied ? '✓ copiado' : 'Copiar prompt de conexión'}
+      {anyCopied ? t('✓ copied') : t('Copy connection prompt')}
     </button>
   </div>
 
   <form class="set-card" onsubmit={create}>
-    <h3>Generar un token</h3>
+    <h3>{t('Generate a token')}</h3>
     <div class="set-row">
       <input
         class="input grow"
         autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
-        placeholder="¿Para qué agente? p. ej. Claude Code del portátil"
+        placeholder={t('For which agent? e.g. Claude Code on the laptop')}
         maxlength="80"
         bind:value={name} />
       <span class="expiry"><FilterPick items={EXPIRY.map((x) => ({ value: String(x.days), label: x.label }))} value={String(days)}
-        allowEmpty={false} label="caducidad" onchange={(v) => (days = Number(v))} /></span>
+        allowEmpty={false} label={t('expiry')} onchange={(v) => (days = Number(v))} /></span>
       <button class="btn btn-sm preset-filled-primary-500" type="submit" disabled={creating || !name.trim()}>
-        {#if creating}<Loading compact label="Generando token" />{:else}Generar{/if}
+        {#if creating}<Loading compact label={t('Generating token')} />{:else}{t('Generate')}{/if}
       </button>
     </div>
   </form>
 
   {#if fresh?.token}
-    <!-- La única vez que el token existe fuera del servidor. -->
+    <!-- The only time the token exists outside the server. -->
     <div class="set-card fresh" role="status">
       <h3><Icon of="key" /> «{fresh.name}»</h3>
       <p class="help">
-        Cópialo ahora: no se vuelve a enseñar. Lo más directo es copiar el prompt y pegarlo en tu
-        asistente, que se configura solo.
+        {t('Copy it now: it is not shown again. The most direct way is to copy the prompt and paste it into your assistant, which sets itself up.')}
       </p>
       <code class="secret">{fresh.token}</code>
       <div class="set-row">
         <button class="btn btn-sm preset-filled-primary-500" onclick={() => copy('prompt')}>
-          {copied === 'prompt' ? '✓ copiado' : 'Copiar el prompt de conexión'}
+          {copied === 'prompt' ? t('✓ copied') : t('Copy the connection prompt')}
         </button>
         <button class="btn btn-sm preset-tonal-surface" onclick={() => copy('token')}>
-          {copied === 'token' ? '✓ copiado' : 'Copiar sólo el token'}
+          {copied === 'token' ? t('✓ copied') : t('Copy only the token')}
         </button>
-        <button class="btn btn-sm preset-tonal-surface ml-auto" onclick={() => (fresh = null)}>Ya lo guardé</button>
+        <button class="btn btn-sm preset-tonal-surface ml-auto" onclick={() => (fresh = null)}>{t('I saved it')}</button>
       </div>
       <details class="manual">
-        <summary>O agrégalo a mano en tu harness</summary>
+        <summary>{t('Or add it by hand in your harness')}</summary>
         <HarnessCommands url={mcpUrl} token={fresh.token} {version} />
       </details>
     </div>
@@ -242,87 +241,86 @@
 
   <div class="set-card">
     <div class="set-row head">
-      <h3>{everyone ? 'Todos los tokens' : 'Mis tokens'}</h3>
+      <h3>{everyone ? t('All tokens') : t('My tokens')}</h3>
       {#if isLead}
         <label class="faint ml-auto text-xs">
-          <input type="checkbox" bind:checked={everyone} /> ver los de todos
+          <input type="checkbox" bind:checked={everyone} /> {t("show everyone's")}
         </label>
       {/if}
     </div>
 
     {#if !loaded}
-      <Loading label="Leyendo tokens" />
+      <Loading label={t('Reading tokens')} />
     {:else if !shown.length}
       <p class="faint text-sm">
-        Ninguno todavía. Un agente conectado con tu sesión en vez de un token sigue funcionando,
-        pero no se puede revocar solo: genera uno y vuelve a conectarlo.
+        {t('None yet. An agent connected with your session instead of a token keeps working, but it cannot be revoked on its own: generate one and connect it again.')}
       </p>
     {:else}
       <ul class="list">
-        {#each shown as t (t.id)}
-          {@const st = status(t)}
-          {@const health = agentHealth(t, releases)}
-          {@const brand = t.client ? brandOf(t.client) : null}
-          {@const role = t.release_role || (t.owner === me.id && isLead ? 'planner' : 'operators')}
+        {#each shown as tk (tk.id)}
+          {@const st = status(tk)}
+          {@const health = agentHealth(tk, releases)}
+          {@const brand = tk.client ? brandOf(tk.client) : null}
+          {@const role = tk.release_role || (tk.owner === me.id && isLead ? 'planner' : 'operators')}
           <li class="tok" class:dead={st.key === 'revoked' || st.key === 'expired'}>
-            <!-- Su cara: el cliente que se conectó con él (el clientInfo de su
-                 initialize), o una llave si todavía no se conecta nadie. -->
+            <!-- Its face: the client that connected with it (the clientInfo of its
+                 initialize), or a key if nobody has connected yet. -->
             {#if brand}
               <ClientLogo {brand} size={32} tip={`${brand.name}${brand.version ? ' ' + brand.version : ''}`} />
             {:else}
-              <span class="nokey" role="img" aria-label="todavía no se conecta ningún agente"><Icon of="key" size="16px" /></span>
+              <span class="nokey" role="img" aria-label={t('no agent has connected yet')}><Icon of="key" size="16px" /></span>
             {/if}
             <div class="min-w-0 flex-1">
-              {#if renaming === t.id}
+              {#if renaming === tk.id}
                 <input
                   class="input"
                   maxlength="80"
                   bind:value={draft}
                   {@attach (el: HTMLInputElement) => el.focus()}
-                  onblur={() => commitRename(t)}
+                  onblur={() => commitRename(tk)}
                   onkeydown={(e) => {
-                    if (e.key === 'Enter') commitRename(t);
+                    if (e.key === 'Enter') commitRename(tk);
                     if (e.key === 'Escape') renaming = '';
                   }} />
               {:else}
-                <p class="tname">{t.name}</p>
+                <p class="tname">{tk.name}</p>
               {/if}
-              <!-- El token, como se enseña una contraseña: el principio que lo
-                   reconoce y puntos por lo que el servidor ya no tiene. -->
+              <!-- The token, as a password is shown: the start that identifies it
+                   and dots for what the server no longer has. -->
               <p class="meta">
-                <span class="secret-mask" aria-label="token que empieza con {t.prefix}">{t.prefix}<span class="dots" aria-hidden="true">••••••••••</span></span>
-                {#if everyone}· {t.owner === me.id ? 'tuyo' : t.ownerName}{/if}
+                <span class="secret-mask" aria-label={t('token starting with {prefix}', { prefix: tk.prefix })}>{tk.prefix}<span class="dots" aria-hidden="true">••••••••••</span></span>
+                {#if everyone}· {tk.owner === me.id ? t('yours') : tk.ownerName}{/if}
               </p>
-              <!-- Debajo, cuándo: su caducidad (o revocación) y sus tiempos. -->
+              <!-- Below, when: its expiry (or revocation) and its times. -->
               <p class="meta when">
-                <!-- Un revocado se queda una semana y lo borra un job (tokens.go). -->
-                <span class="pill {st.key}" title={st.key === 'revoked' ? 'Se borra solo a la semana de revocado' : undefined}>{st.text}</span>
-                <span>creado {ago(t.created)} · {t.last_used_at ? `usado ${ago(t.last_used_at)}` : 'nunca usado'}</span>
+                <!-- A revoked token stays a week and a job deletes it (tokens.go). -->
+                <span class="pill {st.key}" title={st.key === 'revoked' ? t('Deletes itself a week after being revoked') : undefined}>{st.text}</span>
+                <span>{t('created {ago}', { ago: ago(tk.created) })} · {tk.last_used_at ? t('used {ago}', { ago: ago(tk.last_used_at) }) : t('never used')}</span>
               </p>
             </div>
             {#if health}
-              <!-- Lo que el servidor vio: prueba que el texto llegó, no que se siguiera. -->
-              <AgentsMdBadge read={t.release_read} at={t.release_read_at} {role}
+              <!-- What the server saw: proof the text arrived, not that it was followed. -->
+              <AgentsMdBadge read={tk.release_read} at={tk.release_read_at} {role}
                 want={(role === 'planner' ? releases?.planner : releases?.operators) ?? ''} />
               {#if health.install === 'old'}
-                <!-- Informativo, en gris: la sección del CLAUDE.md la actualiza
-                     el agente solo al leer agents_md; esto mide la cabecera de
-                     su configuración, que sólo cambia al volver a pegar el prompt. -->
+                <!-- Informative, in grey: the agent updates the CLAUDE.md section
+                     by itself when reading agents_md; this measures its config
+                     header, which only changes when the prompt is pasted again. -->
                 <Tooltip openDelay={120} closeDelay={60} positioning={{ placement: 'top' }}>
                   <Tooltip.Trigger>
                     {#snippet element(attributes: Record<string, unknown>)}
-                      <span class="pill" aria-label="instalación vieja" {...attributes}>instalación vieja</span>
+                      <span class="pill" aria-label={t('old install')} {...attributes}>{t('old install')}</span>
                     {/snippet}
                   </Tooltip.Trigger>
                   <Portal>
                     <Tooltip.Positioner>
                       <Tooltip.Content>
                         <span class="rel-tip">
-                          <strong>Instalación anterior</strong>
-                          <span>se instaló con <b class="ver">{short(t.connect_version)}</b></span>
-                          <span>vigente <b class="ver">{short(releases?.connect)}</b></span>
-                          <span>Su sección se actualiza sola al leer agents_md;</span>
-                          <span>la cabecera, al volver a pegar el prompt.</span>
+                          <strong>{t('Previous install')}</strong>
+                          <span>{t('installed with')} <b class="ver">{short(tk.connect_version)}</b></span>
+                          <span>{t('current version')} <b class="ver">{short(releases?.connect)}</b></span>
+                          <span>{t('Its section updates itself when reading agents_md;')}</span>
+                          <span>{t('the header, when the prompt is pasted again.')}</span>
                         </span>
                       </Tooltip.Content>
                     </Tooltip.Positioner>
@@ -330,29 +328,29 @@
                 </Tooltip>
               {/if}
             {/if}
-            {#if st.key !== 'revoked' && t.owner === me.id}
-              <!-- El prompt de conexión, con un hueco para el token: el servidor
-                   no lo tiene, sólo su huella. -->
-              <button class="btn btn-sm preset-tonal-surface copy-prompt" onclick={() => copyRow(t)}
-                title="Copia el prompt de conexión; el token lo pegas tú (empieza con {t.prefix})">
-                {rowCopied === t.id ? '✓ copiado' : 'Copiar prompt'}
+            {#if st.key !== 'revoked' && tk.owner === me.id}
+              <!-- The connection prompt, with a gap for the token: the server does
+                   not have it, only its hash. -->
+              <button class="btn btn-sm preset-tonal-surface copy-prompt" onclick={() => copyRow(tk)}
+                title={t('Copies the connection prompt; you paste the token (it starts with {prefix})', { prefix: tk.prefix })}>
+                {rowCopied === tk.id ? t('✓ copied') : t('Copy prompt')}
               </button>
             {/if}
             {#if st.key !== 'revoked'}
-              <Menu onSelect={(e: { value: string }) => act(t, e.value)}>
-                <Menu.Trigger class="more" aria-label="acciones de {t.name}">⋯</Menu.Trigger>
+              <Menu onSelect={(e: { value: string }) => act(tk, e.value)}>
+                <Menu.Trigger class="more" aria-label={t('actions of {name}', { name: tk.name })}>⋯</Menu.Trigger>
                 <Portal>
                   <Menu.Positioner>
                     <Menu.Content>
-                      {#if t.owner === me.id}
-                        <Menu.Item value="extend:30"><Menu.ItemText>Extender 30 días</Menu.ItemText></Menu.Item>
-                        <Menu.Item value="extend:90"><Menu.ItemText>Extender 90 días</Menu.ItemText></Menu.Item>
-                        <Menu.Item value="extend:365"><Menu.ItemText>Extender 1 año</Menu.ItemText></Menu.Item>
-                        <Menu.Item value="extend:0"><Menu.ItemText>Quitar la caducidad</Menu.ItemText></Menu.Item>
+                      {#if tk.owner === me.id}
+                        <Menu.Item value="extend:30"><Menu.ItemText>{t('Extend 30 days')}</Menu.ItemText></Menu.Item>
+                        <Menu.Item value="extend:90"><Menu.ItemText>{t('Extend 90 days')}</Menu.ItemText></Menu.Item>
+                        <Menu.Item value="extend:365"><Menu.ItemText>{t('Extend 1 year')}</Menu.ItemText></Menu.Item>
+                        <Menu.Item value="extend:0"><Menu.ItemText>{t('Remove the expiry')}</Menu.ItemText></Menu.Item>
                         <Menu.Separator />
-                        <Menu.Item value="rename"><Menu.ItemText>Renombrar</Menu.ItemText></Menu.Item>
+                        <Menu.Item value="rename"><Menu.ItemText>{t('Rename')}</Menu.ItemText></Menu.Item>
                       {/if}
-                      <Menu.Item value="revoke"><Menu.ItemText><span class="danger">Revocar</span></Menu.ItemText></Menu.Item>
+                      <Menu.Item value="revoke"><Menu.ItemText><span class="danger">{t('Revoke')}</span></Menu.ItemText></Menu.Item>
                     </Menu.Content>
                   </Menu.Positioner>
                 </Portal>
@@ -363,14 +361,13 @@
       </ul>
     {/if}
   </div>
-  <!-- Conectar a mano, sin pegarle un prompt al asistente. -->
+  <!-- Connecting by hand, without pasting a prompt into the assistant. -->
   <div class="set-card">
-    <h3>Comandos por harness</h3>
+    <h3>{t('Commands per harness')}</h3>
     <p class="help">
-      Para agregar el servidor tú mismo. Reemplaza <code>&lt;TU_TOKEN&gt;</code> por un token tuyo; al
-      generar uno nuevo, aquí arriba salen ya con él.
+      {t('To add the server yourself. Replace')} <code>{ANY_TOKEN}</code> {t('with a token of yours; when you generate a new one, they show up above with it.')}
     </p>
-    <HarnessCommands url={mcpUrl} token="<TU_TOKEN>" {version} />
+    <HarnessCommands url={mcpUrl} token={ANY_TOKEN} {version} />
   </div>
 </section>
 
@@ -382,7 +379,7 @@
   .connect h3 { margin: 0 0 0.2rem; }
   .connect .help { margin: 0; }
   .help { margin: 0 0 0.6rem; color: var(--faint); font-size: 0.8rem; line-height: 1.45; }
-  /* El token recién generado sí se resalta (se enseña una vez): un fondo suave. */
+  /* The freshly generated token is highlighted (it is shown once): a soft background. */
   .fresh { padding: 1rem !important; border-radius: 12px; background: color-mix(in oklab, var(--accent) 10%, transparent) !important; }
   .secret {
     display: block;
@@ -409,11 +406,11 @@
   .tname { margin: 0; font-size: 0.9rem; font-weight: 600; }
   .meta { margin: 0.1rem 0 0; color: var(--faint); font-size: 0.76rem; }
   .meta.when { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; margin-top: 0.3rem; }
-  /* El token: el prefijo y puntos, en monoespaciada y sin caja. */
+  /* The token: the prefix and dots, monospaced and without a box. */
   .secret-mask { font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace); font-size: 0.74rem; color: var(--muted); }
   .secret-mask .dots { margin-left: 0.1em; letter-spacing: -0.12em; opacity: 0.7; }
-  /* `pill` y no `badge`: Skeleton tiene una utilidad `badge` que fuerza
-     ~0.6rem y negrita, y ganaba sobre esto. Mismas medidas que AgentsMdBadge. */
+  /* `pill`, not `badge`: Skeleton has a `badge` utility forcing ~0.6rem and
+     bold, which won over this. Same measures as AgentsMdBadge. */
   .pill {
     flex: none;
     display: inline-flex;

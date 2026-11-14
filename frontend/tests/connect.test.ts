@@ -53,6 +53,6 @@ test('sin versión (servidor viejo) los comandos quedan como antes', () => {
 
 test('la nota genérica dice qué pegar en el hueco', () => {
   expect(ANY_TOKEN).toBe('<TU_TOKEN>');
-  expect(genericNote()).toContain('Reemplaza <TU_TOKEN>');
+  expect(genericNote()).toContain('Replace <TU_TOKEN>');
   expect(genericNote()).toContain('bw_');
 });

@@ -1,15 +1,15 @@
 /**
- * Abrir el modal de anotación sobre una imagen pegada, y esperar su respuesta.
+ * Open the annotation modal over a pasted image, and wait for its answer.
  *
- * Montado aparte, sobre `body`, y no dentro de cada editor: pegar una imagen
- * ocurre en el documento de un thread, en el brief de una burbuja y en el
- * cuerpo de una nota, y el modal tiene que ser el mismo en los tres. Es el
- * mismo argumento que `attach.ts` hace para «qué es una imagen pegada».
+ * Mounted separately, on `body`, not inside each editor: pasting an image
+ * happens in a thread's document, a bubble's brief and a note's body, and the
+ * modal has to be the same in all three. Same argument `attach.ts` makes for
+ * "what a pasted image is".
  */
 import { mount, unmount } from 'svelte';
 import AnnotateImage from '../components/AnnotateImage.svelte';
 
-/** La imagen a pegar —la original o la anotada—, o nada si se canceló. */
+/** The image to paste — the original or the annotated one — or nothing if cancelled. */
 export function annotate(file: File): Promise<File | null> {
   return new Promise((resolve) => {
     const app = mount(AnnotateImage, {
@@ -18,8 +18,8 @@ export function annotate(file: File): Promise<File | null> {
         file,
         ondone: (out: File | null) => {
           resolve(out);
-          // Después de que el diálogo se cierre: desmontarlo dentro de su
-          // propio manejador deja a Zag cerrando algo que ya no existe.
+          // After the dialog closes: unmounting it inside its own handler
+          // leaves Zag closing something that no longer exists.
           setTimeout(() => unmount(app), 0);
         },
       },

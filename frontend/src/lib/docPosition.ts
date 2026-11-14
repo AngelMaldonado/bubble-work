@@ -1,15 +1,15 @@
-// Pasar de leer a escribir —y de vuelta— sin perder el sitio.
+// Going from reading to writing — and back — without losing your place.
 //
-// El servidor marca cada bloque de primer nivel del renderizado con
-// `data-line`: la línea del documento donde empieza. Con eso la traducción es
-// exacta en los bordes de los bloques, y dentro de un bloque se reparte en
-// proporción a su alto. Sin marcas (un documento que no las trae) no hay
-// traducción: quien llama se queda con lo que tenía.
+// The server marks each top-level block of the render with `data-line`: the
+// document line where it starts. With that the mapping is exact at block
+// edges, and inside a block it is spread in proportion to its height. Without
+// marks (a document that does not carry them) there is no mapping: the caller
+// keeps what it had.
 
 export type Block = { line: number; top: number; height: number };
 
-/** Los bloques marcados, con su posición vertical relativa al mismo origen
- *  que `viewTop` (la pantalla). */
+/** The marked blocks, with their vertical position relative to the same origin
+ *  as `viewTop` (the screen). */
 export function blocksOf(root: HTMLElement): Block[] {
   const out: Block[] = [];
   for (const el of root.querySelectorAll<HTMLElement>('[data-line]')) {
@@ -21,8 +21,8 @@ export function blocksOf(root: HTMLElement): Block[] {
   return out;
 }
 
-/** Qué línea del documento está en `viewTop`. Puede ser fraccionaria: a media
- *  altura de un párrafo de cuatro líneas que empieza en la 10, es la 12. */
+/** Which document line is at `viewTop`. Can be fractional: halfway down a
+ *  four-line paragraph that starts at line 10, it is 12. */
 export function lineAt(blocks: Block[], viewTop: number): number | null {
   if (!blocks.length) return null;
   for (let i = 0; i < blocks.length; i++) {
@@ -35,7 +35,7 @@ export function lineAt(blocks: Block[], viewTop: number): number | null {
   return blocks[blocks.length - 1].line;
 }
 
-/** Dónde (en el mismo origen que los bloques) empieza la línea `line`. */
+/** Where (in the same origin as the blocks) line `line` starts. */
 export function topOf(blocks: Block[], line: number): number | null {
   if (!blocks.length) return null;
   let i = 0;

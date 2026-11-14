@@ -1,17 +1,17 @@
-// Las marcas, para cuando lo que se documenta es de alguien.
+// Brands, for when what is documented belongs to someone.
 //
-// El índice —slug, título y color de marca— se carga una vez y entero, porque
-// se busca sobre él; el dibujo de cada logo se pide sólo cuando hay que
-// dibujarlo. Al revés (todos los dibujos por adelantado) serían cinco megas
-// para enseñar tres baldosas.
+// The index — slug, title and brand colour — loads once and whole, because it
+// is searched; each logo's drawing is fetched only when it has to be drawn.
+// The other way round (every drawing up front) would be five megabytes to
+// show three tiles.
 export type Brand = { slug: string; title: string; hex: string };
 
 class Logos {
   all = $state<Brand[]>([]);
   private asked = false;
 
-  /** Idempotente: la galería y el selector la llaman por su cuenta, y dos
-   *  peticiones del mismo índice son una de más. */
+  /** Idempotent: the gallery and the picker each call it, and two requests
+   *  for the same index are one too many. */
   async load() {
     if (this.asked) return;
     this.asked = true;
@@ -22,12 +22,12 @@ class Logos {
     }
   }
 
-  /** ¿Este nombre es una marca que conocemos?
+  /** Is this name a brand we know?
    *
-   *  Comparación laxa —sin espacios, sin puntos, sin mayúsculas— porque nadie
-   *  escribe «DigitalOcean» igual dos veces, y el proveedor se teclea a mano.
-   *  Exacta y no por contenido: «Amazon Web Services» debe encontrar a AWS, pero
-   *  «mi vps» no debería encontrar «VPS Server Co» y pintar un logo ajeno. */
+   *  Loose comparison — no spaces, no dots, no capitals — because nobody types
+   *  "DigitalOcean" the same way twice, and the provider is typed by hand.
+   *  Exact, not by containment: "Amazon Web Services" must find AWS, but
+   *  "my vps" should not find "VPS Server Co" and paint someone else's logo. */
   find(name: string): Brand | null {
     const key = flat(name);
     if (!key) return null;

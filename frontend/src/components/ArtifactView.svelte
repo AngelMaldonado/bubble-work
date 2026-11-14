@@ -1,18 +1,19 @@
 <script lang="ts">
   import Loading from './Loading.svelte';
   import Icon from './Icon.svelte';
-  // Un artefacto efímero, donde se contesta. Hoy, un interrogatorio.
+  import { t } from '../lib/i18n';
+  // An ephemeral artifact, where answers are given. Today, a grill.
   //
-  // El agente pregunta desde la terminal; aquí se ve el árbol de decisiones que
-  // va saliendo y las preguntas como tarjetas. Cada una trae su recomendación:
-  // ✅ la acepta, ✏️ la cambia por lo que tú digas. Al enviar, se le dice al
-  // agente «listo» en la terminal y él lee lo contestado.
+  // The agent asks from the terminal; here you see the decision tree as it
+  // grows and the questions as cards. Each brings its recommendation:
+  // ✅ accepts it, ✏️ replaces it with what you say. On send, the agent is told
+  // "ready" in the terminal and reads what was answered.
   //
-  // El árbol NO lo dibuja el agente: cada pregunta declara de qué depende, y de
-  // eso salen las aristas y los colores — contestada, en la frontera (se puede
-  // contestar ya), bloqueada (espera a otra). Derivado, como el calor.
+  // The agent does NOT draw the tree: each question declares what it depends on,
+  // and the edges and colours come from that — answered, on the frontier (can be
+  // answered now), blocked (waits for another). Derived, like heat.
   //
-  // Se entera solo: cada entrada nueva llega por el stream.
+  // It finds out by itself: every new entry arrives through the stream.
   import { onDestroy, untrack } from 'svelte';
   import Confirm, { type Doom } from './Confirm.svelte';
   import { ApiError, api, type Artifact, type ArtifactQuestion } from '../lib/api';
@@ -31,9 +32,9 @@
   let readGeneration = 0;
   let stopped = false;
   const canDelete = $derived(!!art && (art.creator === api.me?.id || api.me?.role === 'lead'));
-  /** lo que todavía no se ha enviado */
+  /** what has not been sent yet */
   let drafts = $state<Record<string, { verdict: 'accepted' | 'override'; text: string }>>({});
-  /** preguntas contestadas que se están volviendo a contestar */
+  /** answered questions being answered again */
   let reopened = $state<Record<string, boolean>>({});
 
   const isOpen = $derived(art?.status === 'open');
@@ -55,8 +56,8 @@
       failed = '';
     } catch (e) {
       if (current()) {
-        if (e instanceof ApiError && e.status===404) { art=null; failed='Este artefacto ya no está disponible.'; }
-        else failed = (e as Error).message || 'no se pudo leer';
+        if (e instanceof ApiError && e.status===404) { art=null; failed=t('This artifact is no longer available.'); }
+        else failed = (e as Error).message || t('could not read');
       }
     }
   }
@@ -65,16 +66,16 @@
     const victim=art, owner=api.me?.id;
     if (!victim || !canDelete || sending || deleting) return;
     doom={
-      title: `¿Eliminar «${victim.title}»?`,
-      crumbs: ['Artefactos efímeros'],
-      body: 'Se eliminará el artefacto y todas sus publicaciones o preguntas y respuestas, sin recuperación. La nota del Inbox y los hilos y documentos duraderos se conservan.' + (pending ? ' También se descartan las respuestas que aún no enviaste.' : ''),
+      title: t('Delete “{title}”?', { title: victim.title }),
+      crumbs: [t('Ephemeral artifacts')],
+      body: t('The artifact and all its publications or questions and answers will be deleted, with no recovery. The Inbox note and the durable threads and documents are kept.') + (pending ? t(' The answers you have not sent yet are discarded too.') : ''),
       go: async () => {
         failed=''; deleting=true; ++readGeneration; clearTimeout(soon);
         try {
           await api.deleteArtifact(victim.id);
           if (!stopped && id===victim.id && owner===api.me?.id) onback();
         } catch (e) {
-          if (!stopped && id===victim.id && owner===api.me?.id) failed=(e as Error).message || 'No se pudo eliminar';
+          if (!stopped && id===victim.id && owner===api.me?.id) failed=(e as Error).message || t('Could not delete');
         } finally {
           if (!stopped && id===victim.id && owner===api.me?.id) deleting=false;
         }
@@ -106,8 +107,8 @@
   });
   const off1 = live.watch('artifact_entries', nudge);
   const off2 = live.watch('artifacts', nudge);
-  // Que un agente esté esperando no viaja por el stream (es una conexión
-  // abierta, no una fila), así que se vuelve a preguntar mientras se mira.
+  // An agent waiting does not travel through the stream (it is an open
+  // connection, not a row), so ask again while someone is looking.
   const every = setInterval(load, 20_000);
   onDestroy(() => {
     stopped=true; ++readGeneration;
@@ -125,7 +126,7 @@
     drafts[q.id] = { verdict: 'override', text: drafts[q.id]?.text ?? '' };
     sent = false;
   }
-  /** Elegir una opción es contestar con ella; si es la recomendada, aceptarla. */
+  /** Picking an option answers with it; if it is the recommended one, accepts it. */
   function pick(q: ArtifactQuestion, choice: string) {
     const rec = q.recommendation.toLowerCase();
     const tag = choice.match(/^\(([a-z0-9]+)\)/i)?.[1]?.toLowerCase();
@@ -154,7 +155,7 @@
     }));
     const empty = answers.find((a) => a.verdict === 'override' && !a.text);
     if (empty) {
-      failed = `${empty.question}: escribe tu respuesta, o acéptala`;
+      failed = t('{question}: write your answer, or accept it', { question: empty.question });
       return;
     }
     sending = true;
@@ -167,7 +168,7 @@
       sent = true;
       failed = '';
     } catch (e) {
-      if (current()) failed = (e as Error).message || 'no se pudo enviar';
+      if (current()) failed = (e as Error).message || t('could not send');
     } finally {
       if (current()) sending = false;
     }
@@ -186,13 +187,13 @@
   }
 
   function daysLeft(a: Artifact) {
-    if (a.pinned) return 'fijado: no caduca';
+    if (a.pinned) return t('pinned: does not expire');
     if (!a.expires_at) return '';
     const d = Math.ceil((when(a.expires_at) - Date.now()) / 86_400_000);
-    return d <= 0 ? 'caduca hoy' : `caduca en ${d} d`;
+    return d <= 0 ? t('expires today') : t('expires in {d} d', { d });
   }
 
-  // ---- el árbol ----
+  // ---- the tree ----
   const esc = (s: string) =>
     s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const label = (s: string, max = 70) => {
@@ -222,7 +223,7 @@
     return `<pre><code class="language-mermaid">${esc(lines.join('\n'))}</code></pre>`;
   });
 
-  /** Clic en un nodo del árbol lleva a su tarjeta. */
+  /** Clicking a tree node goes to its card. */
   function jump(e: MouseEvent) {
     const g = (e.target as Element).closest('g.node');
     const m = g?.id.match(/n_([A-Za-z0-9_]+)/);
@@ -234,26 +235,26 @@
 
 <div class="art">
   <header class="bar">
-    <button class="btn btn-sm preset-tonal-surface" onclick={onback}>← volver</button>
+    <button class="btn btn-sm preset-tonal-surface" onclick={onback}>← {t('back')}</button>
     {#if art}
       <div class="head">
-        <span class="kind"><Icon of={art.kind === 'markdown' ? 'document' : 'fire'} tint /> {art.kind === 'markdown' ? 'documento .md · sólo lectura' : 'interrogatorio'}</span>
+        <span class="kind"><Icon of={art.kind === 'markdown' ? 'document' : 'fire'} tint /> {art.kind === 'markdown' ? t('.md document · read only') : t('grill')}</span>
         <h1>{art.title}</h1>
       </div>
       <div class="facts">
         {#if art.watched}
-          <span class="chip watched"><Icon of="eyes" tint /> tu agente espera tus respuestas</span>
+          <span class="chip watched"><Icon of="eyes" tint /> {t('your agent is waiting for your answers')}</span>
         {:else if art.live}
-          <span class="chip live"><span class="dot"></span> agente activo</span>
+          <span class="chip live"><span class="dot"></span> {t('agent active')}</span>
         {/if}
-        {#if !isOpen}<span class="chip"><Icon of="check" tint /> traspasado</span>{/if}
-        {#if art.kind === 'grill'}<span class="chip">{art.answered}/{art.total} contestadas</span>{:else if art.document}<span class="chip">revisión {art.document.seq}</span>{/if}
+        {#if !isOpen}<span class="chip"><Icon of="check" tint /> {t('handed off')}</span>{/if}
+        {#if art.kind === 'grill'}<span class="chip">{t('{answered}/{total} answered', { answered: art.answered, total: art.total })}</span>{:else if art.document}<span class="chip">{t('revision {seq}', { seq: art.document.seq })}</span>{/if}
         <button class="chip pin" class:on={art.pinned} onclick={pin} disabled={deleting}
-          title={art.pinned ? 'Dejar que caduque' : 'Fijar: que no caduque'}>
+          title={art.pinned ? t('Let it expire') : t('Pin: do not let it expire')}>
           <Icon of="pin" tint /> {daysLeft(art)}
         </button>
         {#if canDelete}<button class="chip delete-artifact" onclick={remove} disabled={sending || deleting}>
-          {#if deleting}<Loading compact label="Eliminando artefacto" />{:else}<Icon of="trash" danger /> Eliminar artefacto{/if}
+          {#if deleting}<Loading compact label={t('Deleting artifact')} />{:else}<Icon of="trash" danger /> {t('Delete artifact')}{/if}
         </button>{/if}
       </div>
     {/if}
@@ -262,38 +263,38 @@
   {#if failed}<p class="oops" role="alert">{failed}</p>{/if}
 
   {#if !art && !failed}
-    <div class="artifact-loading"><Loading label="Cargando artefacto" /></div>
+    <div class="artifact-loading"><Loading label={t('Loading artifact')} /></div>
   {:else if art?.kind === 'markdown'}
     <section class="published">
       {#if art.document}
         <h2>{art.document.filename}</h2>
         <Prose html={art.document.html ?? ''} scrollKey={`artifact.${art.id}.document`} />
-      {:else}<p class="muted">El agente aún no ha publicado este documento.</p>{/if}
-      {#if !isOpen}<p class="muted">Traspasado. El trabajo duradero vive en sus destinos; este documento sigue siendo efímero.</p>{/if}
+      {:else}<p class="muted">{t('The agent has not published this document yet.')}</p>{/if}
+      {#if !isOpen}<p class="muted">{t('Handed off. The durable work lives in its destinations; this document is still ephemeral.')}</p>{/if}
     </section>
   {:else if art}
     <div class="body">
       <section class="tree">
-        <h2>Árbol de decisiones</h2>
+        <h2>{t('Decision tree')}</h2>
         {#if tree}
           <!-- svelte-ignore a11y_click_events_have_key_events -->
           <!-- svelte-ignore a11y_no_static_element_interactions -->
-          <!-- Remontado en cada cambio del árbol: mermaid cambia el bloque por
-               un SVG, y {@html} ya no encuentra el nodo que tiene que quitar —
-               sin el key, cada ronda nueva dibujaba otro árbol debajo. -->
+          <!-- Remounted on every tree change: mermaid swaps the block for an
+               SVG, and {@html} no longer finds the node it has to remove —
+               without the key, every new round drew another tree below. -->
           <div class="diagram" onclick={jump}>
             {#key tree}<Prose html={tree} compact />{/key}
           </div>
           <p class="legend">
-            <span class="sw answered"></span> contestada
-            <span class="sw frontier"></span> se puede contestar ya
-            <span class="sw blocked"></span> espera a otra
+            <span class="sw answered"></span> {t('answered')}
+            <span class="sw frontier"></span> {t('can be answered now')}
+            <span class="sw blocked"></span> {t('waits for another')}
           </p>
         {:else}
-          <p class="muted">El agente todavía no ha preguntado nada. Aparece aquí en cuanto lo haga.</p>
+          <p class="muted">{t('The agent has not asked anything yet. It shows up here as soon as it does.')}</p>
         {/if}
         {#if notes.length}
-          <h2>Notas del agente</h2>
+          <h2>{t('Agent notes')}</h2>
           {#each notes as n (n.seq)}
             <div class="note"><Prose html={n.html ?? ''} compact /></div>
           {/each}
@@ -303,14 +304,12 @@
       <section class="questions">
         {#if handoff}
           <div class="handed">
-            <Icon of="check" tint /> Traspasado {ago(handoff.at ?? '')}. El trabajo vive ahora en
-            {((handoff.data.targets as { kind: string }[]) ?? []).length} destino(s) — este registro es de
-            sólo lectura y caduca salvo que lo fijes.
+            <Icon of="check" tint /> {t('Handed off {ago}. The work now lives in {n} destination(s) — this record is read-only and expires unless you pin it.', { ago: ago(handoff.at ?? ''), n: ((handoff.data.targets as { kind: string }[]) ?? []).length })}
           </div>
         {/if}
 
         {#each rounds as r (r)}
-          <h2>Ronda {r}</h2>
+          <h2>{t('Round {r}', { r })}</h2>
           {#each questions.filter((q) => q.round === r) as q (q.id)}
             {@const d = drafts[q.id]}
             {@const editing = isOpen && (q.state !== 'answered' || reopened[q.id])}
@@ -319,7 +318,7 @@
                 <span class="qid">{q.id}</span>
                 <h3>{q.title}</h3>
                 {#if q.state === 'blocked'}
-                  <span class="wait">espera a {(q.depends_on ?? []).join(', ')}</span>
+                  <span class="wait">{t('waits for {ids}', { ids: (q.depends_on ?? []).join(', ') })}</span>
                 {/if}
               </header>
               <Prose html={q.body_html ?? ''} compact />
@@ -339,10 +338,10 @@
 
               {#if q.answer && !reopened[q.id]}
                 <p class="given">
-                  {#if q.answer.verdict === 'accepted'}<Icon of="check" tint /> Aceptada{:else}<Icon of="pencil" tint /> Tu respuesta{/if}
-                  <span class="via">· {q.answer.via === 'harness' ? 'en la terminal' : 'aquí'}</span>
+                  {#if q.answer.verdict === 'accepted'}<Icon of="check" tint /> {t('Accepted')}{:else}<Icon of="pencil" tint /> {t('Your answer')}{/if}
+                  <span class="via">· {q.answer.via === 'harness' ? t('in the terminal') : t('here')}</span>
                   {#if isOpen}
-                    <button class="link" onclick={() => (reopened[q.id] = true)}>cambiar</button>
+                    <button class="link" onclick={() => (reopened[q.id] = true)}>{t('change')}</button>
                   {/if}
                 </p>
                 {#if q.answer.verdict === 'override' && q.answer.html}
@@ -353,17 +352,17 @@
               {#if editing}
                 <div class="verbs">
                   <button class="pick" class:on={d?.verdict === 'accepted'} onclick={() => accept(q)}>
-                    <Icon of="check" /> Aceptar
+                    <Icon of="check" /> {t('Accept')}
                   </button>
                   <button class="pick" class:on={d?.verdict === 'override'} onclick={() => override(q)}>
-                    <Icon of="pencil" /> Otra respuesta
+                    <Icon of="pencil" /> {t('Another answer')}
                   </button>
                   {#if d || reopened[q.id]}
-                    <button class="link" onclick={() => undo(q)}>deshacer</button>
+                    <button class="link" onclick={() => undo(q)}>{t('undo')}</button>
                   {/if}
                 </div>
                 {#if d?.verdict === 'override'}
-                  <textarea class="textarea" rows="3" placeholder="Tu respuesta, y por qué"
+                  <textarea class="textarea" rows="3" placeholder={t('Your answer, and why')}
                     bind:value={drafts[q.id].text}></textarea>
                 {/if}
               {/if}
@@ -377,17 +376,17 @@
       <footer class="send">
         {#if sent && !pending}
           {#if art.watched}
-            <span>Enviado. <Icon of="eyes" tint /> Tu agente ya se enteró: espera la siguiente ronda aquí.</span>
+            <span>{t('Sent.')} <Icon of="eyes" tint /> {t('Your agent already knows: wait for the next round here.')}</span>
           {:else}
-            <span>Enviado. Dile a tu agente <b>«listo»</b> en la terminal para la siguiente ronda.</span>
+            <span>{t('Sent. Tell your agent')} <b>{t('“ready”')}</b> {t('in the terminal for the next round.')}</span>
           {/if}
         {:else}
-          <span class="muted">{pending} por enviar · {unanswered.length} sin contestar</span>
+          <span class="muted">{t('{pending} to send · {unanswered} unanswered', { pending, unanswered: unanswered.length })}</span>
           {#if unanswered.length}
-            <button class="btn btn-sm preset-tonal-surface" onclick={acceptAll}>Aceptar todas</button>
+            <button class="btn btn-sm preset-tonal-surface" onclick={acceptAll}>{t('Accept all')}</button>
           {/if}
           <button class="btn btn-sm preset-filled-primary-500" disabled={!pending || sending} onclick={send}>
-            {#if sending}<Loading compact label="Enviando respuestas" />{:else}Enviar {pending || ''} respuesta{pending === 1 ? '' : 's'}{/if}
+            {#if sending}<Loading compact label={t('Sending answers')} />{:else}{!pending ? t('Send answers') : pending === 1 ? t('Send 1 answer') : t('Send {n} answers', { n: pending })}{/if}
           </button>
         {/if}
       </footer>
@@ -435,8 +434,8 @@
   .pin.on { border-color: var(--accent); color: var(--accent); }
   .oops { margin: 0.8rem 1.2rem; color: var(--p1, tomato); font-size: 0.85rem; }
 
-  /* Una columna, como un documento: el mismo ancho que la prosa de un hilo
-     (Prose: 940px). Arriba el árbol y las notas; debajo, las rondas en orden. */
+  /* One column, like a document: the same width as a thread's prose
+     (Prose: 940px). The tree and notes on top; below, the rounds in order. */
   .body {
     display: flex;
     flex-direction: column;
@@ -465,7 +464,7 @@
   .qid { font-family: var(--mono, ui-monospace, monospace); font-size: 0.85rem; color: var(--muted); }
   h3 { font-size: 1.3rem; font-weight: 750; line-height: 1.25; }
   .wait { font-size: 0.85rem; color: var(--muted); }
-  /* El tamaño de la prosa de un hilo (Prose: 18px): una pregunta se lee como un documento. */
+  /* The size of a thread's prose (Prose: 18px): a question reads like a document. */
   .q :global(.prose) { font-size: 18px; line-height: 1.65; }
   .rec { display: flex; gap: 0.5rem; align-items: baseline; margin-top: 0.9rem; padding: 0.75rem 1rem;
     border-radius: 10px; background: color-mix(in oklab, var(--accent) 9%, transparent); }
@@ -475,9 +474,9 @@
   .choices { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.8rem; }
   .verbs { display: flex; align-items: center; gap: 0.6rem; margin-top: 0.9rem; flex-wrap: wrap; }
 
-  /* Un botón que parece botón: fondo sólido, borde, sombra, y se levanta bajo
-     el cursor. Elegido, se rellena con el acento. Las opciones y los verbos son
-     el mismo gesto —contestar— y por eso llevan la misma forma. */
+  /* A button that looks like a button: solid background, border, shadow, and it
+     lifts under the cursor. Picked, it fills with the accent. Options and verbs
+     are the same gesture —answering— so they share the same shape. */
   .pick {
     display: inline-flex;
     align-items: center;

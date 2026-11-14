@@ -1,9 +1,9 @@
 <script lang="ts">
   import { i18n, t } from '../lib/i18n';
   import Loading from './Loading.svelte';
-  // Mi usuario: el nombre con el que se firma lo que escribo, mi cara y mi
-  // contraseña. El correo se ve y no se cambia: hacerlo bien pide verificar el
-  // nuevo por correo, y esta instancia no manda correos.
+  // My user: the name what I write is signed with, my face and my password. The
+  // email is shown and not changed: doing it right means verifying the new one
+  // by email, and this instance sends no email.
   import { api, avatarUrl, type Person } from '../lib/api';
   import { limited } from '../lib/limits.svelte';
   import FilterPick from './FilterPick.svelte';
@@ -13,12 +13,12 @@
 
   let { me, onme }: { me: Person; onme?: (p: Person) => void } = $props();
 
-  // ---- calendario ----
-  // El día en que empieza la semana: lo usan el roadmap (sus semanas, sus metas,
-  // el número de semana), el calendario del planeador y los selectores de fecha.
+  // ---- calendar ----
+  // The day the week starts on: used by the roadmap (its weeks, its goals, the
+  // week number), the planner's calendar and the date pickers.
   weekStart.load().catch(() => {});
   const dayItems = WEEKDAYS.map((d, i) => ({ value: String(i), label: d[0].toUpperCase() + d.slice(1) }));
-  // El lunes primero, como se lee una semana aquí; el domingo al final.
+  // Monday first, as a week is read here; Sunday last.
   const weekItems = [...dayItems.slice(1), dayItems[0]];
   let weekMsg = $state('');
   let weekErr = $state('');
@@ -26,18 +26,18 @@
     weekMsg = weekErr = '';
     try {
       await weekStart.set(Number(v));
-      weekMsg = 'Guardado.';
+      weekMsg = t('Saved.');
     } catch (e) {
       weekErr = (e as Error).message;
     }
   }
 
-  // ---- nombre ----
+  // ---- name ----
   let name = $state('');
   let nameSeeded = '';
   $effect(() => {
-    // Sembrado cuando cambia la persona, no en cada render: escribir aquí no
-    // debe deshacerse porque arriba se volvió a pintar.
+    // Seeded when the person changes, not on every render: typing here must not
+    // be undone because something above repainted.
     if (me.id !== nameSeeded) {
       nameSeeded = me.id;
       name = me.display_name ?? '';
@@ -51,7 +51,7 @@
     nameMsg = nameErr = '';
     try {
       onme?.(await api.updateMe({ display_name: name.trim() }));
-      nameMsg = 'Guardado.';
+      nameMsg = t('Saved.');
     } catch (e) {
       nameErr = (e as Error).message;
     } finally {
@@ -67,7 +67,7 @@
     if (!file) return;
     avatarErr = '';
     if (file.size > 2 * 1024 * 1024) {
-      avatarErr = 'La imagen pasa de 2 MB.';
+      avatarErr = t('The image is over 2 MB.');
       return;
     }
     uploading = true;
@@ -94,7 +94,7 @@
     }
   }
 
-  // ---- contraseña ----
+  // ---- password ----
   let oldPass = $state('');
   let newPass = $state('');
   let again = $state('');
@@ -105,9 +105,9 @@
     !newPass
       ? ''
       : newPass.length < 8
-        ? 'al menos 8 caracteres'
+        ? t('at least 8 characters')
         : again && again !== newPass
-          ? 'no coinciden'
+          ? t('they do not match')
           : '',
   );
   async function savePass(e: SubmitEvent) {
@@ -118,7 +118,7 @@
     try {
       onme?.(await api.changePassword(oldPass, newPass));
       oldPass = newPass = again = '';
-      passMsg = 'Contraseña cambiada. Tus otras sesiones se cerraron.';
+      passMsg = t('Password changed. Your other sessions were closed.');
     } catch (e) {
       passErr = (e as Error).message;
     } finally {
@@ -131,15 +131,15 @@
 
 <section class="set-section">
   <div class="set-card">
-    <h3>Perfil</h3>
+    <h3>{t('Profile')}</h3>
     <div class="profile">
       <div class="avatar-col">
         <button
           class="avatar"
           onclick={() => fileInput?.click()}
           disabled={uploading}
-          title="Cambiar la foto"
-          aria-label="Cambiar la foto">
+          title={t('Change the photo')}
+          aria-label={t('Change the photo')}>
           {#if me.avatar}
             <img src={avatarUrl(me, '160x160')} alt="" />
           {:else}
@@ -154,20 +154,20 @@
           onchange={(e) => upload(e.currentTarget.files?.[0])} />
         <div class="set-row">
           <button class="link" onclick={() => fileInput?.click()} disabled={uploading}>
-            {#if uploading}<Loading compact label="Subiendo avatar" />{:else}{me.avatar ? 'cambiar' : 'poner foto'}{/if}
+            {#if uploading}<Loading compact label={t('Uploading avatar')} />{:else}{me.avatar ? t('change') : t('add a photo')}{/if}
           </button>
-          {#if me.avatar}<button class="link" onclick={removeAvatar} disabled={uploading}>quitar</button>{/if}
+          {#if me.avatar}<button class="link" onclick={removeAvatar} disabled={uploading}>{t('remove photo')}</button>{/if}
         </div>
       </div>
 
       <div class="fields">
         <label class="field">
-          <span class="name">Correo</span>
+          <span class="name">{t('Email')}</span>
           <input class="input" value={me.email} readonly />
-          <span class="help">No se cambia desde aquí: cambiarlo pide verificar el nuevo por correo.</span>
+          <span class="help">{t('It is not changed from here: changing it means verifying the new one by email.')}</span>
         </label>
         <label class="field">
-          <span class="name">Nombre visible</span>
+          <span class="name">{t('Display name')}</span>
           <span class="set-row">
             <input
               class="input grow"
@@ -180,13 +180,13 @@
               class="btn btn-sm preset-filled-primary-500"
               onclick={saveName}
               disabled={savingName || name.trim() === (me.display_name ?? '')}>
-              {#if savingName}<Loading compact label="Guardando nombre" />{:else}Guardar{/if}
+              {#if savingName}<Loading compact label={t('Saving name')} />{:else}{t('Save')}{/if}
             </button>
           </span>
-          <span class="help">Con él se firma lo que escribes y se te pone a cargo. Vacío, se usa tu correo.</span>
+          <span class="help">{t('What you write is signed with it, and you are put in charge with it. Empty, your email is used.')}</span>
         </label>
         <p class="faint text-xs">
-          Rol: <b>{me.role === 'lead' ? 'lead global' : 'member'}</b>
+          {t('Role:')} <b>{me.role === 'lead' ? t('global lead') : 'member'}</b>
         </p>
         {#if nameMsg}<span class="set-ok">{nameMsg}</span>{/if}
         {#if nameErr}<p class="set-err" role="alert">{nameErr}</p>{/if}
@@ -212,59 +212,56 @@
   </div>
 
   <div class="set-card">
-    <h3>Calendario</h3>
+    <h3>{t('Calendar')}</h3>
     <div class="fields">
       <div class="field">
-        <span class="name" id="week-start-label">La semana empieza en</span>
+        <span class="name" id="week-start-label">{t('The week starts on')}</span>
         <div class="set-row">
-          <FilterPick items={weekItems} value={String(weekStart.day)} label="La semana empieza en" allowEmpty={false} onchange={saveWeek} />
+          <FilterPick items={weekItems} value={String(weekStart.day)} label={t('The week starts on')} allowEmpty={false} onchange={saveWeek} />
           {#if weekMsg}<span class="set-ok">{weekMsg}</span>{/if}
         </div>
       </div>
       <p class="help">
-        Lo usan el roadmap (dónde empieza y termina cada semana, y su número), el calendario del
-        planeador y los selectores de fecha. Con el lunes, la semana se numera como ISO 8601; con
-        otro día, la semana 1 es la que tiene el 1 de enero.
+        {t('Used by the roadmap (where each week starts and ends, and its number), the planner\'s calendar and the date pickers. With Monday, weeks are numbered as in ISO 8601; with another day, week 1 is the one holding January 1.')}
       </p>
       {#if weekErr}<p class="set-err" role="alert">{weekErr}</p>{/if}
     </div>
   </div>
 
   <div class="set-card">
-    <h3>Bienvenida</h3>
+    <h3>{t('Welcome')}</h3>
     <div class="fields">
-      <p class="help">Las pantallas que se le muestran a quien entra por primera vez: qué es una idea, un hilo y el calor.</p>
+      <p class="help">{t('The screens shown to whoever comes in for the first time: what an idea, a thread and heat are.')}</p>
       <div class="set-row">
-        <button class="btn btn-sm preset-tonal-surface" onclick={() => onboarding.replay()}>Ver la bienvenida otra vez</button>
+        <button class="btn btn-sm preset-tonal-surface" onclick={() => onboarding.replay()}>{t('See the welcome again')}</button>
       </div>
     </div>
   </div>
 
   <form class="set-card" onsubmit={savePass}>
-    <h3>Contraseña</h3>
+    <h3>{t('Password')}</h3>
     <div class="fields">
       <label class="field">
-        <span class="name">Actual</span>
+        <span class="name">{t('Current')}</span>
         <input class="input" type="password" autocomplete="current-password" bind:value={oldPass} />
       </label>
       <label class="field">
-        <span class="name">Nueva</span>
+        <span class="name">{t('New password')}</span>
         <input class="input" type="password" autocomplete="new-password" bind:value={newPass} />
       </label>
       <label class="field">
-        <span class="name">Otra vez</span>
+        <span class="name">{t('Again')}</span>
         <input class="input" type="password" autocomplete="new-password" bind:value={again} />
       </label>
       <p class="help">
-        Cambiarla cierra todas tus sesiones abiertas, y también la de un agente que use tu
-        sesión en vez de un token propio. Los tokens de <b>Tokens</b> siguen valiendo.
+        {t('Changing it closes all your open sessions, and also that of an agent using your session instead of a token of its own. The tokens in')} <b>{t('Tokens')}</b> {t('remain valid.')}
       </p>
       <div class="set-row">
         <button
           class="btn btn-sm preset-filled-primary-500"
           type="submit"
           disabled={savingPass || !oldPass || !newPass || newPass !== again || !!passProblem}>
-          {#if savingPass}<Loading compact label="Cambiando contraseña" />{:else}Cambiar contraseña{/if}
+          {#if savingPass}<Loading compact label={t('Changing password')} />{:else}{t('Change password')}{/if}
         </button>
         {#if passProblem}<span class="set-err">{passProblem}</span>{/if}
         {#if passMsg}<span class="set-ok">{passMsg}</span>{/if}

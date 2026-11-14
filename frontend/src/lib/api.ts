@@ -5,7 +5,7 @@
 // express — the board, documents, the tree, search, assets. Both are the same
 // origin (vite proxies in development), so nothing here deals with CORS.
 
-import { i18n } from './i18n';
+import { i18n, t } from './i18n';
 import { named } from './people';
 
 export type Lifecycle = 'hot' | 'dormant' | 'rip' | 'closed';
@@ -21,9 +21,9 @@ export type Heat = {
 export type ThreadHeat = {
   id: string;
   seq: number;
-  /** de qué workspace es esta fila. Redundante en el board de uno, y lo único
-   *  que la hace abrible en el board de todos: la dirección se hace del slug de
-   *  su workspace y del seq. */
+  /** which workspace this row belongs to. Redundant on a one-workspace board, and
+   *  the only thing that makes it openable on the all-workspaces board: the
+   *  address is made from its workspace's slug and the seq. */
   workspace: string;
   name: string;
   bubble?: string;
@@ -35,59 +35,59 @@ export type ThreadHeat = {
   assignees?: string[];
   /** when anything last happened to it, RFC3339 — the row says it in words */
   at?: string;
-  /** los tags del frontmatter de su documento, en el orden escrito */
+  /** the tags in its document's frontmatter, in written order */
   tags?: string[];
-  /** palabras de su Markdown (documento y páginas, sin frontmatter) */
+  /** words in its Markdown (document and pages, without frontmatter) */
   words?: number;
-  /** páginas de su carpeta e imágenes que cita */
+  /** pages in its folder and images it cites */
   files?: number;
-  /** su PROPIA prioridad (P1…P4), separada de la de su burbuja */
+  /** its OWN priority (P1…P4), separate from its bubble's */
   priority?: string;
-  /** su paso en la secuencia del departamento; 0 o ausente, fuera de ella */
+  /** its step in the department's sequence; 0 or absent, outside it */
   sequence?: number;
-  /** su lugar en la línea viva de todo el departamento: 1 = ahora; 0 si no
-   *  está en la secuencia o ya terminó */
+  /** its place in the whole department's live line: 1 = now; 0 if it is not
+   *  in the sequence or already finished */
   step?: number;
-  /** cuándo vence ESTA pieza, un día. Independiente del plazo de su burbuja:
-   *  aquél es el compromiso, éste es cómo se reparte. */
+  /** when THIS piece is due, a day. Independent of its bubble's deadline: that
+   *  one is the commitment, this one is how it is split up. */
   due_date?: string;
-  /** furia de IA: sólo con la función encendida y si alguna regla disparó */
+  /** AI fury: only with the feature on and if some rule fired */
   fury?: Fury;
 };
 
-/** Lo que pasa en una fecha y no es trabajo: una junta, un cierre, una visita.
+/** What happens on a date and is not work: a meeting, a closing, a visit.
  *
- *  No es un hilo a propósito: un hilo se completa, produce evidencia y calienta,
- *  y una junta semanal que renaciera como hilo mantendría una burbuja 🔥 para
- *  siempre sin que nadie trabajara. */
+ *  Not a thread on purpose: a thread completes, produces evidence and warms,
+ *  and a weekly meeting reborn as a thread would keep a bubble 🔥 forever
+ *  without anybody working. */
 export type CalendarEvent = {
   id: string;
   name: string;
-  /** cuándo es la PRIMERA; las siguientes se calculan */
+  /** when the FIRST one is; the next ones are computed */
   start: string;
-  /** vacío es «no se repite» */
+  /** empty is "does not repeat" */
   repeat?: '' | 'daily' | 'weekly' | 'biweekly' | 'monthly';
   notes?: string;
   team?: string;
 };
 
-/** Qué acepta el servidor: cuánto cabe en cada campo y qué se puede subir.
+/** What the server accepts: how much fits in each field and what can be uploaded.
  *
- *  Del esquema, en cada petición, y no de una copia en el navegador: dos listas
- *  se separan, y la que se queda atrás dice «cabe» o «no se admite» sobre algo
- *  que el servidor contesta al revés. */
+ *  From the schema, on every request, not from a copy in the browser: two lists
+ *  drift apart, and the one left behind says "fits" or "not allowed" about
+ *  something the server answers the other way. */
 export type Limits = {
-  /** `colección.campo` → caracteres */
+  /** `collection.field` → characters */
   fields: Record<string, number>;
-  /** extensiones que entran en `assets/`, con el punto */
+  /** extensions allowed into `assets/`, with the dot */
   accept: string[];
-  /** el tope por archivo, en bytes */
+  /** the per-file cap, in bytes */
   bytes: number;
 };
 
-/** Una fila de una de las columnas laterales de la secuencia: lo justo para
- *  dibujar la misma tarjeta que el kanban. Sin calor — una fila de esas
- *  columnas ya dice lo único que hace falta saber de ella. */
+/** A row in one of the sequence's side columns: just enough to draw the same
+ *  card as the kanban. No heat — a row in those columns already says the only
+ *  thing worth knowing about it. */
 export type QueueCard = {
   id: string;
   seq?: number;
@@ -97,15 +97,16 @@ export type QueueCard = {
   priority?: string;
   due_date?: string;
   created: string;
-  /** quién la tiene: asignados de un hilo, responsables de un módulo */
+  /** who has it: a thread's assignees, a module's owners */
   people?: string[];
 };
 
 export type QueuePage = {
   items: QueueCard[];
   page: number;
-  /** hay otra página detrás. No un total: contarlo todo para pintar un botón
-   *  es una consulta cara por una respuesta que se saca pidiendo uno de más. */
+  /** there is another page after this one. Not a total: counting everything to
+   *  draw a button is an expensive query for an answer you get by asking for
+   *  one more. */
   more: boolean;
 };
 
@@ -113,10 +114,10 @@ export type BubbleHeat = {
   id: string;
   workspace: string;
   name: string;
-  /** para qué sirve este cuerpo de trabajo */
+  /** what this body of work is for */
   objective?: string;
-  /** derivada de impacto × urgencia. Nunca mezclada con la banda: una dice si
-   *  la realidad está cambiando, la otra cuánto importa que cambie. */
+  /** derived from impact × urgency. Never mixed with the band: one says whether
+   *  reality is changing, the other how much it matters that it does. */
   priority?: string;
   /** who is accountable. Plural: the 🪦 band asks whether ANYBODY is. */
   owners?: string[];
@@ -126,22 +127,22 @@ export type BubbleHeat = {
   closure?: string;
   /** when it last produced anything, RFC3339 — what the cycle bar measures */
   warm_at?: string;
-  /** su paso en la línea de MÓDULOS, que es otra que la de los hilos: aquélla
-   *  ordena piezas y ésta cuerpos de trabajo. 0 o ausente, fuera de ella. */
+  /** its step in the MODULES line, which is not the threads' line: that one
+   *  orders pieces and this one bodies of work. 0 or absent, outside it. */
   sequence?: number;
   due_date?: string;
   heat: Heat;
-  /** furia de IA: la suya y la de sus hilos abiertos, la más grave */
+  /** AI fury: its own and its open threads', the most serious */
   fury?: Fury;
 };
 
-/** Furia de IA (internal/fury): un nivel de 1 a 3 y las reglas que dispararon.
- *  Se calcula sola; no cambia el calor ni el orden. */
+/** AI fury (internal/fury): a level from 1 to 3 and the rules that fired.
+ *  Computed on its own; it changes neither heat nor order. */
 export type FuryLevel = { level: number; name: string; emoji: string; color: string; blink: boolean };
 export type FuryReason = { rule: string; level: number; text: string; thread?: string; thread_name?: string };
 export type Fury = FuryLevel & { reasons: FuryReason[] };
 
-/** El catálogo de reglas que edita el lead global. */
+/** The rule catalogue the global lead edits. */
 export type FuryRules = {
   inflated: { on: boolean; threads: number; words: number; active_days: number; age_days: number; level: number; double_level: number };
   overdue: { on: boolean; level: number; late_days: number; late_level: number };
@@ -149,43 +150,43 @@ export type FuryRules = {
   ownerless: { on: boolean; level: number };
 };
 export type FuryHook = { url: string; has_secret: boolean; last_status: string; last_at: string; last_sent: number };
-/** Un destino al que Bubble avisa lo que pasa (integraciones como cuby.work). */
+/** A destination Bubble tells what happens (integrations such as cuby.work). */
 export type Webhook = {
   id: string; name: string; url: string; events: string[]; active: boolean;
-  /** el correo de la cuenta cuya actividad no se le avisa (la de la integración) */
+  /** the email of the account whose activity it is not told about (the integration's own) */
   skip_actor: string; has_secret: boolean;
   last_status: string; last_at: string; pending: number; dead: number;
 };
 export type WebhookEdit = { name?: string; url?: string; events?: string[]; active?: boolean; skip_actor?: string };
 export type FuryPreview = {
   counts: { thread: number; bubble: number };
-  /** cuántas hay en cada nivel, del 0 al 3 */
+  /** how many there are at each level, 0 to 3 */
   levels: number[];
   items: { kind: 'thread' | 'bubble'; id: string; name: string; workspace: string; seq?: number; fury: Fury }[];
 };
 
 export type Board = {
-  /** el workspace del board, o «» cuando el board es TODOS */
+  /** the board's workspace, or "" when the board is ALL of them */
   workspace: string;
   at: string;
   tuning: Record<string, number | boolean>;
-  /** de qué se compuso este board. Siempre viene, y en el board de un
-   *  workspace trae ese solo: un cliente que tenga que distinguir «campo
-   *  ausente» de «lista vacía» es un cliente con dos formas que atender. */
+  /** what this board was made of. Always present, and on a one-workspace board
+   *  it holds that one: a client that has to tell "field absent" from "empty
+   *  list" is a client with two shapes to handle. */
   workspaces: BoardWorkspace[];
   bubbles: BubbleHeat[];
   threads: ThreadHeat[];
-  /** relaciones declaradas entre hilos de este board y del mismo equipo: las
-   *  aristas de la vista Blobs. Un servidor viejo no las manda. */
+  /** declared relations between threads of this board and of the same team: the
+   *  edges of the Blobs view. An old server does not send them. */
   links?: BoardLink[];
 };
 
-/** Una relación entre dos hilos. `dependency` va de lo que se hace antes a lo
- *  que espera; `related` no tiene sentido. */
+/** A relation between two threads. `dependency` goes from what is done first
+ *  to what waits; `related` has no direction. */
 export type BoardLink = { from: string; to: string; kind: 'dependency' | 'related' };
 
-/** Lo justo de un workspace para etiquetar una fila y para construir la
- *  dirección que la abre. */
+/** Just enough of a workspace to label a row and build the address that
+ *  opens it. */
 export type BoardWorkspace = { id: string; slug: string; name: string; team?: string; team_name?: string };
 
 export type Workspace = { id: string; name: string; slug: string; team?: string };
@@ -193,9 +194,9 @@ export type Workspace = { id: string; name: string; slug: string; team?: string 
 /** A team's thread template: a named starting document. */
 export type ThreadTemplate = { id: string; name: string; body: string; is_default: boolean; position: number };
 
-/** Un equipo: un CONTEXTO con sus proyectos, objetivos, secuencia, calendario,
- *  inbox y canal. `role` es el tuyo; `implicit`, que lo eres por ser lead
- *  global. Uno `personal` sólo lo ve quien está en él. */
+/** A team: a CONTEXT with its projects, objectives, sequence, calendar, inbox
+ *  and channel. `role` is yours; `implicit`, that you hold it by being a global
+ *  lead. A `personal` one is seen only by whoever is in it. */
 export type Team = {
   id: string;
   name: string;
@@ -204,8 +205,8 @@ export type Team = {
   role: 'lead' | 'member';
   implicit?: boolean;
   members?: { user: string; name: string; role: 'lead' | 'member'; global?: boolean }[];
-  /** lo que el equipo decide de cada función: 'on', 'off' o '' (hereda la del
-   *  departamento). Un servidor viejo no lo manda. */
+  /** what the team decides for each feature: 'on', 'off' or '' (inherits the
+   *  department's). An old server does not send it. */
   features?: Partial<Record<TeamFeatureKey, TeamFeatureValue>>;
   /** length of the team's iteration in weeks; 0 is none */
   iteration_weeks?: number;
@@ -240,12 +241,12 @@ export type TeamFlow = {
   threads: Record<string, { name: string; seq: number; workspace: string }>;
 };
 
-/** Las funciones que un equipo puede decidir por su cuenta. */
+/** The features a team can decide on its own. */
 export type TeamFeatureKey = 'sequence' | 'roadmap' | 'code' | 'artifacts' | 'inventory' | 'fury' | 'grillme';
 export type TeamFeatureValue = 'on' | 'off' | '';
 
 
-/** Una burbuja como fila: lo que el planeador organiza. */
+/** A bubble as a row: what the planner organises. */
 export type BubbleRecord = {
   id: string;
   workspace: string;
@@ -255,15 +256,15 @@ export type BubbleRecord = {
   objective?: string;
   impact?: string;
   urgency?: string;
-  /** cuándo tiene que estar este cuerpo de trabajo. Es de la burbuja y no de sus
-   *  threads: el plazo lo decide quien orquesta. */
+  /** when this body of work is due. It belongs to the bubble, not its threads:
+   *  whoever orchestrates decides the deadline. */
   due_date?: string;
   closed_at?: string;
   closure?: string;
-  /** cuándo nació. Lo pone el servidor, y es lo que la tarjeta cuenta como edad */
+  /** when it was born. Set by the server, and what the card counts as age */
   created?: string;
-  /** el cuaderno del plan, en markdown. El outcome es el contrato de una frase;
-   *  esto es lo largo, con sus diagramas e imágenes. */
+  /** the plan's notebook, in markdown. The outcome is the one-sentence contract;
+   *  this is the long form, with its diagrams and images. */
   brief?: string;
 };
 
@@ -285,9 +286,9 @@ export type ThreadRecord = {
   bubble?: string;
   state?: string;
   completed_at?: string;
-  /** su propia prioridad, P1…P4 */
+  /** its own priority, P1…P4 */
   priority?: string;
-  /** su paso en la secuencia del departamento */
+  /** its step in the department's sequence */
   sequence?: number;
   assignees?: string[];
 };
@@ -305,25 +306,25 @@ export type Objective = {
 export type InboxItem = {
   id: string;
   note: string;
-  /** lo que se entendió de la captura, en markdown. En la base y no en el árbol
-   *  de un workspace: una nota todavía no tiene workspace, y no tenerlo es
-   *  justo lo que la hace una nota y no trabajo. */
+  /** what was understood from the capture, in markdown. In the database and not
+   *  in a workspace's tree: a note has no workspace yet, and not having one is
+   *  exactly what makes it a note and not work. */
   body?: string;
   captured_by: string;
   thread?: string;
-  /** la burbuja en la que se convirtió al triarse. Queda apuntando en vez de
-   *  borrarse: su cuerpo y sus imágenes siguen siendo de algún sitio. */
+  /** the bubble it became when triaged. It stays pointing instead of being
+   *  deleted: its body and images still belong somewhere. */
   bubble?: string;
   created: string;
-  /** por qué canal entró (`whatsapp`), si no se escribió en la app */
+  /** which channel it came in by (`whatsapp`), if it was not written in the app */
   source?: string;
-  /** quién la mandó por ese canal, como lo dice el canal */
+  /** who sent it over that channel, as the channel puts it */
   source_from?: string;
-  /** el equipo, el contexto en el que nació */
+  /** the team, the context it was born in */
   team?: string;
 };
 
-/** Cómo está un canal del inbox. `extra` es lo propio de cada canal. */
+/** How an inbox channel is doing. `extra` is each channel's own. */
 export type ChannelStatus = {
   kind: string;
   enabled: boolean;
@@ -331,9 +332,9 @@ export type ChannelStatus = {
   detail?: string;
   extra?: Record<string, unknown>;
 };
-/** Qué corre aquí, y si hay algo más nuevo. `boot` dice si esta instancia
- *  puede actualizarse sola: una lanzada con `serve` a mano no tiene quién
- *  deshaga una actualización que no arranca, y por eso no se le ofrece. */
+/** What runs here, and whether there is anything newer. `boot` says whether
+ *  this instance can update itself: one launched with `serve` by hand has
+ *  nobody to undo an update that does not start, so it is not offered one. */
 export type Version = { version: string; latest: string; stale: boolean; boot: boolean };
 
 export type Person = {
@@ -341,44 +342,44 @@ export type Person = {
   email: string;
   display_name?: string;
   role?: string;
-  /** nombre del archivo en el propio registro; la URL la arma `avatarUrl` */
+  /** file name in the record itself; `avatarUrl` builds the URL */
   avatar?: string;
   created?: string;
 };
 
-/** Qué partes del producto tiene encendidas el departamento. Una fila. */
-export type Features = { id: string; sequence: boolean; roadmap?: boolean; /** furia de IA */ fury?: boolean; /** Mi espacio; sin la columna (servidor viejo) cuenta como encendido */ space?: boolean; /** linked repos, GitHub, BW-n */ code?: boolean; /** grills and ephemeral markdown */ artifacts?: boolean; inventory?: boolean; /** server-side AI planning */ grillme?: boolean; /** the instance's language */ language?: 'en' | 'es'; updated?: string };
+/** Which parts of the product the department has switched on. One row. */
+export type Features = { id: string; sequence: boolean; roadmap?: boolean; /** AI fury */ fury?: boolean; /** My space; without the column (old server) it counts as on */ space?: boolean; /** linked repos, GitHub, BW-n */ code?: boolean; /** grills and ephemeral markdown */ artifacts?: boolean; inventory?: boolean; /** server-side AI planning */ grillme?: boolean; /** the instance's language */ language?: 'en' | 'es'; updated?: string };
 
-/** Lo que una persona eligió y tiene que seguirla entre dispositivos.
+/** What a person chose and has to follow them across devices.
  *
- *  Casi todo lo de vista se queda en `localStorage` (ver `lib/filters.svelte`):
- *  esto es sólo para lo que no puede. Un saco, no un esquema — nadie lo
- *  consulta ni lo filtra, sólo su dueña lo lee y lo escribe. */
+ *  Almost all view state stays in `localStorage` (see `lib/filters.svelte`):
+ *  this is only for what cannot. A bag, not a schema — nobody queries or
+ *  filters it, only its owner reads and writes it. */
 export type Prefs = {
   /** the UI language this person chose; absent follows the instance */
   language?: 'en' | 'es' | '';
-  /** cómo ve el planeador: por módulos (burbujas) o por tareas (hilos) */
+  /** how the planner is viewed: by modules (bubbles) or by tasks (threads) */
   planner?: 'bubbles' | 'tasks';
-  /** Accesos personales a hilos; no alteran calor, prioridad ni secuencia. */
+  /** Personal shortcuts to threads; they change neither heat, priority nor sequence. */
   thread_pins?: string[];
   project_colors?: Record<string,string>;
-  /** el equipo en el que se está trabajando; el servidor lo usa como equipo
-   *  por defecto, también para la IA */
+  /** the team being worked in; the server uses it as the default team, for the
+   *  AI too */
   team?: string;
-  /** qué forma tiene el tablero: la línea de ejecución o el kanban. Sólo
-   *  significa algo con la función de secuencia encendida. */
+  /** the board's shape: the execution line or the kanban. Only means something
+   *  with the sequence feature on. */
   view?: 'sequence' | 'pool';
-  /** el día en que empieza la semana (`Date.getDay()`: 0 domingo … 6 sábado);
-   *  sin él, el lunes */
+  /** the day the week starts on (`Date.getDay()`: 0 Sunday … 6 Saturday);
+   *  without it, Monday */
   week_start?: number;
-  /** cuándo vio (o saltó) la bienvenida; sin él, se le abre al entrar */
+  /** when they saw (or skipped) the welcome; without it, it opens on sign-in */
   onboarded_at?: string;
 };
 
-/** De quién es un AGENTS.md: de quien planea (el lead) o de quien opera. */
+/** Whose an AGENTS.md is: the planner's (the lead) or the operator's. */
 export type AgentsRole = 'planner' | 'operators';
 
-/** Una versión de un AGENTS.md. Cada guardado es una fila nueva. */
+/** A version of an AGENTS.md. Every save is a new row. */
 export type AgentsVersion = {
   id: string;
   role: AgentsRole;
@@ -388,7 +389,7 @@ export type AgentsVersion = {
   created: string;
 };
 
-/** La calibración de la flotabilidad: una sola fila para todo el departamento. */
+/** The buoyancy calibration: a single row for the whole department. */
 export type Tuning = {
   id: string;
   cycle_hours: number;
@@ -396,8 +397,8 @@ export type Tuning = {
   decay_cycles: number;
   grace_cycles: number;
   ownerless_is_rip: boolean;
-  /** a cuántos días de su último movimiento se borra un artefacto temporal
-   *  no fijado; sin valor (o 0), 30 */
+  /** how many days after its last movement an unpinned temporary artifact is
+   *  deleted; without a value (or 0), 30 */
   artifact_days?: number;
   updated?: string;
 };
@@ -409,41 +410,41 @@ export type Member = {
   user: string;
   name: string;
   role: 'lead' | 'member';
-  /** la persona está borrada: su membresía se conserva para restaurarla */
+  /** the person is deleted: their membership is kept to restore them */
   deleted?: boolean;
-  /** la URL de su avatar, o vacío */
+  /** their avatar's URL, or empty */
   avatar?: string;
 };
 
-/** Lo que alguien dijo en un thread. El cuerpo es markdown: lo renderiza el
- *  mismo servidor que el documento, porque dos renderers coinciden hasta que
- *  dejan de hacerlo. */
+/** What somebody said in a thread. The body is markdown: the same server that
+ *  renders the document renders it, because two renderers agree until they
+ *  stop agreeing. */
 export type Comment = {
   id: string;
   thread: string;
   author: string;
   name: string;
-  /** la URL de su avatar, o vacío */
+  /** their avatar's URL, or empty */
   avatar: string;
   body: string;
   created: string;
   mine: boolean;
 };
 
-/** El inventario: dónde vive lo que hace funcionar todo esto. No es trabajo y no
- *  calienta nada; es lo primero que alguien busca a las tres de la mañana. */
-/** Un repositorio de código asociado al workspace. `name` puede venir vacío:
- *  entonces lo dice la URL, que es como se llama un repositorio en voz alta. */
+/** The inventory: where what makes all this work lives. It is not work and
+ *  warms nothing; it is the first thing somebody looks for at three a.m. */
+/** A code repository linked to the workspace. `name` may be empty: then the
+ *  URL says it, which is how a repository is called out loud. */
 export type Repo = { id: string; workspace: string; url: string; name?: string; hooked?: boolean };
 
 export type InvGroup = {
   id: string;
   name: string;
   note?: string;
-  /** el slug de la pieza que lo representa — `computer`, `key`, `servidor`… */
+  /** the slug of the piece that represents it — `computer`, `key`, `servidor`… */
   art?: string;
   image?: string;
-  /** cuántas cosas hay dentro — la galería lo dice sin abrir el grupo */
+  /** how many things are inside — the gallery says so without opening the group */
   items?: number;
   position?: number;
 };
@@ -455,7 +456,7 @@ export type InvItem = {
   art?: string;
   provider?: string;
   url?: string;
-  /** el enlace a la bóveda. NUNCA la contraseña. */
+  /** the link to the vault. NEVER the password. */
   vault?: string;
   notes?: string;
   renews_at?: string;
@@ -476,9 +477,9 @@ export type Doc = {
   done: number;
 };
 
-/** Cuánto se escribió en un archivo dentro de una ventana. Sumado y quitado por
- *  separado: «+120 −4» y «+124 −8» son dos tardes distintas, y un neto las
- *  esconde. */
+/** How much was written to a file within a window. Added and removed kept
+ *  apart: "+120 −4" and "+124 −8" are two different afternoons, and a net
+ *  hides them. */
 export type Churn = { path: string; added: number; removed: number };
 
 export type Entry = {
@@ -514,7 +515,7 @@ export class ApiError extends Error {
   }
 }
 
-/** Un token de agente, tal como lo enseña el servidor: nunca la huella. */
+/** An agent token, as the server shows it: never the hash. */
 export type AgentToken = {
   id: string;
   owner: string;
@@ -524,29 +525,29 @@ export type AgentToken = {
   last_used_at: string;
   revoked_at: string;
   created: string;
-  /** sólo en la respuesta de crear: la única vez que sale */
+  /** only in the create response: the one time it comes out */
   token?: string;
-  // Lo que el servidor ve que tiene este agente. Vacío si nunca lo vio, o si
-  // el servidor es anterior a esto.
-  /** `clientInfo` de su último initialize: «claude-code 2.1.2» */
+  // What the server sees this agent has. Empty if it never saw it, or if the
+  // server predates this.
+  /** `clientInfo` from its last initialize: "claude-code 2.1.2" */
   client?: string;
-  /** la cabecera X-Bubble-Connect: con qué sección se instaló */
+  /** the X-Bubble-Connect header: which section it was installed with */
   connect_version?: string;
-  /** la última release de agents_md que se le entregó, de qué rol y cuándo */
+  /** the last agents_md release delivered to it, for which role and when */
   release_read?: string;
   release_role?: string;
   release_read_at?: string;
 };
 
-/** Las releases vigentes: la de `agents_md` por rol y la de la sección que
- *  instala el prompt de conexión. Huellas del texto. */
+/** The current releases: `agents_md`'s per role and that of the section the
+ *  connect prompt installs. Hashes of the text. */
 export type AgentReleases = { operators?: string; planner?: string; connect?: string };
 
-/** Una persona vista desde la gestión de usuarios. */
-export type PersonAdmin = Person & { deleted_at?: string; /** cuándo el job purgó sus datos personales */ purged_at?: string };
+/** A person as seen from user management. */
+export type PersonAdmin = Person & { deleted_at?: string; /** when the job purged their personal data */ purged_at?: string };
 
-/** La URL del avatar de una persona, o vacío. `thumb` pide una de las
- *  miniaturas que declara la migración (`64x64`, `160x160`). */
+/** A person's avatar URL, or empty. `thumb` asks for one of the thumbnails
+ *  the migration declares (`64x64`, `160x160`). */
 export function avatarUrl(p: Pick<Person, 'id' | 'avatar'> | null | undefined, thumb = '') {
   if (!p?.avatar) return '';
   const q = thumb ? `?thumb=${thumb}` : '';
@@ -610,7 +611,7 @@ export interface AgentStatus {
   last_used_at: string;
 }
 
-/** Lo que se le dice a la IA (pantalla Prompts). */
+/** What the AI is told (Prompts screen). */
 export interface PersonalNote {id:string;owner:string;workspace:string;title:string;body:string;color:string;updated:string;x:number;y:number;w:number;h:number;}
 export interface PersonalAsset {id:string;collectionId:string;owner:string;workspace:string;note:string;name:string;file:string;}
 
@@ -620,7 +621,7 @@ export interface PromptInfo {
   group: 'agentes' | 'sistema' | 'tools';
   hint: string;
   edited: boolean;
-  /** el original del binario cambió desde que se escribió la versión vigente */
+  /** the binary's original changed since the current version was written */
   stale: boolean;
   updated?: string;
   author?: string;
@@ -656,9 +657,9 @@ class Api {
       // The server's own sentence is almost always the useful one — "quote more
       // of it", "the document changed since you read it". Do not replace it.
       //
-      // Pero en un rechazo de validación esa frase es sólo «Failed to update
-      // record.», y lo que dice QUÉ campo y POR QUÉ viene aparte, en `data`. Sin
-      // ello, un texto que no cabía se leía como un fallo sin causa.
+      // But on a validation rejection that sentence is only "Failed to update
+      // record.", and what says WHICH field and WHY comes separately, in `data`.
+      // Without it, a text that did not fit read as a failure with no cause.
       const fields = body?.data && typeof body.data === 'object'
         ? Object.entries(body.data as Record<string, { message?: string }>)
             .filter(([, v]) => v && typeof v === 'object' && v.message)
@@ -723,12 +724,12 @@ class Api {
     });
   }
 
-  /** Mover un proyecto de equipo: un lead global que lidere los dos. */
+  /** Move a project to another team: a global lead who leads both. */
   moveWorkspace(id: string, team: string) {
     return this.update<Workspace>('workspaces', id, { team });
   }
 
-  // ---- equipos ----
+  // ---- teams ----
 
   teams() {
     return this.call<{ teams: Team[]; default: string }>('/api/teams');
@@ -772,7 +773,7 @@ class Api {
     return this.call<{ members: Team['members'] }>(`/api/teams/${team}/members/${user}`, { method: 'DELETE' });
   }
 
-  /** Lo que un equipo decide de una función; '' vuelve a heredar. */
+  /** What a team decides for a feature; '' inherits again. */
   setTeamFeature(team: string, key: TeamFeatureKey, value: TeamFeatureValue) {
     return this.call<{ features: Team['features'] }>(`/api/teams/${team}/features`, {
       method: 'POST',
@@ -841,11 +842,11 @@ class Api {
     return out.items;
   }
 
-  /** …y las prioridades derivadas de sus BURBUJAS, del mismo alcance.
+  /** …and the priorities derived from their BUBBLES, with the same reach.
    *
-   *  De la burbuja y no del thread: un objetivo y una prioridad describen un
-   *  cuerpo de trabajo, y quien los decide es quien orquesta. El operador ya
-   *  tiene su forma de ordenarse el día dentro de una burbuja. */
+   *  From the bubble and not the thread: an objective and a priority describe a
+   *  body of work, and whoever orchestrates decides them. The operator already
+   *  has their own way of ordering the day inside a bubble. */
   async allPriorities() {
     const out = await this.call<{ items: { id: string; priority: string }[] }>(
       '/api/collections/bubble_priority/records?perPage=500',
@@ -853,9 +854,9 @@ class Api {
     return out.items;
   }
 
-  /** El brief de una burbuja: lo que el planeador escribió de qué trata. El
-   *  board no lo trae —es largo, con diagramas, y el board se pide entero en
-   *  cada cambio— así que se lee cuando alguien lo abre. */
+  /** A bubble's brief: what the planner wrote about what it is. The board does
+   *  not carry it — it is long, with diagrams, and the board is fetched whole on
+   *  every change — so it is read when somebody opens it. */
   async bubbleBrief(id: string) {
     const out = await this.call<{ brief?: string }>(
       `/api/collections/bubbles/records/${id}?fields=brief`,
@@ -863,8 +864,8 @@ class Api {
     return out.brief ?? '';
   }
 
-  /** Las burbujas que alcanzas, de todos tus workspaces: es lo que el planeador
-   *  organiza. */
+  /** The bubbles you reach, across all your workspaces: what the planner
+   *  organises. */
   async allBubbles() {
     const out = await this.call<{ items: BubbleRecord[] }>(
       '/api/collections/bubbles/records?perPage=500&sort=name',
@@ -905,10 +906,10 @@ class Api {
       id: m.id,
       user: m.user,
       role: m.role,
-      // `display_name` no es obligatorio, y PocketBase OCULTA el correo de otra
-      // persona salvo que ella lo haya hecho visible — así que el correo es un
-      // segundo intento, no el respaldo. Lo último es decirlo, no imprimir un id.
-      name: named(m.expand?.user, 'sin nombre'),
+      // `display_name` is optional, and PocketBase HIDES another person's email
+      // unless they made it visible — so the email is a second try, not the
+      // fallback. The last resort is to say so, not to print an id.
+      name: named(m.expand?.user, t('no name')),
       deleted: !!m.expand?.user?.deleted_at,
       avatar: avatarUrl({ id: m.user, avatar: m.expand?.user?.avatar }, '64x64'),
     }));
@@ -917,18 +918,18 @@ class Api {
   /** The same roster, shaped for a field that only needs to name a person. */
   async roster(workspace: string) {
     const rows = await this.members(workspace);
-    // Sin las personas borradas: su membresía se conserva para poder
-    // restaurarlas, pero no se pone a cargo a quien ya no puede entrar.
+    // Without deleted people: their membership is kept so they can be restored,
+    // but nobody who can no longer sign in is put in charge.
     return rows.filter((m) => !m.deleted).map((m) => ({ id: m.user, name: m.name, avatar: m.avatar ?? '' }));
   }
 
-  // ---- ajustes ------------------------------------------------------------
+  // ---- settings ----------------------------------------------------------
 
-  /** La calibración. Una fila, sembrada por la migración: la lee cualquiera
-   *  con sesión y sólo la cambia el lead global. */
+  /** The calibration. One row, seeded by the migration: anybody signed in reads
+   *  it and only the global lead changes it. */
   async tuning(): Promise<Tuning> {
     const out = await this.call<{ items: Tuning[] }>('/api/collections/tuning/records?perPage=1');
-    if (!out.items[0]) throw new Error('no hay calibración: falta la fila de tuning');
+    if (!out.items[0]) throw new Error(t('no calibration: the tuning row is missing'));
     return out.items[0];
   }
 
@@ -936,9 +937,9 @@ class Api {
     return this.update<Tuning>('tuning', id, fields);
   }
 
-  // ---- canales del inbox (lead global) ----
+  // ---- inbox channels (global lead) ----
 
-  // Cada equipo tiene su canal: `team` dice cuál (vacío: el equipo por defecto).
+  // Each team has its channel: `team` says which (empty: the default team).
   channels(team = '') {
     return this.call<ChannelStatus[]>(`/api/channels?team=${encodeURIComponent(team)}`);
   }
@@ -947,13 +948,13 @@ class Api {
     return this.call<ChannelStatus>(`/api/channels/${kind}/${on ? 'enable' : 'disable'}?team=${encodeURIComponent(team)}`, { method: 'POST' });
   }
 
-  /** Lo propio de un canal: vincular, elegir grupo, desvincular… */
+  /** A channel's own actions: link, choose a group, unlink… */
   channelAction<T = ChannelStatus>(kind: string, action: string, body: Record<string, unknown> = {}, team = '') {
     return this.call<T>(`/api/channels/${kind}/${action}?team=${encodeURIComponent(team)}`, { method: 'POST', body: JSON.stringify(body) });
   }
 
-  /** El QR vigente de un canal que se está vinculando, como URL de blob. La
-   *  ruta exige sesión y un `<img>` no manda cabeceras. Vacío si no hay. */
+  /** The current QR of a channel being linked, as a blob URL. The route needs
+   *  a session and an `<img>` sends no headers. Empty if there is none. */
   async channelQR(kind: string, team = ''): Promise<string> {
     const res = await fetch(`/api/channels/${kind}/qr.png?t=${Date.now()}&team=${encodeURIComponent(team)}`, {
       headers: this.token ? { Authorization: this.token } : {},
@@ -961,8 +962,8 @@ class Api {
     return res.ok ? URL.createObjectURL(await res.blob()) : '';
   }
 
-  /** Las funciones encendidas. Sin fila, todo apagado: una pantalla que enseña
-   *  algo que el servidor no tiene encendido es una promesa rota. */
+  /** The features switched on. Without a row, everything off: a screen that
+   *  shows something the server has not switched on is a broken promise. */
   async features(): Promise<Features> {
     try {
       const out = await this.call<{ items: Features[] }>('/api/collections/features/records?perPage=1');
@@ -976,27 +977,26 @@ class Api {
     return this.update<Features>('features', id, fields);
   }
 
-  // ---- las preferencias de quien mira ----
+  // ---- the viewer's preferences ----
   //
-  // La fila nace la primera vez que se guarda algo, no al entrar: alguien que
-  // nunca cambió nada no necesita una fila que diga que no cambió nada. Por eso
-  // leer sin fila devuelve `{}` y no es un error.
+  // The row is born the first time something is saved, not on sign-in: someone
+  // who never changed anything needs no row saying they changed nothing. So
+  // reading without a row returns `{}` and is not an error.
 
-  /** El id de mi fila, cacheado para no preguntarlo en cada guardado. */
+  /** My row's id, cached so it is not asked on every save. */
   private prefWrite: Promise<void> = Promise.resolve();
 
-  /** Una página de una de las dos columnas laterales de la secuencia.
+  /** A page of one of the sequence's two side columns.
    *
-   *  Paginado de verdad y no un recorte en el cliente: lo terminado de un
-   *  departamento crece sin techo, y `/api/board` compone el conjunto ENTERO
-   *  para poder clasificarlo por calor. Esa respuesta es la correcta para un
-   *  tablero que se lee de un vistazo, y la equivocada para una lista que se
-   *  recorre. */
+   *  Real paging and not a cut in the client: a department's finished work
+   *  grows without a ceiling, and `/api/board` builds the WHOLE set so it can
+   *  sort it by heat. That answer is right for a board read at a glance, and
+   *  wrong for a list you scroll through. */
   queue(opts: {
     kind: 'threads' | 'bubbles';
     state: 'open' | 'done';
     page?: number;
-    /** sólo los proyectos de este equipo: la secuencia es de un equipo */
+    /** only this team's projects: the sequence belongs to a team */
     team?: string;
   }): Promise<QueuePage> {
     const q = new URLSearchParams({
@@ -1008,8 +1008,8 @@ class Api {
     return this.call<QueuePage>(`/api/queue?${q}`);
   }
 
-  /** Lo que pasa en una fecha y no es trabajo. Del departamento, como los
-   *  objetivos: lo escribe el lead global y lo ve todo el mundo. */
+  /** What happens on a date and is not work. The department's, like the
+   *  objectives: the global lead writes it and everybody sees it. */
   async calendarEvents(): Promise<CalendarEvent[]> {
     const out = await this.call<{ items: CalendarEvent[] }>(
       '/api/collections/calendar_events/records?perPage=500&sort=start',
@@ -1027,15 +1027,15 @@ class Api {
       return row?.value ?? {};
     } catch (e) {
       if (strict) throw e;
-      // Sin preferencias se ve lo de siempre. Una lista que falla no es motivo
-      // para no dejar entrar a nadie.
+      // Without preferences, the usual view. A list that fails is no reason to
+      // keep anybody out.
       return {};
     }
   }
 
-  /** Parche personal. Se relee antes de escribir y se serializan los cambios
-   *  de esta app: elegir Módulos no debe borrar los pins (ni al revés). Un fallo
-   *  al leer aborta el guardado; nunca sustituye las preferencias por {}. */
+  /** Personal patch. Re-read before writing, and this app's changes are
+   *  serialised: choosing Modules must not erase the pins (nor the reverse). A
+   *  failed read aborts the save; it never replaces the preferences with {}. */
   async setPrefs(patch: Prefs): Promise<void> {
     const user = this.me?.id;
     if (!user) return;
@@ -1060,16 +1060,16 @@ class Api {
     return this.call<ThreadRecord>(`/api/collections/threads/records/${encodeURIComponent(id)}`);
   }
 
-  // ---- AGENTS.md del departamento ----
+  // ---- the department's AGENTS.md ----
 
-  /** La versión vigente de un rol: la más reciente. `null` si todavía no hay. */
+  /** A role's current version: the most recent. `null` if there is none yet. */
   async prompts() {
     return this.call<PromptInfo[]>('/api/prompts');
   }
   async prompt(key: string) {
     return this.call<PromptInfo>(`/api/prompt?key=${encodeURIComponent(key)}`);
   }
-  /** Guardar es una versión nueva; `reset` vuelve al original del binario. */
+  /** Saving is a new version; `reset` goes back to the binary's original. */
   savePrompt(key: string, content: string, reset = false) {
     return this.call<PromptInfo>('/api/prompt', {
       method: 'POST',
@@ -1077,9 +1077,9 @@ class Api {
     });
   }
 
-  // ---- tokens de agente ----
+  // ---- agent tokens ----
 
-  /** Los míos; el lead global recibe los de todos (lo decide la regla). */
+  /** Mine; the global lead gets everybody's (the rule decides). */
   async tokens(): Promise<(AgentToken & { ownerName: string })[]> {
     const out = await this.call<{
       items: (AgentToken & { expand?: { owner?: { display_name?: string; email?: string; deleted_at?: string } } })[];
@@ -1091,7 +1091,7 @@ class Api {
     return this.call<AgentToken>('/api/tokens', { method: 'POST', body: JSON.stringify({ name, days }) });
   }
 
-  /** `days` desde hoy o desde la caducidad actual, la más tarde; 0 la quita. */
+  /** `days` from today or from the current expiry, whichever is later; 0 removes it. */
   extendToken(id: string, days: number) {
     return this.call<AgentToken>(`/api/tokens/${id}/extend`, { method: 'POST', body: JSON.stringify({ days }) });
   }
@@ -1104,22 +1104,22 @@ class Api {
     return this.call<AgentToken>(`/api/tokens/${id}/revoke`, { method: 'POST', body: '{}' });
   }
 
-  /** Contra qué se compara lo que leyó cada agente. */
+  /** What each agent's reading is compared against. */
   agentReleases() {
     return this.call<AgentReleases>('/api/agents/release');
   }
 
-  // ---- IA de la instancia y Grill Me ----
+  // ---- the instance's AI and Grill Me ----
 
-  /** Si hay IA y con qué modelo. URL y pista de la clave, sólo al lead global. */
+  /** Whether there is AI and with which model. URL and key hint, only to the global lead. */
   aiConfig() {
     return this.call<AiConfig>('/api/ai/config');
   }
-  /** Sólo el lead global. Una clave vacía conserva la guardada. */
+  /** Global lead only. An empty key keeps the saved one. */
   saveAiConfig(body: { base_url?: string; api_key?: string; model?: string; clear?: boolean }) {
     return this.call<AiConfig>('/api/ai/config', { method: 'POST', body: JSON.stringify(body) });
   }
-  /** Lista los modelos del proxy: con lo escrito, o con lo guardado. */
+  /** Lists the proxy's models: with what was typed, or with what is saved. */
   testAi(body: { base_url?: string; api_key?: string } = {}) {
     return this.call<{ models: string[]; ms: number }>('/api/ai/test', { method: 'POST', body: JSON.stringify(body) });
   }
@@ -1127,7 +1127,7 @@ class Api {
     return this.call<{ sessions: GrillSession[]; configured: boolean }>(
       `/api/grillme/sessions${team ? `?team=${encodeURIComponent(team)}` : ''}`);
   }
-  /** Una sesión nace con su primer mensaje y su modo; el turno corre en el servidor. */
+  /** A session is born with its first message and its mode; the turn runs on the server. */
   grillCreate(team: string, mode: GrillMode, msg: GrillOutgoing) {
     return this.call<GrillSession>('/api/grillme/sessions', { method: 'POST', body: JSON.stringify({ team, mode, ...msg }) });
   }
@@ -1137,21 +1137,21 @@ class Api {
   grillSend(id: string, msg: GrillOutgoing) {
     return this.call<GrillSession>(`/api/grillme/sessions/${id}/messages`, { method: 'POST', body: JSON.stringify(msg) });
   }
-  /** Sube una imagen o un audio suelto; se liga a la sesión al mandarse. */
+  /** Uploads a loose image or audio; it is tied to the session when sent. */
   grillUpload(file: File, transcript = '') {
     const form = new FormData();
     form.append('file', file, file.name);
     if (transcript) form.append('transcript', transcript);
     return this.call<GrillFile>('/api/grillme/files', { method: 'POST', body: form });
   }
-  /** La transcripción que hizo el navegador. */
+  /** The transcription the browser made. */
   grillTranscript(id: string, transcript: string) {
     return this.call<GrillFile>(`/api/grillme/files/${id}`, { method: 'PATCH', body: JSON.stringify({ transcript }) });
   }
   async grillDropFile(id: string) {
     await this.call<unknown>(`/api/grillme/files/${id}`, { method: 'DELETE' });
   }
-  /** El menú de @: los proyectos (o lo que hay dentro de `kind`/`id`), o lo que se llama como `q`. */
+  /** The @ menu: the projects (or what is inside `kind`/`id`), or whatever is named like `q`. */
   grillRefs(p: { team?: string; kind?: string; id?: string; q?: string }) {
     const qs = new URLSearchParams();
     for (const [k, v] of Object.entries(p)) if (v) qs.set(k, v);
@@ -1163,14 +1163,14 @@ class Api {
   async grillDelete(id: string) {
     await this.call<unknown>(`/api/grillme/sessions/${id}`, { method: 'DELETE' });
   }
-  /** Lo que la persona corrigió a mano en el resumen de la propuesta. */
-  /** Corrige a mano el README de un proyecto nuevo de la propuesta. */
+  /** What the person corrected by hand in the proposal's summary. */
+  /** Corrects by hand the README of a new project in the proposal. */
   grillReadmeEdit(id: string, key: string, markdown: string) {
     return this.call<{ readme: string; readme_html: string }>(`/api/grillme/sessions/${id}/projects/${encodeURIComponent(key)}/readme`, {
       method: 'PUT', body: JSON.stringify({ markdown }),
     });
   }
-  /** Corrige a mano una página de la wiki propuesta, antes de escribirla. */
+  /** Corrects by hand a proposed wiki page, before writing it. */
   grillDocEdit(id: string, key: string, markdown: string) {
     return this.call<{ markdown: string; html: string }>(`/api/grillme/sessions/${id}/docs/${encodeURIComponent(key)}`, {
       method: 'PUT', body: JSON.stringify({ markdown }),
@@ -1181,22 +1181,22 @@ class Api {
       method: 'PUT', body: JSON.stringify({ markdown }),
     });
   }
-  /** Lo que la persona corrigió a mano en el spec. */
+  /** What the person corrected by hand in the spec. */
   grillSpecEdit(id: string, markdown: string) {
     return this.call<GrillSpec>(`/api/grillme/sessions/${id}/spec`, { method: 'PUT', body: JSON.stringify({ markdown }) });
   }
-  /** Crear la estructura de la propuesta, como quien la pulsa. */
+  /** Create the proposal's structure, as whoever presses it. */
   grillBubble(id: string) {
     return this.call<GrillBubbled>(`/api/grillme/sessions/${id}/bubble`, { method: 'POST', body: '{}' });
   }
 
-  // ---- furia de IA ----
+  // ---- AI fury ----
 
   furyRules() {
     return this.call<{ on: boolean; rules: FuryRules; defaults: FuryRules; levels: FuryLevel[] }>('/api/fury/rules');
   }
 
-  /** Sólo el lead global. `reset` vuelve a las de serie. */
+  /** Global lead only. `reset` goes back to the defaults. */
   saveFuryRules(rules: FuryRules | null, reset = false) {
     return this.call<{ on: boolean; rules: FuryRules }>('/api/fury/rules', {
       method: 'POST',
@@ -1204,13 +1204,13 @@ class Api {
     });
   }
 
-  /** Mi furia: lo asignado a mí y las burbujas de las que respondo. */
+  /** My fury: what is assigned to me and the bubbles I answer for. */
   myFury() {
     return this.call<{ on: boolean; level: FuryLevel; items: FuryPreview['items'] }>('/api/fury/me');
   }
 
-  /** El webhook de los semáforos (lead global). `secret` sólo llega al
-   *  configurarlo la primera vez o al rotarlo. */
+  /** The traffic-light webhook (global lead). `secret` only arrives when it is
+   *  first configured or rotated. */
   furyHook() {
     return this.call<FuryHook>('/api/fury/hook');
   }
@@ -1221,11 +1221,11 @@ class Api {
     return this.call<FuryHook & { sent: number; failed: number; status: string }>('/api/fury/hook/test', { method: 'POST', body: '{}' });
   }
 
-  /** Los webhooks de las integraciones (sólo el lead global) y los eventos que hay. */
+  /** The integrations' webhooks (global lead only) and the events available. */
   webhooks() {
     return this.call<{ webhooks: Webhook[]; events: string[] }>('/api/webhooks');
   }
-  /** Crear uno: el secreto sale en la respuesta, y es la única vez. */
+  /** Create one: the secret comes out in the response, and it is the only time. */
   createWebhook(body: WebhookEdit) {
     return this.call<Webhook & { secret: string }>('/api/webhooks', { method: 'POST', body: JSON.stringify(body) });
   }
@@ -1239,31 +1239,31 @@ class Api {
     await this.call<unknown>(`/api/webhooks/${id}`, { method: 'DELETE' });
   }
 
-  /** Qué dispararía ahora con estas reglas, aunque la función esté apagada. */
+  /** What would fire now with these rules, even with the feature off. */
   furyPreview(rules: FuryRules) {
     return this.call<FuryPreview>('/api/fury/preview', { method: 'POST', body: JSON.stringify({ rules }) });
   }
 
-  // ---- gestión de personas (lead global) ----
+  // ---- people management (global lead) ----
 
-  // ---- prioridad de un hilo y secuencia (lead global) ----
+  // ---- a thread's priority and sequence (global lead) ----
 
-  /** La prioridad PROPIA de un hilo; vacía la quita. */
+  /** A thread's OWN priority; empty removes it. */
   setThreadPriority(id: string, priority: string) {
     return this.update<ThreadRecord>('threads', id, { priority });
   }
 
-  /** El paso de un hilo en la secuencia; 0 lo saca de ella. */
+  /** A thread's step in the sequence; 0 takes it out. */
   setSequence(id: string, sequence: number) {
     return this.update<ThreadRecord>('threads', id, { sequence });
   }
 
-  /** Terminar un hilo: pasa al estado «completado» de su proyecto. */
+  /** Finish a thread: it moves to its project's "completed" state. */
   completeThread(id: string) {
     return this.call<{ id: string; state: string }>(`/api/threads/${id}/complete`, { method: 'POST' });
   }
 
-  /** Todas, borradas incluidas: restaurar necesita verlas. */
+  /** All of them, deleted included: restoring needs to see them. */
   async allPeople(): Promise<PersonAdmin[]> {
     const out = await this.call<{ items: PersonAdmin[] }>(
       '/api/collections/users/records?perPage=500&sort=display_name,email',
@@ -1271,7 +1271,7 @@ class Api {
     return out.items;
   }
 
-  /** Cuántos proyectos tiene cada persona, `user` → nombres. */
+  /** How many projects each person has, `user` → names. */
   async membershipsByPerson(): Promise<Record<string, string[]>> {
     const out = await this.call<{
       items: { user: string; expand?: { workspace?: { name?: string } } }[];
@@ -1285,8 +1285,8 @@ class Api {
     return this.call<PersonAdmin>('/api/people', { method: 'POST', body: JSON.stringify(fields) });
   }
 
-  /** El rol GLOBAL de una persona. No confundir con `setRole`, que es el de su
-   *  membresía en un proyecto. */
+  /** A person's GLOBAL role. Not to be confused with `setRole`, which is their
+   *  membership's in a project. */
   setGlobalRole(id: string, role: 'lead' | 'member') {
     return this.update<PersonAdmin>('users', id, { role });
   }
@@ -1299,10 +1299,10 @@ class Api {
     return this.call<PersonAdmin>(`/api/people/${id}/restore`, { method: 'POST', body: '{}' });
   }
 
-  /** Cambiar lo mío: nombre, o el avatar (con `FormData`). Deja `me` al día,
-   *  que es lo que lee el resto de la aplicación. */
+  /** Change my own: name, or the avatar (with `FormData`). Keeps `me` up to
+   *  date, which is what the rest of the app reads. */
   async updateMe(fields: Record<string, unknown> | FormData): Promise<Person> {
-    if (!this.me) throw new Error('sin sesión');
+    if (!this.me) throw new Error(t('not signed in'));
     const out = await this.call<Person>(`/api/collections/users/records/${this.me.id}`, {
       method: 'PATCH',
       body: fields instanceof FormData ? fields : JSON.stringify(fields),
@@ -1311,14 +1311,14 @@ class Api {
     return this.me;
   }
 
-  /** Cambiar la contraseña.
+  /** Change the password.
    *
-   *  PocketBase rota el `tokenKey` de la persona al cambiarla, así que el token
-   *  con el que se hizo la petición deja de valer en ese mismo instante —y con él
-   *  el de cualquier agente que usara esta sesión—. Se vuelve a entrar con la
-   *  nueva para que la pantalla no se quede sin sesión a media frase. */
+   *  PocketBase rotates the person's `tokenKey` when it changes, so the token
+   *  the request was made with stops working that same instant — and with it
+   *  that of any agent using this session. We sign in again with the new one so
+   *  the screen is not left without a session mid-sentence. */
   async changePassword(oldPassword: string, password: string) {
-    if (!this.me) throw new Error('sin sesión');
+    if (!this.me) throw new Error(t('not signed in'));
     const email = this.me.email;
     await this.call(`/api/collections/users/records/${this.me.id}`, {
       method: 'PATCH',
@@ -1333,21 +1333,21 @@ class Api {
   async people() {
     const out = await this.call<{ items: Person[] }>(
       `/api/collections/users/records?perPage=500&sort=display_name,email` +
-        // A quien se invita tiene que poder entrar.
+        // Whoever is invited has to be able to sign in.
         `&filter=${encodeURIComponent(`deleted_at = ""`)}`,
     );
     return out.items;
   }
 
-  /** Cuánto cabe en cada campo de texto, `colección.campo` → caracteres. Lo
-   *  dice el esquema del servidor; ver `lib/limits`. */
+  /** How much fits in each text field, `collection.field` → characters. The
+   *  server's schema says so; see `lib/limits`. */
   limits(): Promise<Limits> {
     return this.call<Limits>('/api/limits');
   }
 
-  /** Qué está corriendo. Sin sesión: es la misma respuesta que mira el
-   *  healthcheck del contenedor, y una que necesitara sesión no serviría para
-   *  eso. */
+  /** What is running. No session: it is the same answer the container's
+   *  healthcheck looks at, and one that needed a session would be no use for
+   *  that. */
   async version(): Promise<Version> {
     try {
       const out = await this.call<Version>('/api/version');
@@ -1357,9 +1357,9 @@ class Api {
     }
   }
 
-  /** Actualizar esta instancia. Contesta 202 y el servidor se va: quien cambia
-   *  la versión y sabe deshacerlo es el arranque, no él. Lo que sigue es
-   *  esperar a que `/api/version` diga otro número. */
+  /** Update this instance. Answers 202 and the server goes away: what changes
+   *  the version and knows how to undo it is the launcher, not the server. What
+   *  follows is waiting for `/api/version` to say another number. */
   selfUpdate(version?: string) {
     return this.call<{ from: string; to: string; backup: string }>('/api/update', {
       method: 'POST',
@@ -1367,11 +1367,11 @@ class Api {
     });
   }
 
-  // ---- dónde vive el código ----------------------------------------------
+  // ---- where the code lives ---------------------------------------------
   //
-  // Una fila por repositorio. No es el árbol de markdown del workspace —ése lo
-  // escribe este servidor y no se elige— sino el enlace a donde está el código,
-  // que este servidor no toca.
+  // One row per repository. Not the workspace's markdown tree — this server
+  // writes that and it is not chosen — but the link to where the code is,
+  // which this server does not touch.
 
   async repos(workspace: string): Promise<Repo[]> {
     const out = await this.call<{ items: Repo[] }>(
@@ -1397,9 +1397,9 @@ class Api {
     return this.remove('workspace_repos', id);
   }
 
-  /** Mi papel AQUÍ. El lead global escribe en todas partes; los demás, sólo
-   *  donde su membresía dice lead. Se pregunta con una fila y no con el roster
-   *  entero porque la respuesta es una palabra. */
+  /** My role HERE. The global lead writes everywhere; everybody else, only
+   *  where their membership says lead. Asked with one row and not the whole
+   *  roster because the answer is one word. */
   async myRole(workspace: string): Promise<'lead' | 'member' | ''> {
     if (this.me?.role === 'lead') return 'lead';
     try {
@@ -1415,11 +1415,11 @@ class Api {
     }
   }
 
-  // ---- el inventario ------------------------------------------------------
+  // ---- the inventory -----------------------------------------------------
   //
-  // Verlo se ASIGNA, y se asigna con una fila. Preguntar "¿me toca?" es leer la
-  // propia: la regla deja ver la tuya y ninguna más, así que la aplicación puede
-  // averiguar si tiene permiso sin pedir permiso para averiguarlo.
+  // Seeing it is ASSIGNED, with a row. Asking "is it mine?" is reading your own:
+  // the rule shows yours and no other, so the app can find out whether it has
+  // permission without asking permission to find out.
   async seesInventory() {
     if (this.me?.role === 'lead') return true;
     try {
@@ -1433,8 +1433,8 @@ class Api {
     }
   }
 
-  /** Quién puede verlo. Sólo el lead global lo lee entero: repartirlo es su
-   *  trabajo. */
+  /** Who can see it. Only the global lead reads all of it: handing it out is
+   *  their job. */
   async inventoryAccess() {
     const out = await this.call<{
       items: { id: string; user: string; expand?: { user?: { display_name?: string; email?: string } } }[];
@@ -1442,7 +1442,7 @@ class Api {
     return out.items.map((r) => ({
       id: r.id,
       user: r.user,
-      name: r.expand?.user?.display_name || r.expand?.user?.email || 'sin nombre',
+      name: r.expand?.user?.display_name || r.expand?.user?.email || t('no name'),
     }));
   }
 
@@ -1454,8 +1454,8 @@ class Api {
     const out = await this.call<{ items: (InvGroup & { collectionId: string })[] }>(
       '/api/collections/inventory_groups/records?perPage=200&sort=position,name',
     );
-    // Las cuentas se piden aparte y en una sola llamada: una galería que cuesta
-    // una petición por tarjeta es una galería que se deja de dibujar.
+    // The counts are fetched separately and in one call: a gallery that costs a
+    // request per card is a gallery that stops being drawn.
     const items = await this.call<{ items: { group: string }[] }>(
       '/api/collections/inventory_items/records?perPage=500&fields=group',
     );
@@ -1487,15 +1487,15 @@ class Api {
     }));
   }
 
-  /** La url de un archivo de PocketBase. Las imágenes del inventario no van a
-   *  `assets/` del workspace a propósito: ese árbol es de un proyecto, y una
-   *  factura de dominio no pertenece a ninguno. */
+  /** A PocketBase file's url. Inventory images do not go into the workspace's
+   *  `assets/` on purpose: that tree belongs to one project, and a domain
+   *  invoice belongs to none. */
   fileUrl(collection: string, id: string, file: string) {
     return `/api/files/${collection}/${id}/${file}`;
   }
 
-  /** Lo dicho en un thread, del más viejo al más nuevo: una conversación se lee
-   *  hacia abajo, y la última línea es la que estabas esperando. */
+  /** What was said in a thread, oldest to newest: a conversation reads
+   *  downwards, and the last line is the one you were waiting for. */
   async comments(thread: string): Promise<Comment[]> {
     const out = await this.call<{
       items: {
@@ -1518,13 +1518,14 @@ class Api {
     }));
   }
 
-  /** El autor NO se manda: lo estampa el servidor, y por eso nadie firma como
-   *  otro. Mandarlo desde aquí sería pedir permiso para algo ya decidido. */
+  /** The author is NOT sent: the server stamps it, so nobody signs as someone
+   *  else. Sending it from here would be asking permission for something
+   *  already decided. */
   comment(thread: string, body: string) {
     return this.create<{ id: string }>('comments', { thread, body });
   }
 
-  /** "Sigo aquí." The server stamps the time; this only says who asked. */
+  /** "Still here." The server stamps the time; this only says who asked. */
   beat() {
     return this.call<{ at: string }>('/api/presence', { method: 'POST' });
   }
@@ -1615,22 +1616,22 @@ class Api {
     return this.call<Board>(`/api/workspaces/${workspace}/board`);
   }
 
-  /** TODOS: las burbujas de cada workspace que alcanzas, en un solo board.
+  /** ALL: the bubbles of every workspace you reach, on one board.
    *
-   *  Lo agrega el servidor y no este cliente. Pedir un board por workspace
-   *  serían N respuestas calculadas en N instantes distintos —el calor es
-   *  función del tiempo— y comparar dos burbujas medidas contra dos «ahora» es
-   *  exactamente lo que esta pantalla existe para no hacer.
+   *  The server aggregates it, not this client. Asking for a board per
+   *  workspace would be N answers computed at N different instants — heat is a
+   *  function of time — and comparing two bubbles measured against two "nows"
+   *  is exactly what this screen exists not to do.
    *
-   *  `shared` es «Todos los equipos» (sólo lead global): el servidor deja fuera
-   *  todo proyecto de un equipo personal, también el tuyo. */
+   *  `shared` is "All teams" (global lead only): the server leaves out every
+   *  project of a personal team, yours included. */
   allBoard(scope: '' | 'shared' = '') {
     return this.call<Board>(scope ? `/api/board?scope=${scope}` : '/api/board');
   }
 
-  /** Qué se movió, por archivo. Lo calcula git, que ya tiene la respuesta:
-   *  cada escritura aquí es un commit. `since` vacío es EL CICLO — la misma
-   *  ventana contra la que se mide todo lo demás. */
+  /** What moved, per file. Computed by git, which already has the answer:
+   *  every write here is a commit. Empty `since` is THE CYCLE — the same window
+   *  everything else is measured against. */
   async changes(workspace: string, since = '') {
     const out = await this.call<{ changes: Churn[] }>(
       `/api/workspaces/${workspace}/changes${since ? `?since=${encodeURIComponent(since)}` : ''}`,
@@ -1638,10 +1639,10 @@ class Api {
     return out.changes;
   }
 
-  /** Y lo mismo en palabras: el parche que git escribe, MÁS los dos lados. Un
-   *  parche es lo que git imprime; dos documentos es lo que una vista de diff
-   *  necesita, y reconstruir un lado a partir del otro en el navegador sería una
-   *  segunda implementación de «qué cambió». */
+  /** And the same in words: the patch git writes, PLUS both sides. A patch is
+   *  what git prints; two documents are what a diff view needs, and rebuilding
+   *  one side from the other in the browser would be a second implementation of
+   *  "what changed". */
   diff(workspace: string, path: string, since = '') {
     return this.call<{ path: string; diff: string; before: string; after: string }>(
       `/api/workspaces/${workspace}/diff?path=${encodeURIComponent(path)}` +
@@ -1714,17 +1715,17 @@ class Api {
     return out.html;
   }
 
-  /** Una imagen para una nota del inbox.
+  /** An image for an inbox note.
    *
-   *  No va a ningún `assets/`: una nota no tiene workspace, que es justo lo que
-   *  la hace una nota. Se guarda como archivo del propio registro —como las
-   *  imágenes del inventario— y la nota la cita por su URL completa, que en un
-   *  registro de la base no tiene el problema que tendría en un documento de
-   *  git: aquí nadie la va a leer desde un clon.
+   *  It goes into no `assets/`: a note has no workspace, which is exactly what
+   *  makes it a note. It is stored as a file of the record itself — like the
+   *  inventory images — and the note cites it by its full URL, which in a
+   *  database record does not have the problem it would have in a git
+   *  document: nobody here will read it from a clone.
    *
-   *  `files+` AÑADE al campo en vez de reemplazarlo; sin el `+` cada pegado
-   *  borraría la imagen anterior, y la nota citaría archivos que ya no
-   *  existen. */
+   *  `files+` ADDS to the field instead of replacing it; without the `+` every
+   *  paste would erase the previous image, and the note would cite files that
+   *  no longer exist. */
   async attachToNote(note: string, file: File): Promise<{ path: string }> {
     const form = new FormData();
     form.append('files+', file);
@@ -1734,7 +1735,7 @@ class Api {
     );
     const names = rec.files ?? [];
     const name = names[names.length - 1];
-    if (!name) throw new Error('la imagen no se guardó');
+    if (!name) throw new Error(t('the image was not saved'));
     return { path: this.fileUrl('inbox_items', note, name) };
   }
 
@@ -1779,8 +1780,8 @@ class Api {
     );
   }
 
-  /** Renombra un archivo: una página de la wiki (en docs/) o una de un hilo
-   *  (en su carpeta). Devuelve la ruta nueva. No pisa a otro. */
+  /** Renames a file: a wiki page (in docs/) or a thread's page (in its
+   *  folder). Returns the new path. Does not overwrite another. */
   renamePath(workspace: string, from: string, to: string) {
     return this.call<{ from: string; path: string }>(`/api/workspaces/${workspace}/document/move`, {
       method: 'POST',
@@ -1796,7 +1797,7 @@ class Api {
   }
 }
 
-/** La IA de la instancia (Ajustes → IA). La clave nunca viaja: `key_hint`. */
+/** The instance's AI (Settings → AI). The key never travels: `key_hint`. */
 export type AiConfig = { configured: boolean; model: string; base_url?: string; key_hint?: string; updated?: string };
 
 export type GrillMode = 'chat' | 'plan' | 'spec';
@@ -1804,14 +1805,14 @@ export type GrillSession = {
   id: string; title: string; team: string; mode: GrillMode; status: 'idle' | 'thinking' | 'failed';
   error: string; boxes: number; spec: boolean; created: string; updated: string;
 };
-/** Una imagen o un audio de una sesión (el audio, con la transcripción del navegador). */
+/** An image or audio of a session (the audio, with the browser's transcription). */
 export type GrillFile = { id: string; kind: 'image' | 'audio'; name: string; file: string; transcript?: string };
-/** Algo citado con @: un proyecto, un módulo, un hilo o un archivo (de un proyecto: `id` + `path`). */
+/** Something cited with @: a project, a module, a thread or a file (of a project: `id` + `path`). */
 export type GrillRef = {
   kind: 'project' | 'bubble' | 'thread' | 'file'; id: string; path?: string; label: string;
   sub?: string; more?: boolean; done?: boolean;
 };
-/** Un comentario sobre lo propuesto: el texto marcado y la nota. */
+/** A comment on what was proposed: the marked text and the note. */
 export type GrillComment = { on: 'spec' | 'summary' | 'map' | `readme:${string}` | `doc:${string}`; quote: string; note: string };
 export type GrillOutgoing = { text: string; files?: string[]; refs?: GrillRef[]; comments?: GrillComment[] };
 export type GrillSpec = {
@@ -1823,7 +1824,7 @@ export type GrillMessage = {
   id: string; role: 'user' | 'assistant' | 'tool'; content: string; html?: string; created: string;
   data?: { tool_calls?: GrillToolCall[]; tool_call_id?: string; name?: string; failed?: boolean;
     files?: GrillFile[]; refs?: GrillRef[];
-    /** El cuerpo de cada pregunta de ask_user, ya en HTML: puede traer diagramas. */
+    /** The body of each ask_user question, already in HTML: it may carry diagrams. */
     q_html?: Record<string, string>; comments?: GrillComment[] };
 };
 export type GrillLevel = 'high' | 'mid' | 'low' | '';
@@ -1835,9 +1836,9 @@ export type GrillBox = {
   key: string; title: string; why?: string; project: { id?: string; key?: string; name?: string };
   bubble?: string; outcome?: string; impact?: GrillLevel; urgency?: GrillLevel; items: GrillItem[];
 };
-/** Un proyecto que la propuesta crea, con su README. */
+/** A project the proposal creates, with its README. */
 export type GrillNewProject = { key: string; name: string; why?: string; readme?: string; edited?: boolean };
-/** Una página de la wiki que la propuesta escribe: la especificación del proyecto. */
+/** A wiki page the proposal writes: the project's specification. */
 export type GrillWikiDoc = { key: string; title: string; project: { id?: string; key?: string }; path: string; markdown: string; edited?: boolean };
 export type GrillBoard = { summary?: string; projects?: GrillNewProject[]; docs?: GrillWikiDoc[]; boxes: GrillBox[]; edited?: boolean };
 export type GrillLog = {
@@ -1846,9 +1847,9 @@ export type GrillLog = {
 };
 export type GrillBubbled = {
   projects?: Record<string, string>; bubbles?: Record<string, string>; threads?: Record<string, string>; log?: GrillLog[];
-  /** los proyectos nuevos ya creados, por key; y sus README ya escritos */
+  /** the new projects already created, by key; and their READMEs already written */
   new_projects?: Record<string, string>; readmes?: Record<string, boolean>;
-  /** las páginas de la wiki ya escritas, por key */
+  /** the wiki pages already written, by key */
   docs?: Record<string, { workspace: string; path: string }>;
 };
 export type GrillDetail = {

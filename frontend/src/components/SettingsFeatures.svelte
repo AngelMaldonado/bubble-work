@@ -1,10 +1,10 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
-  // Funciones: qué partes del producto tiene encendidas el departamento.
+  // Features: which parts of the product the department has turned on.
   //
-  // Encender o apagar es del lead global, y lo nota todo el departamento a la
-  // vez. Apagar no borra nada: los datos se quedan y volver a encender trae las
-  // cosas como estaban.
+  // Turning on or off belongs to the global lead, and the whole department
+  // notices at once. Turning off deletes nothing: the data stays and turning
+  // back on brings things back as they were.
   import { Switch } from '@skeletonlabs/skeleton-svelte';
   import { api, type Features } from '../lib/api';
   import { TEAM_FEATURES } from '../lib/features';
@@ -31,13 +31,10 @@
 
 <section class="set-section">
   <p class="set-lead">
-    Partes del producto que el departamento puede encender o apagar. Apagar no borra nada: al
-    volver a encenderla, todo está como se dejó.
+    {t('Parts of the product the department can turn on or off. Turning off deletes nothing: when turned back on, everything is as it was left.')}
   </p>
   <p class="set-lead">
-    Todo menos Mi espacio es de cada equipo: aquí se elige el valor por defecto, y cada equipo puede
-    encenderlo o apagarlo por su cuenta en Ajustes → Equipos. Apagada, una función tampoco le llega a
-    los agentes: sus tools no aparecen. Mi espacio es de cada persona y vale para todos.
+    {t('Everything but My space belongs to each team: the default is picked here, and each team can turn it on or off on its own in Settings → Teams. When off, a feature does not reach the agents either: its tools do not show up. My space belongs to each person and applies to everyone.')}
   </p>
 
   {#if error}<p class="set-err" role="alert">{error}</p>{/if}
@@ -59,7 +56,7 @@
     </p>
   </div>
   {#if !features.id}
-    <p class="set-err">No hay fila de funciones en el servidor: falta aplicar la migración.</p>
+    <p class="set-err">{t('There is no features row on the server: the migration has not been applied.')}</p>
   {/if}
 
   <div class="set-card">
@@ -69,12 +66,11 @@
         disabled={saving || !features.id}
         onCheckedChange={(e: { checked: boolean }) => set({ space: e.checked })}>
         <Switch.Control><Switch.Thumb /></Switch.Control>
-        <Switch.Label><Icon of="pin" tint /> Mi espacio</Switch.Label>
+        <Switch.Label><Icon of="pin" tint /> {t('My space')}</Switch.Label>
         <Switch.HiddenInput />
       </Switch>
       <p class="help">
-        Un lienzo personal de post-its: notas, imágenes y enlaces a proyectos, sólo para quien las
-        escribe. Encendido aparece como «Mi espacio» en la columna. Apagarlo no borra ninguna nota.
+        {t('A personal canvas of sticky notes: notes, images and links to projects, only for whoever writes them. When on, it shows up as “My space” in the column. Turning it off deletes no note.')}
       </p>
     </div>
     <div class="feature">
@@ -83,14 +79,12 @@
         disabled={saving || !features.id}
         onCheckedChange={(e: { checked: boolean }) => set({ sequence: e.checked })}>
         <Switch.Control><Switch.Thumb /></Switch.Control>
-        <Switch.Label><Icon of="compass" tint /> Secuencia de ejecución</Switch.Label>
+        <Switch.Label><Icon of="compass" tint /> {t('Execution sequence')}</Switch.Label>
         <Switch.HiddenInput />
       </Switch>
       <p class="help">
-        Una sola línea con el orden en que el departamento ejecuta los hilos, con pasos en
-        paralelo, que se recorre sola al terminar hilos. Encendida aparece como panel del planeador,
-        como «Secuencia» en la columna, en el cajón de cada burbuja y en la tool <code>next</code>
-        del MCP.
+        {t('A single line with the order in which the department executes threads, with parallel steps, that advances by itself as threads are finished. When on, it shows up as a planner panel, as “Sequence” in the column, in each bubble\'s drawer and in the MCP\'s')} <code>next</code>
+        {t('tool.')}
       </p>
     </div>
     <div class="feature">
@@ -103,9 +97,7 @@
         <Switch.HiddenInput />
       </Switch>
       <p class="help">
-        El calendario como un camino que serpentea: hacia arriba el pasado, hacia abajo el futuro.
-        Los módulos e hilos con fecha son casillas con su banda, y cada persona es una pieza parada
-        en lo primero que le toca. Sólo lectura. Encendido aparece como «Roadmap» en la columna.
+        {t('The calendar as a winding path: the past upwards, the future downwards. Modules and threads with a date are squares with their band, and each person is a piece standing on the first thing that is theirs. Read only. When on, it shows up as “Roadmap” in the column.')}
       </p>
     </div>
     <div class="feature">
@@ -114,14 +106,11 @@
         disabled={saving || !features.id}
         onCheckedChange={(e: { checked: boolean }) => set({ fury: e.checked })}>
         <Switch.Control><Switch.Thumb /></Switch.Control>
-        <Switch.Label><Icon of="furious" tint /> Furia de IA</Switch.Label>
+        <Switch.Label><Icon of="furious" tint /> {t('AI fury')}</Switch.Label>
         <Switch.HiddenInput />
       </Switch>
       <p class="help">
-        La IA se enoja cuando algo importante se rompe: prioridad alta vencida, burbuja inflada,
-        olvidada o sin dueño. Encendida, los agentes la ven por MCP con sus razones. Las reglas están
-        en Ajustes → Furia, donde se pueden calibrar con datos reales antes de encenderla.
-        Experimental.
+        {t('The AI gets angry when something important breaks: overdue high priority, bloated, forgotten or ownerless bubble. When on, agents see it through MCP with its reasons. The rules are in Settings → Fury, where they can be calibrated with real data before turning it on. Experimental.')}
       </p>
     </div>
     {#each TEAM_FEATURES.filter((f) => f.key === 'code' || f.key === 'artifacts' || f.key === 'inventory' || f.key === 'grillme') as f (f.key)}

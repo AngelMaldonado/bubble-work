@@ -6,15 +6,16 @@
 // of contents needs, and making a checkbox a real control. It lives here rather
 // than in a component because "the same render" has to mean the same code, not
 // two copies that agree today.
+import { t } from './i18n';
 
-/** maximize-2, de lucide: el botón de ver un diagrama en grande. */
+/** maximize-2, from lucide: the button to view a diagram large. */
 const FULL_ICON =
   '<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"/><path d="m21 3-7 7"/><path d="m3 21 7-7"/><path d="M9 21H3v-6"/></svg>';
 
 /**
- * Las herramientas de un diagrama, en su esquina: verlo en grande (lo maneja
- * Prose, por delegación) y lo que otro le agregue (comentarlo, en Grill Me).
- * `data-source` guarda de qué salió, para quien lo quiera citar.
+ * A diagram's tools, in its corner: view it large (Prose handles it, by
+ * delegation) and whatever another adds (commenting it, in Grill Me).
+ * `data-source` keeps what it came from, for whoever wants to quote it.
  */
 function diagramTools(holder: HTMLElement, source: string) {
   holder.dataset.source = source;
@@ -24,8 +25,8 @@ function diagramTools(holder: HTMLElement, source: string) {
   full.type = 'button';
   full.className = 'diagram-btn';
   full.dataset.diagram = 'full';
-  full.title = 'Ver en grande';
-  full.setAttribute('aria-label', 'Ver el diagrama en grande');
+  full.title = t('View large');
+  full.setAttribute('aria-label', t('View the diagram large'));
   full.innerHTML = FULL_ICON;
   tools.append(full);
   holder.prepend(tools);
@@ -165,17 +166,17 @@ export async function showImages(el: HTMLElement, token: string): Promise<void> 
   );
 }
 
-/** Los adjuntos que no son imágenes, como cajitas que se abren.
+/** Attachments that are not images, as little boxes that open.
  *
- *  Mismo problema que las imágenes y misma salida: la ruta pide el header de
- *  autorización y un `<a href>` no lo manda, así que el navegador recibiría un
- *  401 al hacer clic. Se descargan aquí, con el header, y el enlace pasa a
- *  apuntar al blob — que sí se abre en una pestaña.
+ *  Same problem as images and same way out: the route requires the
+ *  authorization header and an `<a href>` does not send it, so the browser
+ *  would get a 401 on click. They are downloaded here, with the header, and the
+ *  link points at the blob instead — which does open in a tab.
  *
- *  Se marcan con `data-attachment` para que el estilo los dibuje como cajita.
- *  El marcado no lo pone nadie a mano: una cajita ES una referencia del
- *  documento, y una lista aparte se desincronizaría con lo que el markdown
- *  dice. Borrar la referencia quita la cajita, que es lo que uno espera.
+ *  They are marked with `data-attachment` so the stylesheet draws them as a
+ *  box. Nobody marks them by hand: a box IS a reference in the document, and a
+ *  separate list would drift from what the markdown says. Deleting the
+ *  reference removes the box, which is what one expects.
  */
 export async function showAttachments(el: HTMLElement, token: string): Promise<void> {
   const links = [
@@ -196,13 +197,13 @@ export async function showAttachments(el: HTMLElement, token: string): Promise<v
       }
       try {
         a.href = await job;
-        // En otra pestaña: un PDF que se abre encima se lleva por delante lo
-        // que se estaba escribiendo.
+        // In another tab: a PDF opening on top would sweep away what was
+        // being written.
         a.target = '_blank';
         a.rel = 'noopener';
       } catch {
-        // Se queda la ruta original y el clic dará 401 o 404 — que es la
-        // verdad: ese archivo no está.
+        // The original path stays and the click will give 401 or 404 — which
+        // is the truth: that file is not there. ('roto' is a CSS hook, not text.)
         a.dataset.attachment = 'roto';
       }
     }),
@@ -232,8 +233,8 @@ export function foldImages(el: HTMLElement): void {
     chip.type = 'button';
     chip.className = 'img-chip';
     chip.setAttribute('aria-expanded', 'false');
-    // El ícono 3D de imagen, como en el resto de la aplicación: lo enciende el
-    // hover del botón (app.css, `.icon`).
+    // The 3D image icon, as in the rest of the app: the button's hover lights
+    // it (app.css, `.icon`).
     const icon = document.createElement('span');
     icon.className = 'icon';
     icon.setAttribute('aria-hidden', 'true');
@@ -263,9 +264,9 @@ export function imageLabel(img: HTMLImageElement): string {
   try {
     const u = new URL(src, location.origin);
     const p = u.searchParams.get('path') ?? u.pathname;
-    return decodeURIComponent(p.split('/').pop() || '') || 'imagen';
+    return decodeURIComponent(p.split('/').pop() || '') || t('image');
   } catch {
-    return 'imagen';
+    return t('image');
   }
 }
 

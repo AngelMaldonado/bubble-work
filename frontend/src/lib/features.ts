@@ -1,21 +1,23 @@
-// Las funciones que se ven: las del departamento (`features`), matizadas por lo
-// que decide cada equipo (`team_features`). El valor de un equipo, si lo dice;
-// si no, el del departamento. Mi espacio no es de un equipo: siempre global.
+// The features on show: the department's (`features`), qualified by what each
+// team decides (`team_features`). A team's value if it says one; otherwise the
+// department's. My space does not belong to a team: always global.
 import type { Features, Team, TeamFeatureKey } from './api';
+import { t } from './i18n';
 
 /** Per-team switches. `experimental` ones are labelled so and start off on a
- *  new instance. Core features have no switch. */
+ *  new instance. Core features have no switch. Evaluated at load: changing
+ *  the language reloads the page. */
 export const TEAM_FEATURES: { key: TeamFeatureKey; label: string; icon: string; experimental?: boolean; help: string }[] = [
-  { key: 'sequence', label: 'Secuencia', icon: 'compass', help: 'el orden de ejecución del equipo' },
-  { key: 'roadmap', label: 'Roadmap', icon: 'map', help: 'el calendario como un camino' },
-  { key: 'code', label: 'Código', icon: 'tools', help: 'repositorios enlazados, GitHub y BW-n' },
-  { key: 'artifacts', label: 'Artefactos', icon: 'question', help: 'interrogatorios y markdown efímero de los agentes' },
-  { key: 'inventory', label: 'Inventario', icon: 'key', help: 'servidores, dominios y servicios' },
-  { key: 'fury', label: 'Furia de IA', icon: 'furious', experimental: true, help: 'lo importante que se está rompiendo' },
-  { key: 'grillme', label: 'Grill Me', icon: 'search', experimental: true, help: 'planear con una IA en el servidor' },
+  { key: 'sequence', label: t('Sequence'), icon: 'compass', help: t("the team's execution order") },
+  { key: 'roadmap', label: t('Roadmap'), icon: 'map', help: t('the calendar as a road') },
+  { key: 'code', label: t('Code'), icon: 'tools', help: t('linked repositories, GitHub and BW-n') },
+  { key: 'artifacts', label: t('Artifacts'), icon: 'question', help: t("agents' grills and ephemeral markdown") },
+  { key: 'inventory', label: t('Inventory'), icon: 'key', help: t('servers, domains and services') },
+  { key: 'fury', label: t('AI Fury'), icon: 'furious', experimental: true, help: t('the important things that are breaking') },
+  { key: 'grillme', label: t('Grill Me'), icon: 'search', experimental: true, help: t('planning with an AI on the server') },
 ];
 
-/** ¿Encendida para este equipo? Sin equipo, la del departamento. */
+/** On for this team? Without a team, the department's value. */
 export function teamFeatureOn(global: Features, team: Pick<Team, 'features'> | undefined, key: TeamFeatureKey): boolean {
   const v = team?.features?.[key];
   if (v === 'on') return true;
@@ -23,13 +25,13 @@ export function teamFeatureOn(global: Features, team: Pick<Team, 'features'> | u
   return !!global[key];
 }
 
-/** Los ids de los equipos que tienen una función encendida. */
+/** The ids of the teams that have a feature switched on. */
 export function teamsWith(global: Features, teams: (Pick<Team, 'features'> & { id: string })[], key: TeamFeatureKey): string[] {
   return teams.filter((t) => teamFeatureOn(global, t, key)).map((t) => t.id);
 }
 
-/** Las funciones como las ve quien mira: las del equipo actual o, en «Todos
- *  los equipos», encendida si algún equipo de la vista la tiene. */
+/** The features as the viewer sees them: the current team's or, in "All
+ *  teams", on if any team in view has it. */
 export function effectiveFeatures(global: Features, teams: Pick<Team, 'features'>[]): Features {
   const out: Features = { ...global };
   for (const { key } of TEAM_FEATURES) {

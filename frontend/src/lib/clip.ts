@@ -1,11 +1,11 @@
-// ¿Se recortó el texto de un elemento? Medido EN LOTE.
+// Was an element's text clipped? Measured IN A BATCH.
 //
-// Leer `scrollHeight` obliga al navegador a calcular el layout. Si cada burbuja
-// lo lee al montarse, justo después de que otra cambió el DOM, son tantos
-// layouts de la página entera como burbujas: con 410 hilos en Flotabilidad,
-// ~13 s congelada (medido). Aquí se juntan todas las peticiones de un cuadro:
-// primero se lee todo (un solo layout) y después se avisa, que es cuando se
-// escribe.
+// Reading `scrollHeight` forces the browser to compute layout. If every bubble
+// reads it as it mounts, right after another one changed the DOM, that is as
+// many whole-page layouts as bubbles: with 410 threads in Buoyancy, ~13 s
+// frozen (measured). Here every request in a frame is gathered: read
+// everything first (a single layout), then notify, which is when writing
+// happens.
 type Job = { el: HTMLElement; done: (clipped: boolean) => void };
 let queue: Job[] = [];
 let scheduled = false;

@@ -1,10 +1,10 @@
 <script lang="ts">
-  // Furia de IA: las reglas que deciden cuándo algo importante se está
-  // rompiendo (internal/fury). Las edita el lead global, iguales para todos los
-  // equipos; los demás las leen para entender por qué algo está furioso.
+  // AI fury: the rules that decide when something important is breaking
+  // (internal/fury). The global lead edits them, the same for every team; the
+  // rest read them to understand why something is furious.
   //
-  // La vista previa calcula con las reglas que se están editando, aunque la
-  // función esté apagada: se calibra con datos reales antes de que nada brille.
+  // The preview computes with the rules being edited, even when the feature is
+  // off: it is calibrated with real data before anything glows.
   import { Switch } from '@skeletonlabs/skeleton-svelte';
   import FuryLevelPick from './FuryLevelPick.svelte';
   import Loading from './Loading.svelte';
@@ -12,6 +12,7 @@
   import { furyIcon, iconSrc } from '../lib/icons';
   import { api, type FuryHook, type FuryLevel, type FuryPreview, type FuryRules, type Person } from '../lib/api';
   import { ago } from '../lib/when';
+  import { t } from '../lib/i18n';
 
   let { me }: { me: Person } = $props();
   const canEdit = $derived(me.role === 'lead');
@@ -40,11 +41,11 @@
   load();
 
   const dirty = $derived(!!rules && JSON.stringify(rules) !== saved);
-  // Lo que enciende el semáforo de la oficina con cada nivel.
-  const LIGHT = ['luz verde', 'luz amarilla', 'luz roja', 'luz roja parpadeando'];
+  // What the office traffic light shows at each level.
+  const LIGHT = [t('green light'), t('yellow light'), t('red light'), t('blinking red light')];
 
-  // La vista previa sigue a lo que se edita, con un respiro para no pedirla en
-  // cada tecla.
+  // The preview follows what is edited, with a pause so it is not requested on
+  // every keystroke.
   let timer: ReturnType<typeof setTimeout> | undefined;
   $effect(() => {
     const snapshot = rules ? JSON.stringify(rules) : '';
@@ -79,7 +80,7 @@
     }
   }
 
-  // ---- semáforos: el webhook (sólo el lead global) ----
+  // ---- traffic lights: the webhook (global lead only) ----
   let hook = $state<FuryHook | null>(null);
   let hookUrl = $state('');
   let secret = $state('');
@@ -97,14 +98,14 @@
       const r = await p();
       hook = r; hookUrl = r.url;
       if (r.secret) secret = r.secret;
-      // El resultado lo dice «Último envío»; aquí sólo los errores.
+      // "Last sent" says the result; here only the errors.
       if (r.status && (r as { failed?: number }).failed) hookMsg = r.status;
     } catch (e) { hookMsg = (e as Error).message; }
     finally { hookBusy = ''; }
   }
   async function copySecret() {
     try { await navigator.clipboard.writeText(secret); secretCopied = true; setTimeout(() => (secretCopied = false), 1800); }
-    catch { hookMsg = 'El navegador no dejó copiar al portapapeles.'; }
+    catch { hookMsg = t('The browser did not allow copying to the clipboard.'); }
   }
 
   const lv = (n: number) => levels[n] ?? { level: n, name: '', emoji: '', color: '', blink: false };
@@ -132,14 +133,12 @@
 
 <section class="set-section">
   <p class="set-lead">
-    La IA se enoja cuando algo importante se está rompiendo, y lo dice con un nivel. Se calcula sola
-    con estas reglas, siempre dice por qué, y se apaga cuando se arregla la causa. No cambia el calor
-    ni el orden del tablero. «Prioridad alta» es P1 o P2.
+    {t('The AI gets angry when something important is breaking, and says so with a level. It is computed by itself with these rules, always says why, and turns off when the cause is fixed. It does not change the heat or the board\'s order. “High priority” is P1 or P2.')}
   </p>
 
-  <!-- Los cuatro ánimos de la IA, en grande: la cabeza, su nombre y el LED que
-       enciende el semáforo de la oficina. -->
-  <ul class="gallery" aria-label="Niveles de furia">
+  <!-- The AI's four moods, large: the head, its name and the LED the office
+       traffic light shows. -->
+  <ul class="gallery" aria-label={t('Fury levels')}>
     {#each levels as l (l.level)}
       <li class="lvface">
         <img class="big" class:fury-unleashed={l.level === 3} src={iconSrc(furyIcon(l.level), 'tint')} alt="" />
@@ -152,65 +151,64 @@
   {#if error}<p class="set-err" role="alert">{error}</p>{/if}
   {#if !on}
     <p class="set-note">
-      La furia está <b>apagada</b>: nadie la ve. {canEdit ? 'Se enciende en Ajustes → Funciones.' : 'La enciende el lead global.'}
+      {t('Fury is')} <b>{t('switched off')}</b>{t(': nobody sees it.')} {canEdit ? t('It is turned on in Settings → Features.') : t('The global lead turns it on.')}
     </p>
   {/if}
 
   {#if !rules}
-    <Loading label="Leyendo las reglas" />
+    <Loading label={t('Reading the rules')} />
   {:else}
     <div class="set-card rules">
       <div class="rule">
-        {@render toggle(() => rules!.overdue.on, (v) => (rules!.overdue.on = v), 'Vencida')}
-        <p class="help">Prioridad alta con el plazo pasado y sin terminar.</p>
+        {@render toggle(() => rules!.overdue.on, (v) => (rules!.overdue.on = v), t('Overdue'))}
+        <p class="help">{t('High priority past its due date and not finished.')}</p>
         <div class="knobs">
-          <span>produce</span>{@render level(() => rules!.overdue.level, (v) => (rules!.overdue.level = v), 'Nivel de vencida')}
-          <span>y con más de</span>{@render num(() => rules!.overdue.late_days, (v) => (rules!.overdue.late_days = v), 'Días de retraso', 'días de retraso')}
-          {@render level(() => rules!.overdue.late_level, (v) => (rules!.overdue.late_level = v), 'Nivel de vencida hace mucho')}
+          <span>{t('produces')}</span>{@render level(() => rules!.overdue.level, (v) => (rules!.overdue.level = v), t('Overdue level'))}
+          <span>{t('and with more than')}</span>{@render num(() => rules!.overdue.late_days, (v) => (rules!.overdue.late_days = v), t('Days late'), t('days late'))}
+          {@render level(() => rules!.overdue.late_level, (v) => (rules!.overdue.late_level = v), t('Long overdue level'))}
         </div>
       </div>
 
       <div class="rule">
-        {@render toggle(() => rules!.inflated.on, (v) => (rules!.inflated.on = v), 'Burbuja inflada')}
+        {@render toggle(() => rules!.inflated.on, (v) => (rules!.inflated.on = v), t('Bloated bubble'))}
         <p class="help">
-          Una burbuja abierta con mucho trabajo encima. Tiene que pasar todos los umbrales; las palabras y
-          los hilos cuentan también los cerrados, y los días activos son días distintos con evidencia.
+          {t('An open bubble with a lot of work on it. It has to pass every threshold; words and threads count closed ones too, and active days are distinct days with evidence.')}
         </p>
         <div class="knobs">
-          <span>al menos</span>
-          {@render num(() => rules!.inflated.threads, (v) => (rules!.inflated.threads = v), 'Hilos', 'hilos')}
-          {@render num(() => rules!.inflated.words, (v) => (rules!.inflated.words = v), 'Palabras', 'palabras')}
-          {@render num(() => rules!.inflated.active_days, (v) => (rules!.inflated.active_days = v), 'Días activos', 'días activos')}
-          {@render num(() => rules!.inflated.age_days, (v) => (rules!.inflated.age_days = v), 'Días abierta', 'días abierta')}
+          <span>{t('at least')}</span>
+          {@render num(() => rules!.inflated.threads, (v) => (rules!.inflated.threads = v), t('Threads'), t('threads'))}
+          {@render num(() => rules!.inflated.words, (v) => (rules!.inflated.words = v), t('Words'), t('words'))}
+          {@render num(() => rules!.inflated.active_days, (v) => (rules!.inflated.active_days = v), t('Active days'), t('active days'))}
+          {@render num(() => rules!.inflated.age_days, (v) => (rules!.inflated.age_days = v), t('Days open'), t('days open'))}
         </div>
         <div class="knobs">
-          <span>produce</span>{@render level(() => rules!.inflated.level, (v) => (rules!.inflated.level = v), 'Nivel de inflada')}
-          <span>y con el doble de todo</span>{@render level(() => rules!.inflated.double_level, (v) => (rules!.inflated.double_level = v), 'Nivel de muy inflada')}
-        </div>
-      </div>
-
-      <div class="rule">
-        {@render toggle(() => rules!.forgotten.on, (v) => (rules!.forgotten.on = v), 'Importante y olvidada')}
-        <p class="help">Prioridad alta y el calor dice que nadie la toca.</p>
-        <div class="knobs">
-          <span><Icon of="dormant" tint /> dormida</span>{@render level(() => rules!.forgotten.dormant_level, (v) => (rules!.forgotten.dormant_level = v), 'Nivel de olvidada dormida')}
-          <span><Icon of="tombstone" tint /> en la tumba</span>{@render level(() => rules!.forgotten.rip_level, (v) => (rules!.forgotten.rip_level = v), 'Nivel de olvidada en la tumba')}
+          <span>{t('produces')}</span>{@render level(() => rules!.inflated.level, (v) => (rules!.inflated.level = v), t('Bloated level'))}
+          <span>{t('and with double of everything')}</span>{@render level(() => rules!.inflated.double_level, (v) => (rules!.inflated.double_level = v), t('Very bloated level'))}
         </div>
       </div>
 
       <div class="rule">
-        {@render toggle(() => rules!.ownerless.on, (v) => (rules!.ownerless.on = v), 'Importante y sin dueño')}
-        <p class="help">Prioridad alta sin asignados (un hilo) o sin responsables (una burbuja).</p>
+        {@render toggle(() => rules!.forgotten.on, (v) => (rules!.forgotten.on = v), t('Important and forgotten'))}
+        <p class="help">{t('High priority and the heat says nobody touches it.')}</p>
         <div class="knobs">
-          <span>produce</span>{@render level(() => rules!.ownerless.level, (v) => (rules!.ownerless.level = v), 'Nivel de sin dueño')}
+          <span><Icon of="dormant" tint /> {t('dormant')}</span>{@render level(() => rules!.forgotten.dormant_level, (v) => (rules!.forgotten.dormant_level = v), t('Forgotten dormant level'))}
+          <span><Icon of="tombstone" tint /> {t('in the grave')}</span>{@render level(() => rules!.forgotten.rip_level, (v) => (rules!.forgotten.rip_level = v), t('Forgotten in the grave level'))}
+        </div>
+      </div>
+
+      <div class="rule">
+        {@render toggle(() => rules!.ownerless.on, (v) => (rules!.ownerless.on = v), t('Important and ownerless'))}
+        <p class="help">{t('High priority with no assignees (a thread) or no owners (a bubble).')}</p>
+        <div class="knobs">
+          <span>{t('produces')}</span>{@render level(() => rules!.ownerless.level, (v) => (rules!.ownerless.level = v), t('Ownerless level'))}
         </div>
       </div>
 
       {#if canEdit}
         <div class="set-row actions">
-          <button class="btn btn-sm preset-tonal-surface" disabled={saving} onclick={() => save(true)}>Ajustes default</button>
+          <button class="btn btn-sm preset-tonal-surface" disabled={saving} onclick={() => save(true)}>{t('Default settings')}</button>
           <button class="btn btn-sm preset-filled-primary-500 ml-auto" disabled={saving || !dirty} onclick={() => save()}>
-            {#if saving}<Loading compact label="Guardando" />{:else}{dirty ? 'Guardar' : 'Guardado'}{/if}
+            {#if saving}<Loading compact label={t('Saving')} />{:else}{dirty ? t('Save') : t('Saved')}{/if}
           </button>
         </div>
       {/if}
@@ -219,8 +217,8 @@
     {#if canEdit}
       <div class="set-card">
         <div class="set-row">
-          <h3 class="m-0">Con estas reglas, ahora mismo</h3>
-          {#if previewing}<Loading compact label="Calculando" />{/if}
+          <h3 class="m-0">{t('With these rules, right now')}</h3>
+          {#if previewing}<Loading compact label={t('Computing')} />{/if}
         </div>
         {#if preview}
           <p class="help tallies">
@@ -229,62 +227,60 @@
                 <Icon of={furyIcon(n)} tint size="2.6rem" /><b>{preview.levels[n]}</b>
               </span>
             {/each}
-            <span>{preview.counts.bubble} burbujas y {preview.counts.thread} hilos{on ? '' : ', aunque la furia esté apagada'}.</span>
+            <span>{t('{bubbles} bubbles and {threads} threads', { bubbles: preview.counts.bubble, threads: preview.counts.thread })}{on ? '' : t(', even though fury is off')}.</span>
           </p>
           <ul class="items">
             {#each preview.items.slice(0, 25) as it (it.kind + it.id)}
               <li>
                 <span class="head" title={it.fury.name}><Icon of={furyIcon(it.fury.level)} tint size="2.6rem" label={it.fury.name} /></span>
                 <span class="what">
-                  <span><b>{it.name}</b> <span class="faint">· {it.kind === 'bubble' ? 'burbuja' : `hilo #${it.seq}`} · {it.workspace}</span></span>
-                  <span class="why">{it.fury.reasons.map((r) => (r.thread_name ? `«${r.thread_name}»: ` : '') + r.text).join(' · ')}</span>
+                  <span><b>{it.name}</b> <span class="faint">· {it.kind === 'bubble' ? t('bubble') : t('thread #{seq}', { seq: String(it.seq) })} · {it.workspace}</span></span>
+                  <span class="why">{it.fury.reasons.map((r) => (r.thread_name ? t('“{name}”:', { name: r.thread_name }) + ' ' : '') + r.text).join(' · ')}</span>
                 </span>
               </li>
             {:else}
-              <li class="faint">Nada dispararía: <Icon of="zen" tint /> Zen.</li>
+              <li class="faint">{t('Nothing would trigger:')} <Icon of="zen" tint /> Zen.</li>
             {/each}
           </ul>
         {/if}
       </div>
 
-      <!-- Los semáforos de la oficina: Bubble avisa a una URL, firmado. -->
+      <!-- The office traffic lights: Bubble notifies a URL, signed. -->
       <div class="set-card hook">
-        <h3 class="m-0">Semáforos</h3>
+        <h3 class="m-0">{t('Traffic lights')}</h3>
         <p class="help">
-          Bubble avisa a esta URL de la luz de cada persona —la furia de sus hilos y sus burbujas—
-          cuando cambia y en un latido cada 5 minutos. Cada aviso va firmado
-          (<code>X-Bubble-Signature</code>, HMAC-SHA256 del cuerpo). El receptor reparte a cada
-          escritorio, y el semáforo se apaga si deja de oír latidos. Para probar sin hardware:
+          {t('Bubble tells this URL each person\'s light —the fury of their threads and bubbles— when it changes and in a heartbeat every 5 minutes. Each notice is signed')}
+          (<code>X-Bubble-Signature</code>, {t('HMAC-SHA256 of the body). The receiver distributes to each desk, and the traffic light turns off if it stops hearing heartbeats. To test without hardware:')}
           <code>BUBBLE_FURY_SECRET=… just dev fury listen</code>.
         </p>
         <form class="set-row" onsubmit={(e) => { e.preventDefault(); hookDo('save', () => api.saveFuryHook({ url: hookUrl.trim() })); }}>
           <input class="input grow" type="url" placeholder="https://receptor.oficina.local/fury" bind:value={hookUrl}
-            autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" aria-label="URL del receptor" />
+            autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" aria-label={t('Receiver URL')} />
           <button class="btn btn-sm preset-filled-primary-500" disabled={!!hookBusy || hookUrl.trim() === (hook?.url ?? '')}>
-            {#if hookBusy === 'save'}<Loading compact label="Guardando" />{:else}Guardar{/if}
+            {#if hookBusy === 'save'}<Loading compact label={t('Saving')} />{:else}{t('Save')}{/if}
           </button>
         </form>
         {#if secret}
-          <!-- La única vez que el secreto sale del servidor. -->
+          <!-- The only time the secret leaves the server. -->
           <div class="secret-box" role="status">
-            <span class="help">Secreto para verificar las firmas. Cópialo ahora: no se vuelve a enseñar.</span>
+            <span class="help">{t('Secret to verify the signatures. Copy it now: it is not shown again.')}</span>
             <code class="secret">{secret}</code>
             <div class="set-row">
-              <button class="btn btn-sm preset-filled-primary-500" onclick={copySecret}>{secretCopied ? '✓ copiado' : 'Copiar secreto'}</button>
-              <button class="btn btn-sm preset-tonal-surface ml-auto" onclick={() => (secret = '')}>Ya lo guardé</button>
+              <button class="btn btn-sm preset-filled-primary-500" onclick={copySecret}>{secretCopied ? t('✓ copied') : t('Copy secret')}</button>
+              <button class="btn btn-sm preset-tonal-surface ml-auto" onclick={() => (secret = '')}>{t('I saved it')}</button>
             </div>
           </div>
         {/if}
         {#if hook?.url}
           <div class="set-row">
             <button class="btn btn-sm preset-tonal-surface" disabled={!!hookBusy} onclick={() => hookDo('test', () => api.testFuryHook())}>
-              {#if hookBusy === 'test'}<Loading compact label="Enviando" />{:else}Enviar latido ahora{/if}
+              {#if hookBusy === 'test'}<Loading compact label={t('Sending')} />{:else}{t('Send heartbeat now')}{/if}
             </button>
             <button class="btn btn-sm preset-tonal-surface" disabled={!!hookBusy} onclick={() => hookDo('rotate', () => api.saveFuryHook({ rotate: true }))}>
-              Generar otro secreto
+              {t('Generate another secret')}
             </button>
             {#if hook.last_at}
-              <span class="faint text-sm ml-auto">Último envío {ago(hook.last_at)}: {hook.last_status}</span>
+              <span class="faint text-sm ml-auto">{t('Last sent {ago}: {status}', { ago: ago(hook.last_at), status: hook.last_status })}</span>
             {/if}
           </div>
         {/if}
@@ -305,7 +301,7 @@
   .lvface .big { width: 128px; height: 128px; }
   .lvname { font-size: 1.6rem; line-height: 1.1; }
   .light { display: inline-flex; align-items: center; gap: 0.4rem; color: var(--muted); font-size: 0.78rem; white-space: nowrap; }
-  /* El LED del semáforo: una luz, con su halo. */
+  /* The traffic light's LED: a light, with its halo. */
   .led { width: 0.75rem; height: 0.75rem; border-radius: 999px; box-shadow: 0 0 0 2px color-mix(in oklab, currentColor 18%, transparent), 0 0 10px 1px currentColor; }
   .led.green { color: #22c55e; background: #22c55e; }
   .led.yellow { color: #facc15; background: #facc15; }

@@ -17,9 +17,9 @@ type Owner = {
 };
 const owners = new WeakMap<HTMLElement, Owner>();
 
-/** `restore: false` sigue guardando la posición pero no la impone al montar:
- *  al cambiar entre markdown y renderizado, el sitio lo decide quien cambia
- *  (ver `docPosition.ts`), no lo último que se leyó en ese modo. */
+/** `restore: false` still saves the position but does not impose it on mount:
+ *  when switching between markdown and rendered, whoever switches decides the
+ *  spot (see `docPosition.ts`), not whatever was last read in that mode. */
 export function rememberMarkdownScroll(node: HTMLElement, identity: string, opts: { restore?: boolean } = {}): () => void {
   const element = scrollParent(node);
   const scroller = element === document.scrollingElement ? 'document-scroll' : (element.id || element.classList.item(0) || element.tagName.toLowerCase());

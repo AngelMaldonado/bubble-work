@@ -1,17 +1,17 @@
-/** Un comentario todavía sin mandar: la cita y su contexto, para volver a
- *  encontrarla cuando el documento se vuelva a dibujar. */
+/** A comment not yet sent: the quote and its context, to find it again when
+ *  the document is redrawn. */
 export type DraftComment = {
   id: string;
-  /** El texto marcado, tal como está en el índice: para volver a encontrarlo. */
+  /** The marked text, as it is in the index: to find it again. */
   quote: string;
-  /** El mismo texto como se lee, con sus saltos de línea: para mostrarlo. */
+  /** The same text as it reads, with its line breaks: to show it. */
   shown?: string;
   prefix: string;
   suffix: string;
   note: string;
 };
 
-/** Una cita legible: sin espacios de sobra, a lo más una línea en blanco. */
+/** A readable quote: no extra spaces, at most one blank line. */
 export function readable(s: string): string {
   return s
     .replace(/\r/g, '')
@@ -22,9 +22,9 @@ export function readable(s: string): string {
 }
 
 /**
- * Dónde está la cita en el texto: la aparición cuyo contexto se parece más.
- * Por cita y no por posición, porque el documento cambia entre que se comenta
- * y se manda (la IA lo reescribe, la persona lo corrige).
+ * Where the quote is in the text: the occurrence whose context matches best.
+ * By quote and not by position, because the document changes between
+ * commenting and sending (the AI rewrites it, the person corrects it).
  */
 export function anchor(text: string, c: Pick<DraftComment, 'quote' | 'prefix' | 'suffix'>): [number, number] | null {
   if (!c.quote) return null;
@@ -44,19 +44,19 @@ export function anchor(text: string, c: Pick<DraftComment, 'quote' | 'prefix' | 
   return best;
 }
 
-// ---- lo que la IA cambió al atender comentarios ------------------------------
+// ---- what the AI changed when addressing comments ----------------------------
 //
-// Un documento se parte en bloques (títulos, párrafos, renglones de una lista,
-// celdas, diagramas) y cada bloque se reconoce por su texto. Lo que la IA dejó
-// distinto es lo que está después y no estaba antes; eso se resalta.
+// A document is split into blocks (headings, paragraphs, list items, cells,
+// diagrams) and each block is recognised by its text. What the AI left
+// different is what is there after and was not before; that is highlighted.
 
 const BLOCKS = 'h1, h2, h3, h4, h5, h6, p, li, blockquote, pre, td, th, .mermaid-diagram, .excalidraw-diagram';
 const DIAGRAM = '.mermaid-diagram, .excalidraw-diagram';
 
 const squash = (s: string) => s.replace(/\s+/g, ' ').trim();
 
-/** Cómo se reconoce un bloque: un diagrama, por su fuente (dibujado o todavía
- *  como bloque de código, es la misma); lo demás, por su texto. */
+/** How a block is recognised: a diagram, by its source (drawn or still a code
+ *  block, it is the same); everything else, by its text. */
 export function blockKey(el: Element): string {
   const src = (el as HTMLElement).dataset?.source;
   if (src !== undefined) return 'diagram:' + squash(src);
@@ -65,7 +65,7 @@ export function blockKey(el: Element): string {
   return squash(el.textContent ?? '');
 }
 
-/** Los bloques de un documento: los de más adentro, sin lo de dentro de un diagrama. */
+/** A document's blocks: the innermost ones, excluding what is inside a diagram. */
 export function blocksOf(root: ParentNode): Element[] {
   return [...root.querySelectorAll(BLOCKS)].filter((el) => {
     if (el.parentElement?.closest(DIAGRAM)) return false;
@@ -74,14 +74,14 @@ export function blocksOf(root: ParentNode): Element[] {
   });
 }
 
-/** Los bloques de un HTML, sin pintarlo (no carga imágenes ni corre nada). */
+/** The blocks of an HTML string, without painting it (loads no images, runs nothing). */
 export function blockKeysOfHtml(html: string): string[] {
   if (!html) return [];
   const body = new DOMParser().parseFromString(html, 'text/html').body;
   return blocksOf(body).map(blockKey).filter(Boolean);
 }
 
-/** Lo que está después y no estaba antes. */
+/** What is there after and was not before. */
 export function changedKeys(before: string[], after: string[]): string[] {
   const was = new Set(before);
   return [...new Set(after.filter((k) => !was.has(k)))];

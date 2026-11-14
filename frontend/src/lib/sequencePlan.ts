@@ -1,5 +1,5 @@
-// La vista puede ser un canvas; el registro sigue siendo pasos ordenados.
-// Mismo número = paralelo. No se guardan aristas independientes.
+// The view can be a canvas; the record is still ordered steps.
+// Same number = parallel. No independent edges are stored.
 export type SequenceRow = { id: string; sequence: number; done: boolean };
 
 export function sequenceLayers<T extends SequenceRow>(items: T[]): T[][] {
@@ -11,11 +11,12 @@ export function sequenceLayers<T extends SequenceRow>(items: T[]): T[][] {
   return [...by.entries()].sort((a, b) => a[0] - b[0]).map(([, ts]) => ts);
 }
 
-/** B va después de A, junto a lo que ya ocupe ese paso. No muta las filas.
+/** B goes after A, alongside whatever already holds that step. Does not mutate
+ *  the rows.
  *
- *  Si A todavía no está en la línea y B sí, B se queda donde está y A entra
- *  como un paso propio justo antes. Antes A entraba al final y B se iba detrás
- *  de él: enlazar una tarea nueva con la primera la mandaba al final. */
+ *  If A is not in the line yet and B is, B stays where it is and A enters as
+ *  its own step just before. A used to enter at the end and B went behind it:
+ *  linking a new task to the first one sent it to the end. */
 export function connectSequence(layers: string[][], a: string, b: string): string[][] {
   if (a === b) return layers.map((r) => [...r]);
   const ib = layers.findIndex((r) => r.includes(b));
@@ -32,9 +33,9 @@ export function connectSequence(layers: string[][], a: string, b: string): strin
   return rows;
 }
 
-/** `id` como un paso propio en el hueco `at` (0 = antes del primero, n = al
- *  final), contado sobre las filas que se pasan. Si ya estaba en la línea, sale
- *  de su paso; si ese paso queda vacío, desaparece. No muta las filas. */
+/** `id` as its own step in gap `at` (0 = before the first, n = at the end),
+ *  counted over the rows passed in. If it was already in the line it leaves its
+ *  step; if that step is left empty, it disappears. Does not mutate the rows. */
 export function insertStep(layers: string[][], id: string, at: number): string[][] {
   const marked: (string[] | null)[] = layers.map((r) => [...r]);
   marked.splice(Math.max(0, Math.min(at, layers.length)), 0, null);
@@ -43,7 +44,7 @@ export function insertStep(layers: string[][], id: string, at: number): string[]
     .filter((r) => r.length);
 }
 
-/** Compacta huecos y emite sólo cambios; lo terminado conserva su historial. */
+/** Compacts gaps and emits only changes; what is done keeps its history. */
 export function sequenceChanges(items: SequenceRow[], layers: string[][]) {
   const now = new Map(items.map((t) => [t.id, t.sequence]));
   const want = new Map<string, number>();

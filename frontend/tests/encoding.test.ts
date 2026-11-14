@@ -87,7 +87,7 @@ test('varias medidas se suman: lo que destaca en las dos, más grande', () => {
   const heat = encode(nodes, links, enc({ size: ['heat'] }), now).looks;
   expect(both.get('a')!.size).toBe(2); // primera en las dos
   expect(both.get('b')!.size).toBeGreaterThan(heat.get('b')!.size); // la conexión la sube
-  expect(encode(nodes, links, enc({ size: ['heat', 'links'] }), now).legend.size).toBe('Tamaño: Calor + Conexiones');
+  expect(encode(nodes, links, enc({ size: ['heat', 'links'] }), now).legend.size).toBe('Size: Heat + Connections');
 });
 
 test('«Igual» excluye a las demás y quitar la última vuelve a «Igual»', () => {

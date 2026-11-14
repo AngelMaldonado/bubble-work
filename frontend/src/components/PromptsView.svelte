@@ -1,15 +1,15 @@
 <script lang="ts">
   import Loading from './Loading.svelte';
-  // Todo lo que se le dice a la IA, en un sitio: los AGENTS.md, los documentos
-  // del binario (guía, reglas de la casa, conexión, interrogatorio) y la
-  // descripción de cada tool MCP — que es lo que un agente lee para decidir si
-  // la llama y cómo.
+  // Everything said to the AI, in one place: the AGENTS.md files, the binary's
+  // documents (guide, house rules, connect, grill) and each MCP tool's
+  // description — which is what an agent reads to decide whether and how to
+  // call it.
   //
-  // La misma experiencia que la wiki: la columna de la izquierda elige, el
-  // documento se lee renderizado y se edita con el mismo DocEditor (CodeMirror,
-  // vim, el menú `/`). Lo que el editor entrega es un borrador; la versión la
-  // crea un botón, porque cada guardado llega a todos los agentes en su próxima
-  // llamada.
+  // The same experience as the wiki: the left column picks, the document reads
+  // rendered and is edited with the same DocEditor (CodeMirror, vim, the `/`
+  // menu). What the editor hands over is a draft; a button creates the version,
+  // because each save reaches every agent on its next call.
+  import { t } from '../lib/i18n';
   import { api, type PromptInfo } from '../lib/api';
   import { ago } from '../lib/when';
   import DocEditor from './DocEditor.svelte';
@@ -28,7 +28,7 @@
     key?: string;
     onback?: () => void;
     onsearch?: () => void;
-    /** cambiar de prompt cambia la dirección */
+    /** switching prompt changes the address */
     onpick?: (key: string) => void;
   } = $props();
 
@@ -44,9 +44,9 @@
   let filter = $state('');
 
   const groups: { id: PromptInfo['group']; name: string; face: string }[] = [
-    { id: 'agentes', name: 'Agentes', face: 'robot' },
-    { id: 'sistema', name: 'Sistema', face: 'gear' },
-    { id: 'tools', name: 'Tools', face: 'tools' },
+    { id: 'agentes', name: t('Agents'), face: 'robot' },
+    { id: 'sistema', name: t('System'), face: 'gear' },
+    { id: 'tools', name: t('Tools'), face: 'tools' },
   ];
   const shown = $derived(
     list.filter((p) => !filter || (p.title + ' ' + p.key).toLowerCase().includes(filter.toLowerCase())),
@@ -108,7 +108,7 @@
     }
   }
 
-  /** Las categorías como ramas del árbol de Skeleton, como la wiki. */
+  /** The categories as branches of Skeleton's tree, like the wiki. */
   const tree = $derived<TreeNode[]>(
     groups
       .map((g) => ({
@@ -137,7 +137,7 @@
 
 <div class="screen" aria-label="prompts">
   <div class="topbar">
-    <button class="back" onclick={onback} aria-label="volver al board">
+    <button class="back" onclick={onback} aria-label={t('back to the board')}>
       <span aria-hidden="true">←</span> board
     </button>
     <span class="ttl"><Icon of="prompt" tint /> Prompts</span>
@@ -146,33 +146,33 @@
       <h2 class="doc">{doc.title}</h2>
       <span class="faint meta">
         {#if doc.group === 'agentes'}
-          {doc.updated ? `versión de ${ago(doc.updated)} · por ${doc.author || 'sin nombre'}` : 'todavía no hay ninguna versión'}
+          {doc.updated ? t('version from {ago} · by {author}', { ago: ago(doc.updated), author: doc.author || t('no name') }) : t('there is no version yet')}
         {:else if doc.edited}
-          editado {ago(doc.updated ?? '')} · por {doc.author || 'sin nombre'}
+          {t('edited {ago} · by {author}', { ago: ago(doc.updated ?? ''), author: doc.author || t('no name') })}
         {:else}
-          el original del binario
+          {t('the binary\'s original')}
         {/if}
       </span>
     {/if}
     <span class="grow"></span>
     {#if doc?.editable}
-      {#if dirty}<span class="pending">cambios sin guardar</span>{/if}
+      {#if dirty}<span class="pending">{t('unsaved changes')}</span>{/if}
       {#if doc.group !== 'agentes' && doc.edited}
         <button class="btn btn-sm preset-tonal-surface" disabled={saving} onclick={() => publish(true)}
-          title="Volver al texto que trae el binario">Restaurar el original</button>
+          title={t('Go back to the text the binary ships')}>{t('Restore the original')}</button>
       {/if}
       <button class="btn btn-sm preset-filled-primary-500" disabled={!dirty || saving} onclick={() => publish()}>
-        {#if saving}<Loading compact label="Guardando prompt" />{:else}Guardar versión{/if}
+        {#if saving}<Loading compact label={t('Saving prompt')} />{:else}{t('Save version')}{/if}
       </button>
     {:else if doc}
-      <span class="pending">sólo lectura</span>
+      <span class="pending">{t('read only')}</span>
     {/if}
   </div>
 
   <div class="body">
     <TreePanel name="prompts">
     <aside class="side">
-      <input class="input find" type="search" placeholder="Buscar un prompt…" bind:value={filter}
+      <input class="input find" type="search" placeholder={t('Search a prompt…')} bind:value={filter}
         autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" />
       <div class="tree">
         <SideTree nodes={tree} selected={current} onselect={(n) => !n.children && onpick?.(n.id)} />
@@ -185,14 +185,12 @@
         <p class="hint"><Icon of="question" tint /> <span>{doc.hint}</span></p>
         {#if doc.stale}
           <p class="card warn">
-            <Icon of="warning" tint /> El original del binario cambió desde que se escribió esta versión.
-            Revisa si lo nuevo debería estar aquí, o restaura el original.
+            <Icon of="warning" tint /> {t("The binary's original changed since this version was written. Check whether the new text belongs here, or restore the original.")}
           </p>
         {/if}
         {#if saved}
           <p class="card notice">
-            <Icon of="check" tint /> Guardado. Los agentes lo leen en su <strong>próxima llamada</strong>; avisa al
-            equipo de qué cambió.
+            <Icon of="check" tint /> {t('Saved. Agents read it on their')} <strong>{t('next call')}</strong>{t('; tell the team what changed.')}
           </p>
         {/if}
         {#if error}<p class="err" role="alert">{error}</p>{/if}
@@ -202,20 +200,20 @@
           {:else if markdown}
             <Prose {html} scrollKey={`prompts/${doc.key}`} />
           {:else}
-            <p class="faint text-sm">Todavía no hay nada escrito aquí.</p>
+            <p class="faint text-sm">{t('Nothing is written here yet.')}</p>
           {/if}
         {/key}
       {:else if error}
         <p class="err" role="alert">{error}</p>
       {:else}
-        <Loading label="Leyendo prompt" />
+        <Loading label={t('Reading prompt')} />
       {/if}
     </main>
   </div>
 </div>
 
 <div class="hud">
-  <button class="hud-btn" onclick={onsearch} title="Buscar · ⌘K"><Icon of="search" size="1.35rem" tint /></button>
+  <button class="hud-btn" onclick={onsearch} title={t('Search · ⌘K')}><Icon of="search" size="1.35rem" tint /></button>
 </div>
 
 <style>

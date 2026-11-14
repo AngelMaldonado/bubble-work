@@ -1,11 +1,12 @@
-// Transcribir una nota de voz en el navegador (ver whisper.worker.ts).
+// Transcribe a voice note in the browser (see whisper.worker.ts).
 //
-// El audio se decodifica aquí, en el hilo de la página, porque `AudioContext`
-// no existe en un worker: a 16 kHz y en mono, que es lo que Whisper espera.
-// El worker se crea la primera vez y se queda: el modelo cargado es lo caro.
+// The audio is decoded here, on the page's thread, because `AudioContext` does
+// not exist in a worker: at 16 kHz and mono, which is what Whisper expects.
+// The worker is created the first time and stays: the loaded model is the cost.
+import { t } from './i18n';
 
 export type Progress =
-  | { stage: 'model'; pct: number } // bajando el modelo (sólo la primera vez)
+  | { stage: 'model'; pct: number } // downloading the model (only the first time)
   | { stage: 'transcribing' };
 
 let worker: Worker | null = null;
@@ -24,7 +25,7 @@ function boot(): Worker {
     switch (e.data.type) {
       case 'progress': {
         const p = e.data.p;
-        // Una línea por archivo del modelo; el porcentaje es de todos juntos.
+        // One line per model file; the percentage is of all of them together.
         if (p?.status === 'progress' && p.file && p.total) {
           w.files.set(p.file, { loaded: p.loaded ?? 0, total: p.total });
           let loaded = 0, total = 0;
@@ -42,30 +43,30 @@ function boot(): Worker {
         break;
       case 'error':
         waiting.delete(e.data.id);
-        w.fail(new Error(e.data.message || 'no se pudo transcribir'));
+        w.fail(new Error(e.data.message || t('could not transcribe')));
         break;
     }
   };
   worker.onerror = (e) => {
-    for (const [id, w] of waiting) { waiting.delete(id); w.fail(new Error(e.message || 'el transcriptor se cayó')); }
+    for (const [id, w] of waiting) { waiting.delete(id); w.fail(new Error(e.message || t('the transcriber crashed'))); }
     worker = null;
   };
   return worker;
 }
 
-/** El audio a 16 kHz y en un canal. */
+/** The audio at 16 kHz and in one channel. */
 async function decode(blob: Blob): Promise<Float32Array> {
   const ctx = new AudioContext({ sampleRate: 16000 });
   try {
     const buf = await ctx.decodeAudioData(await blob.arrayBuffer());
-    // Una copia: el canal es memoria del AudioBuffer y no se puede transferir.
+    // A copy: the channel is the AudioBuffer's memory and cannot be transferred.
     if (buf.numberOfChannels === 1) return new Float32Array(buf.getChannelData(0));
     const a = buf.getChannelData(0), b = buf.getChannelData(1);
     const out = new Float32Array(a.length);
     for (let i = 0; i < a.length; i++) out[i] = (a[i] + b[i]) / 2;
     return out;
   } catch {
-    throw new Error('el navegador no pudo leer este audio');
+    throw new Error(t('the browser could not read this audio'));
   } finally {
     void ctx.close();
   }

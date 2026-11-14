@@ -541,7 +541,7 @@ func build() (*mcp.Server, *toolbox) {
 		Priority  *string   `json:"priority,omitempty" jsonschema:"P1, P2, P3 o P4: la prioridad propia de esta pieza, aparte de la de su módulo; vacío la quita. Sólo un lead del equipo"`
 		Assignees *[]string `json:"assignees,omitempty" jsonschema:"ids de personas (people_list); quien no ve el proyecto se SUMA a él si puedes invitar (lead del proyecto o del equipo); vacío lo deja sin asignar"`
 		Due       *string   `json:"due,omitempty" jsonschema:"un día, 2026-09-15: el plazo propio de esta pieza; vacío lo quita"`
-		State     *string   `json:"state,omitempty" jsonschema:"el nombre de un estado del proyecto (thread_get los dice); a uno completado es terminarlo"`
+		State     *string   `json:"state,omitempty" jsonschema:"el nombre de un estado del proyecto (thread_get los dice) o un grupo: committed, started, review (pedir revisión), completed (terminarlo)"`
 		Labels    *[]string `json:"labels,omitempty" jsonschema:"nombres de etiquetas; las que no existen en el proyecto se crean; vacío las quita"`
 	}
 	add(tb, "Hilos", sets, "Actualizar hilo", &mcp.Tool{

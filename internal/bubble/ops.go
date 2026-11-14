@@ -303,6 +303,7 @@ func CreateThread(app core.App, auth *core.Record, ws *core.Record,
 		return nil, err
 	}
 	r.Set("seq", next)
+	setActor(r, auth)
 	if err := app.Save(r); err != nil {
 		return nil, err
 	}
@@ -374,6 +375,7 @@ func CompleteThread(app core.App, auth *core.Record, threadID string) (*core.Rec
 	}
 	was := completedState(app, th.GetString("state"))
 	th.Set("state", done.Id)
+	setActor(th, auth)
 	if err := app.Save(th); err != nil {
 		return nil, err
 	}

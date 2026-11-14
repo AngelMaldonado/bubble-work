@@ -121,6 +121,9 @@ type ThreadHeat struct {
 	// La furia de IA (fury.go): sólo con la función encendida y si alguna regla
 	// disparó. No cambia el orden: el orden es el del calor.
 	Fury *fury.Verdict `json:"fury,omitempty"`
+	// The group of its state (backlog, unstarted, started, review, completed,
+	// cancelled; empty without one): which verbs the thread offers next.
+	StateGroup string `json:"state_group,omitempty"`
 }
 
 // day is a stored date as the ten characters a calendar reads. Empty stays
@@ -327,6 +330,12 @@ func boardFor(app core.App, ws *core.Record, rules *fury.Rules) (Board, error) {
 	}
 	planned := map[string]plan{}
 	steps := liveSteps(app, ws.GetString("team"))
+	groups := map[string]string{}
+	if sts, err := app.FindAllRecords("states", dbx.HashExp{"workspace": ws.Id}); err == nil {
+		for _, s := range sts {
+			groups[s.Id] = s.GetString("group")
+		}
+	}
 	if recs, err := app.FindAllRecords("threads", dbx.HashExp{"workspace": ws.Id}); err == nil {
 		for _, t := range recs {
 			planned[t.Id] = plan{t.GetString("priority"), t.GetInt("sequence"), day(t.GetDateTime("due_date")), threadTags(t), t.GetInt("doc_words"), t.GetInt("doc_files")}
@@ -362,16 +371,17 @@ func boardFor(app core.App, ws *core.Record, rules *fury.Rules) (Board, error) {
 			ID: r.Id, Seq: r.GetInt("seq"), Workspace: ws.Id,
 			Name:   r.GetString("name"),
 			Bubble: b, Heat: res,
-			Pulse:     heat.HasPulse(ev, tun, now),
-			Assignees: r.GetStringSlice("assignees"),
-			At:        at.UTC().Format(time.RFC3339),
-			Priority:  planned[r.Id].priority,
-			Sequence:  planned[r.Id].sequence,
-			Due:       planned[r.Id].due,
-			Tags:      planned[r.Id].tags,
-			Words:     planned[r.Id].words,
-			Files:     planned[r.Id].files,
-			Step:      stepOf(steps, planned[r.Id].sequence, completedState(app, r.GetString("state"))),
+			Pulse:      heat.HasPulse(ev, tun, now),
+			Assignees:  r.GetStringSlice("assignees"),
+			At:         at.UTC().Format(time.RFC3339),
+			Priority:   planned[r.Id].priority,
+			Sequence:   planned[r.Id].sequence,
+			Due:        planned[r.Id].due,
+			Tags:       planned[r.Id].tags,
+			Words:      planned[r.Id].words,
+			Files:      planned[r.Id].files,
+			Step:       stepOf(steps, planned[r.Id].sequence, completedState(app, r.GetString("state"))),
+			StateGroup: groups[r.GetString("state")],
 		})
 	}
 	// Hottest first, and within a band the buoyancy score orders it — the model's

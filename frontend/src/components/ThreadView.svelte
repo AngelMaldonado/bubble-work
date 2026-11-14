@@ -67,6 +67,9 @@
     onsearch,
     onfinish,
     onreopen,
+    oncommit,
+    onreview,
+    onchanges,
     onmove,
     ondelete,
     ontalk,
@@ -125,6 +128,12 @@
     onsearch?: () => void;
     onfinish?: () => void;
     onreopen?: () => void;
+    /** move it to the Committed state */
+    oncommit?: () => void;
+    /** ask for a review */
+    onreview?: () => void;
+    /** send it back from review with changes requested */
+    onchanges?: () => void;
     onmove?: () => void;
     ondelete?: () => void;
     /** abrir los comentarios */
@@ -153,10 +162,13 @@
 
 
 
-  // The HUD's verbs, in reading order. Finishing first because it is what the
-  // thread is for; deleting last and tinted, because it is the one that cannot
-  // be taken back.
+  // The HUD's verbs, in reading order. The flow verb that applies now (commit,
+  // ask for review, request changes) first, then finishing, which is what the
+  // thread is for; deleting last and tinted, because it cannot be taken back.
   const actions = $derived([
+    { k: 'commit', face: '📌', label: 'Comprometer', go: oncommit },
+    { k: 'review', face: '👀', label: 'Pedir revisión', go: onreview },
+    { k: 'changes', face: '✎', label: 'Pedir cambios', go: onchanges },
     lifecycle === 'closed'
       ? { k: 'reopen', face: '↩', label: 'Reabrir', go: onreopen }
       : { k: 'finish', face: '🏆', label: 'Terminar', go: onfinish },

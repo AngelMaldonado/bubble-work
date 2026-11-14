@@ -68,6 +68,7 @@ En la interfaz y en este texto se dice «módulo»; las tools lo llaman `bubble`
 | agregar evidencia | calienta |
 | comentar | **no**: es pulso; mantiene el hilo fuera de la tumba, nunca lo despierta |
 | renombrar, mover de módulo, asignar, priorizar | **no** |
+| cambiar de estado (comprometer, empezar, pedir revisión) | **no**: queda en el historial del hilo |
 | escribir en `docs/` o el `README.md` | **no**: se registra, no calienta |
 | una escritura que deja el archivo idéntico | **no se registra nada** |
 
@@ -91,6 +92,7 @@ Si el departamento la tiene encendida, `project_board`, `thread_get` y `sequence
 - **Marca casillas** (`checkbox_toggle`) cuando un paso se cumple de verdad; es la evidencia más pequeña que puede dar un hilo.
 - **Agrega evidencia** (`evidence_add`) por cada commit, PR o entregable que cierre un paso.
 - **Usa comentarios** para decir lo que encontraste, o que no encontraste nada, sin fingir que produjiste algo.
+- **Estados.** `thread_update` con `state: committed` compromete un hilo; su primera evidencia (editar el documento, marcar una casilla, un enlace) lo pasa sola a en curso. Un hilo del backlog sólo empieza solo con un enlace: escribir su documento es planear. Si quieres que alguien lo revise antes de cerrarlo, `state: review`; nunca es obligatorio. Si piden cambios, vuelve a `started`.
 - **Cierra sólo lo que terminó** (`thread_complete`). Si quedó a medias, escríbelo en el documento y déjalo abierto: un hilo cerrado que no lo estaba es peor que uno olvidado.
 - **Para qué es el trabajo y cuándo vence** son del MÓDULO (`bubble_update`) y los decide quien orquesta. Un hilo puede tener su propio plazo, asignados, estado y etiquetas (`thread_update`), y relaciones con otros hilos (`thread_relate`: una dependencia se dice así, no con la secuencia).
 - Antes de crear un proyecto o un módulo sobre algo que no se ha hablado, OFRECE un interrogatorio, una vez. Nunca lo exijas. Si la persona pide que la interroguen, abre uno.

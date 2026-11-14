@@ -3,6 +3,7 @@ package bubble
 import (
 	"time"
 
+	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
 )
 
@@ -32,6 +33,11 @@ const (
 
 	// Pulse, not progress: it holds 😴 and blocks 🪦, and never wakes anything.
 	EvComment = "comment"
+
+	// The flow log: a thread moved from one state to another. Never warms, and
+	// the evidence view leaves it out of the pulse too, so it cannot change
+	// buoyancy. Metrics (cycle time, review wait, iterations) read it.
+	EvStateChanged = "state-changed"
 )
 
 // warms says whether a kind counts towards buoyancy.
@@ -69,6 +75,10 @@ func record(app core.App, workspace, targetType, target, kind, actor string, met
 	if err := app.Save(r); err != nil {
 		app.Logger().Error("could not record evidence",
 			"kind", kind, "target", target, "err", err)
+		return
+	}
+	if targetType == "thread" && (kind == EvDocumentChanged || kind == EvLinkAdded) {
+		autoStart(app, target, kind, actor)
 	}
 }
 
@@ -139,4 +149,110 @@ func completedState(app core.App, stateID string) bool {
 		return false
 	}
 	return st.GetString("group") == "completed"
+}
+
+// Who is saving a record, for the model hooks, which have no request. Keys with
+// the "@pbInternal" prefix are never stored nor serialised.
+const (
+	actorKey  = "@pbInternalActor"
+	reasonKey = "@pbInternalReason"
+)
+
+// setActor marks who is about to save a thread, so the flow log credits them.
+func setActor(r *core.Record, auth *core.Record) {
+	if isPersonAuth(auth) {
+		r.Set(actorKey, auth.Id)
+	}
+}
+
+func groupOf(app core.App, stateID string) string {
+	if stateID == "" {
+		return ""
+	}
+	st, err := app.FindRecordById("states", stateID)
+	if err != nil {
+		return ""
+	}
+	return st.GetString("group")
+}
+
+// registerFlowLog logs every state change of a thread, whichever door it came
+// through (the app, MCP, Grill Me), in one place: the model hooks.
+func registerFlowLog(app core.App) {
+	app.OnRecordCreateRequest("threads").BindFunc(func(e *core.RecordRequestEvent) error {
+		setActor(e.Record, e.Auth)
+		return e.Next()
+	})
+	app.OnRecordUpdateRequest("threads").BindFunc(func(e *core.RecordRequestEvent) error {
+		setActor(e.Record, e.Auth)
+		return e.Next()
+	})
+
+	app.OnRecordCreate("threads").BindFunc(func(e *core.RecordEvent) error {
+		if err := e.Next(); err != nil {
+			return err
+		}
+		logStateChange(e.App, e.Record, "")
+		return nil
+	})
+	// The stored state, not Record.Original(): Original is not reset by a save,
+	// so a record saved twice would log the same move twice.
+	app.OnRecordUpdate("threads").BindFunc(func(e *core.RecordEvent) error {
+		from := currentState(e.App, e.Record.Id)
+		if err := e.Next(); err != nil {
+			return err
+		}
+		logStateChange(e.App, e.Record, from)
+		return nil
+	})
+}
+
+func logStateChange(app core.App, th *core.Record, from string) {
+	to := th.GetString("state")
+	if to == from {
+		return
+	}
+	meta := map[string]any{
+		"from": from, "to": to,
+		"from_group": groupOf(app, from), "to_group": groupOf(app, to),
+	}
+	if reason, _ := th.Get(reasonKey).(string); reason != "" {
+		meta["reason"] = reason
+	}
+	actor, _ := th.Get(actorKey).(string)
+	record(app, th.GetString("workspace"), "thread", th.Id, EvStateChanged, actor, meta)
+}
+
+// autoStart moves a thread to `started` on its first evidence. A committed
+// thread starts on any evidence: a document edit, a ticked box, a link. A
+// backlog thread (or one with no state) starts only on a link: writing its
+// document is refining the backlog, which is planning, not work in progress.
+//
+// The move is logged like any other, credited to whoever produced the
+// evidence, with `reason: evidence`. It warms nothing of its own: the evidence
+// already did.
+func autoStart(app core.App, threadID, kind, actor string) {
+	th, err := app.FindRecordById("threads", threadID)
+	if err != nil {
+		return
+	}
+	switch g := groupOf(app, th.GetString("state")); {
+	case g == "unstarted":
+	case (g == "backlog" || g == "") && kind == EvLinkAdded:
+	default:
+		return
+	}
+	started, err := app.FindRecordsByFilter("states", "workspace = {:ws} && group = 'started'",
+		"position", 1, 0, dbx.Params{"ws": th.GetString("workspace")})
+	if err != nil || len(started) == 0 {
+		return // a workspace with no started state has nowhere to move it
+	}
+	th.Set("state", started[0].Id)
+	if actor != "" {
+		th.Set(actorKey, actor)
+	}
+	th.Set(reasonKey, "evidence")
+	if err := app.Save(th); err != nil {
+		app.Logger().Error("could not start the thread on its first evidence", "thread", threadID, "err", err)
+	}
 }

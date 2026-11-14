@@ -1138,11 +1138,27 @@ func setThreadMore(app core.App, auth *core.Record, th, ws *core.Record, in Thre
 				hit = s
 			}
 		}
+		// A group works too (`review`, `started`, `committed`…): an agent should
+		// not need to know what each workspace calls its states. The first
+		// state of that group, by position.
+		if hit == nil {
+			group := strings.ToLower(want)
+			if group == "committed" {
+				group = "unstarted"
+			}
+			for _, s := range states {
+				if s.GetString("group") == group {
+					hit = s
+					break
+				}
+			}
+		}
 		if hit == nil {
 			return false, fmt.Errorf("el proyecto no tiene el estado %q; tiene: %s", want, strings.Join(names, ", "))
 		}
 		was := completedState(app, th.GetString("state"))
 		th.Set("state", hit.Id)
+		setActor(th, auth)
 		completed = !was && hit.GetString("group") == "completed"
 	}
 	if in.Labels != nil {

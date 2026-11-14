@@ -57,7 +57,7 @@ Reshape
 | Release | `wip` stays. `just release` opens the PR to `main`, loops until checks are green or red, and the merge triggers the release workflow. All tests and checks run on a self-hosted runner. No `:edge`. |
 | Runner | Kept secure from third parties. The Runner Fleet runner `bubble-work` on reko-3 (DinD, `RUNS_ON`) stays as it is on `main`. A fork's PR is **skipped**, never run on reko-3 or on GitHub-hosted runners. If the runner is offline, `just release` says so and stops. |
 | Backup | Backup-by-default is deferred. |
-| Lifecycle | `review` is added as a state group. Every state change is logged and never warms. `started` is set on a thread's first evidence. Old bubbles still sink exactly as today. |
+| Lifecycle | `review` is added as a state group. Every state change is logged and never warms, not even as pulse. A thread moves to `started` on its own on its first evidence: a **Committed** thread on any evidence (document edit, ticked box, link); a **backlog** thread only on a link (a commit or PR), never on writing its document, because refining the backlog is planning. Old bubbles still sink exactly as today. |
 | Review | Never mandatory. Whoever works a thread may ask for a review on that thread; otherwise it completes directly. Review waiting time is measured only on threads that asked. |
 | Iterations | Called **iterations**; the heat *cycle* keeps its name and behaviour. A lead sets a length and a start weekday per team. A thread is **committed** when it enters the new *Committed* state (group `unstarted`), which every workspace gets, new and existing. **The plan at a boundary** is every thread committed or started at that instant, read back from the flow log, never stored. **An interruption** is a thread that becomes committed or started during the iteration and was not in the plan; "who asked" is an optional note. The sequence is not part of the definition. AYE Tec sets none. |
 | Integrations | One provider-agnostic contract; GitHub is the first provider, connected by one webhook and secret per linked repo. Facts: commit pushed, change opened, review asked, review answered, change merged, deploy succeeded, deploy failed. For a thread named `BW-n`: a commit or PR adds evidence and sets `started`; a review request moves it to `review`; changes requested move it back to `started` (rework); a merge adds evidence and **never** completes it; a failed deploy or rollback is a failed-deployment event on the workspace. Nothing is written back to GitHub. |
@@ -148,12 +148,12 @@ Done when: the same instance reads fully in English or fully in Spanish, and an 
 
 Done when: a default agent session loads the core tools only.
 
-### Phase 6 — Flow log and optional review
+### Phase 6 — Flow log and optional review (done)
 
-- [ ] Migration: the `review` group, a *Committed* state (group `unstarted`) in every workspace, and state-change events.
-- [ ] Every state change goes through the shared operation (REST and MCP) and is logged.
-- [ ] `started` on first evidence; "ask for review" on a thread; reopen recorded.
-- [ ] Test: no state change warms anything; buoyancy results are unchanged.
+- [x] Migration: the `review` group, a *Committed* state (group `unstarted`) in every workspace, and state-change events. Seeded names are Spanish (*Comprometido*, *En revisión*) like the founding states; Phase 4 decides how state names follow the language.
+- [x] Every state change is logged once, by the model hooks on `threads` (any door: app, MCP, Grill Me), with from/to groups and the actor.
+- [x] `started` on first evidence (committed: any; backlog: links); commit / ask for review / request changes in the thread menu and via `thread_update state: committed|review|started`; reopen is a logged move out of `completed`.
+- [x] Test: no state change warms anything or counts as pulse (`internal/bubble/flowlog_test.go`, verified to fail if the view counts it); migration seeding and down (`migrations/flow_log_test.go`); REST door in the live suite.
 
 ### Phase 7 — Iterations and metrics
 

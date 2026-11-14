@@ -28,6 +28,8 @@ export type ThreadHeat = {
   bubble?: string;
   heat: Heat;
   pulse: boolean;
+  /** the group of its state; empty when it has none. Decides which verbs it offers. */
+  state_group?: State['group'];
   /** who has it */
   assignees?: string[];
   /** when anything last happened to it, RFC3339 — the row says it in words */
@@ -234,7 +236,7 @@ export type BubbleRecord = {
 export type State = {
   id: string;
   name: string;
-  group: 'backlog' | 'unstarted' | 'started' | 'completed' | 'cancelled';
+  group: 'backlog' | 'unstarted' | 'started' | 'review' | 'completed' | 'cancelled';
   position: number;
   is_default: boolean;
 };

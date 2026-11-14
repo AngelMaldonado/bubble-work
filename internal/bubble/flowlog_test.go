@@ -1,0 +1,265 @@
+package bubble_test
+
+import (
+	"testing"
+	"time"
+
+	"github.com/pocketbase/dbx"
+	"github.com/pocketbase/pocketbase/core"
+
+	"github.com/AngelMaldonado/bubble-work/internal/bubble"
+	"github.com/AngelMaldonado/bubble-work/internal/tree"
+	_ "github.com/AngelMaldonado/bubble-work/migrations"
+)
+
+type world struct {
+	app    core.App
+	tree   *tree.Tree
+	person *core.Record
+	ws     *core.Record
+	repo   string
+}
+
+// A real app on a temporary data directory, with every migration and every hook.
+func newWorld(t *testing.T) world {
+	t.Helper()
+	app := core.NewBaseApp(core.BaseAppConfig{DataDir: t.TempDir()})
+	if err := app.Bootstrap(); err != nil {
+		t.Fatal(err)
+	}
+	// The fury hook recomputes 2 s after the last write (furyhook.go, soon). Let
+	// that timer fire while the app is still up, or it queries a closed database.
+	t.Cleanup(func() {
+		time.Sleep(2100 * time.Millisecond)
+		_ = app.ResetBootstrapState()
+	})
+	if _, err := core.NewMigrationsRunner(app, core.AppMigrations).Up(); err != nil {
+		t.Fatal(err)
+	}
+	tr, err := tree.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	bubble.Register(app, tr)
+
+	users, err := app.FindCollectionByNameOrId("users")
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := core.NewRecord(users)
+	u.Set("email", "ana@example.com")
+	u.Set("name", "Ana")
+	u.Set("role", "lead")
+	u.Set("verified", true)
+	u.SetPassword("longpassword1")
+	if err := app.Save(u); err != nil {
+		t.Fatal(err)
+	}
+	team, err := bubble.CreateTeam(app, u, "Equipo", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws, err := bubble.CreateWorkspace(app, u, "Alpha", "alpha", team.Id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, repo, err := bubble.WorkspaceFor(app, u, ws.Id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return world{app: app, tree: tr, person: u, ws: ws, repo: repo}
+}
+
+func (w world) thread(t *testing.T, name string) *core.Record {
+	t.Helper()
+	th, err := bubble.CreateThread(w.app, w.person, w.ws, name, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return th
+}
+
+func (w world) move(t *testing.T, th *core.Record, state string) {
+	t.Helper()
+	time.Sleep(5 * time.Millisecond) // events are stamped to the millisecond
+	if _, err := bubble.SetThread(w.app, w.person, th.Id, bubble.ThreadEdit{State: &state}); err != nil {
+		t.Fatalf("move to %s: %v", state, err)
+	}
+}
+
+func (w world) group(t *testing.T, threadID string) string {
+	t.Helper()
+	th, err := w.app.FindRecordById("threads", threadID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if th.GetString("state") == "" {
+		return ""
+	}
+	st, err := w.app.FindRecordById("states", th.GetString("state"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return st.GetString("group")
+}
+
+func (w world) moves(t *testing.T, threadID string) []*core.Record {
+	t.Helper()
+	rows, err := w.app.FindRecordsByFilter("events", "target = {:t} && kind = 'state-changed'", "at", 0, 0,
+		dbx.Params{"t": threadID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rows
+}
+
+func (w world) write(t *testing.T, th *core.Record, content string) {
+	t.Helper()
+	time.Sleep(5 * time.Millisecond)
+	fresh, err := w.app.FindRecordById("threads", th.Id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := fresh.GetString("doc_path")
+	base := ""
+	if doc, err := bubble.ReadDoc(w.app, w.tree, w.ws, w.repo, path); err == nil {
+		base = doc.Hash
+	}
+	if _, err := bubble.Apply(w.app, w.person, w.tree, w.ws, w.repo, path, "test",
+		bubble.Patch{Base: base, Content: &content}); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+}
+
+// The heat inputs of a thread, as the evidence view gives them.
+func evidenceOf(t *testing.T, app core.App, threadID string) [3]string {
+	t.Helper()
+	r, err := app.FindRecordById("thread_evidence", threadID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return [3]string{r.GetString("last_warm_at"), r.GetString("last_any_at"), r.GetString("warm_count")}
+}
+
+// Every state change is logged, with the groups it left and entered and who
+// made it, and none of it reaches heat: not the warm time, not the pulse, not
+// the count. This is what keeps buoyancy exactly as it was.
+func TestStateChangesAreLoggedAndNeverWarm(t *testing.T) {
+	w := newWorld(t)
+	th := w.thread(t, "Port the engine")
+	before := evidenceOf(t, w.app, th.Id)
+
+	w.move(t, th, "committed")
+	w.move(t, th, "started")
+	w.move(t, th, "review")
+	w.move(t, th, "started") // changes requested
+
+	got := w.moves(t, th.Id)
+	want := [][2]string{{"", "unstarted"}, {"unstarted", "started"}, {"started", "review"}, {"review", "started"}}
+	if len(got) != len(want) {
+		t.Fatalf("logged %d state changes, want %d", len(got), len(want))
+	}
+	for i, e := range got {
+		meta := map[string]any{}
+		_ = e.UnmarshalJSONField("meta", &meta)
+		if meta["from_group"] != want[i][0] || meta["to_group"] != want[i][1] {
+			t.Errorf("move %d: %v → %v, want %s → %s", i, meta["from_group"], meta["to_group"], want[i][0], want[i][1])
+		}
+		if e.GetString("actor") != w.person.Id {
+			t.Errorf("move %d: actor %q, want the person", i, e.GetString("actor"))
+		}
+	}
+
+	if after := evidenceOf(t, w.app, th.Id); after != before {
+		t.Errorf("state changes moved the heat inputs: before %v, after %v", before, after)
+	}
+}
+
+// Completing still warms exactly as before (one thread-completed), and the
+// move into `completed` is logged on top without warming again.
+func TestCompletingWarmsOnceAndIsLogged(t *testing.T) {
+	w := newWorld(t)
+	th := w.thread(t, "Ship it")
+	w.move(t, th, "started")
+	time.Sleep(5 * time.Millisecond)
+	if _, err := bubble.CompleteThread(w.app, w.person, th.Id); err != nil {
+		t.Fatal(err)
+	}
+	n, err := w.app.CountRecords("events", dbx.HashExp{"target": th.Id, "kind": "thread-completed"})
+	if err != nil || n != 1 {
+		t.Fatalf("thread-completed recorded %d times, want 1 (%v)", n, err)
+	}
+	last := w.moves(t, th.Id)
+	meta := map[string]any{}
+	_ = last[len(last)-1].UnmarshalJSONField("meta", &meta)
+	if meta["to_group"] != "completed" {
+		t.Errorf("last move went to %v, want completed", meta["to_group"])
+	}
+}
+
+// A committed thread starts on its first evidence of any kind; a backlog thread
+// starts only on a link, because writing its document is planning.
+func TestAutoStartOnFirstEvidence(t *testing.T) {
+	w := newWorld(t)
+
+	backlog := w.thread(t, "Someday")
+	w.write(t, backlog, "# Someday\n\nWhy this exists.\n")
+	if g := w.group(t, backlog.Id); g != "" {
+		t.Errorf("writing a backlog thread's document started it (group %q)", g)
+	}
+	time.Sleep(5 * time.Millisecond)
+	if _, err := bubble.AddLink(w.app, w.person, backlog.Id, "https://example.com/pr/1", "PR"); err != nil {
+		t.Fatal(err)
+	}
+	if g := w.group(t, backlog.Id); g != "started" {
+		t.Errorf("a link on a backlog thread left it in %q, want started", g)
+	}
+
+	committed := w.thread(t, "This week")
+	w.move(t, committed, "committed")
+	w.write(t, committed, "# This week\n\n- [ ] first step\n")
+	if g := w.group(t, committed.Id); g != "started" {
+		t.Errorf("a document edit on a committed thread left it in %q, want started", g)
+	}
+	moves := w.moves(t, committed.Id)
+	meta := map[string]any{}
+	_ = moves[len(moves)-1].UnmarshalJSONField("meta", &meta)
+	if meta["reason"] != "evidence" {
+		t.Errorf("the automatic start should say why, got %v", meta["reason"])
+	}
+
+	done := w.thread(t, "Already done")
+	if _, err := bubble.CompleteThread(w.app, w.person, done.Id); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(5 * time.Millisecond)
+	if _, err := bubble.AddLink(w.app, w.person, done.Id, "https://example.com/pr/2", "PR"); err != nil {
+		t.Fatal(err)
+	}
+	if g := w.group(t, done.Id); g != "completed" {
+		t.Errorf("evidence on a completed thread moved it to %q", g)
+	}
+}
+
+// A new workspace gets the five founding states, in group order.
+func TestFoundingStates(t *testing.T) {
+	w := newWorld(t)
+	rows, err := w.app.FindRecordsByFilter("states", "workspace = {:ws}", "position", 0, 0,
+		dbx.Params{"ws": w.ws.Id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := []string{}
+	for _, r := range rows {
+		got = append(got, r.GetString("group"))
+	}
+	want := []string{"backlog", "unstarted", "started", "review", "completed"}
+	if len(got) != len(want) {
+		t.Fatalf("groups %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("groups %v, want %v", got, want)
+		}
+	}
+}

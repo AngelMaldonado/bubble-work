@@ -43,6 +43,7 @@ func Register(app core.App, t *tree.Tree) {
 
 	registerDocuments(app, t)
 	registerEvidence(app)
+	registerFlowLog(app)
 	registerBoard(app)
 	registerReadPlanner(app)
 	registerPresence(app)
@@ -174,9 +175,10 @@ func foundingMembership(e *core.RecordRequestEvent) error {
 // workspace has no state for that" — which is true, and useless as a first
 // experience.
 //
-// Three, because three is the argument every team actually has: not started,
-// doing, done. They are ordinary rows — rename them, add to them, delete them;
-// the only thing that matters to the model is which GROUP each one is in.
+// Five: not started, committed, doing, in review, done. Committed and review
+// feed the flow log (an iteration's plan, review waiting time). They are
+// ordinary rows — rename them, add to them, delete them; the only thing that
+// matters to the model is which GROUP each one is in.
 func foundingStates(app core.App, workspace string) error {
 	states, err := app.FindCollectionByNameOrId("states")
 	if err != nil {
@@ -187,7 +189,9 @@ func foundingStates(app core.App, workspace string) error {
 		isDefault   bool
 	}{
 		{"Por hacer", "backlog", true},
+		{"Comprometido", "unstarted", false},
 		{"En curso", "started", false},
+		{"En revisión", "review", false},
 		{"Hecho", "completed", false},
 	} {
 		r := core.NewRecord(states)

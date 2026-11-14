@@ -16,14 +16,6 @@ the other docs.
 - The MCP tool list follows the team's switches, so a default agent session
   loads the core tools only.
 
-## Flow log and optional review
-
-- Every thread state change is logged, through the same operation for REST and
-  MCP. State changes never warm anything; buoyancy is unchanged.
-- A thread is marked started on its first evidence.
-- Review becomes a state group. It is never mandatory: whoever works a thread
-  may ask for one.
-
 ## Iterations and flow metrics
 
 - A lead sets an iteration length and start day per team. Boundaries,

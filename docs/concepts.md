@@ -54,9 +54,9 @@ event kinds warm:
 | a thread reaches a `completed` state | the outcome happened |
 | evidence is linked | proof that reality changed outside the tool |
 
-These are recorded and warm nothing: comments, renames, labels, tags,
-relations, assignments, priority, presence, writes to the wiki or a workspace
-`README.md`. A save that leaves the file identical records nothing.
+These are recorded and warm nothing: comments, state changes, renames, labels,
+tags, relations, assignments, priority, presence, writes to the wiki or a
+workspace `README.md`. A save that leaves the file identical records nothing.
 
 A **comment is pulse**: it keeps a bubble out of 🪦 but never wakes it.
 
@@ -99,8 +99,16 @@ are labels, links and relations (`relates_to`, `duplicate`, `blocking`,
 frontmatter (`tags: [payments, customer/acme]`) and group threads on the board's
 Blobs view.
 
-States are rows per workspace in five groups: `backlog`, `unstarted`,
-`started`, `completed`, `cancelled`. Code matches on the group, never the name.
+States are rows per workspace in six groups: `backlog`, `unstarted`
+(*Committed*), `started`, `review`, `completed`, `cancelled`. Code matches on
+the group, never the name.
+
+Every state change is logged in `events` as `state-changed` (from, to, both
+groups, who). It never warms and is not a pulse, so it cannot change buoyancy.
+A thread starts on its own on its first evidence: a committed thread on any
+evidence, a backlog thread only on a link, because writing a backlog item's
+document is planning. Review is optional: whoever works a thread may ask for
+one; otherwise it completes directly.
 
 ## Planning
 

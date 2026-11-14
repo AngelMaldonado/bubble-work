@@ -11,18 +11,22 @@ touching the server.
 
 - **Heat is evidence, never motion.** Only these warm: a write to a thread's
   document, creating a thread, reaching a `completed` state, linking evidence.
-  Comments, renames, labels, tags, relations, presence, wiki writes and
-  identical saves never do.
+  Comments, state changes, renames, labels, tags, relations, presence, wiki
+  writes and identical saves never do.
 - **Buoyancy does not change by accident.** Heat, the four bands and the heat
   window (`cycle_hours`) are behaviour people rely on. Anything new you add
-  must not warm anything; prove it with a test.
+  must not warm anything, nor count as pulse in the `thread_evidence` view;
+  prove it with a test (see `internal/bubble/flowlog_test.go`).
 - **Derived, never stored.** Heat, priority, lifecycle and fury are pure
   functions of rows plus `now` (a parameter). Do not add a column that stores a
   verdict over its inputs.
 - **One operation, two doors.** REST and MCP call the same function in
   `internal/bubble`. Put a rule or a log entry there, once.
 - **Groups, not names.** Thread states are matched by group (`backlog`,
-  `unstarted`, `started`, `completed`, `cancelled`), never by label.
+  `unstarted`, `started`, `review`, `completed`, `cancelled`), never by label.
+- **The flow log is the model hooks.** Every thread state change is logged as
+  `state-changed` by the hooks in `internal/bubble/events.go`, whatever door it
+  came through. Go code that changes a state calls `setActor` before saving.
 
 Threads carry a document, not a template: a name is required, nothing else.
 `## Definition of Done` and `## Logbook` are optional and appear at most once.

@@ -118,7 +118,7 @@ if [ -n "$ALPHA" ] && [ -n "$BETA" ]; then ok "alice y bob crean workspace"; els
 # Un workspace recién fundado ya puede trabajar: sin estados, ningún thread
 # puede completarse nunca, y "Terminar" no tiene a dónde apuntar.
 WSS=$(curl -s "$API/api/collections/states/records?perPage=50&filter=(workspace='$ALPHA')" -H "Authorization: $A")
-chk ">>> fundar un workspace le da su flujo de trabajo" "$(echo "$WSS" | j "['totalItems']")" 3
+chk ">>> fundar un workspace le da su flujo de trabajo" "$(echo "$WSS" | j "['totalItems']")" 5
 chk "...con uno por defecto" \
   "$(echo "$WSS" | python3 -c 'import sys,json;print(sum(1 for x in json.load(sys.stdin)["items"] if x["is_default"]))')" 1
 chk "...y uno que SÍ completa" \
@@ -161,9 +161,9 @@ chk "slug con espacios/mayúsculas rechazado" "$(pcode workspaces "$A" '{"name":
 
 # --------------------------------------------------------------- phase 1a ----
 echo
-# Nombres propios: fundar el workspace ya dejó "Por hacer / En curso / Hecho",
-# y el índice (workspace, name) es único.
-ST_A=$(post states "$A" "{\"workspace\":\"$ALPHA\",\"name\":\"En revisión\",\"group\":\"started\",\"position\":4}" | j "['id']")
+# Founding a workspace already left Por hacer / Comprometido / En curso /
+# En revisión / Hecho, and (workspace, name) is unique: a name of its own.
+ST_A=$(post states "$A" "{\"workspace\":\"$ALPHA\",\"name\":\"Bloqueado\",\"group\":\"started\",\"position\":6}" | j "['id']")
 LB_A=$(post labels "$A" "{\"workspace\":\"$ALPHA\",\"name\":\"bug\",\"color\":\"#f00\"}" | j "['id']")
 BU_A=$(post bubbles "$A" "{\"workspace\":\"$ALPHA\",\"name\":\"Primera burbuja\",\"outcome\":\"algo cambió\"}" | j "['id']")
 BU_B=$(post bubbles "$B" "{\"workspace\":\"$BETA\",\"name\":\"Burbuja de beta\"}" | j "['id']")
@@ -557,6 +557,10 @@ curl -s -X PATCH "$API/api/collections/threads/records/$T1ID" -H "Authorization:
   -d "{\"state\":\"$ST_DONE\"}" >/dev/null
 chk ">>> llegar a un estado completed sí" \
   "$(evcount "(target='$T1ID'%26%26kind='thread-completed')")" 1
+# The flow log, through the REST door the app uses: created into a state, then
+# completed. Each move is logged once and credited to whoever made it.
+chk "every state change is logged, through the REST door too" \
+  "$(evcount "(target='$T1ID'%26%26kind='state-changed'%26%26actor='$AID')")" 2
 curl -s -X PATCH "$API/api/collections/threads/records/$T1ID" -H "Authorization: $A" -H "$JS" \
   -d '{"name":"Renombrado otra vez"}' >/dev/null
 chk ">>> guardar un thread ya completado no lo completa de nuevo" \
@@ -1125,7 +1129,7 @@ chk ">>> ...y queda como su lead" \
      -H "Authorization: $B" | python3 -c 'import sys,json;d=json.load(sys.stdin);print(d["items"][0]["role"] if d["items"] else "sin membresía")')" lead
 chk ">>> ...con su flujo de trabajo, o un thread no tendría dónde estar" \
   "$(curl -s "$API/api/collections/states/records?filter=$(python3 -c "import urllib.parse;print(urllib.parse.quote(\"workspace.slug='laboratorio'\"))")" \
-     -H "Authorization: $B" | j "['totalItems']")" 3
+     -H "Authorization: $B" | j "['totalItems']")" 5
 ARG="{\"project\":\"laboratorio\"}"
 chk ">>> ...y alice no lo ve: fundar no lo hace de todos" \
   "$(mcptext "$A" document_list "$ARG" | grep -c "not found")" 1

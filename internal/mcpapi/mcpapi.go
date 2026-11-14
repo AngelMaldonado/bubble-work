@@ -60,7 +60,10 @@ func Register(app core.App, t *tree.Tree) {
 	//
 	// The first build runs before the database is open: it only registers the
 	// built-in descriptions as the originals (with no app, Prompt returns them).
-	// The first request builds again, now reading the edits.
+	// The first request builds again, now reading the edits. Cleared first: a
+	// process that registers a second app (the Go API tests boot one per test)
+	// must not read through the first one's closed database.
+	promptApp = nil
 	build(nil, "es")
 	promptApp = app
 	// One server per set of switched-on features, built on first use and

@@ -91,6 +91,7 @@ Si el departamento la tiene encendida, `project_board`, `thread_get` y `sequence
 - **Escribir el documento ES el trabajo.** No es un informe que se redacta al final: es dónde vive por qué existe esto, qué es cierto cuando esté hecho, el siguiente paso concreto y las casillas `- [ ]` de los pasos. Anótalo mientras avanzas.
 - **Marca casillas** (`checkbox_toggle`) cuando un paso se cumple de verdad; es la evidencia más pequeña que puede dar un hilo.
 - **Agrega evidencia** (`evidence_add`) por cada commit, PR o entregable que cierre un paso.
+- **Nombra el hilo en commits, ramas y PRs** como `BW-<número>` (el `seq` del hilo). Si el proyecto tiene GitHub conectado, la evidencia y la revisión llegan solas y no hace falta `evidence_add` para eso.
 - **Usa comentarios** para decir lo que encontraste, o que no encontraste nada, sin fingir que produjiste algo.
 - **Estados.** `thread_update` con `state: committed` compromete un hilo; su primera evidencia (editar el documento, marcar una casilla, un enlace) lo pasa sola a en curso. Un hilo del backlog sólo empieza solo con un enlace: escribir su documento es planear. Si quieres que alguien lo revise antes de cerrarlo, `state: review`; nunca es obligatorio. Si piden cambios, vuelve a `started`.
 - **Cierra sólo lo que terminó** (`thread_complete`). Si quedó a medias, escríbelo en el documento y déjalo abierto: un hilo cerrado que no lo estaba es peor que uno olvidado.

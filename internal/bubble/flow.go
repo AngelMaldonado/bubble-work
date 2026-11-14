@@ -119,9 +119,21 @@ func TeamFlow(app core.App, auth *core.Record, teamID string, n int, now time.Ti
 		})
 	}
 
+	var failed []struct {
+		At types.DateTime `db:"at"`
+	}
+	if err := app.DB().Select("at").From("events").
+		Where(dbx.HashExp{"kind": EvDeployFailed, "workspace": ids}).All(&failed); err != nil {
+		return out, err
+	}
+	failures := make([]time.Time, 0, len(failed))
+	for _, f := range failed {
+		failures = append(failures, f.At.Time())
+	}
+
 	named := map[string]bool{}
 	for _, it := range flow.Iterations(anchor.Time(), out.Weeks, now, n) {
-		m := flow.Measure(moves, it, now, nil)
+		m := flow.Measure(moves, it, now, failures)
 		out.Iterations = append(out.Iterations, m)
 		for _, list := range [][]string{m.Plan, m.Interruptions, m.Completed} {
 			for _, id := range list {

@@ -1,6 +1,7 @@
 package bubble_test
 
 import (
+	"strconv"
 	"testing"
 	"time"
 
@@ -304,5 +305,65 @@ func TestTeamFlow(t *testing.T) {
 	}
 	if v.Threads[th.Id].Name != "Pulled in" || v.Threads[th.Id].Workspace != "alpha" {
 		t.Errorf("thread named %+v", v.Threads[th.Id])
+	}
+}
+
+// Facts from a forge: a commit naming BW-n links evidence once and starts a
+// backlog thread; a review request moves it to review; changes requested send
+// it back; a merge adds evidence and does NOT complete it; a failed deploy is
+// recorded on the workspace.
+func TestForgeFacts(t *testing.T) {
+	w := newWorld(t)
+	col, _ := w.app.FindCollectionByNameOrId("workspace_repos")
+	repo := core.NewRecord(col)
+	repo.Set("workspace", w.ws.Id)
+	repo.Set("url", "https://github.com/acme/engine")
+	if err := w.app.Save(repo); err != nil {
+		t.Fatal(err)
+	}
+	th := w.thread(t, "Port the engine")
+	seq := th.GetInt("seq")
+	ref := "BW-" + strconv.Itoa(seq)
+
+	commit := bubble.Fact{Kind: bubble.FactCommitPushed, Text: "fix: " + ref, URL: "https://github.com/acme/engine/commit/1", Title: "1 fix"}
+	if n := bubble.ApplyFact(w.app, repo, commit); n != 1 {
+		t.Fatalf("commit touched %d threads, want 1", n)
+	}
+	if n := bubble.ApplyFact(w.app, repo, commit); n != 0 {
+		t.Errorf("the same commit delivered twice touched %d threads", n)
+	}
+	links, _ := w.app.CountRecords("thread_links", dbx.HashExp{"thread": th.Id})
+	if links != 1 {
+		t.Errorf("%d links, want 1", links)
+	}
+	if g := w.group(t, th.Id); g != "started" {
+		t.Errorf("a commit left the backlog thread in %q, want started", g)
+	}
+
+	time.Sleep(5 * time.Millisecond)
+	bubble.ApplyFact(w.app, repo, bubble.Fact{Kind: bubble.FactReviewAsked, Text: ref})
+	if g := w.group(t, th.Id); g != "review" {
+		t.Errorf("review requested left it in %q", g)
+	}
+	time.Sleep(5 * time.Millisecond)
+	bubble.ApplyFact(w.app, repo, bubble.Fact{Kind: bubble.FactReviewAnswered, Text: ref, ChangesRequested: true})
+	if g := w.group(t, th.Id); g != "started" {
+		t.Errorf("changes requested left it in %q, want started", g)
+	}
+	time.Sleep(5 * time.Millisecond)
+	bubble.ApplyFact(w.app, repo, bubble.Fact{Kind: bubble.FactChangeMerged, Text: ref, URL: "https://github.com/acme/engine/commit/2"})
+	if g := w.group(t, th.Id); g != "started" {
+		t.Errorf("a merge moved it to %q; it must never complete a thread", g)
+	}
+
+	bubble.ApplyFact(w.app, repo, bubble.Fact{Kind: bubble.FactDeployFailed, URL: "https://ci/1"})
+	n, _ := w.app.CountRecords("events", dbx.HashExp{"workspace": w.ws.Id, "kind": "deploy-failed"})
+	if n != 1 {
+		t.Errorf("%d failed deployments recorded, want 1", n)
+	}
+
+	// Another workspace's BW-n is not this repository's business.
+	if got := bubble.ApplyFact(w.app, repo, bubble.Fact{Kind: bubble.FactCommitPushed, Text: "BW-999", URL: "https://x/3"}); got != 0 {
+		t.Errorf("an unknown thread number touched %d threads", got)
 	}
 }

@@ -32,6 +32,8 @@
   let draft = $state('');
   let error = $state('');
   let doom = $state<Doom>(null);
+  /** The webhook just connected: its URL and secret, shown once. */
+  let hook = $state<{ repo: string; url: string; secret: string } | null>(null);
 
   $effect(() => {
     const id = workspace.id;
@@ -70,6 +72,31 @@
     }
   }
 
+  // Connecting a forge: GitHub then reports commits, pull requests, reviews and
+  // deployments that name a thread as BW-n. The secret is shown once.
+  async function connect(r: Repo) {
+    error = '';
+    try {
+      const out = await api.connectRepoHook(r.id);
+      hook = { repo: r.id, url: location.origin + out.path, secret: out.secret };
+      repos = repos.map((x) => (x.id === r.id ? { ...x, hooked: true } : x));
+    } catch (e) {
+      error = (e as Error).message || 'no se pudo conectar';
+    }
+  }
+  function disconnect(r: Repo) {
+    doom = {
+      title: `¿Desconectar «${label(r)}»?`,
+      body: 'GitHub deja de poder avisar aquí: su webhook queda rechazado hasta que lo vuelvas a conectar.',
+      verb: 'Desconectar',
+      go: async () => {
+        await api.disconnectRepoHook(r.id);
+        repos = repos.map((x) => (x.id === r.id ? { ...x, hooked: false } : x));
+        if (hook?.repo === r.id) hook = null;
+      },
+    };
+  }
+
   function drop(r: Repo) {
     doom = {
       title: `¿Quitar «${label(r)}»?`,
@@ -93,12 +120,12 @@
     aria-label="Repositorios de {workspace.name}"
     onmouseenter={() => (open = true)}
     onmouseleave={() => {
-      if (!adding) open = false;
+      if (!adding && !hook) open = false;
     }}
     onfocusin={() => (open = true)}
     onfocusout={(e) => {
       // El foco sale del grupo entero, no de un botón a otro dentro de él.
-      if (!adding && !e.currentTarget.contains(e.relatedTarget as Node)) open = false;
+      if (!adding && !hook && !e.currentTarget.contains(e.relatedTarget as Node)) open = false;
     }}>
     <div class="fan">
       {#each repos as r (r.id)}
@@ -108,10 +135,25 @@
             <span class="tag">{label(r)}</span>
           </a>
           {#if canWrite}
+            <button class="drop" class:hooked={r.hooked} {@attach (el) => rowSquare(el, '.row')}
+              title={r.hooked ? 'GitHub conectado: desconectar' : 'conectar GitHub (BW-n en commits y PRs)'}
+              onclick={() => (r.hooked ? disconnect(r) : connect(r))}
+              aria-label={r.hooked ? 'Desconectar GitHub' : 'Conectar GitHub'}>⚡</button>
             <button class="drop" {@attach (el) => rowSquare(el, '.row')} title="quitar" onclick={() => drop(r)} aria-label="Quitar">✕</button>
           {/if}
         </div>
       {/each}
+
+      {#if hook}
+        <div class="hookinfo">
+          <p>En GitHub: <b>Settings → Webhooks → Add webhook</b>. Content type <code>application/json</code>; eventos:
+            pushes, pull requests, pull request reviews y deployment statuses. El secreto no se vuelve a mostrar.</p>
+          <label>Payload URL <input readonly value={hook.url} onfocus={(e) => e.currentTarget.select()} /></label>
+          <label>Secret <input readonly value={hook.secret} onfocus={(e) => e.currentTarget.select()} /></label>
+          <p class="faint">Un commit, rama o PR que diga <code>BW-12</code> deja evidencia en el hilo 12 de este proyecto.</p>
+          <button class="row link" onclick={() => (hook = null)}><span class="tag">Listo</span></button>
+        </div>
+      {/if}
 
       {#if canWrite}
         {#if adding}
@@ -163,6 +205,35 @@
 <Confirm bind:ask={doom} />
 
 <style>
+  .drop.hooked {
+    color: var(--color-success-500, #2a2);
+  }
+  .hookinfo {
+    display: grid;
+    gap: 0.4rem;
+    max-width: 26rem;
+    padding: 0.6rem 0.7rem;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--surface);
+    font-size: 0.8rem;
+  }
+  .hookinfo label {
+    display: grid;
+    gap: 0.15rem;
+  }
+  .hookinfo input {
+    font-family: ui-monospace, monospace;
+    font-size: 0.75rem;
+    padding: 0.2rem 0.4rem;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--bg);
+  }
+  .hookinfo .faint {
+    color: var(--muted);
+  }
+
   /* Contra el PANE, no contra la ventana: `fixed` mide desde el borde de la
      pantalla y ahí a la izquierda está la columna de proyectos. El contenedor
      lo pone el shell, que sabe dónde empieza el pane. */

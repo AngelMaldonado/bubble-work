@@ -163,11 +163,11 @@ Done when: a default agent session loads the core tools only.
 
 Done when: a week of real Cuby work shows cycle time, review wait and interruptions without anyone typing a number.
 
-### Phase 8 — Integrations
+### Phase 8 — Integrations (built; real-repo check pending)
 
-- [ ] The provider contract and the `BW-n` resolver through repo links.
-- [ ] GitHub adapter: webhook, secret, the facts in "Settled → Integrations".
-- [ ] Deploy and rollback facts feed "failed deployments".
+- [x] The provider contract and the `BW-n` resolver through repo links (`internal/bubble/forge.go`).
+- [x] GitHub adapter: webhook, secret, the facts in "Settled → Integrations". A lead connects a repo with ⚡; the secret is hidden from the API and shown once.
+- [x] Deploy failures (`deployment_status` failure/error) feed "failed deployments". GitHub sends no rollback event; a rollback counts only if it reports as a failed deployment.
 
 Done when: an agent finishes a thread with two Bubble calls and its commits show up as evidence on their own.
 
@@ -202,4 +202,5 @@ Done when: an agent finishes a thread with two Bubble calls and its commits show
 | Language | UI and server messages hard-coded in Spanish; no language setting; prompts in Spanish |
 | Switches | `team_features` covers sequence and roadmap; fury and personal space are global switches |
 | Branches | `wip` contains `main` since `83440a5`; `release-preview` reads the tags again (next: `v1.7.0`). |
+| Heat bug (pre-existing, not fixed) | `AddLink` (MCP `evidence_add`) records `link-added` twice: once itself, once through the `thread_links` hook. Links added in the app record once. Fixing it lowers `warm_count` for agent-added links, a buoyancy change: waits on Angel. |
 | Metrics | `events` has 6 kinds, none for state changes; threads have `completed_at`, no `started_at`, no review state |

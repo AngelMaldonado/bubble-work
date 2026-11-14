@@ -24,7 +24,7 @@ Goals:
 Non-goals: time tracking or surveillance · configurable workflows in the Jira
 sense · agents reporting continuously.
 
-Failed deployments arrive with integrations; see the [roadmap](roadmap.md).
+What is still to come is in the [roadmap](roadmap.md).
 
 ## Vocabulary
 
@@ -135,7 +135,7 @@ nobody types a number.
 - **Review waiting time:** entering `review` to leaving it.
 - **Rework:** moves from `review` back to `started` (changes requested).
 - **Escaped defects and failed deployments:** completed threads reopened, plus
-  failed deployments once integrations report them.
+  failed deployments reported by an integration.
 - **Post-commitment interruptions:** as above, against the size of the plan.
 
 Threads that existed before the flow log got one *baseline* move to where they
@@ -149,6 +149,25 @@ inactivity unless pinned.
 
 **My space** (*Mi espacio*) is each person's private sticky-note canvas. It is
 not work and warms nothing.
+
+## Integrations
+
+A lead connects a linked repository to GitHub (⚡ on the repository): Bubble
+Work shows a webhook URL and a secret, once. A commit, branch or pull request
+that names a thread as `BW-12` (thread 12 of that workspace) then reports on
+its own:
+
+| GitHub says | Bubble Work does |
+|---|---|
+| commit pushed, PR opened | adds evidence; a backlog or committed thread starts |
+| review requested | the thread moves to `review` |
+| changes requested | back to `started` (counts as rework) |
+| PR merged | adds evidence; never completes the thread |
+| deployment failed | a failed deployment on the workspace (a flow metric) |
+
+Every provider speaks the same small set of facts (`internal/bubble/forge.go`),
+so another forge only needs an adapter. Nothing is written back to GitHub. The
+instance must be reachable from GitHub for the webhook to arrive.
 
 ## Optional features
 

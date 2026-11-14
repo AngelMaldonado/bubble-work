@@ -561,6 +561,25 @@ chk ">>> llegar a un estado completed sí" \
 # completed. Each move is logged once and credited to whoever made it.
 chk "every state change is logged, through the REST door too" \
   "$(evcount "(target='$T1ID'%26%26kind='state-changed'%26%26actor='$AID')")" 2
+
+# Forge webhooks (forge.go): one secret per linked repository, shown once to a
+# lead, never returned by the API; the signature is the only proof.
+FREPO=$(post workspace_repos "$C" "{\"workspace\":\"$ALPHA\",\"url\":\"https://github.com/acme/engine\"}" | j "['id']")
+# Here alice is a member of alpha and carol a lead (see above).
+chk ">>> a member cannot connect a repository's webhook" \
+  "$(code -X POST "$API/api/repos/$FREPO/hook" -H "Authorization: $A")" 404
+HOOK=$(curl -s -X POST "$API/api/repos/$FREPO/hook" -H "Authorization: $C")
+HSEC=$(echo "$HOOK" | j "['secret']"); HPATH=$(echo "$HOOK" | j "['path']")
+chk ">>> the secret never comes back through the API" \
+  "$(curl -s "$API/api/collections/workspace_repos/records/$FREPO" -H "Authorization: $C" | grep -c hook_secret)" 0
+T1SEQ=$(echo "$T1" | j "['seq']")
+HBODY="{\"ref\":\"refs/heads/main\",\"commits\":[{\"id\":\"abc1234\",\"message\":\"fix: BW-$T1SEQ\",\"url\":\"https://github.com/acme/engine/commit/abc1234\"}]}"
+HSIG="sha256=$(printf '%s' "$HBODY" | openssl dgst -sha256 -hmac "$HSEC" | sed 's/^.* //')"
+chk ">>> an unsigned webhook is refused" \
+  "$(code -X POST "$API$HPATH" -H "X-GitHub-Event: push" -H "$JS" -d "$HBODY")" 401
+chk "a signed push naming BW-n links the commit to its thread" \
+  "$(curl -s -X POST "$API$HPATH" -H "X-GitHub-Event: push" -H "X-Hub-Signature-256: $HSIG" -H "$JS" -d "$HBODY" | j "['threads']")" 1
+curl -s -X DELETE "$API/api/collections/workspace_repos/records/$FREPO" -H "Authorization: $C" >/dev/null
 curl -s -X PATCH "$API/api/collections/threads/records/$T1ID" -H "Authorization: $A" -H "$JS" \
   -d '{"name":"Renombrado otra vez"}' >/dev/null
 chk ">>> guardar un thread ya completado no lo completa de nuevo" \

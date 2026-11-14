@@ -16,13 +16,6 @@ the other docs.
 - The MCP tool list follows the team's switches, so a default agent session
   loads the core tools only.
 
-## Integrations
-
-- One provider-agnostic contract for facts from outside: commits, changes,
-  reviews, merges, deploys. GitHub is the first provider.
-- A commit, branch or pull request names a thread as `BW-3`, and its facts
-  become evidence on their own.
-
 ## Thread templates
 
 - A lead writes named templates per team. They are offered when a thread is

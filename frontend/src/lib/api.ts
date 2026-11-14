@@ -428,7 +428,7 @@ export type Comment = {
  *  calienta nada; es lo primero que alguien busca a las tres de la mañana. */
 /** Un repositorio de código asociado al workspace. `name` puede venir vacío:
  *  entonces lo dice la URL, que es como se llama un repositorio en voz alta. */
-export type Repo = { id: string; workspace: string; url: string; name?: string };
+export type Repo = { id: string; workspace: string; url: string; name?: string; hooked?: boolean };
 
 export type InvGroup = {
   id: string;
@@ -1363,6 +1363,14 @@ class Api {
 
   addRepo(workspace: string, url: string, name = '') {
     return this.create<Repo>('workspace_repos', { workspace, url, name });
+  }
+
+  /** Connect a forge's webhook: a new secret, shown once. */
+  connectRepoHook(id: string) {
+    return this.call<{ path: string; secret: string }>(`/api/repos/${id}/hook`, { method: 'POST' });
+  }
+  disconnectRepoHook(id: string) {
+    return this.call<unknown>(`/api/repos/${id}/hook`, { method: 'DELETE' });
   }
 
   removeRepo(id: string) {

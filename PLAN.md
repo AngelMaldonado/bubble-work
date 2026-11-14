@@ -202,5 +202,5 @@ Done when: an agent finishes a thread with two Bubble calls and its commits show
 | Language | UI and server messages hard-coded in Spanish; no language setting; prompts in Spanish |
 | Switches | `team_features` covers sequence and roadmap; fury and personal space are global switches |
 | Branches | `wip` contains `main` since `83440a5`; `release-preview` reads the tags again (next: `v1.7.0`). |
-| Heat bug (pre-existing, not fixed) | `AddLink` (MCP `evidence_add`) records `link-added` twice: once itself, once through the `thread_links` hook. Links added in the app record once. Fixing it lowers `warm_count` for agent-added links, a buoyancy change: waits on Angel. |
+| Heat bug (fixed 2026-11-14) | `AddLink` (MCP `evidence_add`) recorded `link-added` twice; now once, through the `thread_links` hook. Earlier double rows stay in history. |
 | Metrics | `events` has 6 kinds, none for state changes; threads have `completed_at`, no `started_at`, no review state |

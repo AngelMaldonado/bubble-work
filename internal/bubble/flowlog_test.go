@@ -367,3 +367,19 @@ func TestForgeFacts(t *testing.T) {
 		t.Errorf("an unknown thread number touched %d threads", got)
 	}
 }
+
+// A link is one piece of evidence, whichever door it came through.
+func TestLinkRecordedOnce(t *testing.T) {
+	w := newWorld(t)
+	th := w.thread(t, "Linked")
+	if _, err := bubble.AddLink(w.app, w.person, th.Id, "https://example.com/1", "one"); err != nil {
+		t.Fatal(err)
+	}
+	evs, _ := w.app.FindRecordsByFilter("events", "target = {:t} && kind = 'link-added'", "", 0, 0, dbx.Params{"t": th.Id})
+	if len(evs) != 1 {
+		t.Fatalf("one link recorded %d times", len(evs))
+	}
+	if evs[0].GetString("actor") != w.person.Id {
+		t.Errorf("link credited to %q, want the person", evs[0].GetString("actor"))
+	}
+}

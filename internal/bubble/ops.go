@@ -326,7 +326,7 @@ func AddLink(app core.App, auth *core.Record, threadID, url, title string) (*cor
 	if !isPersonAuth(auth) {
 		return nil, ErrNotAPerson
 	}
-	th, ws, _, err := ThreadFor(app, auth, threadID)
+	th, _, _, err := ThreadFor(app, auth, threadID)
 	if err != nil {
 		return nil, err
 	}
@@ -344,14 +344,11 @@ func AddLink(app core.App, auth *core.Record, threadID, url, title string) (*cor
 	if isPersonAuth(auth) {
 		r.Set("added_by", auth.Id)
 	}
+	// The evidence is recorded by the thread_links hook (registerEvidence), as
+	// for a link added in the app: recording it here too counted it twice.
 	if err := app.Save(r); err != nil {
 		return nil, err
 	}
-	actor := ""
-	if isPersonAuth(auth) {
-		actor = auth.Id
-	}
-	record(app, ws.Id, "thread", th.Id, EvLinkAdded, actor, map[string]any{"url": url})
 	return r, nil
 }
 

@@ -2,6 +2,7 @@ package bubble_test
 
 import (
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -381,5 +382,38 @@ func TestLinkRecordedOnce(t *testing.T) {
 	}
 	if evs[0].GetString("actor") != w.person.Id {
 		t.Errorf("link credited to %q, want the person", evs[0].GetString("actor"))
+	}
+}
+
+// A team's default template starts a new thread's document; `none` starts it
+// blank; an unknown name is refused with the names there are.
+func TestThreadTemplates(t *testing.T) {
+	w := newWorld(t)
+	team := w.ws.GetString("team")
+	if _, err := bubble.SaveTemplate(w.app, w.person, team, "", bubble.TemplateIn{
+		Name: "Spike", Body: "# {{name}}\n\n## Question\n\n- [ ] answer it\n", Default: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bubble.SaveTemplate(w.app, w.person, team, "", bubble.TemplateIn{Name: "Bug", Body: "# Bug\n"}); err != nil {
+		t.Fatal(err)
+	}
+
+	th := w.thread(t, "Why is it slow")
+	if got, err := bubble.StartFromTemplate(w.app, w.person, w.tree, th, ""); err != nil || got != "Spike" {
+		t.Fatalf("default template: %q, %v", got, err)
+	}
+	doc, err := bubble.ReadDoc(w.app, w.tree, w.ws, w.repo, th.GetString("doc_path"))
+	if err != nil || !strings.HasPrefix(doc.Content, "# Why is it slow\n") {
+		t.Errorf("document %q (%v), want the template with the thread's name", doc.Content, err)
+	}
+
+	blank := w.thread(t, "Blank")
+	if got, err := bubble.StartFromTemplate(w.app, w.person, w.tree, blank, "none"); err != nil || got != "" {
+		t.Errorf("none: %q, %v", got, err)
+	}
+	other := w.thread(t, "Other")
+	if _, err := bubble.StartFromTemplate(w.app, w.person, w.tree, other, "Nope"); err == nil || !strings.Contains(err.Error(), "Spike") {
+		t.Errorf("an unknown template should be refused with the names there are, got %v", err)
 	}
 }

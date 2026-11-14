@@ -172,10 +172,10 @@ Done when: a week of real Cuby work shows cycle time, review wait and interrupti
 
 Done when: an agent finishes a thread with two Bubble calls and its commits show up as evidence on their own.
 
-### Phase 9 — Thread templates
+### Phase 9 — Thread templates (done)
 
-- [ ] Templates per team in Settings; offered at creation; default passed to agents.
-- [ ] Docs updated: the document is free, the start is not blank.
+- [x] Templates per team in Settings; offered at creation (app picker; `thread_create template`); the default applies through both doors; a template never overwrites a written document.
+- [x] Docs updated: the document is free, the start is not blank.
 
 ### Phase 10 — Structure
 

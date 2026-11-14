@@ -2,7 +2,7 @@
   import Loading from './components/Loading.svelte';
   import Icon from './components/Icon.svelte';
   import { effectiveFeatures, teamsWith } from './lib/features';
-  import { api, type Board as BoardData, type Features, type Person, type ThreadHeat, type Version, type Workspace } from './lib/api';
+  import { api, type Board as BoardData, type Features, type Person, type ThreadHeat, type ThreadTemplate, type Version, type Workspace } from './lib/api';
   import { isEditable } from './lib/keys';
   import { promptsUrl, allUrl, artifactUrl, boardUrl, inventoryUrl, parse, plannerUrl, readonlyInboxUrl, roadmapUrl, flowUrl, sequenceUrl, settingsUrl, spaceUrl, threadUrl, wikiUrl } from './lib/routes';
   import SignIn from './components/SignIn.svelte';
@@ -414,6 +414,14 @@
   $effect(() => {
     if (naming === 'thread') intoBubble = openBubbles[0]?.id ?? '';
   });
+  // The team's templates, offered when a thread is made; '' is the default.
+  let templates = $state<ThreadTemplate[]>([]);
+  let template = $state('');
+  $effect(() => {
+    if (naming !== 'thread' || !current?.team) return;
+    template = '';
+    api.teamTemplates(current.team).then((ts) => (templates = ts), () => (templates = []));
+  });
 
   async function make() {
     const what = naming;
@@ -428,7 +436,7 @@
         await loadBoard();
       } else {
         // Straight into it: what you just made is what you were about to write.
-        const t = await api.createThread({ workspace: current.id, name, bubble: intoBubble });
+        const t = await api.createThread({ workspace: current.id, name, bubble: intoBubble, ...(template ? { template } : {}) });
         await loadBoard();
         go(threadUrl(current.slug, t.seq));
       }
@@ -1168,6 +1176,22 @@
                     </li>
                   {/each}
                 </ul>
+                {#if templates.length}
+                  <p class="cap mt-4">¿Con qué plantilla?</p>
+                  <ul class="pick">
+                    {#each templates as tp (tp.id)}
+                      <li>
+                        <button type="button" class="one"
+                          class:on={template === tp.name || (!template && tp.is_default)}
+                          onclick={() => (template = tp.name)}>{tp.name}{tp.is_default ? ' · por defecto' : ''}</button>
+                      </li>
+                    {/each}
+                    <li>
+                      <button type="button" class="one" class:on={template === 'none' || (!template && !templates.some((x) => x.is_default))}
+                        onclick={() => (template = 'none')}>En blanco</button>
+                    </li>
+                  </ul>
+                {/if}
               {/if}
 
               <div class="mt-4 flex justify-end gap-2">

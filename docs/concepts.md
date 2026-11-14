@@ -80,7 +80,12 @@ redefine it, or close it.
 
 ## Threads and their documents
 
-A thread needs a **name**. Nothing about its document's shape is enforced. Worth
+A thread needs a **name**. Nothing about its document's shape is enforced, but
+its start need not be blank: a team lead writes **thread templates** for the
+team (Ajustes → Equipos), one of them the default. A new thread starts from the
+default unless whoever creates it, person or agent, picks another or a blank
+one; `{{name}}` becomes the thread's name. Nothing checks the document against
+its template afterwards. Worth
 writing anyway: why it exists, what is true when it is done, the next concrete
 action, and `- [ ]` checkboxes for the steps. Ticking a box is the smallest
 piece of evidence; boxes count anywhere in the document.

@@ -9,6 +9,7 @@
   // del equipo, no al equipo.
   import { api, type Features, type Person, type Team, type TeamFeatureKey, type TeamFeatureValue } from '../lib/api';
   import { TEAM_FEATURES, teamFeatureOn } from '../lib/features';
+  import TeamTemplates from './TeamTemplates.svelte';
   import { teams } from '../lib/teams.svelte';
   import Confirm, { type Doom } from './Confirm.svelte';
   import Loading from './Loading.svelte';
@@ -215,6 +216,8 @@
           </span>
         {/if}
       </div>
+
+      <TeamTemplates team={t.id} {lead} />
 
       {#if t.personal}
         <p class="faint text-sm">Sólo tú. Para trabajar con alguien aquí, invítalo a un proyecto del equipo.</p>

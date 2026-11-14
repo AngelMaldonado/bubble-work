@@ -591,13 +591,16 @@ func build(on map[string]bool) (*mcp.Server, *toolbox) {
 		Project string `json:"project" jsonschema:"el id o el slug del proyecto"`
 		Name    string `json:"name"`
 		Bubble  string `json:"bubble,omitempty" jsonschema:"el id del módulo que lo lleva; sin él queda suelto"`
+		// A team template for its first document.
+		Template string `json:"template,omitempty" jsonschema:"una plantilla del equipo por su nombre; vacío usa la del equipo por defecto (si tiene) y none lo deja en blanco"`
 	}
 	add(tb, "Hilos", adds, "Crear hilo", &mcp.Tool{
 		Name: "thread_create",
 		Description: "Crea un hilo: una unidad ejecutable de trabajo. Antes, busca (`document_search`, " +
 			"`project_board`): un hilo existente gana a uno nuevo, y abrir otro al lado del que estaba a " +
-			"medias es cómo se pierde el contexto. Necesita un nombre; su documento se escribe aparte " +
-			"(`document_replace` la primera vez), con la forma que tenga el trabajo.",
+			"medias es cómo se pierde el contexto. Necesita un nombre. Su documento empieza con la plantilla " +
+			"del equipo por defecto si la hay (`template` elige otra o `none`); la respuesta dice cuál se usó y " +
+			"cuáles hay. Nada obliga a seguirla: escribe el documento con la forma que tenga el trabajo.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in newThreadArg) (*mcp.CallToolResult, any, error) {
 		c, err := from(ctx)
 		if err != nil {
@@ -611,11 +614,23 @@ func build(on map[string]bool) (*mcp.Server, *toolbox) {
 		if err != nil {
 			return nil, nil, err
 		}
-		return jsonOut(map[string]any{
+		applied, terr := bubble.StartFromTemplate(c.app, c.auth, c.tree, th, in.Template)
+		names := []string{}
+		if ts, err := bubble.TeamTemplates(c.app, c.auth, ws.GetString("team")); err == nil {
+			for _, x := range ts {
+				names = append(names, x.Name)
+			}
+		}
+		out := map[string]any{
 			"id": th.Id, "seq": th.GetInt("seq"), "name": th.GetString("name"),
 			"doc_path": th.GetString("doc_path"), "project": ws.GetString("slug"),
-			"team": bubble.TeamRefOf(c.app, ws.GetString("team")),
-		}), nil, nil
+			"team":     bubble.TeamRefOf(c.app, ws.GetString("team")),
+			"template": applied, "templates": names,
+		}
+		if terr != nil {
+			out["template_error"] = terr.Error()
+		}
+		return jsonOut(out), nil, nil
 	})
 
 	type setThreadArg struct {

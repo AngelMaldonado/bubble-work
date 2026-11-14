@@ -62,6 +62,18 @@ func registerDocuments(app core.App, t *tree.Tree) {
 		}
 		record(e.App, e.Record.GetString("workspace"), "thread", e.Record.Id,
 			EvThreadCreated, actor, map[string]any{"name": e.Record.GetString("name")})
+		// Its first document, from a team template: the request may name one
+		// (`template`, or `none`); without it, the team's default. Best effort:
+		// the thread exists either way.
+		if isPersonAuth(e.Auth) {
+			choice := ""
+			if info, err := e.RequestInfo(); err == nil {
+				choice, _ = info.Body["template"].(string)
+			}
+			if _, err := StartFromTemplate(e.App, e.Auth, t, e.Record, choice); err != nil {
+				e.App.Logger().Warn("thread template not applied", "thread", e.Record.Id, "err", err)
+			}
+		}
 		return nil
 	})
 

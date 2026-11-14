@@ -189,6 +189,9 @@ export type BoardWorkspace = { id: string; slug: string; name: string; team?: st
 
 export type Workspace = { id: string; name: string; slug: string; team?: string };
 
+/** A team's thread template: a named starting document. */
+export type ThreadTemplate = { id: string; name: string; body: string; is_default: boolean; position: number };
+
 /** Un equipo: un CONTEXTO con sus proyectos, objetivos, secuencia, calendario,
  *  inbox y canal. `role` es el tuyo; `implicit`, que lo eres por ser lead
  *  global. Uno `personal` sólo lo ve quien está en él. */
@@ -740,6 +743,17 @@ class Api {
       body: JSON.stringify({ iteration_weeks: weeks, iteration_start: start }),
     });
   }
+  async teamTemplates(team: string) {
+    return (await this.call<{ templates: ThreadTemplate[] }>(`/api/teams/${team}/templates`)).templates;
+  }
+  saveTemplate(team: string, id: string, t: { name: string; body: string; is_default: boolean }) {
+    return id
+      ? this.call<ThreadTemplate>(`/api/templates/${id}`, { method: 'PATCH', body: JSON.stringify(t) })
+      : this.call<ThreadTemplate>(`/api/teams/${team}/templates`, { method: 'POST', body: JSON.stringify(t) });
+  }
+  deleteTemplate(id: string) {
+    return this.call<unknown>(`/api/templates/${id}`, { method: 'DELETE' });
+  }
   teamFlow(id: string, n = 6) {
     return this.call<TeamFlow>(`/api/teams/${id}/flow?n=${n}`);
   }
@@ -775,7 +789,8 @@ class Api {
     return this.call<unknown>(`/api/collections/workspaces/records/${id}`, { method: 'DELETE' });
   }
 
-  createThread(fields: { workspace: string; bubble?: string; name: string }) {
+  /** `template`: a team template's name, or 'none'; absent uses the team's default. */
+  createThread(fields: { workspace: string; bubble?: string; name: string; template?: string }) {
     return this.call<{ id: string; seq: number }>('/api/collections/threads/records', {
       method: 'POST',
       body: JSON.stringify(fields),

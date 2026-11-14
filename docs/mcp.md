@@ -63,6 +63,12 @@ has no tools on purpose; it is done in the app.
 In tools and JSON a workspace is `project` (parameters) or `workspace` (data),
 and a bubble is `bubble`. The UI says *proyecto* and *módulo*.
 
+## Creating a thread
+
+`thread_create` starts the document from the team's default template, if it
+has one. `template` picks another by name, or `none` for a blank document. The
+answer says which template was used and which exist.
+
 ## Writing documents
 
 A document is addressed by `thread` (the thread id) or by `project` + `path`.

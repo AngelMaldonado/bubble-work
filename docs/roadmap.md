@@ -10,11 +10,6 @@ the other docs.
 - Agent prompts ship in both languages, and the agent guide is cut to the
   core, with each optional feature explained only when it is on.
 
-## Thread templates
-
-- A lead writes named templates per team. They are offered when a thread is
-  created, to people and agents; nothing is enforced afterwards.
-
 ## Structure
 
 - Split `internal/bubble` by domain and the MCP tools by group.

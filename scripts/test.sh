@@ -2814,6 +2814,13 @@ chk "the flow is measured by those iterations" \
   "$(curl -s "$API/api/teams/$GP/flow" -H "Authorization: $GI" | j "['iteration_weeks']")" 1
 chk ">>> someone outside the team does not see its flow" \
   "$(code "$API/api/teams/$GP/flow" -H "Authorization: $C")" 404
+# Thread templates (templates.go): a team lead writes them, the team reads them.
+chk "a team lead writes a thread template" \
+  "$(curl -s -X POST "$API/api/teams/$GP/templates" -H "Authorization: $GI" -H "$JS" -d '{"name":"Spike","body":"# {{name}}","is_default":true}' | j "['is_default']")" True
+chk ">>> someone outside the team does not read them" \
+  "$(code "$API/api/teams/$GP/templates" -H "Authorization: $C")" 404
+chk ">>> a template cannot be called none" \
+  "$(code -X POST "$API/api/teams/$GP/templates" -H "Authorization: $GI" -H "$JS" -d '{"name":"none","body":"x"}')" 400
 
 feat(){ curl -s -X POST "$API/api/teams/$2/features" -H "Authorization: $1" -H "$JS" -d "$3"; }
 featc(){ code -X POST "$API/api/teams/$2/features" -H "Authorization: $1" -H "$JS" -d "$3"; }

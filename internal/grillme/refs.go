@@ -15,34 +15,36 @@ import (
 	"golang.org/x/text/unicode/norm"
 
 	"github.com/AngelMaldonado/bubble-work/internal/bubble"
+	"github.com/AngelMaldonado/bubble-work/internal/i18n"
 )
 
-// Referencias con @: la persona señala un proyecto, un módulo, un hilo o un
-// archivo, y lo que señala viaja con su mensaje como contexto. Se resuelve al
-// MANDAR, y lo resuelto se guarda en el mensaje: el historial que se le vuelve
-// a mandar al modelo no cambia porque alguien edite el hilo después.
+// @ references: the person points at a project, a module, a thread or a file,
+// and what they point at travels with their message as context. It is resolved
+// when SENDING, and what was resolved is stored in the message: the history
+// sent to the model again does not change because somebody edits the thread
+// later.
 //
-// El menú se navega proyectos › módulos › hilos › archivos, o se busca por
-// nombre. Todo pasa por las mismas preguntas de permisos de siempre
-// (WorkspaceFor, ThreadFor): lo que no ves, no aparece.
+// The menu is browsed projects › modules › threads › files, or searched by
+// name. Everything goes through the usual permission questions (WorkspaceFor,
+// ThreadFor): what you do not see does not appear.
 
-// Ref es una entrada del menú, y lo que un mensaje guarda de cada referencia.
+// Ref is a menu entry, and what a message stores of each reference.
 type Ref struct {
 	Kind  string `json:"kind"` // project | bubble | thread | file
-	ID    string `json:"id"`   // archivo: el id del proyecto
+	ID    string `json:"id"`   // file: the project's id
 	Path  string `json:"path,omitempty"`
 	Label string `json:"label"`
-	Sub   string `json:"sub,omitempty"` // dónde está: «Comandas › Captura»
+	Sub   string `json:"sub,omitempty"` // where it is: "Orders › Capture"
 	More  bool   `json:"more,omitempty"`
 	Done  bool   `json:"done,omitempty"`
 }
 
 const (
-	refEach  = 12000 // caracteres de un documento citado
-	refTotal = 40000 // de todas las referencias de un mensaje
+	refEach  = 12000 // characters of a quoted document
+	refTotal = 40000 // of all of a message's references
 )
 
-// fold: minúsculas y sin acentos, para buscar «Diseño» escribiendo «diseno».
+// fold: lowercase and without accents, to find "Diseño" by typing "diseno".
 func fold(s string) string {
 	t := transform.Chain(norm.NFD, runes.Remove(runes.In(unicode.Mn)), norm.NFC)
 	out, _, err := transform.String(t, strings.ToLower(s))
@@ -83,7 +85,7 @@ func (r *runner) refs(e *core.RequestEvent) error {
 	case "project":
 		ws, _, err := bubble.WorkspaceFor(e.App, auth, q.Get("id"))
 		if err != nil {
-			return e.NotFoundError("no existe o no lo ves", nil)
+			return answer(e, http.StatusNotFound, i18n.Errorf("it does not exist or you do not see it"))
 		}
 		pname := ws.GetString("name")
 		bubbles, _ := e.App.FindRecordsByFilter("bubbles", "workspace = {:w}", "name", 0, 0, dbx.Params{"w": ws.Id})
@@ -98,11 +100,11 @@ func (r *runner) refs(e *core.RequestEvent) error {
 	case "bubble":
 		b, err := e.App.FindRecordById("bubbles", q.Get("id"))
 		if err != nil {
-			return e.NotFoundError("no existe o no lo ves", nil)
+			return answer(e, http.StatusNotFound, i18n.Errorf("it does not exist or you do not see it"))
 		}
 		ws, _, err := bubble.WorkspaceFor(e.App, auth, b.GetString("workspace"))
 		if err != nil {
-			return e.NotFoundError("no existe o no lo ves", nil)
+			return answer(e, http.StatusNotFound, i18n.Errorf("it does not exist or you do not see it"))
 		}
 		ts, _ := e.App.FindRecordsByFilter("threads", "bubble = {:b}", "-updated", 300, 0, dbx.Params{"b": b.Id})
 		for _, t := range ts {
@@ -111,11 +113,11 @@ func (r *runner) refs(e *core.RequestEvent) error {
 	case "thread":
 		th, ws, repo, err := bubble.ThreadFor(e.App, auth, q.Get("id"))
 		if err != nil {
-			return e.NotFoundError("no existe o no lo ves", nil)
+			return answer(e, http.StatusNotFound, i18n.Errorf("it does not exist or you do not see it"))
 		}
 		doc := th.GetString("doc_path")
 		sub := ws.GetString("name") + " › " + th.GetString("name")
-		out = append(out, Ref{Kind: "file", ID: ws.Id, Path: doc, Label: "documento del hilo", Sub: sub})
+		out = append(out, Ref{Kind: "file", ID: ws.Id, Path: doc, Label: i18n.Sprintf(bubble.RequestLang(e), "the thread's document"), Sub: sub})
 		if entries, err := r.t.Tree(repo); err == nil {
 			dir := strings.TrimSuffix(doc, ".md") + "/"
 			for _, en := range entries {
@@ -125,7 +127,7 @@ func (r *runner) refs(e *core.RequestEvent) error {
 			}
 		}
 	default:
-		return e.BadRequestError("kind es project, bubble o thread", nil)
+		return answer(e, http.StatusBadRequest, i18n.Errorf("kind is project, bubble or thread"))
 	}
 	if out == nil {
 		out = []Ref{}
@@ -138,8 +140,8 @@ func threadRef(t *core.Record, sub string) Ref {
 		More: true, Done: !t.GetDateTime("completed_at").IsZero()}
 }
 
-// search: proyectos, módulos e hilos cuyo nombre contiene lo escrito; primero
-// los que empiezan así, y un nombre exacto antes que todo.
+// search: projects, modules and threads whose name contains what was typed;
+// first those that start that way, and an exact name before everything.
 func (r *runner) search(wss []*core.Record, q string) []Ref {
 	type hit struct {
 		ref   Ref
@@ -198,27 +200,30 @@ func (r *runner) search(wss []*core.Record, q string) []Ref {
 	return out
 }
 
-// resolve convierte las referencias de un mensaje en el contexto que le llega
-// al modelo. Lo que la persona ya no ve se omite (y se dice).
+// resolve turns a message's references into the context the model gets, in
+// the instance's language (the prompts' language). What the person no longer
+// sees is left out (and said).
 func (r *runner) resolve(auth *core.Record, refs []Ref) (string, []Ref) {
 	if len(refs) == 0 {
 		return "", nil
 	}
+	lang := bubble.InstanceLang(r.app)
+	tr := func(format string, args ...any) string { return i18n.Sprintf(lang, format, args...) }
 	var b strings.Builder
 	var kept []Ref
-	b.WriteString("La persona citó con @ (contexto que ya leíste por ella):\n")
+	b.WriteString(tr("The person quoted with @ (context you already read for them):") + "\n")
 	budget := refTotal
 	add := func(title, body string) {
 		body = strings.TrimSpace(body)
 		if rs := []rune(body); len(rs) > refEach {
-			body = string(rs[:refEach]) + "\n…(recortado: léelo con una tool si te hace falta)"
+			body = string(rs[:refEach]) + "\n" + tr("…(clipped: read it with a tool if you need it)")
 		}
 		if budget <= 0 {
-			b.WriteString("\n### " + title + "\n(sin espacio: léelo con una tool)\n")
+			b.WriteString("\n### " + title + "\n" + tr("(no room: read it with a tool)") + "\n")
 			return
 		}
 		if rs := []rune(body); len(rs) > budget {
-			body = string(rs[:budget]) + "\n…(recortado)"
+			body = string(rs[:budget]) + "\n" + tr("…(clipped)")
 		}
 		budget -= len([]rune(body))
 		b.WriteString("\n### " + title + "\n" + body + "\n")
@@ -228,7 +233,7 @@ func (r *runner) resolve(auth *core.Record, refs []Ref) (string, []Ref) {
 		case "project":
 			ws, _, err := bubble.WorkspaceFor(r.app, auth, ref.ID)
 			if err != nil {
-				add("Proyecto (ya no lo ves)", "")
+				add(tr("Project (you no longer see it)"), "")
 				continue
 			}
 			var lines []string
@@ -236,15 +241,15 @@ func (r *runner) resolve(auth *core.Record, refs []Ref) (string, []Ref) {
 			for _, x := range bubbles {
 				state := ""
 				if !x.GetDateTime("closed_at").IsZero() {
-					state = " (cerrado)"
+					state = tr(" (closed)")
 				}
-				lines = append(lines, fmt.Sprintf("- módulo «%s» (id %s)%s: %s", x.GetString("name"), x.Id, state, x.GetString("outcome")))
+				lines = append(lines, tr("- module “%s” (id %s)%s: %s", x.GetString("name"), x.Id, state, x.GetString("outcome")))
 			}
 			ts, _ := r.app.FindRecordsByFilter("threads", "workspace = {:w}", "-updated", 80, 0, dbx.Params{"w": ws.Id})
 			for _, t := range ts {
-				lines = append(lines, fmt.Sprintf("- hilo #%d «%s» (id %s)%s", t.GetInt("seq"), t.GetString("name"), t.Id, doneMark(t)))
+				lines = append(lines, tr("- thread #%d “%s” (id %s)%s", t.GetInt("seq"), t.GetString("name"), t.Id, doneMark(t, lang)))
 			}
-			add(fmt.Sprintf("Proyecto «%s» (id %s, slug %s)", ws.GetString("name"), ws.Id, ws.GetString("slug")), strings.Join(lines, "\n"))
+			add(tr("Project “%s” (id %s, slug %s)", ws.GetString("name"), ws.Id, ws.GetString("slug")), strings.Join(lines, "\n"))
 		case "bubble":
 			x, err := r.app.FindRecordById("bubbles", ref.ID)
 			if err != nil {
@@ -252,42 +257,42 @@ func (r *runner) resolve(auth *core.Record, refs []Ref) (string, []Ref) {
 			}
 			ws, _, err := bubble.WorkspaceFor(r.app, auth, x.GetString("workspace"))
 			if err != nil {
-				add("Módulo (ya no lo ves)", "")
+				add(tr("Module (you no longer see it)"), "")
 				continue
 			}
-			lines := []string{"Resultado: " + x.GetString("outcome"),
-				fmt.Sprintf("Impacto %s, urgencia %s", x.GetString("impact"), x.GetString("urgency"))}
+			lines := []string{tr("Outcome: %s", x.GetString("outcome")),
+				tr("Impact %s, urgency %s", x.GetString("impact"), x.GetString("urgency"))}
 			ts, _ := r.app.FindRecordsByFilter("threads", "bubble = {:b}", "-updated", 100, 0, dbx.Params{"b": x.Id})
 			for _, t := range ts {
-				lines = append(lines, fmt.Sprintf("- hilo #%d «%s» (id %s)%s", t.GetInt("seq"), t.GetString("name"), t.Id, doneMark(t)))
+				lines = append(lines, tr("- thread #%d “%s” (id %s)%s", t.GetInt("seq"), t.GetString("name"), t.Id, doneMark(t, lang)))
 			}
-			add(fmt.Sprintf("Módulo «%s» (id %s) en «%s» (id %s)", x.GetString("name"), x.Id, ws.GetString("name"), ws.Id),
+			add(tr("Module “%s” (id %s) in “%s” (id %s)", x.GetString("name"), x.Id, ws.GetString("name"), ws.Id),
 				strings.Join(lines, "\n"))
 		case "thread":
 			th, ws, repo, err := bubble.ThreadFor(r.app, auth, ref.ID)
 			if err != nil {
-				add("Hilo (ya no lo ves)", "")
+				add(tr("Thread (you no longer see it)"), "")
 				continue
 			}
 			doc, err := bubble.ReadDoc(r.app, r.t, ws, repo, th.GetString("doc_path"))
 			body := doc.Content
 			if err != nil {
-				body = "(no se pudo leer su documento)"
+				body = tr("(its document could not be read)")
 			}
-			add(fmt.Sprintf("Hilo #%d «%s» (id %s) en «%s»%s — su documento", th.GetInt("seq"), th.GetString("name"), th.Id,
-				ws.GetString("name"), doneMark(th)), body)
+			add(tr("Thread #%d “%s” (id %s) in “%s”%s — its document", th.GetInt("seq"), th.GetString("name"), th.Id,
+				ws.GetString("name"), doneMark(th, lang)), body)
 		case "file":
 			ws, repo, err := bubble.WorkspaceFor(r.app, auth, ref.ID)
 			if err != nil || !textual(ref.Path) {
-				add("Archivo (ya no lo ves)", "")
+				add(tr("File (you no longer see it)"), "")
 				continue
 			}
 			content, _, err := r.t.Read(repo, ref.Path)
 			if err != nil {
-				add("Archivo "+ref.Path+" (ya no existe)", "")
+				add(tr("File %s (it no longer exists)", ref.Path), "")
 				continue
 			}
-			add(fmt.Sprintf("Archivo %s del proyecto «%s» (id %s)", ref.Path, ws.GetString("name"), ws.Id), content)
+			add(tr("File %s of the project “%s” (id %s)", ref.Path, ws.GetString("name"), ws.Id), content)
 		default:
 			continue
 		}
@@ -296,7 +301,7 @@ func (r *runner) resolve(auth *core.Record, refs []Ref) (string, []Ref) {
 	return b.String(), kept
 }
 
-// textual: lo que se puede citar como texto. Una imagen de `assets/` no.
+// textual: what can be quoted as text. An image from `assets/` cannot.
 func textual(p string) bool {
 	switch strings.ToLower(path.Ext(p)) {
 	case ".md", ".markdown", ".txt", ".csv", ".json", ".yaml", ".yml", ".mmd":
@@ -305,9 +310,9 @@ func textual(p string) bool {
 	return false
 }
 
-func doneMark(t *core.Record) string {
+func doneMark(t *core.Record, lang string) string {
 	if !t.GetDateTime("completed_at").IsZero() {
-		return " (terminado)"
+		return i18n.T(lang, " (done)")
 	}
 	return ""
 }

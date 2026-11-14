@@ -4,25 +4,26 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/AngelMaldonado/bubble-work/internal/i18n"
 )
 
-// El cliente de Chat Completions, el formato que habla CLI Proxy API (y casi
-// todo proxy: OpenRouter, LiteLLM, Ollama…). Sin SDK: son dos rutas, y una
-// dependencia por dos rutas es una dependencia que hay que seguir.
+// The Chat Completions client, the format CLI Proxy API speaks (and almost
+// every proxy: OpenRouter, LiteLLM, Ollama…). No SDK: it is two routes, and a
+// dependency for two routes is a dependency to keep up with.
 //
-// Chat Completions y no Responses ni Messages: es el que cada proveedor detrás
-// del proxy traduce, tools incluidas. Sin streaming en esta versión: la pantalla
-// muestra cada paso cuando se guarda (una tool leída, la respuesta entera).
+// Chat Completions and not Responses or Messages: it is the one every provider
+// behind the proxy translates, tools included. No streaming in this version:
+// the screen shows each step when it is saved (a tool read, the whole answer).
+// Its errors reach the person, so they are translatable.
 
-// Message es un turno de Chat Completions. `Parts`, si las hay, van en lugar
-// de `Content`: un mensaje con imágenes es una lista de partes, no un texto.
+// Message is a Chat Completions turn. `Parts`, if any, go instead of
+// `Content`: a message with images is a list of parts, not a text.
 type Message struct {
 	Role       string     `json:"role"`
 	Content    string     `json:"content"`
@@ -32,19 +33,19 @@ type Message struct {
 	Name       string     `json:"name,omitempty"`
 }
 
-// Part es una parte de un mensaje: texto, o una imagen como data URL.
+// Part is a part of a message: text, or an image as a data URL.
 type Part struct {
 	Type     string    `json:"type"`
 	Text     string    `json:"text,omitempty"`
 	ImageURL *ImageURL `json:"image_url,omitempty"`
 }
 
-// ImageURL es la imagen de una parte.
+// ImageURL is a part's image.
 type ImageURL struct {
 	URL string `json:"url"`
 }
 
-// MarshalJSON manda `content` como lista cuando el mensaje tiene partes.
+// MarshalJSON sends `content` as a list when the message has parts.
 func (m Message) MarshalJSON() ([]byte, error) {
 	type plain Message
 	if len(m.Parts) == 0 {
@@ -56,7 +57,7 @@ func (m Message) MarshalJSON() ([]byte, error) {
 	}{plain(m), m.Parts})
 }
 
-// ToolCall es una llamada que pide el modelo.
+// ToolCall is a call the model asks for.
 type ToolCall struct {
 	ID       string `json:"id"`
 	Type     string `json:"type"`
@@ -66,20 +67,20 @@ type ToolCall struct {
 	} `json:"function"`
 }
 
-// Tool es una función que se le ofrece.
+// Tool is a function offered to it.
 type Tool struct {
 	Type     string       `json:"type"`
 	Function ToolFunction `json:"function"`
 }
 
-// ToolFunction: su nombre, para qué sirve y el esquema de sus argumentos.
+// ToolFunction: its name, what it is for and its arguments' schema.
 type ToolFunction struct {
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
 	Parameters  any    `json:"parameters"`
 }
 
-// Client habla con un proxy.
+// Client talks to a proxy.
 type Client struct {
 	BaseURL string
 	Key     string
@@ -90,8 +91,8 @@ func (c Client) http() *http.Client {
 	if c.HTTP != nil {
 		return c.HTTP
 	}
-	// Un modelo que piensa con varias tools puede tardar; más allá de esto es
-	// un proxy colgado.
+	// A model thinking with several tools can take a while; beyond this it is a
+	// hung proxy.
 	return &http.Client{Timeout: 4 * time.Minute}
 }
 
@@ -118,7 +119,7 @@ func (c Client) do(ctx context.Context, method, path string, body any, out any) 
 	}
 	res, err := c.http().Do(req)
 	if err != nil {
-		return fmt.Errorf("no se pudo llegar al proxy: %w", err)
+		return i18n.Errorf("could not reach the proxy: %v", err)
 	}
 	defer res.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(res.Body, 8<<20))
@@ -126,7 +127,7 @@ func (c Client) do(ctx context.Context, method, path string, body any, out any) 
 		return err
 	}
 	if res.StatusCode/100 != 2 {
-		// La frase del proxy es la útil («invalid api key», «model not found»).
+		// The proxy's sentence is the useful one ("invalid api key", "model not found").
 		var e struct {
 			Error struct {
 				Message string `json:"message"`
@@ -139,15 +140,15 @@ func (c Client) do(ctx context.Context, method, path string, body any, out any) 
 		if r := []rune(msg); len(r) > 300 {
 			msg = string(r[:300]) + "…"
 		}
-		return fmt.Errorf("el proxy contestó %d: %s", res.StatusCode, msg)
+		return i18n.Errorf("the proxy answered %d: %s", res.StatusCode, msg)
 	}
 	if err := json.Unmarshal(raw, out); err != nil {
-		return fmt.Errorf("el proxy contestó algo que no es JSON: %w", err)
+		return i18n.Errorf("the proxy answered something that is not JSON: %v", err)
 	}
 	return nil
 }
 
-// Models es lo que el proxy ofrece, ordenado.
+// Models is what the proxy offers, sorted.
 func (c Client) Models(ctx context.Context) ([]string, error) {
 	var out struct {
 		Data []struct {
@@ -165,7 +166,7 @@ func (c Client) Models(ctx context.Context) ([]string, error) {
 	return ids, nil
 }
 
-// Chat pide un turno: la respuesta, con las tools que quiera llamar.
+// Chat asks for a turn: the answer, with the tools it wants to call.
 func (c Client) Chat(ctx context.Context, model string, msgs []Message, tools []Tool) (Message, error) {
 	body := map[string]any{"model": model, "messages": msgs}
 	if len(tools) > 0 {
@@ -180,7 +181,7 @@ func (c Client) Chat(ctx context.Context, model string, msgs []Message, tools []
 		return Message{}, err
 	}
 	if len(out.Choices) == 0 {
-		return Message{}, errors.New("el proxy no devolvió ninguna respuesta")
+		return Message{}, i18n.Errorf("the proxy returned no answer")
 	}
 	m := out.Choices[0].Message
 	m.Role = "assistant"

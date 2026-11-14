@@ -15,28 +15,30 @@ import (
 	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
 
+	"github.com/AngelMaldonado/bubble-work/internal/i18n"
 	"github.com/AngelMaldonado/bubble-work/internal/tree"
 )
 
-// Webhooks: Bubble avisa a otro sistema que algo pasó aquí.
+// Webhooks: Bubble tells another system that something happened here.
 //
-// El primero es cuby.work, que quiere saber cuándo terminó el hilo de una tarea
-// suya para proponer su término. A diferencia del webhook de los semáforos, aquí
-// un aviso perdido no se corrige solo: no hay latido. Por eso cada aviso es una
-// fila en `webhook_deliveries` (una por evento y destino) que se reintenta con
-// espera creciente hasta que el receptor contesta 2xx, o se da por muerta.
+// The first is cuby.work, which wants to know when the thread of one of its
+// tasks finished so it can propose closing it. Unlike the traffic-light webhook,
+// a lost notice here does not fix itself: there is no heartbeat. So every
+// notice is a row in `webhook_deliveries` (one per event and destination),
+// retried with growing waits until the receiver answers 2xx, or given up dead.
 //
-// La fuente es la tabla `events`, que ya registra todo lo que calienta: un
-// webhook no inventa otra cuenta de lo que pasó, la lee. Cada aviso va firmado
-// como el de los semáforos (`X-Bubble-Signature: sha256=<hex>`, HMAC-SHA256 del
-// cuerpo) y lleva el id del evento, que es la llave de idempotencia del receptor.
+// The source is the `events` table, which already records everything that
+// warms: a webhook does not invent another account of what happened, it reads
+// it. Every notice is signed like the traffic-light one
+// (`X-Bubble-Signature: sha256=<hex>`, HMAC-SHA256 of the body) and carries the
+// event id, which is the receiver's idempotency key.
 
-// webhookTypes: qué evento de aquí se avisa, con qué nombre de afuera.
+// webhookTypes: which event here is announced, under which outside name.
 var webhookTypes = map[string]string{
 	EvThreadCompleted: "thread.completed",
 }
 
-// WebhookEventNames son los que un webhook puede escuchar.
+// WebhookEventNames are the ones a webhook can listen to.
 func WebhookEventNames() []string {
 	out := []string{}
 	for _, v := range webhookTypes {
@@ -50,8 +52,9 @@ const (
 	webhookBatch       = 50
 )
 
-// webhookBackoff: 1, 2, 4… minutos, hasta 6 horas entre intentos. Doce intentos
-// cubren poco más de un día: lo que tarda en notarse un receptor caído.
+// webhookBackoff: 1, 2, 4… minutes, up to 6 hours between attempts. Twelve
+// attempts cover a little over a day: how long a receiver being down takes to
+// be noticed.
 func webhookBackoff(attempts int) time.Duration {
 	d := time.Minute << uint(attempts)
 	if d <= 0 || d > 6*time.Hour {
@@ -78,8 +81,8 @@ func (w *webhookSender) soon(app core.App, t *tree.Tree) {
 	w.timer = time.AfterFunc(2*time.Second, func() { deliverDue(app, t) })
 }
 
-// enqueueWebhooks: un evento nuevo que algún webhook escucha se vuelve un aviso
-// pendiente por destino.
+// enqueueWebhooks: a new event some webhook listens to becomes one pending
+// notice per destination.
 func enqueueWebhooks(app core.App, ev *core.Record) bool {
 	typ, ok := webhookTypes[ev.GetString("kind")]
 	if !ok {
@@ -127,8 +130,8 @@ func listens(h *core.Record, typ string) bool {
 	return false
 }
 
-// deliverDue manda los avisos que ya tocan. Uno a la vez en todo el proceso:
-// el cron y el «pronto» de un evento nuevo pueden coincidir.
+// deliverDue sends the notices that are due. One at a time in the whole
+// process: the cron and the "soon" of a new event can coincide.
 func deliverDue(app core.App, t *tree.Tree) (sent, failed int) {
 	if !hooksOut.run.TryLock() {
 		return 0, 0
@@ -150,7 +153,8 @@ func deliverDue(app core.App, t *tree.Tree) (sent, failed int) {
 	return sent, failed
 }
 
-// deliverOne intenta un aviso y deja escrito cómo le fue.
+// deliverOne tries a notice and writes down how it went. Status lines are
+// stored for display, in the instance's language.
 func deliverOne(app core.App, t *tree.Tree, d *core.Record) bool {
 	h, err := app.FindRecordById("webhooks", d.GetString("webhook"))
 	if err != nil {
@@ -159,12 +163,12 @@ func deliverOne(app core.App, t *tree.Tree, d *core.Record) bool {
 	ev, err := app.FindRecordById("events", d.GetString("event"))
 	if err != nil {
 		d.Set("status", "dead")
-		d.Set("last_error", "el evento ya no existe")
+		d.Set("last_error", i18n.Sprintf(InstanceLang(app), "the event no longer exists"))
 		_ = app.Save(d)
 		return false
 	}
 	payload := webhookPayload(app, t, d.GetString("type"), ev)
-	status, err := postSigned(h, d.GetString("type"), d.Id, payload)
+	status, err := postSigned(InstanceLang(app), h, d.GetString("type"), d.Id, payload)
 	attempts := d.GetInt("attempts") + 1
 	d.Set("attempts", attempts)
 	ok := err == nil
@@ -172,7 +176,7 @@ func deliverOne(app core.App, t *tree.Tree, d *core.Record) bool {
 		d.Set("status", "sent")
 		d.Set("last_error", "")
 	} else {
-		d.Set("last_error", truncateText(err.Error(), 300))
+		d.Set("last_error", truncateText(i18n.Render(err, InstanceLang(app)), 300))
 		if attempts >= webhookMaxAttempts {
 			d.Set("status", "dead")
 		} else {
@@ -188,18 +192,18 @@ func deliverOne(app core.App, t *tree.Tree, d *core.Record) bool {
 	return ok
 }
 
-// postSigned manda un cuerpo firmado. Devuelve la línea de estado que se
-// enseña en Ajustes, y un error si no fue 2xx.
-func postSigned(h *core.Record, typ, delivery string, payload any) (string, error) {
+// postSigned sends a signed body. Returns the status line shown in Settings,
+// in `lang`, and an error if it was not 2xx.
+func postSigned(lang string, h *core.Record, typ, delivery string, payload any) (string, error) {
 	body, err := json.Marshal(payload)
 	if err != nil {
-		return "no se pudo armar el aviso", err
+		return i18n.Sprintf(lang, "could not build the notice"), err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, h.GetString("url"), bytes.NewReader(body))
 	if err != nil {
-		return "URL inválida", err
+		return i18n.Sprintf(lang, "invalid URL"), err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "bubble-work-webhook")
@@ -208,17 +212,17 @@ func postSigned(h *core.Record, typ, delivery string, payload any) (string, erro
 	req.Header.Set("X-Bubble-Signature", Sign(h.GetString("secret"), body))
 	res, err := hooksOut.client.Do(req)
 	if err != nil {
-		return "sin respuesta: " + err.Error(), err
+		return i18n.Sprintf(lang, "no answer: %s", err.Error()), err
 	}
 	defer res.Body.Close()
 	if res.StatusCode >= 300 {
-		err := fmt.Errorf("el receptor contestó %d", res.StatusCode)
-		return err.Error(), err
+		err := i18n.Errorf("the receiver answered %d", res.StatusCode)
+		return i18n.Render(err, lang), err
 	}
-	return fmt.Sprintf("%s entregado (%d)", typ, res.StatusCode), nil
+	return i18n.Sprintf(lang, "%s delivered (%d)", typ, res.StatusCode), nil
 }
 
-// WebhookThread es el hilo, como lo lee el receptor.
+// WebhookThread is the thread, as the receiver reads it.
 type WebhookThread struct {
 	ID      string            `json:"id"`
 	Seq     int               `json:"seq"`
@@ -226,11 +230,11 @@ type WebhookThread struct {
 	URL     string            `json:"url"`
 	Project map[string]string `json:"project"`
 	Bubble  map[string]string `json:"bubble,omitempty"`
-	// Refs: qué es este hilo en otros sistemas (lo que dejó /api/integrations).
+	// Refs: what this thread is in other systems (what /api/integrations left).
 	Refs []map[string]string `json:"refs"`
-	// Checks: casillas marcadas y totales del documento.
+	// Checks: ticked and total checkboxes of the document.
 	Checks map[string]int `json:"checks"`
-	// Summary: el principio del documento, sin su frontmatter.
+	// Summary: the start of the document, without its frontmatter.
 	Summary string `json:"summary"`
 }
 
@@ -239,8 +243,8 @@ var (
 	anyBox     = regexp.MustCompile(`(?m)^\s*[-*] \[[ xX]\]`)
 )
 
-// webhookPayload arma el aviso de un evento. El id del evento es la llave de
-// idempotencia: un reintento manda el mismo.
+// webhookPayload builds the notice of an event. The event id is the
+// idempotency key: a retry sends the same one.
 func webhookPayload(app core.App, t *tree.Tree, typ string, ev *core.Record) map[string]any {
 	out := map[string]any{"id": ev.Id, "type": typ, "at": ev.GetString("at")}
 	if actor, err := app.FindRecordById("users", ev.GetString("actor")); err == nil {
@@ -317,14 +321,14 @@ func webhookJSON(app core.App, h *core.Record) map[string]any {
 	}
 }
 
-// webhookIn: lo que se puede decir de un webhook. Punteros: «no lo mencioné» y
-// «déjalo vacío» son peticiones distintas.
+// webhookIn: what can be said of a webhook. Pointers: "I did not mention it"
+// and "leave it empty" are different requests.
 type webhookIn struct {
 	Name   *string   `json:"name"`
 	URL    *string   `json:"url"`
 	Events *[]string `json:"events"`
 	Active *bool     `json:"active"`
-	// SkipActor: el correo de la cuenta con la que la integración escribe aquí.
+	// SkipActor: the email of the account the integration writes here with.
 	SkipActor *string `json:"skip_actor"`
 	Rotate    bool    `json:"rotate"`
 }
@@ -343,7 +347,7 @@ func applyWebhook(app core.App, h *core.Record, in webhookIn) error {
 		}
 		for _, e := range *in.Events {
 			if !known[e] {
-				return fmt.Errorf("no hay un evento %q; los que hay: %s", e, strings.Join(WebhookEventNames(), ", "))
+				return i18n.Errorf("there is no event %q; the ones there are: %s", e, strings.Join(WebhookEventNames(), ", "))
 			}
 		}
 		h.Set("events", *in.Events)
@@ -356,7 +360,7 @@ func applyWebhook(app core.App, h *core.Record, in webhookIn) error {
 		if email := strings.TrimSpace(*in.SkipActor); email != "" {
 			u, err := app.FindAuthRecordByEmail("users", email)
 			if err != nil {
-				return fmt.Errorf("no hay nadie con el correo %q", email)
+				return i18n.Errorf("there is nobody with the email %q", email)
 			}
 			h.Set("skip_actor", u.Id)
 		}
@@ -371,13 +375,14 @@ func registerWebhooks(app core.App, t *tree.Tree) {
 		}
 		return e.Next()
 	})
-	// Lo que falló espera su turno: el cron lo vuelve a intentar.
+	// What failed waits its turn: the cron tries it again.
 	app.Cron().MustAdd("bubbleWebhooks", "* * * * *", func() { deliverDue(app, t) })
 
 	app.OnServe().BindFunc(func(se *core.ServeEvent) error {
 		lead := func(e *core.RequestEvent) error {
 			if !isGlobalLead(e.Auth) {
-				return e.ForbiddenError("los webhooks son del lead global", nil)
+				err := i18n.Errorf("webhooks belong to the global lead")
+				return e.ForbiddenError(err.Error(), err)
 			}
 			return nil
 		}
@@ -396,14 +401,16 @@ func registerWebhooks(app core.App, t *tree.Tree) {
 			return e.JSON(http.StatusOK, map[string]any{"webhooks": out, "events": WebhookEventNames()})
 		}).Bind(apis.RequireAuth("users"))
 
-		// Crear: el secreto nace aquí y es la ÚNICA vez que sale del servidor.
+		// Create: the secret is born here and this is the ONLY time it leaves the
+		// server.
 		se.Router.POST("/api/webhooks", func(e *core.RequestEvent) error {
 			if err := lead(e); err != nil {
 				return err
 			}
 			var in webhookIn
 			if err := e.BindBody(&in); err != nil {
-				return e.BadRequestError("no se pudo leer", err)
+				err := i18n.Errorf("could not read")
+				return e.BadRequestError(err.Error(), err)
 			}
 			col, err := e.App.FindCollectionByNameOrId("webhooks")
 			if err != nil {
@@ -430,11 +437,13 @@ func registerWebhooks(app core.App, t *tree.Tree) {
 			}
 			h, err := e.App.FindRecordById("webhooks", e.Request.PathValue("id"))
 			if err != nil {
-				return e.NotFoundError("no existe", err)
+				err := i18n.Errorf("it does not exist")
+				return e.NotFoundError(err.Error(), err)
 			}
 			var in webhookIn
 			if err := e.BindBody(&in); err != nil {
-				return e.BadRequestError("no se pudo leer", err)
+				err := i18n.Errorf("could not read")
+				return e.BadRequestError(err.Error(), err)
 			}
 			if err := applyWebhook(e.App, h, in); err != nil {
 				return e.BadRequestError(err.Error(), err)
@@ -460,7 +469,8 @@ func registerWebhooks(app core.App, t *tree.Tree) {
 			}
 			h, err := e.App.FindRecordById("webhooks", e.Request.PathValue("id"))
 			if err != nil {
-				return e.NotFoundError("no existe", err)
+				err := i18n.Errorf("it does not exist")
+				return e.NotFoundError(err.Error(), err)
 			}
 			if err := e.App.Delete(h); err != nil {
 				return e.BadRequestError(err.Error(), err)
@@ -468,16 +478,17 @@ func registerWebhooks(app core.App, t *tree.Tree) {
 			return e.NoContent(http.StatusNoContent)
 		}).Bind(apis.RequireAuth("users"))
 
-		// Un `ping` firmado ahora, para probar el receptor; no pasa por la cola.
+		// A signed `ping` now, to test the receiver; it skips the queue.
 		se.Router.POST("/api/webhooks/{id}/test", func(e *core.RequestEvent) error {
 			if err := lead(e); err != nil {
 				return err
 			}
 			h, err := e.App.FindRecordById("webhooks", e.Request.PathValue("id"))
 			if err != nil {
-				return e.NotFoundError("no existe", err)
+				err := i18n.Errorf("it does not exist")
+				return e.NotFoundError(err.Error(), err)
 			}
-			status, perr := postSigned(h, "ping", "ping", map[string]any{
+			status, perr := postSigned(RequestLang(e), h, "ping", "ping", map[string]any{
 				"id": "ping", "type": "ping", "at": time.Now().UTC().Format(time.RFC3339),
 			})
 			h.Set("last_status", truncateText(status, 300))

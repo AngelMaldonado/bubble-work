@@ -4,6 +4,8 @@ import (
 	"net/http"
 
 	"github.com/pocketbase/pocketbase/core"
+
+	"github.com/AngelMaldonado/bubble-work/internal/i18n"
 )
 
 // Feature tiers. Core features are always on and have no switch. Optional ones
@@ -44,7 +46,7 @@ func teamFeatureRow(app core.App, team string) *core.Record {
 	return r
 }
 
-// TeamFeatures es lo que un equipo dice de cada función: "on", "off" o "" (hereda).
+// TeamFeatures is what a team says of each feature: "on", "off" or "" (inherits).
 func TeamFeatures(app core.App, team string) map[string]string {
 	out := make(map[string]string, len(TeamFeatureKeys))
 	r := teamFeatureRow(app, team)
@@ -58,8 +60,8 @@ func TeamFeatures(app core.App, team string) map[string]string {
 	return out
 }
 
-// FeatureOn dice si una función está encendida para un equipo. Sin equipo, o
-// si el equipo no la decide, manda la del departamento.
+// FeatureOn says whether a feature is on for a team. With no team, or if the
+// team does not decide it, the department's rules.
 func FeatureOn(app core.App, team, key string) bool {
 	if isTeamFeature(key) {
 		if r := teamFeatureRow(app, team); r != nil {
@@ -74,8 +76,8 @@ func FeatureOn(app core.App, team, key string) bool {
 	return globalFeature(app, key)
 }
 
-// SetTeamFeature fija lo que un equipo dice de una función. Sólo quien lidera
-// el equipo; `value` es "on", "off" o "" para volver a heredar.
+// SetTeamFeature sets what a team says of a feature. Only whoever leads the
+// team; `value` is "on", "off" or "" to inherit again.
 func SetTeamFeature(app core.App, auth *core.Record, team, key, value string) (map[string]string, error) {
 	if !isPersonAuth(auth) && !IsSuperuser(auth) {
 		return nil, ErrNotAPerson
@@ -105,15 +107,17 @@ func SetTeamFeature(app core.App, auth *core.Record, team, key, value string) (m
 	return TeamFeatures(app, team), nil
 }
 
+// featureError is a translatable message with the HTTP status it answers with.
 type featureError struct {
-	msg    string
+	msg    error
 	status int
 }
 
-func (e *featureError) Error() string { return e.msg }
+func (e *featureError) Error() string { return e.msg.Error() }
+func (e *featureError) Unwrap() error { return e.msg }
 
 var (
-	errNotTeamLead    = &featureError{"sólo un lead del equipo decide sus funciones", http.StatusForbidden}
-	errUnknownFeature = &featureError{"un equipo decide la secuencia o el roadmap; Mi espacio es del departamento", http.StatusBadRequest}
-	errFeatureValue   = &featureError{"el valor es on, off o vacío (hereda el del departamento)", http.StatusBadRequest}
+	errNotTeamLead    = &featureError{i18n.Errorf("only a lead of the team decides its features"), http.StatusForbidden}
+	errUnknownFeature = &featureError{i18n.Errorf("a team decides the sequence or the roadmap; My space belongs to the department"), http.StatusBadRequest}
+	errFeatureValue   = &featureError{i18n.Errorf("the value is on, off or empty (inherits the department's)"), http.StatusBadRequest}
 )

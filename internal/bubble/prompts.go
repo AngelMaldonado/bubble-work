@@ -14,6 +14,7 @@ import (
 	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
 
+	"github.com/AngelMaldonado/bubble-work/internal/i18n"
 	"github.com/AngelMaldonado/bubble-work/prompts"
 )
 
@@ -30,13 +31,28 @@ import (
 // `prompt_versions`; the newest row for a key wins, and a `reset` row means
 // "back to the original". Nobody edits or deletes a row.
 
-// PromptDef is one entry of the registry.
+// PromptDef is one entry of the registry. Title and Hint are English source,
+// rendered in the reader's language by `in`.
 type PromptDef struct {
 	Key   string `json:"key"`
 	Title string `json:"title"`
 	Group string `json:"group"` // agentes | sistema | tools
 	Hint  string `json:"hint"`
 	def   func() string
+	tool  string // the MCP tool's name, for a tool's hint
+}
+
+// toolHint is a tool prompt's hint; the tool name is its argument.
+const toolHint = "The description of the tool `%s`: what an agent reads to decide whether to call it and how."
+
+// in is the entry with its title and hint in a language.
+func (d PromptDef) in(lang string) PromptDef {
+	if d.tool != "" {
+		d.Hint = i18n.Sprintf(lang, toolHint, d.tool)
+		return d
+	}
+	d.Title, d.Hint = i18n.T(lang, d.Title), i18n.T(lang, d.Hint)
+	return d
 }
 
 var (
@@ -50,31 +66,31 @@ var (
 func init() {
 	for _, d := range []PromptDef{
 		{Key: "agents/planner", Title: "AGENTS.md (planner)", Group: "agentes",
-			Hint: "La forma de trabajar que lee el agente del lead (`agents_md`)."},
+			Hint: "The way of working the lead's agent reads (`agents_md`)."},
 		{Key: "agents/operators", Title: "AGENTS.md (operators)", Group: "agentes",
-			Hint: "La forma de trabajar que lee el agente de quien opera (`agents_md`)."},
-		// Clave nueva (no `guide`): la guía se reescribió en español con las
-		// tools renombradas, y una edición vieja de `guide` taparía el texto
-		// nuevo con nombres que ya no existen. Las filas viejas quedan como
-		// historia y nadie las lee.
-		{Key: "agents_guide", Title: "Guía para agentes", Group: "sistema", def: func() string { return prompts.Guide() },
-			Hint: "Primera parte de cada respuesta de `agents_md`: entidades, ciclo de trabajo y cómo se escribe. La tabla de tools se genera sola. Promete cosas sobre la API: cámbiala con cuidado."},
-		{Key: "instructions", Title: "Instrucciones del servidor MCP", Group: "sistema", def: func() string { return prompts.Instructions() },
-			Hint: "Lo que el cliente pone en el contexto del agente en CADA sesión, sin que el modelo tenga que acordarse (campo `instructions` del `initialize`). Máximo 2 048 caracteres ya rellenado: Claude Code corta lo demás. Lleva `{{release}}`, `{{role}}` y `{{connect}}`."},
-		{Key: "markdown", Title: "Escritura de markdown", Group: "sistema", def: func() string { return prompts.Markdown() },
-			Hint: "Va en cada respuesta de `agents_md`: idioma, forma sugerida, qué se renderiza."},
-		{Key: "grill", Title: "Protocolo de interrogatorio", Group: "sistema", def: func() string { return prompts.Grill() },
-			Hint: "Llega en la respuesta de `artifact_create(kind: grill)`: cómo interroga un agente a través de Bubble."},
-		{Key: "ephemeral_markdown", Title: "Documentos Markdown efímeros", Group: "sistema", def: func() string { return prompts.EphemeralMarkdown() },
-			Hint: "Llega en la respuesta de `artifact_create(kind: markdown)`: publicación por el agente, lectura temporal en Bubble."},
-		{Key: "grill_me", Title: "Grill Me · planeación", Group: "sistema", def: func() string { return prompts.GrillMe() },
-			Hint: "Lo que lee la IA del servidor en una sesión de Grill Me de planeación (el mapa por área). Lleva `{{person}}`, `{{team}}`, `{{date}}`, `{{sequence}}`, `{{sequence_hint}}` y `{{lead_hint}}`."},
-		{Key: "grill_me_spec", Title: "Grill Me · spec de tarea", Group: "sistema", def: func() string { return prompts.GrillMeSpec() },
-			Hint: "El modo spec de Grill Me: interroga sobre una tarea y escribe el documento de su hilo (o ediciones, si ya existe). Mismos huecos que el de planeación."},
-		{Key: "grill_me_chat", Title: "Grill Me · sólo chatear", Group: "sistema", def: func() string { return prompts.GrillMeChat() },
-			Hint: "El modo de conversación libre de Grill Me: lee Bubble y contesta, sin protocolo ni propuesta. Mismos huecos que el de planeación."},
-		{Key: "connect", Title: "Prompt de conexión", Group: "sistema", def: func() string { return prompts.Connect() },
-			Hint: "Lo que una persona copia para conectar su IA. Lleva `{{url}}`, `{{token}}` y `{{version}}`, y la sección que el agente se instala en su CLAUDE.md / AGENTS.md (el bloque ```markdown). Cambiar esa sección envejece las instalaciones; cambiar el resto, no."},
+			Hint: "The way of working the agent of whoever operates reads (`agents_md`)."},
+		// A new key (not `guide`): the guide was rewritten with the tools
+		// renamed, and an old edit of `guide` would cover the new text with
+		// names that no longer exist. The old rows stay as history and nobody
+		// reads them.
+		{Key: "agents_guide", Title: "Agent guide", Group: "sistema", def: func() string { return prompts.Guide() },
+			Hint: "First part of every `agents_md` answer: entities, work cycle and how to write. The tools table is generated by itself. It makes promises about the API: change it with care."},
+		{Key: "instructions", Title: "MCP server instructions", Group: "sistema", def: func() string { return prompts.Instructions() },
+			Hint: "What the client puts in the agent's context in EVERY session, without the model having to remember (the `instructions` field of `initialize`). At most 2 048 characters once filled in: Claude Code cuts the rest. Carries `{{release}}`, `{{role}}` and `{{connect}}`."},
+		{Key: "markdown", Title: "Writing markdown", Group: "sistema", def: func() string { return prompts.Markdown() },
+			Hint: "Goes in every `agents_md` answer: language, suggested shape, what is rendered."},
+		{Key: "grill", Title: "Grilling protocol", Group: "sistema", def: func() string { return prompts.Grill() },
+			Hint: "Comes in the answer of `artifact_create(kind: grill)`: how an agent grills through Bubble."},
+		{Key: "ephemeral_markdown", Title: "Ephemeral Markdown documents", Group: "sistema", def: func() string { return prompts.EphemeralMarkdown() },
+			Hint: "Comes in the answer of `artifact_create(kind: markdown)`: published by the agent, read for a while in Bubble."},
+		{Key: "grill_me", Title: "Grill Me · planning", Group: "sistema", def: func() string { return prompts.GrillMe() },
+			Hint: "What the server's AI reads in a planning Grill Me session (the map by area). Carries `{{person}}`, `{{team}}`, `{{date}}`, `{{sequence}}`, `{{sequence_hint}}` and `{{lead_hint}}`."},
+		{Key: "grill_me_spec", Title: "Grill Me · task spec", Group: "sistema", def: func() string { return prompts.GrillMeSpec() },
+			Hint: "Grill Me's spec mode: grills about a task and writes its thread's document (or edits, if it exists). Same placeholders as planning."},
+		{Key: "grill_me_chat", Title: "Grill Me · just chat", Group: "sistema", def: func() string { return prompts.GrillMeChat() },
+			Hint: "Grill Me's free conversation mode: reads Bubble and answers, with no protocol or proposal. Same placeholders as planning."},
+		{Key: "connect", Title: "Connect prompt", Group: "sistema", def: func() string { return prompts.Connect() },
+			Hint: "What a person copies to connect their AI. Carries `{{url}}`, `{{token}}` and `{{version}}`, and the section the agent installs in its CLAUDE.md / AGENTS.md (the ```markdown block). Changing that section ages the installations; changing the rest does not."},
 	} {
 		promptDefs[d.Key] = d
 	}
@@ -87,8 +103,8 @@ func RegisterToolPrompt(name, description string) {
 	defer promptMu.Unlock()
 	promptDefs["tool/"+name] = PromptDef{
 		Key: "tool/" + name, Title: name, Group: "tools",
-		Hint: "La descripción de la tool `" + name + "`: lo que un agente lee para decidir si la llama y cómo.",
-		def:  func() string { return description },
+		Hint: fmt.Sprintf(toolHint, name), tool: name,
+		def: func() string { return description },
 	}
 }
 
@@ -220,7 +236,7 @@ func registerPrompts(app core.App) {
 				if !mayRead(e.Auth, d.Key) {
 					continue
 				}
-				out = append(out, promptView(e.App, e.Auth, d, false))
+				out = append(out, promptView(e.App, e.Auth, d.in(RequestLang(e)), false))
 			}
 			return e.JSON(http.StatusOK, out)
 		}).Bind(apis.RequireAuth())
@@ -233,7 +249,7 @@ func registerPrompts(app core.App) {
 			if !ok || !mayRead(e.Auth, d.Key) {
 				return e.NotFoundError("no such prompt", nil)
 			}
-			return e.JSON(http.StatusOK, promptView(e.App, e.Auth, d, true))
+			return e.JSON(http.StatusOK, promptView(e.App, e.Auth, d.in(RequestLang(e)), true))
 		}).Bind(apis.RequireAuth())
 
 		// One write door for all of them. AGENTS.md goes to `agents_md`, the
@@ -295,7 +311,7 @@ func registerPrompts(app core.App) {
 					return e.BadRequestError(err.Error(), err)
 				}
 			}
-			return e.JSON(http.StatusOK, promptView(e.App, e.Auth, d, true))
+			return e.JSON(http.StatusOK, promptView(e.App, e.Auth, d.in(RequestLang(e)), true))
 		}).Bind(apis.RequireAuth())
 		return se.Next()
 	})

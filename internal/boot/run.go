@@ -2,7 +2,6 @@ package boot
 
 import (
 	"context"
-	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -11,25 +10,27 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/AngelMaldonado/bubble-work/internal/i18n"
 )
 
-// Supervisor lanza la versión vigente y la vigila.
+// Supervisor launches the version in force and watches it.
 type Supervisor struct {
 	Store Store
-	// Args son los del servidor: `serve --http … --dir …`, tal cual llegaron.
+	// Args are the server's: `serve --http … --dir …`, as they came.
 	Args []string
-	// Health es a dónde preguntar si ya está sirviendo.
+	// Health is where to ask whether it is serving yet.
 	Health string
-	// Grace es cuánto se le da a una versión nueva para contestar. Pasado eso
-	// sin respuesta, se considera que no sirvió.
+	// Grace is how long a new version is given to answer. Past that with no
+	// answer, it is considered not to have worked.
 	Grace time.Duration
-	// Settle es cuánto tiene que aguantar contestando antes de llamarla buena.
-	// Sin esto, una versión que arranca, contesta una vez y se muere en bucle
-	// se marcaría como última-buena y no habría a dónde volver.
+	// Settle is how long it has to keep answering before it is called good.
+	// Without it, a version that starts, answers once and dies in a loop would
+	// be marked last-good and there would be nowhere to go back to.
 	Settle time.Duration
 }
 
-// Run no vuelve hasta que alguien pide parar de verdad.
+// Run does not return until somebody really asks to stop.
 func (s *Supervisor) Run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -37,11 +38,11 @@ func (s *Supervisor) Run() error {
 	for {
 		tag := s.Store.Current()
 		if tag == "" {
-			return fmt.Errorf("no hay ninguna versión instalada en %s", s.Store.Dir)
+			return i18n.Errorf("there is no version installed in %s", s.Store.Dir)
 		}
 		healthy, code, err := s.once(ctx, tag)
 		if ctx.Err() != nil {
-			return nil // nos pidieron parar; el hijo ya se fue con nosotros
+			return nil // we were asked to stop; the child already left with us
 		}
 		if err != nil {
 			log.Printf("boot: %s no pudo lanzarse: %v", tag, err)
@@ -54,19 +55,19 @@ func (s *Supervisor) Run() error {
 				return err
 			}
 		}
-		// La petición se consume pase lo que pase: una que sobrevive al intento
-		// reintentaría la misma versión rota en cada arranque, para siempre.
+		// The request is consumed whatever happens: one that survived the attempt
+		// would retry the same broken version on every start, forever.
 		if s.Store.Next() != "" {
 			_ = s.Store.ClearNext()
 		}
 		if d.Rollback {
-			// Se anota, para que reiniciar el contenedor con la misma imagen no
-			// vuelva a intentarla (ver `Seed`).
+			// Noted, so restarting the container with the same image does not try
+			// it again (see `Seed`).
 			if err := s.Store.SetFailed(tag); err != nil {
 				log.Printf("boot: no pude anotar %s como fallida: %v", tag, err)
 			}
-			// Un respiro antes de relanzar, para no gastar el disco en logs si
-			// lo que falla es el entorno y no la versión.
+			// A breather before relaunching, so as not to fill the disk with logs
+			// if what fails is the environment and not the version.
 			select {
 			case <-ctx.Done():
 				return nil
@@ -76,7 +77,7 @@ func (s *Supervisor) Run() error {
 	}
 }
 
-// once lanza una versión y espera a que termine. Devuelve si llegó a servir.
+// once launches a version and waits for it to end. Returns whether it served.
 func (s *Supervisor) once(ctx context.Context, tag string) (healthy bool, code int, err error) {
 	cmd := exec.Command(s.Store.Binary(tag), s.Args...)
 	cmd.Stdout, cmd.Stderr, cmd.Stdin = os.Stdout, os.Stderr, os.Stdin
@@ -89,8 +90,8 @@ func (s *Supervisor) once(ctx context.Context, tag string) (healthy bool, code i
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
 
-	// Se le pasa la señal al hijo y se espera: matarlo de golpe dejaría la base
-	// a medio cerrar.
+	// The signal is passed to the child and awaited: killing it outright would
+	// leave the database half closed.
 	go func() {
 		<-ctx.Done()
 		if cmd.Process != nil {
@@ -121,7 +122,7 @@ func (s *Supervisor) once(ctx context.Context, tag string) (healthy bool, code i
 	return healthy, exitCode(err), err
 }
 
-// await dice si la versión llegó a servir Y se sostuvo.
+// await says whether the version served AND held.
 func (s *Supervisor) await(ctx context.Context, cmd *exec.Cmd) bool {
 	client := &http.Client{Timeout: 2 * time.Second}
 	deadline := time.Now().Add(s.Grace)
@@ -138,7 +139,7 @@ func (s *Supervisor) await(ctx context.Context, cmd *exec.Cmd) bool {
 				return true
 			}
 		} else {
-			// Contestó y dejó de hacerlo: el reloj de asentarse vuelve a cero.
+			// It answered and stopped: the settle clock goes back to zero.
 			since = time.Time{}
 			if time.Now().After(deadline) {
 				return false
@@ -181,10 +182,10 @@ func asExit(err error, target **exec.ExitError) bool {
 	return false
 }
 
-// HealthURL deduce a dónde preguntar a partir de la dirección de escucha.
+// HealthURL works out where to ask from the listen address.
 //
-// `0.0.0.0` y `::` son «en todas», no una dirección a la que se pueda llamar:
-// se pregunta por el loopback, que es donde siempre está.
+// `0.0.0.0` and `::` mean "on all", not an address that can be called: the
+// loopback is asked, which is where it always is.
 func HealthURL(addr string) string {
 	if addr == "" {
 		addr = "127.0.0.1:8090"

@@ -14,21 +14,23 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tools/hook"
 	"github.com/pocketbase/pocketbase/tools/types"
+
+	"github.com/AngelMaldonado/bubble-work/internal/i18n"
 )
 
-// Tokens de agente.
+// Agent tokens.
 //
-// Un agente entra al MCP con un token suyo y no con la sesión de su persona: se
-// revoca uno sin tocar los demás, caduca cuando se decidió (o nunca), y dice
-// cuándo se usó por última vez. Actúa COMO su dueño —mismas reglas, misma
-// firma—, así que no hay una identidad de agente que administrar.
+// An agent enters MCP with a token of its own, not its person's session: one is
+// revoked without touching the others, expires when decided (or never), and
+// says when it was last used. It acts AS its owner — same rules, same
+// signature — so there is no agent identity to manage.
 //
-// El token es `bw_` y 32 bytes aleatorios. Se guarda sólo su sha256: quien lea
-// la base no tiene tokens, tiene huellas.
+// The token is `bw_` and 32 random bytes. Only its sha256 is stored: whoever
+// reads the database has no tokens, only fingerprints.
 
 const tokenPrefix = "bw_"
 
-// newToken devuelve el token en claro y su huella.
+// newToken returns the plain token and its fingerprint.
 func newToken() (plain, hash string, err error) {
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
@@ -43,7 +45,7 @@ func hashToken(plain string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// expiryIn: `days` días desde `from`, o sin caducidad con 0.
+// expiryIn: `days` days from `from`, or no expiry with 0.
 func expiryIn(from time.Time, days int) types.DateTime {
 	if days <= 0 {
 		return types.DateTime{}
@@ -52,18 +54,18 @@ func expiryIn(from time.Time, days int) types.DateTime {
 	return dt
 }
 
-// tokenAuthPriority: justo DESPUÉS de que PocketBase lea su propio token de
-// sesión (los manejadores corren de menor a mayor prioridad), para que una
-// sesión válida siga ganando y esto sólo mire lo que no era una.
+// tokenAuthPriority: right AFTER PocketBase reads its own session token
+// (handlers run from lower to higher priority), so a valid session keeps
+// winning and this only looks at what was not one.
 const tokenAuthPriority = apis.DefaultLoadAuthTokenMiddlewarePriority + 1
 
-// revokedTokenKeep: cuánto se queda a la vista un token revocado. Una semana
-// dice «se revocó, y cuándo» a quien lo busque; después ya no abre nada ni
-// dice nada nuevo, y la lista es de los que sirven.
+// revokedTokenKeep: how long a revoked token stays in sight. A week tells
+// "it was revoked, and when" to whoever looks for it; after that it opens
+// nothing and says nothing new, and the list is of the ones that work.
 const revokedTokenKeep = 7 * 24 * time.Hour
 
-// sweepRevokedTokens borra los tokens revocados hace más de `revokedTokenKeep`.
-// Sólo los revocados: uno caducado se puede extender, así que se queda.
+// sweepRevokedTokens deletes tokens revoked more than `revokedTokenKeep` ago.
+// Only revoked ones: an expired one can be extended, so it stays.
 func sweepRevokedTokens(app core.App, now time.Time) int {
 	cutoff := now.Add(-revokedTokenKeep).UTC()
 	rows, err := app.FindRecordsByFilter("agent_tokens", "revoked_at != '' && revoked_at < {:c}", "", 0, 0,
@@ -102,12 +104,12 @@ func registerTokens(app core.App) {
 	})
 }
 
-// agentTokenAuth pone al dueño de un token de agente como quien pide.
+// agentTokenAuth makes the owner of an agent token the requester.
 //
-// Sólo en /mcp y en /api/integrations: el token es la puerta de un agente, y el
-// agente habla MCP; una integración (cuby.work) es una máquina que deja trabajo
-// y no tiene sesión de navegador, y entra con el mismo token. Que abriera toda la
-// API REST sería darle más de lo que se pidió al generarlo.
+// Only on /mcp and /api/integrations: the token is an agent's door, and the
+// agent speaks MCP; an integration (cuby.work) is a machine that leaves work
+// and has no browser session, and enters with the same token. Opening the whole
+// REST API would give it more than was asked for when it was generated.
 func agentTokenAuth(e *core.RequestEvent) error {
 	path := e.Request.URL.Path
 	if e.Auth != nil || !(strings.HasPrefix(path, "/mcp") || strings.HasPrefix(path, "/api/integrations/")) {
@@ -120,20 +122,20 @@ func agentTokenAuth(e *core.RequestEvent) error {
 	}
 	owner, tok, err := resolveAgentToken(e.App, raw)
 	if err != nil {
-		// Sin quien pida: `RequireAuth` contesta el 401, igual que con una
-		// sesión caducada. No se dice por qué — un token revocado y uno
-		// inventado se ven iguales desde fuera.
+		// No requester: `RequireAuth` answers the 401, as with an expired
+		// session. It does not say why — a revoked token and an invented one
+		// look the same from outside.
 		return e.Next()
 	}
 	e.Auth = owner
-	// Qué token es, para que el MCP anote lo que ve de este agente (cliente,
-	// release leída), y con qué versión del prompt de conexión se instaló.
+	// Which token it is, so MCP notes what it sees of this agent (client,
+	// release read), and which version of the connect prompt it installed.
 	e.Set(AgentTokenKey, tok.Id)
 	noteConnectHeader(e.App, tok, e.Request.Header.Get(ConnectHeader))
 	return e.Next()
 }
 
-// resolveAgentToken devuelve la persona de un token válido, y el token.
+// resolveAgentToken returns the person of a valid token, and the token.
 func resolveAgentToken(app core.App, plain string) (*core.Record, *core.Record, error) {
 	tok, err := app.FindFirstRecordByData("agent_tokens", "hash", hashToken(plain))
 	if err != nil {
@@ -153,9 +155,9 @@ func resolveAgentToken(app core.App, plain string) (*core.Record, *core.Record, 
 	if !owner.GetDateTime("deleted_at").IsZero() {
 		return nil, nil, errTokenUnusable
 	}
-	// Una escritura por minuto como mucho, y directa: un agente hace decenas de
-	// llamadas seguidas, y guardar el registro en cada una dispararía hooks y
-	// tiempo real para decir «hace un momento» otra vez.
+	// At most one write per minute, and direct: an agent makes dozens of calls in
+	// a row, and saving the record on each would fire hooks and realtime to say
+	// "a moment ago" again.
 	if last := tok.GetDateTime("last_used_at"); last.IsZero() || now.Sub(last.Time()) > time.Minute {
 		stamp, _ := types.ParseDateTime(now)
 		_, _ = app.DB().NewQuery("UPDATE agent_tokens SET last_used_at = {:t} WHERE id = {:id}").
@@ -164,13 +166,9 @@ func resolveAgentToken(app core.App, plain string) (*core.Record, *core.Record, 
 	return owner, tok, nil
 }
 
-var errTokenUnusable = &tokenError{"token revocado, caducado o de una persona borrada"}
+var errTokenUnusable = i18n.Errorf("token revoked, expired or of a deleted person")
 
-type tokenError struct{ msg string }
-
-func (e *tokenError) Error() string { return e.msg }
-
-// tokenJSON: lo que se enseña de un token. Nunca la huella.
+// tokenJSON: what is shown of a token. Never the fingerprint.
 func tokenJSON(r *core.Record) map[string]any {
 	return map[string]any{
 		"id":           r.Id,
@@ -181,7 +179,7 @@ func tokenJSON(r *core.Record) map[string]any {
 		"last_used_at": r.GetString("last_used_at"),
 		"revoked_at":   r.GetString("revoked_at"),
 		"created":      r.GetString("created"),
-		// lo que el servidor ve que tiene este agente (release.go)
+		// what the server sees this agent has (release.go)
 		"client":          r.GetString("client"),
 		"connect_version": r.GetString("connect_version"),
 		"release_read":    r.GetString("release_read"),
@@ -196,14 +194,17 @@ func createToken(e *core.RequestEvent) error {
 		Days int    `json:"days"`
 	}
 	if err := e.BindBody(&body); err != nil {
-		return e.BadRequestError("cuerpo ilegible", err)
+		err := i18n.Errorf("unreadable body")
+		return e.BadRequestError(err.Error(), err)
 	}
 	name := strings.TrimSpace(body.Name)
 	if name == "" {
-		return e.BadRequestError("un token necesita un nombre: el del agente que lo va a usar", nil)
+		err := i18n.Errorf("a token needs a name: that of the agent that will use it")
+		return e.BadRequestError(err.Error(), err)
 	}
 	if body.Days < 0 {
-		return e.BadRequestError("los días no pueden ser negativos; 0 es sin caducidad", nil)
+		err := i18n.Errorf("days cannot be negative; 0 is no expiry")
+		return e.BadRequestError(err.Error(), err)
 	}
 	col, err := e.App.FindCollectionByNameOrId("agent_tokens")
 	if err != nil {
@@ -223,13 +224,14 @@ func createToken(e *core.RequestEvent) error {
 		return e.BadRequestError(err.Error(), err)
 	}
 	out := tokenJSON(r)
-	// La única vez que el token sale del servidor.
+	// The only time the token leaves the server.
 	out["token"] = plain
 	return e.JSON(http.StatusOK, out)
 }
 
-// ownToken carga un token que quien pide puede tocar: el suyo, o cualquiera si
-// es el lead global. Los demás reciben 404: un token ajeno no existe para ellos.
+// ownToken loads a token the requester may touch: their own, or any if they
+// are the global lead. Others get 404: someone else's token does not exist for
+// them.
 func ownToken(e *core.RequestEvent, leadToo bool) (*core.Record, error) {
 	r, err := e.App.FindRecordById("agent_tokens", e.Request.PathValue("id"))
 	if err != nil {
@@ -241,9 +243,9 @@ func ownToken(e *core.RequestEvent, leadToo bool) (*core.Record, error) {
 	return r, nil
 }
 
-// extendToken alarga la caducidad `days` días desde hoy o desde la caducidad
-// actual, la que sea más tarde; 0 la quita. Sólo el dueño: decidir cuánto vive
-// la llave de un agente es de quien lo usa.
+// extendToken extends the expiry `days` days from today or from the current
+// expiry, whichever is later; 0 removes it. Only the owner: deciding how long
+// an agent's key lives is for whoever uses it.
 func extendToken(e *core.RequestEvent) error {
 	r, err := ownToken(e, false)
 	if err != nil {
@@ -253,13 +255,16 @@ func extendToken(e *core.RequestEvent) error {
 		Days int `json:"days"`
 	}
 	if err := e.BindBody(&body); err != nil {
-		return e.BadRequestError("cuerpo ilegible", err)
+		err := i18n.Errorf("unreadable body")
+		return e.BadRequestError(err.Error(), err)
 	}
 	if body.Days < 0 {
-		return e.BadRequestError("los días no pueden ser negativos; 0 es sin caducidad", nil)
+		err := i18n.Errorf("days cannot be negative; 0 is no expiry")
+		return e.BadRequestError(err.Error(), err)
 	}
 	if !r.GetDateTime("revoked_at").IsZero() {
-		return e.BadRequestError("un token revocado no se extiende: genera otro", nil)
+		err := i18n.Errorf("a revoked token is not extended: generate another")
+		return e.BadRequestError(err.Error(), err)
 	}
 	from := time.Now()
 	if exp := r.GetDateTime("expires_at"); !exp.IsZero() && exp.Time().After(from) {
@@ -281,11 +286,13 @@ func renameToken(e *core.RequestEvent) error {
 		Name string `json:"name"`
 	}
 	if err := e.BindBody(&body); err != nil {
-		return e.BadRequestError("cuerpo ilegible", err)
+		err := i18n.Errorf("unreadable body")
+		return e.BadRequestError(err.Error(), err)
 	}
 	name := strings.TrimSpace(body.Name)
 	if name == "" {
-		return e.BadRequestError("un token necesita un nombre", nil)
+		err := i18n.Errorf("a token needs a name")
+		return e.BadRequestError(err.Error(), err)
 	}
 	r.Set("name", name)
 	if err := e.App.Save(r); err != nil {
@@ -294,8 +301,8 @@ func renameToken(e *core.RequestEvent) error {
 	return e.JSON(http.StatusOK, tokenJSON(r))
 }
 
-// revokeToken: el dueño, o el lead global — que es quien corta la llave de
-// alguien que ya no debería tenerla. No se deshace: se genera otro.
+// revokeToken: the owner, or the global lead — who cuts the key of someone who
+// should no longer have it. It is not undone: another is generated.
 func revokeToken(e *core.RequestEvent) error {
 	r, err := ownToken(e, true)
 	if err != nil {

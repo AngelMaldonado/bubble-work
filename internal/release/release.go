@@ -1,10 +1,10 @@
-// Package release answers one question: ¿hay una versión más nueva que ésta?
+// Package release answers one question: is there a newer version than this one?
 //
-// La respuesta vive aquí y no en el navegador por dos razones. Una instancia con
-// veinte pestañas abiertas haría veinte preguntas a GitHub, que limita por IP y
-// contestaría 403 justo cuando alguien mira. Y la comparación es del SERVIDOR:
-// él sabe qué binario está corriendo, y el navegador sólo sabe lo que le
-// dijeron.
+// The answer lives here and not in the browser for two reasons. An instance
+// with twenty open tabs would ask GitHub twenty times, which limits by IP and
+// would answer 403 just when somebody is looking. And the comparison belongs to
+// the SERVER: it knows which binary is running, and the browser only knows what
+// it was told.
 package release
 
 import (
@@ -18,22 +18,22 @@ import (
 	"time"
 )
 
-// Repo es de dónde se publican los binarios. Una constante y no una
-// configuración: un actualizador que apunta a donde le digan es un actualizador
-// al que se le puede decir que apunte a otro sitio.
+// Repo is where the binaries are published from. A constant and not a setting:
+// an updater that points wherever it is told is an updater that can be told to
+// point somewhere else.
 const Repo = "AngelMaldonado/bubble-work"
 
-// Semver de esta serie, y sólo eso. `v1.0.0-12-gabc1234-dirty` —lo que sale de
-// `git describe` en una máquina de trabajo— NO es una versión publicada, y
-// comparar contra ella produciría un aviso de actualización permanente en el
-// escritorio de quien está escribiendo el código.
+// Semver of this series, and only that. `v1.0.0-12-gabc1234-dirty` — what
+// `git describe` gives on a working machine — is NOT a published version, and
+// comparing against it would produce a permanent update notice on the desk of
+// whoever is writing the code.
 var semver = regexp.MustCompile(`^v(\d+)\.(\d+)\.(\d+)$`)
 
-// Newer dice si `latest` es posterior a `current`.
+// Newer says whether `latest` is later than `current`.
 //
-// Falso ante cualquier duda: si una de las dos no es una versión de esta serie,
-// no hay nada que comparar. Avisar de una actualización que no existe enseña a
-// ignorar el aviso, y entonces el que sí importa tampoco se lee.
+// False at any doubt: if either is not a version of this series, there is
+// nothing to compare. Announcing an update that does not exist teaches people to
+// ignore the notice, and then the one that matters is not read either.
 func Newer(current, latest string) bool {
 	a, ok1 := parse(current)
 	b, ok2 := parse(latest)
@@ -64,13 +64,13 @@ func parse(v string) ([3]int, bool) {
 	return out, true
 }
 
-// Cache guarda la última respuesta de GitHub durante un rato.
+// Cache keeps GitHub's last answer for a while.
 //
-// `/api/version` es la comprobación de salud del contenedor: contesta en cada
-// arranque y cada treinta segundos, y no puede depender de una llamada a
-// internet. Así que esto NUNCA bloquea — devuelve lo que tenga y refresca por
-// detrás. Una instancia sin salida a internet contesta lo mismo que una con
-// ella: su propia versión, y ningún aviso.
+// `/api/version` is the container's health check: it answers on every start
+// and every thirty seconds, and cannot depend on a call to the internet. So
+// this NEVER blocks — it returns what it has and refreshes behind. An instance
+// with no way out to the internet answers the same as one with it: its own
+// version, and no notice.
 type Cache struct {
 	Every time.Duration
 	HTTP  *http.Client
@@ -81,7 +81,7 @@ type Cache struct {
 	asking  bool
 }
 
-// New hace una caché que pregunta como mucho cada `every`.
+// New makes a cache that asks at most every `every`.
 func New(every time.Duration) *Cache {
 	return &Cache{
 		Every: every,
@@ -89,9 +89,9 @@ func New(every time.Duration) *Cache {
 	}
 }
 
-// Latest devuelve el último tag conocido y cuándo se supo. Nunca espera a la
-// red: si lo que tiene está viejo, dispara una consulta y contesta con lo que
-// hay — que la primera vez es nada.
+// Latest returns the last known tag and when it was learnt. It never waits for
+// the network: if what it has is old, it fires a query and answers with what
+// there is — which the first time is nothing.
 func (c *Cache) Latest() (tag string, checked time.Time) {
 	c.mu.Lock()
 	tag, checked = c.tag, c.checked
@@ -110,8 +110,8 @@ func (c *Cache) refresh() {
 	defer c.mu.Unlock()
 	c.asking = false
 	if err != nil {
-		// El reloj se toca igual: una instancia sin red no debe reintentar en
-		// cada petición de salud, que son dos por minuto.
+		// The clock is touched anyway: an instance with no network must not
+		// retry on every health request, which are two a minute.
 		c.checked = time.Now()
 		return
 	}
@@ -144,4 +144,4 @@ func fetch(ctx context.Context, cl *http.Client) (string, error) {
 
 type errStatus int
 
-func (e errStatus) Error() string { return "github respondió " + strconv.Itoa(int(e)) }
+func (e errStatus) Error() string { return "github answered " + strconv.Itoa(int(e)) }

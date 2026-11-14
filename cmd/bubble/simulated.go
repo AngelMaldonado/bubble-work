@@ -18,25 +18,25 @@ import (
 // crash) call it with the server already down, so nothing is left half-done
 // between one session and the next.
 //
-// «Del todo» es BORRAR, no el borrado lógico de la aplicación: una persona
-// simulada no firmó trabajo de nadie. Se recorren todas las colecciones y toda
-// relación que apunte a una de ellas: una relación de una sola persona (dueño,
-// autor) borra la fila; una de varias (asignados) sólo la quita de la lista.
-// Recorrer en vez de enumerar: lo que una versión futura del seed toque también
-// se va, sin acordarse de agregarlo aquí.
+// "Completely" means DELETING, not the app's soft delete: a simulated person
+// signed nobody's work. Every collection and every relation pointing at one of
+// them is walked: a single-person relation (owner, author) deletes the row; a
+// multi-person one (assignees) only removes them from the list. Walking rather
+// than listing: whatever a future version of the seed touches goes too, without
+// remembering to add it here.
 //
-// Rechazado: limpiar por la API antes de bajar el servidor. No cubre un Ctrl-C
-// ni una caída, que es justo cuando nadie se acuerda de limpiar.
+// Rejected: cleaning through the API before stopping the server. It does not
+// cover a Ctrl-C or a crash, which is exactly when nobody remembers to clean.
 const simulatedDomain = "@simulado.test"
 
 func simulatedCommand(app *pocketbase.PocketBase) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "simulated",
-		Short: "Personas simuladas del entorno de desarrollo",
+		Short: "Simulated people of the development environment",
 	}
 	cmd.AddCommand(&cobra.Command{
 		Use:          "purge",
-		Short:        "Borra a las personas " + simulatedDomain + " y todo lo que apunta a ellas",
+		Short:        "Deletes the " + simulatedDomain + " people and everything pointing at them",
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(_ *cobra.Command, _ []string) error {
@@ -45,7 +45,7 @@ func simulatedCommand(app *pocketbase.PocketBase) *cobra.Command {
 				return err
 			}
 			if people > 0 {
-				fmt.Printf("simuladas: %d personas y %d filas suyas borradas\n", people, rows)
+				fmt.Printf("simulated: %d people and %d of their rows deleted\n", people, rows)
 			}
 			return nil
 		},
@@ -60,7 +60,7 @@ func purgeSimulated(app core.App) (people, rows int, err error) {
 	}
 	ids := map[string]bool{}
 	for _, u := range sims {
-		// `~` es «contiene»: el sufijo se comprueba aquí.
+		// `~` is "contains": the suffix is checked here.
 		if strings.HasSuffix(strings.ToLower(u.Email()), simulatedDomain) {
 			ids[u.Id] = true
 		}
@@ -94,13 +94,13 @@ func purgeSimulated(app core.App) (people, rows int, err error) {
 			if !ids[u.Id] {
 				continue
 			}
-			// Puede haberse ido ya en cascada.
+			// It may already have gone in a cascade.
 			fresh, err := tx.FindRecordById("users", u.Id)
 			if err != nil {
 				continue
 			}
 			if err := tx.Delete(fresh); err != nil {
-				return fmt.Errorf("borrar %s: %w", u.Email(), err)
+				return fmt.Errorf("delete %s: %w", u.Email(), err)
 			}
 			people++
 		}
@@ -109,7 +109,7 @@ func purgeSimulated(app core.App) (people, rows int, err error) {
 	return people, rows, err
 }
 
-// dropReferences quita a `id` de una relación hacia `users`.
+// dropReferences removes `id` from a relation to `users`.
 func dropReferences(app core.App, col *core.Collection, rel *core.RelationField, id string, sims map[string]bool) (int, error) {
 	op := "="
 	if rel.IsMultiple() {
@@ -121,7 +121,7 @@ func dropReferences(app core.App, col *core.Collection, rel *core.RelationField,
 	}
 	n := 0
 	for _, r := range recs {
-		// Una persona simulada que apunta a otra se va igual, como persona.
+		// A simulated person pointing at another goes anyway, as a person.
 		if col.Name == "users" && sims[r.Id] {
 			continue
 		}

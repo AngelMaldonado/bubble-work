@@ -11,51 +11,53 @@ import (
 	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
 
+	"github.com/AngelMaldonado/bubble-work/internal/i18n"
 	"github.com/AngelMaldonado/bubble-work/internal/tree"
 )
 
-// Integraciones: otro sistema deja trabajo aquí de forma determinística.
+// Integrations: another system leaves work here deterministically.
 //
-// cuby.work es el primero: sus propuestas de tarea llegan como ideas al inbox de
-// un equipo, y una tarea que se vuelve formal asegura su proyecto, su burbuja y
-// su hilo. Del otro lado, los webhooks (webhooks.go) le avisan cuándo terminó.
+// cuby.work is the first: its task proposals arrive as ideas in a team's inbox,
+// and a task that becomes formal ensures its project, its bubble and its
+// thread. On the other side, webhooks (webhooks.go) tell it when it finished.
 //
-// Quien llama es una PERSONA: la cuenta con la que la integración escribe aquí
-// («cuby.work»), con su token de agente de siempre. Lo que crea queda firmado con
-// ella, con las mismas reglas que cualquiera; quien pidió el trabajo allá viaja
-// como `from`, igual que el remitente de un WhatsApp. Rechazado: un token de
-// servicio que escriba a nombre de cada persona, porque aquí lo que se escribe
-// queda firmado con el nombre de quien lo escribió.
+// The caller is a PERSON: the account the integration writes here with
+// ("cuby.work"), with its usual agent token. What it creates is signed by it,
+// under the same rules as anybody; whoever asked for the work over there
+// travels as `from`, like the sender of a WhatsApp. Rejected: a service token
+// writing on behalf of each person, because here what is written is signed with
+// the name of whoever wrote it.
 //
-// Todo es idempotente por (fuente, ref): reintentar después de una respuesta
-// perdida encuentra lo que ya se creó en vez de abrir otro.
+// Everything is idempotent by (source, ref): retrying after a lost answer finds
+// what was already created instead of opening another.
 
 var sourceName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
 
-// IntegrationIdeaIn es una propuesta que llega de afuera.
+// IntegrationIdeaIn is a proposal arriving from outside.
 type IntegrationIdeaIn struct {
-	// Source nombra al sistema (`cuby`); Ref, la cosa allá (`task:123`).
+	// Source names the system (`cuby`); Ref, the thing over there (`task:123`).
 	Source string `json:"source"`
 	Ref    string `json:"ref"`
-	// Team: id o nombre; vacío, el equipo por defecto de la cuenta.
+	// Team: id or name; empty, the account's default team.
 	Team string `json:"team"`
 	Note string `json:"note"`
 	Body string `json:"body"`
-	// From: quién la pidió allá, como se lee aquí.
+	// From: who asked for it over there, as it reads here.
 	From string `json:"from"`
 }
 
 func checkSource(source, ref string) error {
 	if !sourceName.MatchString(source) {
-		return fmt.Errorf("`source` es el nombre del sistema: minúsculas, dígitos y guiones (p. ej. «cuby»)")
+		return i18n.Errorf("`source` is the system's name: lowercase letters, digits and hyphens (e.g. `cuby`)")
 	}
 	if strings.TrimSpace(ref) == "" || len(ref) > 200 {
-		return fmt.Errorf("`ref` dice qué es la cosa allá, hasta 200 caracteres")
+		return i18n.Errorf("`ref` says what the thing is over there, up to 200 characters")
 	}
 	return nil
 }
 
-// IntegrateIdea crea la idea, o actualiza la que ya trajo esa misma ref.
+// IntegrateIdea creates the idea, or updates the one that same ref already
+// brought.
 func IntegrateIdea(app core.App, auth *core.Record, in IntegrationIdeaIn) (Idea, bool, error) {
 	if !isPersonAuth(auth) {
 		return Idea{}, false, ErrNotAPerson
@@ -68,11 +70,11 @@ func IntegrateIdea(app core.App, auth *core.Record, in IntegrationIdeaIn) (Idea,
 		return Idea{}, false, err
 	}
 	if !InTeam(app, auth, teamID) {
-		return Idea{}, false, fmt.Errorf("una idea va al inbox de un equipo del que la cuenta es parte")
+		return Idea{}, false, i18n.Errorf("an idea goes to the inbox of a team the account is part of")
 	}
 	note := strings.TrimSpace(in.Note)
 	if note == "" {
-		return Idea{}, false, fmt.Errorf("una idea necesita un texto (`note`)")
+		return Idea{}, false, i18n.Errorf("an idea needs a text (`note`)")
 	}
 	r, err := app.FindFirstRecordByFilter("inbox_items",
 		"team = {:t} && source = {:s} && source_ref = {:r}",
@@ -99,17 +101,17 @@ func IntegrateIdea(app core.App, auth *core.Record, in IntegrationIdeaIn) (Idea,
 	return ideaOf(app, r, true), created, nil
 }
 
-// IntegrationWorkIn es una tarea que se volvió formal allá: aquí se asegura su
-// proyecto, su burbuja (opcional) y su hilo.
+// IntegrationWorkIn is a task that became formal over there: here its project,
+// its bubble (optional) and its thread are ensured.
 type IntegrationWorkIn struct {
 	Source string `json:"source"`
-	// Ref es la del hilo: la tarea allá.
+	// Ref is the thread's: the task over there.
 	Ref     string `json:"ref"`
 	Team    string `json:"team"`
 	Project struct {
 		Ref  string `json:"ref"`
 		Name string `json:"name"`
-		// Slug, si se da, adopta un proyecto que ya existe con esa dirección.
+		// Slug, if given, adopts an existing project with that address.
 		Slug string `json:"slug"`
 	} `json:"project"`
 	Bubble *struct {
@@ -119,18 +121,18 @@ type IntegrationWorkIn struct {
 	} `json:"bubble,omitempty"`
 	Thread struct {
 		Name string `json:"name"`
-		// Body: el documento inicial; sólo se escribe al crear el hilo.
+		// Body: the initial document; only written when the thread is created.
 		Body string `json:"body"`
-		// Assignees: por correo; quien no ve el proyecto se suma, como al
-		// asignar en la aplicación. Nil no toca a quién está asignado.
+		// Assignees: by email; whoever does not see the project joins it, as
+		// when assigning in the app. Nil leaves the assignees alone.
 		Assignees *[]string `json:"assignees,omitempty"`
 		Due       *string   `json:"due,omitempty"`
 	} `json:"thread"`
-	// Idea: la ref de la propuesta que llegó antes; se marca como trabajo.
+	// Idea: the ref of the proposal that arrived earlier; it is marked as work.
 	Idea string `json:"idea"`
 }
 
-// IntegrationWorkOut dice qué quedó y qué fue nuevo.
+// IntegrationWorkOut says what resulted and what was new.
 type IntegrationWorkOut struct {
 	Project struct {
 		ID      string `json:"id"`
@@ -150,13 +152,13 @@ type IntegrationWorkOut struct {
 		URL     string `json:"url"`
 		Created bool   `json:"created"`
 	} `json:"thread"`
-	// Idea: el id de la idea que se marcó como trabajo, si la había.
+	// Idea: the id of the idea marked as work, if there was one.
 	Idea string `json:"idea,omitempty"`
-	// Unknown: correos que no son de nadie aquí; el hilo queda sin ellos.
+	// Unknown: emails of nobody here; the thread is left without them.
 	Unknown []string `json:"unknown,omitempty"`
 }
 
-// findRef: el id aquí de una cosa de allá, o vacío.
+// findRef: the id here of a thing over there, or empty.
 func findRef(app core.App, source, kind, ref string) string {
 	r, err := app.FindFirstRecordByFilter("external_refs",
 		"source = {:s} && kind = {:k} && ref = {:r}", dbx.Params{"s": source, "k": kind, "r": ref})
@@ -180,7 +182,7 @@ func saveRef(app core.App, source, kind, ref, target, workspace string) error {
 	return app.Save(r)
 }
 
-// IntegrateWork asegura proyecto, burbuja e hilo de una tarea de afuera.
+// IntegrateWork ensures the project, bubble and thread of an outside task.
 func IntegrateWork(app core.App, auth *core.Record, t *tree.Tree, base string, in IntegrationWorkIn) (IntegrationWorkOut, error) {
 	var out IntegrationWorkOut
 	if !isPersonAuth(auth) {
@@ -190,14 +192,14 @@ func IntegrateWork(app core.App, auth *core.Record, t *tree.Tree, base string, i
 		return out, err
 	}
 	if strings.TrimSpace(in.Project.Ref) == "" && strings.TrimSpace(in.Project.Slug) == "" {
-		return out, fmt.Errorf("el proyecto necesita una `ref` o un `slug`")
+		return out, i18n.Errorf("the project needs a `ref` or a `slug`")
 	}
 	teamID, err := ResolveTeam(app, auth, in.Team)
 	if err != nil {
 		return out, err
 	}
 
-	// El proyecto: el de esa ref; si no, el de ese slug; si no, uno nuevo.
+	// The project: that ref's; otherwise that slug's; otherwise a new one.
 	var ws *core.Record
 	var repo string
 	if in.Project.Ref != "" {
@@ -215,7 +217,7 @@ func IntegrateWork(app core.App, auth *core.Record, t *tree.Tree, base string, i
 	if ws == nil {
 		name := strings.TrimSpace(in.Project.Name)
 		if name == "" {
-			return out, fmt.Errorf("para crear el proyecto hace falta su `name`")
+			return out, i18n.Errorf("creating the project needs its `name`")
 		}
 		created, err := CreateWorkspace(app, auth, name, in.Project.Slug, teamID)
 		if err != nil {
@@ -227,7 +229,7 @@ func IntegrateWork(app core.App, auth *core.Record, t *tree.Tree, base string, i
 		out.Project.Created = true
 	}
 	if ws.GetString("team") != teamID {
-		return out, fmt.Errorf("el proyecto %q es de otro equipo", ws.GetString("slug"))
+		return out, i18n.Errorf("the project %q belongs to another team", ws.GetString("slug"))
 	}
 	if in.Project.Ref != "" && findRef(app, in.Source, "project", in.Project.Ref) == "" {
 		if err := saveRef(app, in.Source, "project", in.Project.Ref, ws.Id, ws.Id); err != nil {
@@ -236,12 +238,12 @@ func IntegrateWork(app core.App, auth *core.Record, t *tree.Tree, base string, i
 	}
 	out.Project.ID, out.Project.Slug, out.Project.Name = ws.Id, ws.GetString("slug"), ws.GetString("name")
 
-	// La burbuja, si se pidió: la de esa ref, o una nueva.
+	// The bubble, if asked for: that ref's, or a new one.
 	bubbleID := ""
 	if in.Bubble != nil {
 		b := in.Bubble
 		if strings.TrimSpace(b.Ref) == "" {
-			return out, fmt.Errorf("la burbuja necesita una `ref`")
+			return out, i18n.Errorf("the bubble needs a `ref`")
 		}
 		out.Bubble = &struct {
 			ID      string `json:"id"`
@@ -269,7 +271,7 @@ func IntegrateWork(app core.App, auth *core.Record, t *tree.Tree, base string, i
 		out.Bubble.ID = bubbleID
 	}
 
-	// El hilo: el de esa ref, o uno nuevo con su documento inicial.
+	// The thread: that ref's, or a new one with its initial document.
 	var th *core.Record
 	if id := findRef(app, in.Source, "thread", in.Ref); id != "" {
 		if r, _, _, err := ThreadFor(app, auth, id); err == nil {
@@ -294,8 +296,8 @@ func IntegrateWork(app core.App, auth *core.Record, t *tree.Tree, base string, i
 		out.Thread.Created = true
 	}
 
-	// Asignados y plazo: se ponen cada vez que vienen, así que repetir la
-	// llamada deja lo mismo.
+	// Assignees and due date: set every time they come, so repeating the call
+	// leaves the same.
 	edit := ThreadEdit{Due: in.Thread.Due}
 	if in.Thread.Assignees != nil {
 		ids := []string{}
@@ -321,7 +323,7 @@ func IntegrateWork(app core.App, auth *core.Record, t *tree.Tree, base string, i
 	out.Thread.ID, out.Thread.Seq, out.Thread.Name = th.Id, th.GetInt("seq"), th.GetString("name")
 	out.Thread.URL = strings.TrimRight(base, "/") + fmt.Sprintf("/w/%s/t/%d", ws.GetString("slug"), th.GetInt("seq"))
 
-	// La propuesta que llegó antes: ahora apunta a su hilo.
+	// The proposal that arrived earlier: now it points at its thread.
 	if in.Idea != "" {
 		idea, err := app.FindFirstRecordByFilter("inbox_items",
 			"team = {:t} && source = {:s} && source_ref = {:r}",
@@ -348,14 +350,16 @@ func registerIntegrations(app core.App, t *tree.Tree) {
 	app.OnServe().BindFunc(func(se *core.ServeEvent) error {
 		fail := func(e *core.RequestEvent, err error) error {
 			if errors.Is(err, ErrDenied) {
-				return e.NotFoundError("no existe o no lo ves", err)
+				msg := i18n.Errorf("it does not exist or you do not see it")
+				return e.NotFoundError(msg.Error(), msg)
 			}
 			return e.BadRequestError(err.Error(), err)
 		}
 		se.Router.POST("/api/integrations/ideas", func(e *core.RequestEvent) error {
 			var in IntegrationIdeaIn
 			if err := e.BindBody(&in); err != nil {
-				return e.BadRequestError("no se pudo leer", err)
+				err := i18n.Errorf("could not read")
+				return e.BadRequestError(err.Error(), err)
 			}
 			idea, created, err := IntegrateIdea(e.App, e.Auth, in)
 			if err != nil {
@@ -371,7 +375,8 @@ func registerIntegrations(app core.App, t *tree.Tree) {
 		se.Router.POST("/api/integrations/work", func(e *core.RequestEvent) error {
 			var in IntegrationWorkIn
 			if err := e.BindBody(&in); err != nil {
-				return e.BadRequestError("no se pudo leer", err)
+				err := i18n.Errorf("could not read")
+				return e.BadRequestError(err.Error(), err)
 			}
 			out, err := IntegrateWork(e.App, e.Auth, t, BaseURL(e.App, e.Request), in)
 			if err != nil {

@@ -1,54 +1,54 @@
 package grillme
 
 import (
-	"errors"
-	"fmt"
 	"strings"
+
+	"github.com/AngelMaldonado/bubble-work/internal/i18n"
 )
 
-// Comentarios sobre lo propuesto, como en los artefactos de Antigravity: la
-// persona marca un pedazo del spec (o del resumen del plan), escribe qué le
-// falta o qué cambiaría, y los manda juntos a la IA, que los atiende en su
-// siguiente turno.
+// Comments on what was proposed, as in Antigravity's artifacts: the person
+// marks a piece of the spec (or of the plan's summary), writes what is missing
+// or what they would change, and sends them together to the AI, which attends
+// to them in its next turn.
 //
-// El servidor no guarda un comentario suelto: los pendientes son un borrador
-// de la persona, en su navegador, y al mandarse viajan con su mensaje. Así un
-// comentario es parte de la conversación —se ve en el historial, con lo que
-// citaba— y la IA lo lee en cada turno siguiente como lee el resto.
+// The server does not store a loose comment: pending ones are the person's
+// draft, in their browser, and when sent they travel with their message. So a
+// comment is part of the conversation — it shows in the history, with what it
+// quoted — and the AI reads it on every following turn as it reads the rest.
 
-// Comment es una nota sobre un pedazo de lo propuesto.
+// Comment is a note on a piece of what was proposed.
 type Comment struct {
-	// On es sobre qué: "spec", "summary" (el resumen del plan), "map" (el mapa
-	// del plan: un hilo, o el mapa entero) o "readme:<key>" (el README de un
-	// proyecto nuevo de la propuesta).
+	// On is about what: "spec", "summary" (the plan's summary), "map" (the
+	// plan's map: a thread, or the whole map) or "readme:<key>" (the README of a
+	// new project of the proposal).
 	On string `json:"on"`
-	// Quote es el texto marcado, tal como se lee renderizado.
+	// Quote is the marked text, as it reads rendered.
 	Quote string `json:"quote"`
 	Note  string `json:"note"`
 }
 
 const (
 	maxComments  = 30
-	commentQuote = 4000 // la fuente de un diagrama citado entero cabe
+	commentQuote = 4000 // a diagram's source quoted whole fits
 	commentNote  = 2000
 )
 
-// cleanComments valida lo que llega del navegador.
+// cleanComments validates what arrives from the browser.
 func cleanComments(in []Comment) ([]Comment, error) {
 	if len(in) > maxComments {
-		return nil, fmt.Errorf("son muchos comentarios a la vez: hasta %d", maxComments)
+		return nil, i18n.Errorf("too many comments at once: up to %d", maxComments)
 	}
 	out := make([]Comment, 0, len(in))
 	for _, c := range in {
 		if !commentTarget(c.On) {
-			return nil, errors.New("un comentario va sobre el spec, el resumen, el mapa, el README de un proyecto nuevo o una página de la wiki")
+			return nil, i18n.Errorf("a comment goes on the spec, the summary, the map, the README of a new project or a wiki page")
 		}
 		c.Note = strings.TrimSpace(c.Note)
 		if c.Note == "" {
-			return nil, errors.New("un comentario no puede ir vacío")
+			return nil, i18n.Errorf("a comment cannot be empty")
 		}
 		if len([]rune(c.Note)) > commentNote {
-			return nil, fmt.Errorf("un comentario tiene hasta %d caracteres", commentNote)
+			return nil, i18n.Errorf("a comment has up to %d characters", commentNote)
 		}
 		c.Quote = strings.TrimSpace(c.Quote)
 		if r := []rune(c.Quote); len(r) > commentQuote {
@@ -59,8 +59,9 @@ func cleanComments(in []Comment) ([]Comment, error) {
 	return out, nil
 }
 
-// withComments agrega al mensaje de la persona lo que comentó, para el modelo.
-func withComments(text string, cs []Comment) string {
+// withComments adds what the person commented to their message, for the
+// model, in `lang`.
+func withComments(text string, cs []Comment, lang string) string {
 	if len(cs) == 0 {
 		return text
 	}
@@ -69,36 +70,36 @@ func withComments(text string, cs []Comment) string {
 	what := func(on string) string {
 		switch {
 		case on == "spec":
-			return "el spec que propusiste"
+			return i18n.T(lang, "the spec you proposed")
 		case on == "summary":
-			return "el resumen de tu propuesta"
+			return i18n.T(lang, "the summary of your proposal")
 		case on == "map":
-			return "el mapa de tu propuesta (sus hilos y su orden)"
+			return i18n.T(lang, "the map of your proposal (its threads and their order)")
 		case strings.HasPrefix(on, "doc:"):
-			return "la página de la wiki `" + strings.TrimPrefix(on, "doc:") + "` que propusiste"
+			return i18n.Sprintf(lang, "the wiki page `%s` you proposed", strings.TrimPrefix(on, "doc:"))
 		default:
-			return "el README del proyecto nuevo `" + strings.TrimPrefix(on, "readme:") + "`"
+			return i18n.Sprintf(lang, "the README of the new project `%s`", strings.TrimPrefix(on, "readme:"))
 		}
 	}
 	on := cs[0].On
-	b.WriteString(fmt.Sprintf("\n\n[Comentarios de la persona sobre %s. Cada uno cita, como blockquote, el texto que marcó "+
-		"tal como se lee renderizado (en el markdown puede llevar marcas). Atiéndelos todos.]", what(on)))
+	b.WriteString(i18n.Sprintf(lang, "\n\n[The person's comments on %s. Each one quotes, as a blockquote, the text they marked "+
+		"as it reads rendered (in the markdown it may carry marks). Attend to all of them.]", what(on)))
 	for i, c := range cs {
 		if c.On != on {
 			on = c.On
-			b.WriteString(fmt.Sprintf("\n\n[Sobre %s:]", what(on)))
+			b.WriteString(i18n.Sprintf(lang, "\n\n[On %s:]", what(on)))
 		}
 		if c.Quote != "" {
-			b.WriteString(fmt.Sprintf("\n\n%d. Sobre este pedazo:\n%s\nComentario: %s", i+1, blockquote(c.Quote), c.Note))
+			b.WriteString(i18n.Sprintf(lang, "\n\n%d. On this piece:\n%s\nComment: %s", i+1, blockquote(c.Quote), c.Note))
 		} else {
-			b.WriteString(fmt.Sprintf("\n\n%d. En general:\nComentario: %s", i+1, c.Note))
+			b.WriteString(i18n.Sprintf(lang, "\n\n%d. In general:\nComment: %s", i+1, c.Note))
 		}
 	}
 	return strings.TrimSpace(b.String())
 }
 
-// blockquote cita en markdown, línea por línea: una cita de varios párrafos
-// (un título y su texto) se lee como lo que es.
+// blockquote quotes in markdown, line by line: a quote of several paragraphs
+// (a title and its text) reads as what it is.
 func blockquote(q string) string {
 	lines := strings.Split(strings.ReplaceAll(q, "\r", ""), "\n")
 	for i, l := range lines {
@@ -107,7 +108,7 @@ func blockquote(q string) string {
 	return strings.Join(lines, "\n")
 }
 
-// commentTarget: sobre qué puede ir un comentario.
+// commentTarget: what a comment can be about.
 func commentTarget(on string) bool {
 	switch on {
 	case "spec", "summary", "map":

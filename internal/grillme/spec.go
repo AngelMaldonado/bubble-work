@@ -3,56 +3,57 @@ package grillme
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strings"
 
 	"github.com/pocketbase/pocketbase/core"
 
 	"github.com/AngelMaldonado/bubble-work/internal/bubble"
+	"github.com/AngelMaldonado/bubble-work/internal/i18n"
 	"github.com/AngelMaldonado/bubble-work/internal/md"
 	"github.com/AngelMaldonado/bubble-work/internal/tree"
 )
 
-// El modo spec: la IA interroga y entrega el SPEC de una tarea, que va al
-// documento de un hilo.
+// The spec mode: the AI grills and delivers a task's SPEC, which goes into a
+// thread's document.
 //
-//   - Un hilo NUEVO lleva el documento entero (`markdown`), en un proyecto y,
-//     si se dice, un módulo.
-//   - Un hilo que YA EXISTE nunca se reemplaza entero: la IA propone ediciones
-//     (`edits`, las mismas {old, new} de `document_edit`) sobre el documento
-//     que leyó, y la pantalla las enseña como cambios. Se validan al proponer
-//     contra el documento de ese momento, y «Bubblear» las aplica con ese
-//     hash: si alguien lo cambió entretanto, no se pisa nada y se pide otra
-//     propuesta. Rechazado: reemplazar el documento, que borraba lo que la
-//     IA no leyó o no quiso repetir.
-//   - Lo propuesto es un DOCUMENTO entero (`After`) que la persona también
-//     edita a mano (PUT …/spec). Las ediciones siguientes de la IA se aplican
-//     sobre ese documento propuesto, no sobre el del hilo: así no se pierde lo
-//     que la persona corrigió. «Bubblear» escribe ese documento con el hash
-//     que tenía el hilo al empezar la propuesta.
+//   - A NEW thread carries the whole document (`markdown`), in a project and,
+//     if said, a module.
+//   - A thread that ALREADY EXISTS is never replaced whole: the AI proposes
+//     edits (`edits`, the same {old, new} as `document_edit`) on the document
+//     it read, and the screen shows them as changes. They are validated when
+//     proposed against the document of that moment, and "Bubble it" applies
+//     them with that hash: if somebody changed it meanwhile, nothing is
+//     overwritten and another proposal is asked for. Rejected: replacing the
+//     document, which erased what the AI did not read or did not want to
+//     repeat.
+//   - What is proposed is a whole DOCUMENT (`After`) the person also edits by
+//     hand (PUT …/spec). The AI's next edits apply to that proposed document,
+//     not the thread's: so what the person corrected is not lost. "Bubble it"
+//     writes that document with the hash the thread had when the proposal
+//     started.
 
-// Spec es la propuesta vigente del modo spec.
+// Spec is the spec mode's current proposal.
 type Spec struct {
 	Summary string `json:"summary,omitempty"`
-	// hilo existente
+	// existing thread
 	Thread string    `json:"thread,omitempty"`
 	Edits  []md.Edit `json:"edits,omitempty"`
-	// hilo nuevo
+	// new thread
 	Project  string `json:"project,omitempty"`
 	Bubble   string `json:"bubble,omitempty"`
 	Title    string `json:"title,omitempty"`
 	Markdown string `json:"markdown,omitempty"`
-	// lo pone el servidor: para enseñar los cambios y aplicarlos sin pisar
+	// set by the server: to show the changes and apply them without overwriting
 	Base    string `json:"base,omitempty"`
 	Before  string `json:"before,omitempty"`
 	After   string `json:"after,omitempty"`
 	Applied bool   `json:"applied,omitempty"`
-	// la persona lo editó a mano
+	// the person edited it by hand
 	Manual bool `json:"manual,omitempty"`
 }
 
-// specArgs es lo que manda el modelo. Las ediciones en minúsculas, como las
-// de `document_edit`.
+// specArgs is what the model sends. The edits in lowercase, like
+// `document_edit`'s.
 type specArgs struct {
 	Summary  string `json:"summary"`
 	Thread   string `json:"thread"`
@@ -67,12 +68,13 @@ type specArgs struct {
 	} `json:"edits"`
 }
 
-// proposeSpec valida y guarda la propuesta. El error está escrito para que el
-// modelo se corrija.
+// proposeSpec validates and stores the proposal. The error is written for the
+// model to correct itself; the answer is in the instance's language.
 func (r *runner) proposeSpec(auth *core.Record, s *core.Record, raw json.RawMessage) (string, error) {
+	lang := bubble.InstanceLang(r.app)
 	var a specArgs
 	if err := json.Unmarshal(raw, &a); err != nil {
-		return "", fmt.Errorf("no es JSON válido: %w", err)
+		return "", i18n.Errorf("it is not valid JSON: %v", err)
 	}
 	var prev Spec
 	_ = s.UnmarshalJSONField("spec", &prev)
@@ -80,29 +82,29 @@ func (r *runner) proposeSpec(auth *core.Record, s *core.Record, raw json.RawMess
 	_ = s.UnmarshalJSONField("bubbled", &done)
 	sp := Spec{Summary: strings.TrimSpace(a.Summary)}
 
-	// El hilo que ya nació de esta sesión se edita, no se vuelve a crear.
+	// The thread already born from this session is edited, not created again.
 	if a.Thread == "" && done.Threads["spec"] != "" {
-		return "", fmt.Errorf("el spec ya está en el hilo %s: propón `edits` sobre él (thread: %q)",
+		return "", i18n.Errorf("the spec is already in the thread %s: propose `edits` on it (thread: %q)",
 			done.Threads["spec"], done.Threads["spec"])
 	}
 
 	if a.Thread != "" {
 		if strings.TrimSpace(a.Markdown) != "" && len(a.Edits) == 0 {
-			return "", errors.New("un hilo que ya existe no se reemplaza entero: manda `edits` ({old, new}) sobre su documento; old vacío agrega al final")
+			return "", i18n.Errorf("an existing thread is not replaced whole: send `edits` ({old, new}) on its document; an empty old appends at the end")
 		}
 		if len(a.Edits) == 0 {
-			return "", errors.New("faltan `edits`")
+			return "", i18n.Errorf("`edits` are missing")
 		}
 		th, ws, repo, err := bubble.ThreadFor(r.app, auth, a.Thread)
 		if err != nil {
-			return "", errors.New("el hilo no existe o la persona no lo ve")
+			return "", i18n.Errorf("the thread does not exist or the person does not see it")
 		}
 		doc, err := bubble.ReadDoc(r.app, r.t, ws, repo, th.GetString("doc_path"))
 		if err != nil {
-			return "", fmt.Errorf("no se pudo leer su documento: %w", err)
+			return "", i18n.Errorf("its document could not be read: %s", i18n.Render(err, lang))
 		}
-		// Sobre la propuesta que sigue abierta para este hilo (con lo que la
-		// persona haya corregido a mano), o sobre el documento del hilo.
+		// On the proposal still open for this thread (with whatever the person
+		// corrected by hand), or on the thread's document.
 		cur, base, before := doc.Content, doc.Hash, doc.Content
 		var edits []md.Edit
 		if prev.Thread == th.Id && !prev.Applied && prev.After != "" {
@@ -114,30 +116,30 @@ func (r *runner) proposeSpec(auth *core.Record, s *core.Record, raw json.RawMess
 		}
 		after, err := md.ApplyEdits(cur, now)
 		if err != nil {
-			return "", fmt.Errorf("%w — `old` tiene que estar en el documento propuesto (el de «Propuesta vigente», o el del hilo si no hay): cita más texto", err)
+			return "", i18n.Errorf("%s — `old` has to be in the proposed document (the one in “Current proposal”, or the thread's if there is none): quote more text", i18n.Render(err, lang))
 		}
 		sp.Edits = append(edits, now...)
 		sp.Thread, sp.Title, sp.Base, sp.Before, sp.After = th.Id, th.GetString("name"), base, before, after
 	} else {
 		if strings.TrimSpace(a.Title) == "" || strings.TrimSpace(a.Markdown) == "" {
-			return "", errors.New("un hilo nuevo necesita `title` y `markdown` (el documento entero)")
+			return "", i18n.Errorf("a new thread needs `title` and `markdown` (the whole document)")
 		}
 		ws, _, err := bubble.WorkspaceFor(r.app, auth, a.Project)
 		if err != nil {
-			return "", errors.New("`project`: un id o slug de un proyecto que la persona ve")
+			return "", i18n.Errorf("`project`: an id or slug of a project the person sees")
 		}
 		if ws.GetString("team") != s.GetString("team") {
-			return "", errors.New("ese proyecto es de otro equipo")
+			return "", i18n.Errorf("that project belongs to another team")
 		}
 		if a.Bubble != "" {
 			b, err := r.app.FindRecordById("bubbles", a.Bubble)
 			if err != nil || b.GetString("workspace") != ws.Id {
-				return "", errors.New("`bubble` no es un módulo de ese proyecto")
+				return "", i18n.Errorf("`bubble` is not a module of that project")
 			}
 		}
 		if prev.Thread == "" && !prev.Applied && prev.Manual {
-			// Un spec nuevo que la persona corrigió a mano: la IA lo reescribe
-			// entero, y el prompt le pide conservar esas correcciones.
+			// A new spec the person corrected by hand: the AI rewrites it whole,
+			// and the prompt asks it to keep those corrections.
 			sp.Manual = true
 		}
 		sp.Project, sp.Bubble, sp.Title, sp.Markdown = ws.Id, a.Bubble, strings.TrimSpace(a.Title), a.Markdown
@@ -148,40 +150,41 @@ func (r *runner) proposeSpec(auth *core.Record, s *core.Record, raw json.RawMess
 		return "", err
 	}
 	if sp.Thread != "" {
-		return fmt.Sprintf("Cambios guardados: %d edición(es) sobre «%s». La persona los ve como cambios y los aplica con «Bubblear».",
+		return i18n.Sprintf(lang, "Changes saved: %d edit(s) on “%s”. The person sees them as changes and applies them with “Bubble it”.",
 			len(sp.Edits), sp.Title), nil
 	}
-	return fmt.Sprintf("Spec guardado: hilo nuevo «%s». La persona lo ve a la derecha y lo crea con «Bubblear».", sp.Title), nil
+	return i18n.Sprintf(lang, "Spec saved: new thread “%s”. The person sees it on the right and creates it with “Bubble it”.", sp.Title), nil
 }
 
-// bubbleSpec escribe el spec en Bubble, como la persona.
-func bubbleSpec(app core.App, auth *core.Record, t *tree.Tree, base string, sp *Spec, prev Bubbled) (Bubbled, error) {
+// bubbleSpec writes the spec into Bubble, as the person. Its report's notes are
+// in `lang`.
+func bubbleSpec(app core.App, auth *core.Record, t *tree.Tree, base string, sp *Spec, prev Bubbled, lang string) (Bubbled, error) {
 	out := prev
 	out.init()
 	out.Log = nil
 	base = strings.TrimRight(base, "/")
 	if sp.Applied {
-		return out, errors.New("este spec ya está en Bubble: pídele a la IA el siguiente cambio")
+		return out, i18n.Errorf("this spec is already in Bubble: ask the AI for the next change")
 	}
 	if sp.Thread != "" {
 		th, ws, repo, err := bubble.ThreadFor(app, auth, sp.Thread)
 		if err != nil {
-			return out, errors.New("el hilo ya no existe o no lo ves")
+			return out, i18n.Errorf("the thread no longer exists or you do not see it")
 		}
-		// El documento propuesto, con el hash que el hilo tenía al empezar la
-		// propuesta: si cambió entretanto, no se pisa.
+		// The proposed document, with the hash the thread had when the proposal
+		// started: if it changed meanwhile, it is not overwritten.
 		body := sp.After
 		if _, err := bubble.Apply(app, auth, t, ws, repo, th.GetString("doc_path"), th.GetString("name"),
 			bubble.Patch{Base: sp.Base, Content: &body, Message: "spec desde Grill Me"}); err != nil {
 			if errors.Is(err, bubble.ErrConflict) {
-				return out, errors.New("el documento cambió desde que se propusieron los cambios: pídele a la IA que los rehaga sobre lo que hay ahora")
+				return out, i18n.Errorf("the document changed since the changes were proposed: ask the AI to redo them on what is there now")
 			}
 			return out, err
 		}
 		out.Threads["spec"] = th.Id
-		note := fmt.Sprintf("%d edición(es)", len(sp.Edits))
+		note := i18n.Sprintf(lang, "%d edit(s)", len(sp.Edits))
 		if sp.Manual {
-			note += ", con correcciones a mano"
+			note += i18n.T(lang, ", with corrections by hand")
 		}
 		out.Log = append(out.Log, LogLine{Key: "spec", Kind: "thread", Did: "set", Name: th.GetString("name"), ID: th.Id,
 			URL: threadURL(app, base, th), Note: note})
@@ -190,7 +193,7 @@ func bubbleSpec(app core.App, auth *core.Record, t *tree.Tree, base string, sp *
 	}
 	ws, repo, err := bubble.WorkspaceFor(app, auth, sp.Project)
 	if err != nil {
-		return out, errors.New("el proyecto ya no existe o no lo ves")
+		return out, i18n.Errorf("the project no longer exists or you do not see it")
 	}
 	th, err := bubble.CreateThread(app, auth, ws, sp.Title, sp.Bubble)
 	if err != nil {
@@ -199,31 +202,32 @@ func bubbleSpec(app core.App, auth *core.Record, t *tree.Tree, base string, sp *
 	body := sp.Markdown
 	if _, err := bubble.Apply(app, auth, t, ws, repo, th.GetString("doc_path"), th.GetString("name"),
 		bubble.Patch{Base: tree.Hash(""), Content: &body, Message: "spec desde Grill Me"}); err != nil {
-		out.Log = append(out.Log, LogLine{Key: "spec", Kind: "thread", Did: "failed", Name: sp.Title, Note: "se creó sin documento: " + err.Error()})
+		out.Log = append(out.Log, LogLine{Key: "spec", Kind: "thread", Did: "failed", Name: sp.Title,
+			Note: i18n.Sprintf(lang, "it was created without a document: %s", i18n.Render(err, lang))})
 	}
 	out.Threads["spec"] = th.Id
 	out.Log = append(out.Log, LogLine{Key: "spec", Kind: "thread", Did: "created", Name: sp.Title, ID: th.Id, URL: threadURL(app, base, th)})
 	sp.Applied = true
-	// Lo que siga son cambios sobre ese hilo.
+	// What follows are changes on that thread.
 	sp.Thread = th.Id
 	return out, nil
 }
 
-// editSpec guarda lo que la persona escribió a mano en el spec. Si el spec ya
-// estaba en Bubble, abre una propuesta nueva sobre ese hilo: sus cambios se
-// enseñan y se aplican igual que los de la IA.
+// editSpec stores what the person wrote by hand in the spec. If the spec was
+// already in Bubble, it opens a new proposal on that thread: its changes are
+// shown and applied like the AI's.
 func (r *runner) editSpec(auth *core.Record, s *core.Record, text string) (Spec, error) {
 	var sp Spec
 	if err := s.UnmarshalJSONField("spec", &sp); err != nil || sp.After == "" {
-		return sp, errors.New("todavía no hay spec")
+		return sp, i18n.Errorf("there is no spec yet")
 	}
 	if strings.TrimSpace(text) == "" {
-		return sp, errors.New("el spec no puede quedar vacío")
+		return sp, i18n.Errorf("the spec cannot be left empty")
 	}
 	if sp.Applied {
 		th, ws, repo, err := bubble.ThreadFor(r.app, auth, sp.Thread)
 		if err != nil {
-			return sp, errors.New("el hilo ya no existe o no lo ves")
+			return sp, i18n.Errorf("the thread no longer exists or you do not see it")
 		}
 		doc, err := bubble.ReadDoc(r.app, r.t, ws, repo, th.GetString("doc_path"))
 		if err != nil {
@@ -240,24 +244,25 @@ func (r *runner) editSpec(auth *core.Record, s *core.Record, text string) (Spec,
 	return sp, r.app.Save(s)
 }
 
-func specTool() Tool {
+// specTool is spec_propose, described in `lang`.
+func specTool(lang string) Tool {
+	t := func(s string) string { return i18n.T(lang, s) }
 	return Tool{Type: "function", Function: ToolFunction{
 		Name: "spec_propose",
-		Description: "Deja (o reemplaza) la propuesta de spec que la persona ve junto a la conversación. " +
-			"Hilo NUEVO: `project`, `title` y `markdown` (el documento entero; `bubble` opcional). Hilo que YA " +
-			"EXISTE: `thread` y `edits` ({old, new}: old es texto citado tal cual del documento PROPUESTO si hay " +
-			"una propuesta abierta, o del documento del hilo si no; old vacío agrega al final). Nunca reemplaza " +
-			"un documento existente. No escribe en Bubble: lo hace la " +
-			"persona con «Bubblear».",
+		Description: t("Leaves (or replaces) the spec proposal the person sees next to the conversation. " +
+			"NEW thread: `project`, `title` and `markdown` (the whole document; `bubble` optional). Thread that " +
+			"ALREADY EXISTS: `thread` and `edits` ({old, new}: old is text quoted exactly from the PROPOSED document " +
+			"if there is an open proposal, or from the thread's document otherwise; an empty old appends at the end). " +
+			"It never replaces an existing document. It does not write in Bubble: the person does it with “Bubble it”."),
 		Parameters: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"summary":  map[string]any{"type": "string", "description": "markdown: lo acordado, lo descartado y lo que sigue abierto"},
-				"thread":   map[string]any{"type": "string", "description": "id de un hilo que YA existe (leído con una tool)"},
-				"project":  map[string]any{"type": "string", "description": "hilo nuevo: id o slug del proyecto"},
-				"bubble":   map[string]any{"type": "string", "description": "hilo nuevo: id de un módulo de ese proyecto (opcional)"},
-				"title":    map[string]any{"type": "string", "description": "hilo nuevo: su nombre, accionable"},
-				"markdown": map[string]any{"type": "string", "description": "hilo nuevo: el documento entero"},
+				"summary":  map[string]any{"type": "string", "description": t("markdown: what was agreed, what was discarded and what is still open")},
+				"thread":   map[string]any{"type": "string", "description": t("id of a thread that ALREADY exists (read with a tool)")},
+				"project":  map[string]any{"type": "string", "description": t("new thread: id or slug of the project")},
+				"bubble":   map[string]any{"type": "string", "description": t("new thread: id of a module of that project (optional)")},
+				"title":    map[string]any{"type": "string", "description": t("new thread: its name, actionable")},
+				"markdown": map[string]any{"type": "string", "description": t("new thread: the whole document")},
 				"edits": map[string]any{"type": "array", "items": map[string]any{
 					"type": "object",
 					"properties": map[string]any{

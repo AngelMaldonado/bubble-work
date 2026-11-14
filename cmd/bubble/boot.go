@@ -10,28 +10,28 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/AngelMaldonado/bubble-work/internal/boot"
+	"github.com/AngelMaldonado/bubble-work/internal/i18n"
 )
 
-// bootCommand arranca el servidor de forma que una actualización se pueda
-// deshacer.
+// bootCommand starts the server in a way that lets an update be undone.
 //
 //	bubble boot --http 0.0.0.0:8090 --dir /data/pb_data
 //
-// Es lo que corre el servicio. Este proceso no sirve nada: instala la versión
-// que trae dentro si no había ninguna —o si es más nueva que la vigente, que es
-// como llega una actualización cuando un orquestador cambia la imagen—, lanza la
-// vigente como hijo y la vigila.
-// Si la versión nueva no llega a contestar, vuelve a la última que sí lo hizo.
+// It is what the service runs. This process serves nothing: it installs the
+// version it carries if there was none — or if it is newer than the one in
+// force, which is how an update arrives when an orchestrator changes the
+// image —, launches the one in force as a child and watches it.
+// If the new version never answers, it goes back to the last one that did.
 //
-// El que deshace nunca puede ser el que se actualizó — por eso son dos
-// procesos, y por eso el de fuera es el que instaló una persona y sólo cambia
-// cuando una persona lo cambia.
+// The one undoing can never be the one that was updated — that is why there
+// are two processes, and why the outer one is the one a person installed and
+// only changes when a person changes it.
 func bootCommand(version string) *cobra.Command {
 	c := &cobra.Command{
-		Use:   "boot [banderas de serve]",
+		Use:   "boot [serve flags]",
 		Short: "Serve, and be able to undo an update that does not work",
-		// Las banderas se pasan tal cual al hijo: aquí no se interpretan, sólo
-		// se leen dos para saber dónde están los datos y a dónde preguntar.
+		// The flags are passed to the child as they are: they are not parsed
+		// here, only two are read to know where the data is and where to ask.
 		DisableFlagParsing: true,
 		SilenceUsage:       true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -43,16 +43,17 @@ func bootCommand(version string) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			// Una imagen más nueva que la vigente es una actualización, y se trata
-			// como la del botón: la base se copia antes, porque la migración
-			// corre al arrancar y volver atrás devuelve el binario, no el esquema.
+			// An image newer than the one in force is an update, and is treated
+			// like the button's: the database is copied first, because the
+			// migration runs on start and going back returns the binary, not the
+			// schema.
 			if store.Adopts(version) {
 				if data == "" {
-					data = "pb_data" // el mismo valor por defecto que `serve`
+					data = "pb_data" // the same default as `serve`
 				}
 				name := fmt.Sprintf("antes-de-%s.zip", version)
 				if err := boot.Snapshot(data, name); err != nil {
-					return fmt.Errorf("no pude copiar la base antes de adoptar %s, así que no la adopto: %w", version, err)
+					return i18n.Errorf("could not copy the database before adopting %s, so not adopting it: %v", version, err)
 				}
 				log.Printf("boot: la imagen trae %s, más nueva que %s; base copiada en backups/%s",
 					version, store.Current(), name)
@@ -64,13 +65,13 @@ func bootCommand(version string) *cobra.Command {
 				Store:  store,
 				Args:   append([]string{"serve"}, args...),
 				Health: boot.HealthURL(addr),
-				// Un minuto para llegar a contestar: PocketBase aplica las
-				// migraciones al arrancar, y una grande sobre una base grande
-				// tarda más que un `hola`.
+				// A minute to start answering: PocketBase applies the migrations
+				// on start, and a big one on a big database takes longer than a
+				// `hello`.
 				Grace: time.Minute,
-				// Y medio minuto sosteniéndolo. Una versión que contesta una vez
-				// y se muere en bucle no es una versión buena, y marcarla como
-				// tal dejaría a la instancia sin a dónde volver.
+				// And half a minute holding it. A version that answers once and
+				// dies in a loop is not a good version, and marking it as one
+				// would leave the instance nowhere to go back to.
 				Settle: 30 * time.Second,
 			}
 			return s.Run()
@@ -79,8 +80,8 @@ func bootCommand(version string) *cobra.Command {
 	return c
 }
 
-// flagOf saca el valor de una bandera de una lista de argumentos sin
-// interpretarla. Acepta las dos formas que la gente escribe.
+// flagOf takes a flag's value out of an argument list without parsing it.
+// Accepts the two forms people write.
 func flagOf(args []string, name, def string) string {
 	for i, a := range args {
 		if a == name && i+1 < len(args) {

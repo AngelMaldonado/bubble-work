@@ -2,7 +2,6 @@ package grillme
 
 import (
 	"encoding/base64"
-	"fmt"
 	"io"
 	"net/http"
 	"path"
@@ -13,25 +12,27 @@ import (
 	"github.com/pocketbase/pocketbase/tools/filesystem"
 
 	"github.com/AngelMaldonado/bubble-work/internal/bubble"
+	"github.com/AngelMaldonado/bubble-work/internal/i18n"
 )
 
-// Las imágenes y los audios de una sesión.
+// A session's images and audio.
 //
-// Se suben ANTES de mandar el mensaje (la sesión del primer mensaje todavía no
-// existe), sueltos y de quien los sube; al mandarse, se ligan a la sesión. El
-// audio se transcribe en el NAVEGADOR (Whisper en un worker) y la transcripción
-// llega con él: el servidor no transcribe nada, y al modelo le llega texto.
-// Rechazado: transcribir en el servidor —por el proxy no se puede (sólo
-// declara texto e imagen) y con un servicio aparte era una clave más—, y
-// meter Whisper en el binario, que rompía el binario único.
+// They are uploaded BEFORE the message is sent (the first message's session
+// does not exist yet), loose and owned by whoever uploads them; when sent, they
+// are tied to the session. Audio is transcribed in the BROWSER (Whisper in a
+// worker) and the transcript arrives with it: the server transcribes nothing,
+// and the model gets text. Rejected: transcribing on the server — through the
+// proxy it cannot be done (it only declares text and image) and a separate
+// service was one more key —, and putting Whisper in the binary, which broke
+// the single binary.
 
 const (
-	maxFiles     = 10       // por sesión
-	maxImageSize = 10 << 20 // una foto de un pizarrón cabe de sobra
-	maxAudioSize = 25 << 20 // ~30 min de nota de voz comprimida
+	maxFiles     = 10       // per session
+	maxImageSize = 10 << 20 // a photo of a whiteboard fits easily
+	maxAudioSize = 25 << 20 // ~30 min of compressed voice note
 )
 
-// FileRef es un archivo como lo guarda un mensaje y lo dibuja la pantalla.
+// FileRef is a file as a message stores it and the screen draws it.
 type FileRef struct {
 	ID         string `json:"id"`
 	Kind       string `json:"kind"`
@@ -50,41 +51,42 @@ func kindOf(mime string) string {
 	case strings.HasPrefix(mime, "image/"):
 		return "image"
 	case strings.HasPrefix(mime, "audio/"), mime == "video/webm", mime == "video/mp4":
-		// Lo que graba MediaRecorder en Chrome es `audio/webm`, pero un .webm
-		// subido a mano llega como video; con su transcripción, da igual.
+		// What MediaRecorder records in Chrome is `audio/webm`, but a .webm
+		// uploaded by hand arrives as video; with its transcript, it does not
+		// matter.
 		return "audio"
 	}
 	return ""
 }
 
-// upload guarda un archivo suelto de quien lo sube.
+// upload stores a loose file owned by whoever uploads it.
 func upload(e *core.RequestEvent) error {
 	if err := e.Request.ParseMultipartForm(maxAudioSize + (1 << 20)); err != nil {
-		return e.BadRequestError("no se pudo leer el archivo", err)
+		return answer(e, http.StatusBadRequest, i18n.Errorf("could not read the file"))
 	}
 	f, h, err := e.Request.FormFile("file")
 	if err != nil {
-		return e.BadRequestError("falta el archivo", err)
+		return answer(e, http.StatusBadRequest, i18n.Errorf("the file is missing"))
 	}
 	defer f.Close()
 	mime := h.Header.Get("Content-Type")
 	kind := kindOf(mime)
 	if kind == "" {
-		return e.BadRequestError("sólo imágenes y audios", nil)
+		return answer(e, http.StatusBadRequest, i18n.Errorf("only images and audio"))
 	}
 	limit := int64(maxImageSize)
 	if kind == "audio" {
 		limit = maxAudioSize
 	}
 	if h.Size > limit {
-		return e.BadRequestError(fmt.Sprintf("demasiado grande: hasta %d MB", limit>>20), nil)
+		return answer(e, http.StatusBadRequest, i18n.Errorf("too big: up to %d MB", limit>>20))
 	}
 	body, err := io.ReadAll(io.LimitReader(f, limit+1))
 	if err != nil {
-		return e.BadRequestError("no se pudo leer el archivo", err)
+		return answer(e, http.StatusBadRequest, i18n.Errorf("could not read the file"))
 	}
 	if int64(len(body)) > limit {
-		return e.BadRequestError(fmt.Sprintf("demasiado grande: hasta %d MB", limit>>20), nil)
+		return answer(e, http.StatusBadRequest, i18n.Errorf("too big: up to %d MB", limit>>20))
 	}
 	name := path.Base(strings.TrimSpace(h.Filename))
 	if name == "" || name == "." || name == "/" {
@@ -113,16 +115,16 @@ func upload(e *core.RequestEvent) error {
 	return e.JSON(http.StatusCreated, fileRef(r))
 }
 
-// ownFile es un archivo de quien pregunta.
+// ownFile is a file of the asker.
 func ownFile(e *core.RequestEvent) (*core.Record, error) {
 	r, err := e.App.FindRecordById("grillme_files", e.Request.PathValue("id"))
 	if err != nil || r.GetString("owner") != e.Auth.Id {
-		return nil, e.NotFoundError("no existe", nil)
+		return nil, answer(e, http.StatusNotFound, i18n.Errorf("it does not exist"))
 	}
 	return r, nil
 }
 
-// transcribe guarda la transcripción que hizo el navegador.
+// transcribe stores the transcript the browser made.
 func transcribe(e *core.RequestEvent) error {
 	r, err := ownFile(e)
 	if err != nil {
@@ -132,7 +134,7 @@ func transcribe(e *core.RequestEvent) error {
 		Transcript string `json:"transcript"`
 	}
 	if err := e.BindBody(&body); err != nil {
-		return e.BadRequestError("no se pudo leer", err)
+		return answer(e, http.StatusBadRequest, i18n.Errorf("could not read"))
 	}
 	r.Set("transcript", strings.TrimSpace(body.Transcript))
 	if err := e.App.Save(r); err != nil {
@@ -141,14 +143,14 @@ func transcribe(e *core.RequestEvent) error {
 	return e.JSON(http.StatusOK, fileRef(r))
 }
 
-// dropFile quita un archivo que todavía no se mandó.
+// dropFile removes a file not sent yet.
 func dropFile(e *core.RequestEvent) error {
 	r, err := ownFile(e)
 	if err != nil {
 		return err
 	}
 	if r.GetString("session") != "" {
-		return e.BadRequestError("ya va en un mensaje: se borra con la sesión", nil)
+		return answer(e, http.StatusBadRequest, i18n.Errorf("it is already in a message: it is deleted with the session"))
 	}
 	if err := e.App.Delete(r); err != nil {
 		return e.InternalServerError(err.Error(), err)
@@ -156,8 +158,8 @@ func dropFile(e *core.RequestEvent) error {
 	return e.NoContent(http.StatusNoContent)
 }
 
-// claim liga a la sesión los archivos de un mensaje: de quien manda, sueltos
-// (o ya de esta sesión), dentro del tope, y los audios con su transcripción.
+// claim ties a message's files to the session: the sender's, loose (or already
+// this session's), within the cap, and audio with its transcript.
 func claim(app core.App, auth *core.Record, session string, ids []string) ([]FileRef, error) {
 	if len(ids) == 0 {
 		return nil, nil
@@ -177,13 +179,13 @@ func claim(app core.App, auth *core.Record, session string, ids []string) ([]Fil
 		seen[id] = true
 		r, err := app.FindRecordById("grillme_files", id)
 		if err != nil || r.GetString("owner") != auth.Id {
-			return nil, fmt.Errorf("un archivo ya no existe: vuelve a adjuntarlo")
+			return nil, i18n.Errorf("a file no longer exists: attach it again")
 		}
 		if s := r.GetString("session"); s != "" && s != session {
-			return nil, fmt.Errorf("«%s» es de otra sesión", r.GetString("name"))
+			return nil, i18n.Errorf("“%s” belongs to another session", r.GetString("name"))
 		}
 		if r.GetString("kind") == "audio" && strings.TrimSpace(r.GetString("transcript")) == "" {
-			return nil, fmt.Errorf("«%s» todavía se está transcribiendo", r.GetString("name"))
+			return nil, i18n.Errorf("“%s” is still being transcribed", r.GetString("name"))
 		}
 		if r.GetString("session") == "" {
 			have.N++
@@ -191,7 +193,7 @@ func claim(app core.App, auth *core.Record, session string, ids []string) ([]Fil
 		claimed = append(claimed, r)
 	}
 	if have.N > maxFiles {
-		return nil, fmt.Errorf("una sesión lleva hasta %d archivos", maxFiles)
+		return nil, i18n.Errorf("a session carries up to %d files", maxFiles)
 	}
 	for _, r := range claimed {
 		r.Set("session", session)
@@ -203,9 +205,9 @@ func claim(app core.App, auth *core.Record, session string, ids []string) ([]Fil
 	return out, nil
 }
 
-// imagePart es la imagen de un archivo como parte de un mensaje: reducida
-// como un adjunto (bubble.ForModel), en data URL. Vacía si ya no está o no se
-// puede leer: el texto del mensaje sigue llegando.
+// imagePart is a file's image as part of a message: reduced like an
+// attachment (bubble.ForModel), as a data URL. Empty if it is gone or cannot be
+// read: the message's text still arrives.
 func imagePart(app core.App, id string) (Part, bool) {
 	r, err := app.FindRecordById("grillme_files", id)
 	if err != nil {

@@ -8,9 +8,8 @@ import (
 	"testing"
 )
 
-// La tabla que el arranque tiene que cumplir. Es la razón de que `Decide` esté
-// separado de los procesos: lo que hay que poder afirmar es esto, no que
-// os/exec funciona.
+// The table the launcher has to honour. It is why `Decide` is kept apart from
+// the processes: what has to be asserted is this, not that os/exec works.
 func TestDecide(t *testing.T) {
 	cases := []struct {
 		name               string
@@ -73,8 +72,8 @@ func TestSeedYPunteros(t *testing.T) {
 		t.Error("quedó sin permiso de ejecución, que es la mitad de instalarlo")
 	}
 
-	// Sembrar otra vez no pisa lo que ya hay: una instancia que ya se actualizó
-	// no debe volver a la versión de la imagen cada vez que reinicia.
+	// Seeding again does not overwrite what is there: an instance that already
+	// updated must not go back to the image's version every time it restarts.
 	if err := s.SetCurrent("v1.1.0"); err != nil {
 		t.Fatal(err)
 	}
@@ -88,8 +87,8 @@ func TestSeedYPunteros(t *testing.T) {
 		t.Errorf("sembrar pisó la versión vigente: %q", s.Current())
 	}
 
-	// Un puntero que apunta a un binario que ya no está se reinstala en vez de
-	// dejar la instancia sin arrancar.
+	// A pointer to a binary that is no longer there is reinstalled instead of
+	// leaving the instance unable to start.
 	if err := os.Remove(s.Binary("v1.1.0")); err != nil {
 		t.Fatal(err)
 	}
@@ -119,8 +118,8 @@ func TestSeedAdoptaUnaImagenMasNueva(t *testing.T) {
 		t.Error("una imagen más nueva debía adoptarse")
 	}
 
-	// Coolify cambió la imagen: la versión nueva pasa a ser la vigente, y la
-	// anterior sigue siendo la red.
+	// Coolify changed the image: the new version becomes the one in force, and
+	// the previous one stays the net.
 	if err := s.Seed(exe, "v1.2.0"); err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +133,7 @@ func TestSeedAdoptaUnaImagenMasNueva(t *testing.T) {
 		t.Errorf("el binario de la imagen no quedó instalado: %v", err)
 	}
 
-	// Una imagen más vieja, o la misma, no toca nada.
+	// An older image, or the same one, touches nothing.
 	for _, tag := range []string{"v1.0.0", "v1.2.0", "dev"} {
 		if err := s.Seed(exe, tag); err != nil {
 			t.Fatal(err)
@@ -144,7 +143,7 @@ func TestSeedAdoptaUnaImagenMasNueva(t *testing.T) {
 		}
 	}
 
-	// La que ya falló no se reintenta al reiniciar con la misma imagen.
+	// The one that already failed is not retried when restarting with the same image.
 	if err := s.SetCurrent("v1.1.0"); err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +156,7 @@ func TestSeedAdoptaUnaImagenMasNueva(t *testing.T) {
 	if s.Current() != "v1.1.0" {
 		t.Errorf("reintentó una versión que ya había fallado: current=%q", s.Current())
 	}
-	// ...pero la siguiente imagen sí.
+	// ...but the next image is.
 	if err := s.Seed(exe, "v1.3.0"); err != nil {
 		t.Fatal(err)
 	}
@@ -202,9 +201,9 @@ func TestSnapshot(t *testing.T) {
 func TestHealthURL(t *testing.T) {
 	cases := map[string]string{
 		"127.0.0.1:8090": "http://127.0.0.1:8090/api/version",
-		// Lo que trae la imagen. Escuchar «en todas» no es una dirección a la
-		// que se pueda llamar, y preguntarle a 0.0.0.0 falla en silencio — que
-		// aquí significaría dar por muerta una versión que estaba viva.
+		// What the image brings. Listening "on all" is not an address that can
+		// be called, and asking 0.0.0.0 fails silently — which here would mean
+		// declaring dead a version that was alive.
 		"0.0.0.0:8090": "http://127.0.0.1:8090/api/version",
 		":8090":        "http://127.0.0.1:8090/api/version",
 		"":             "http://127.0.0.1:8090/api/version",

@@ -11,32 +11,36 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 
 	"github.com/AngelMaldonado/bubble-work/internal/boot"
+	"github.com/AngelMaldonado/bubble-work/internal/bubble"
+	"github.com/AngelMaldonado/bubble-work/internal/i18n"
 	"github.com/AngelMaldonado/bubble-work/internal/release"
 )
 
-// mountUpdate pone la puerta que actualiza esta instancia.
+// mountUpdate puts up the door that updates this instance.
 //
-// No actualiza nada por sí misma: descarga, comprueba, deja el binario
-// instalado y se va con `PendingExit`. Quien cambia la versión vigente y sabe
-// deshacerlo es `bubble boot`, el proceso de fuera — y es de fuera precisamente
-// para que siga vivo cuando el de dentro no arranque.
+// It updates nothing by itself: it downloads, checks, leaves the binary
+// installed and exits with `PendingExit`. Whoever changes the version in force
+// and knows how to undo it is `bubble boot`, the outer process — and it is
+// outside precisely so it stays alive when the inner one does not start.
 //
-// Sólo el lead global. Es la misma frontera que el resto de la capa del
-// departamento, y aquí además es la única: actualizar afecta a todo el mundo.
+// Only the global lead. It is the same boundary as the rest of the
+// department's layer, and here it is also the only one: updating affects
+// everybody. Messages are in the request's language.
 func mountUpdate(app core.App, version string, latest *release.Cache) {
 	app.OnServe().BindFunc(func(se *core.ServeEvent) error {
 		se.Router.POST("/api/update", func(e *core.RequestEvent) error {
 			auth := e.Auth
+			lang := bubble.RequestLang(e)
 			if auth == nil || auth.Collection().Name != "users" || auth.GetString("role") != "lead" {
 				return e.JSON(http.StatusForbidden, map[string]string{
-					"message": "actualizar es del lead del departamento",
+					"message": i18n.Sprintf(lang, "updating belongs to the department's lead"),
 				})
 			}
-			// Sin arranque vigilante no hay a quién pedírselo, y dejar que
-			// alguien pulse un botón que no hace nada es peor que no tenerlo.
+			// With no watching launcher there is nobody to ask, and letting
+			// someone press a button that does nothing is worse than not having it.
 			if os.Getenv(boot.ChildEnv) == "" {
 				return e.JSON(http.StatusConflict, map[string]string{
-					"message": "esta instancia no corre bajo `bubble boot`, así que no puede actualizarse sola",
+					"message": i18n.Sprintf(lang, "this instance does not run under `bubble boot`, so it cannot update itself"),
 				})
 			}
 
@@ -48,7 +52,7 @@ func mountUpdate(app core.App, version string, latest *release.Cache) {
 			}
 			if !release.Newer(version, tag) {
 				return e.JSON(http.StatusBadRequest, map[string]string{
-					"message": fmt.Sprintf("no hay nada más nuevo que %s", version),
+					"message": i18n.Sprintf(lang, "there is nothing newer than %s", version),
 				})
 			}
 
@@ -62,19 +66,19 @@ func mountUpdate(app core.App, version string, latest *release.Cache) {
 			}
 			cl := &http.Client{Timeout: 5 * time.Minute}
 			if err := release.Download(ctx, cl, tag, runtime.GOOS, runtime.GOARCH, dst); err != nil {
-				return e.JSON(http.StatusBadGateway, map[string]string{"message": err.Error()})
+				return e.JSON(http.StatusBadGateway, map[string]string{"message": i18n.Render(err, lang)})
 			}
 
-			// La copia ANTES de reiniciar, y no opcional aquí.
+			// The copy BEFORE restarting, and not optional here.
 			//
-			// Volver atrás devuelve el binario, no el esquema: las migraciones
-			// corren al arrancar y son de un solo sentido. Si la versión nueva
-			// migra y luego falla, esta copia es lo único que queda. Es un
-			// archivo de la base, no un respaldo del volumen entero.
+			// Going back returns the binary, not the schema: migrations run on
+			// start and only go one way. If the new version migrates and then
+			// fails, this copy is all that is left. It is a file of the
+			// database, not a backup of the whole volume.
 			name := fmt.Sprintf("antes-de-%s.zip", tag)
 			if err := app.CreateBackup(ctx, name); err != nil {
 				return e.JSON(http.StatusInternalServerError, map[string]string{
-					"message": "no pude copiar la base antes de actualizar, así que no actualizo: " + err.Error(),
+					"message": i18n.Sprintf(lang, "could not copy the database before updating, so not updating: %s", err.Error()),
 				})
 			}
 
@@ -82,9 +86,9 @@ func mountUpdate(app core.App, version string, latest *release.Cache) {
 				return e.JSON(http.StatusInternalServerError, map[string]string{"message": err.Error()})
 			}
 
-			// Se contesta ANTES de irse: quien pulsó el botón tiene derecho a
-			// saber que se aceptó, y en cuanto este proceso termine no habrá
-			// nadie para decírselo.
+			// It answers BEFORE leaving: whoever pressed the button has the right
+			// to know it was accepted, and as soon as this process ends there
+			// will be nobody to tell them.
 			_ = e.JSON(http.StatusAccepted, map[string]any{
 				"from": version, "to": tag, "backup": name,
 			})

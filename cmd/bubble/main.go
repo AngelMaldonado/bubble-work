@@ -63,9 +63,9 @@ func main() {
 	// The people `just dev seed agents` creates, and their purge when dev stops.
 	app.RootCmd.AddCommand(simulatedCommand(app))
 
-	// El arranque que puede deshacer una actualización. `serve` sigue estando y
-	// sigue sirviendo: `boot` es quien lo lanza y lo vigila, y en desarrollo
-	// —donde el binario se recompila a mano— se usa `serve` directo.
+	// The launcher that can undo an update. `serve` is still there and still
+	// serves: `boot` is what launches and watches it, and in development —
+	// where the binary is rebuilt by hand — `serve` is used directly.
 	app.RootCmd.AddCommand(bootCommand(version))
 
 	bubble.Register(app, t)
@@ -75,21 +75,21 @@ func main() {
 	mcpapi.Register(app, t)
 	grillme.Register(app, t)
 
-	// Por dónde entra al inbox lo que no se escribe en la app. Cada canal es un
-	// plugin compilado que se registra solo (ver `channels_*.go`); aquí sólo se
-	// montan los que el binario trae.
+	// Where what is not written in the app enters the inbox. Each channel is a
+	// compiled plugin that registers itself (see `whatsapp.go`); here only the
+	// ones the binary brings are mounted.
 	channels.Mount(app)
 
-	// Qué está corriendo aquí. Sin sesión y sin tocar la base a propósito: es la
-	// comprobación de salud del contenedor y lo que mira un actualizador antes y
-	// después de cambiar la imagen, y una respuesta que necesita la base no
-	// distingue "arrancando" de "roto". La versión de un binario autoalojado no
-	// es un secreto: quien puede pedirla puede leer el mismo número en la
-	// interfaz.
-	// Y si hay una más nueva. La caché nunca espera a la red: esta ruta es la
-	// comprobación de salud del contenedor —dos veces por minuto— y una que
-	// dependiera de internet daría por enferma a una instancia que sólo está
-	// aislada.
+	// What is running here. With no session and without touching the database
+	// on purpose: it is the container's health check and what an updater looks
+	// at before and after changing the image, and an answer that needs the
+	// database cannot tell "starting" from "broken". The version of a
+	// self-hosted binary is not a secret: whoever can ask for it can read the
+	// same number in the interface.
+	// And whether there is a newer one. The cache never waits for the network:
+	// this route is the container's health check — twice a minute — and one
+	// that depended on the internet would declare sick an instance that is only
+	// isolated.
 	latest := release.New(6 * time.Hour)
 	app.OnServe().BindFunc(func(se *core.ServeEvent) error {
 		se.Router.GET("/api/version", func(e *core.RequestEvent) error {
@@ -99,9 +99,9 @@ func main() {
 			if !checked.IsZero() {
 				out["checked"] = checked.UTC().Format(time.RFC3339)
 			}
-			// Si puede actualizarse sola. La UI no ofrece un botón que no
-			// haría nada: una instancia lanzada con `serve` a mano no tiene
-			// quién deshaga la actualización, y por eso no se le propone.
+			// Whether it can update itself. The UI offers no button that would
+			// do nothing: an instance launched with `serve` by hand has nobody to
+			// undo the update, so it is not offered one.
 			out["boot"] = os.Getenv(boot.ChildEnv) != ""
 			return e.JSON(http.StatusOK, out)
 		})

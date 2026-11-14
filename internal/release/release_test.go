@@ -15,7 +15,7 @@ func TestNewer(t *testing.T) {
 		{"v1.2.0", "v1.1.9", false, "ni una anterior"},
 		{"v1.10.0", "v1.9.0", false, "diez es más que nueve, no menos"},
 
-		// Lo que evita el aviso permanente en la máquina de quien escribe.
+		// What prevents the permanent notice on the machine of whoever writes.
 		{"v1.0.0-12-gabc1234-dirty", "v1.0.0", false, "un describe no es una versión"},
 		{"dev", "v1.0.0", false, "ni `dev`"},
 		{"v1.0.0", "", false, "ni una respuesta vacía de github"},
@@ -33,8 +33,8 @@ func TestSumFor(t *testing.T) {
 	if got := sumFor(sums, "bubble-darwin-arm64"); got != "def456" {
 		t.Errorf("sumFor = %q", got)
 	}
-	// Una plataforma que ese release no publicó: hay que poder DECIRLO, no
-	// bajar el binario de otra arquitectura y descubrirlo al reiniciar.
+	// A platform that release did not publish: it has to be possible to SAY so,
+	// not download another architecture's binary and find out on restart.
 	if got := sumFor(sums, "bubble-windows-amd64"); got != "" {
 		t.Errorf("sumFor de algo que no está = %q, quería vacío", got)
 	}

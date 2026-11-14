@@ -9,41 +9,41 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 
 	"github.com/AngelMaldonado/bubble-work/internal/bubble"
+	"github.com/AngelMaldonado/bubble-work/internal/i18n"
 	"github.com/AngelMaldonado/bubble-work/internal/tree"
 )
 
-// La propuesta: cajas por ÁREA, cada una con sus tarjetas. Es una PROPUESTA, no
-// el registro: nada de esto existe en Bubble hasta que la persona «bubblea», y
-// entonces se crea con sus mismas reglas y firmado con su nombre.
+// The proposal: boxes by AREA, each with its cards. It is a PROPOSAL, not the
+// record: none of this exists in Bubble until the person "bubbles" it, and then
+// it is created under their same rules and signed with their name.
 //
-// Una caja es un módulo (burbuja) en un proyecto: el que ya existe o uno nuevo.
-// Una tarjeta es un hilo: uno que ya existe (sólo se acomoda) o uno nuevo con su
-// documento inicial. La prioridad de una caja no se guarda: es impacto ×
-// urgencia, como la de cualquier módulo. `step` es su lugar en la secuencia
-// (mismo número = en paralelo), y sólo se aplica si el equipo la tiene encendida
-// y quien bubblea la lidera.
+// A box is a module (bubble) in a project: an existing one or a new one. A card
+// is a thread: an existing one (only placed) or a new one with its initial
+// document. A box's priority is not stored: it is impact × urgency, like any
+// module's. `step` is its place in the sequence (same number = in parallel),
+// and it only applies if the team has it on and whoever bubbles leads it.
 
-// Board es la propuesta vigente de una sesión.
+// Board is a session's current proposal.
 type Board struct {
 	Summary string `json:"summary,omitempty"`
-	// Los proyectos NUEVOS que propone, con su README. Las cajas los apuntan
-	// por `project.key`.
+	// The NEW projects it proposes, with their README. Boxes point at them by
+	// `project.key`.
 	Projects []NewProject `json:"projects,omitempty"`
-	// Las páginas de la wiki que escribe: la especificación de un proyecto, que
-	// después se descompone en el mapa.
+	// The wiki pages it writes: a project's specification, later broken down
+	// into the map.
 	Docs  []WikiDoc `json:"docs,omitempty"`
 	Boxes []Box     `json:"boxes"`
-	// la persona corrigió el resumen a mano: la IA lo conserva al reproponer
+	// the person corrected the summary by hand: the AI keeps it when proposing again
 	Edited bool `json:"edited,omitempty"`
 }
 
-// Box es un área: un módulo de un proyecto.
+// Box is an area: a module of a project.
 type Box struct {
 	Key     string     `json:"key"`
 	Title   string     `json:"title"`
 	Why     string     `json:"why,omitempty"`
 	Project ProjectRef `json:"project"`
-	// vacío = un módulo nuevo con `title` como nombre
+	// empty = a new module named `title`
 	Bubble  string `json:"bubble,omitempty"`
 	Outcome string `json:"outcome,omitempty"`
 	Impact  string `json:"impact,omitempty"`
@@ -51,42 +51,42 @@ type Box struct {
 	Items   []Item `json:"items"`
 }
 
-// ProjectRef: uno que existe (`id`, que acepta el slug), uno nuevo de los
-// `projects` de la propuesta (`key`), o uno nuevo sólo con nombre (`name`, la
-// forma de antes, sin README).
+// ProjectRef: an existing one (`id`, which accepts the slug), a new one from the
+// proposal's `projects` (`key`), or a new one with just a name (`name`, the old
+// form, with no README).
 type ProjectRef struct {
 	ID   string `json:"id,omitempty"`
 	Key  string `json:"key,omitempty"`
 	Name string `json:"name,omitempty"`
 }
 
-// NewProject es un proyecto que la propuesta crea: un cuerpo de trabajo aparte,
-// con su README (para qué existe, qué es terminado, qué queda fuera).
+// NewProject is a project the proposal creates: a separate body of work, with
+// its README (what it exists for, what done is, what is left out).
 type NewProject struct {
 	Key    string `json:"key"`
 	Name   string `json:"name"`
 	Why    string `json:"why,omitempty"`
 	Readme string `json:"readme,omitempty"`
-	// la persona corrigió el README a mano: la IA lo conserva al reproponer
+	// the person corrected the README by hand: the AI keeps it when proposing again
 	Edited bool `json:"edited,omitempty"`
 }
 
 const maxReadme = 60000
 
-// WikiDoc es una página de la wiki que la propuesta escribe (en `docs/`): la
-// especificación de un proyecto, para descomponerla después en el mapa.
+// WikiDoc is a wiki page the proposal writes (in `docs/`): a project's
+// specification, to break down later into the map.
 type WikiDoc struct {
 	Key   string `json:"key"`
 	Title string `json:"title"`
-	// un proyecto que existe (`id`) o uno nuevo de `projects` (`key`)
+	// an existing project (`id`) or a new one from `projects` (`key`)
 	Project  ProjectRef `json:"project"`
 	Path     string     `json:"path"` // docs/….md
 	Markdown string     `json:"markdown"`
-	// la persona la corrigió a mano: la IA la conserva al reproponer
+	// the person corrected it by hand: the AI keeps it when proposing again
 	Edited bool `json:"edited,omitempty"`
 }
 
-// DocAt es dónde quedó escrita una página: su workspace y su ruta.
+// DocAt is where a page was written: its workspace and its path.
 type DocAt struct {
 	Workspace string `json:"workspace"`
 	Path      string `json:"path"`
@@ -96,8 +96,8 @@ const maxWikiDoc = 100000
 
 var notSlug = regexp.MustCompile(`[^a-z0-9]+`)
 
-// docPath: la ruta de una página, de la que se dio o del título. Sin acentos,
-// dentro de docs/ y en .md.
+// docPath: a page's path, the given one or from the title. Without accents,
+// inside docs/ and in .md.
 func docPath(path, title string) (string, error) {
 	path = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(path), "/"))
 	if path == "" {
@@ -111,7 +111,7 @@ func docPath(path, title string) (string, error) {
 		path = "docs/" + slug + ".md"
 	}
 	if !strings.HasPrefix(path, "docs/") || !strings.HasSuffix(path, ".md") || strings.Contains(path, "..") {
-		return "", fmt.Errorf("la ruta %q va en docs/ y termina en .md", path)
+		return "", i18n.Errorf("the path %q goes in docs/ and ends in .md", path)
 	}
 	if _, err := tree.Classify(path); err != nil {
 		return "", err
@@ -119,13 +119,13 @@ func docPath(path, title string) (string, error) {
 	return path, nil
 }
 
-// Item es una tarjeta: un hilo.
+// Item is a card: a thread.
 type Item struct {
 	Key   string `json:"key"`
 	Title string `json:"title"`
 	Why   string `json:"why,omitempty"`
 	Next  string `json:"next,omitempty"`
-	// el id de un hilo que ya existe: no se crea otro
+	// the id of an existing thread: no other is created
 	Thread   string   `json:"thread,omitempty"`
 	Steps    []string `json:"steps,omitempty"`
 	Priority string   `json:"priority,omitempty"`
@@ -138,69 +138,70 @@ var (
 	priosOK = map[string]bool{"": true, "P1": true, "P2": true, "P3": true, "P4": true}
 )
 
-// Validate dice qué está mal en palabras que el modelo puede corregir.
+// Validate says what is wrong in words the model can correct. Its errors are
+// translatable: the caller renders them.
 func (b *Board) Validate() error {
 	if len(b.Boxes) == 0 && len(b.Projects) == 0 && len(b.Docs) == 0 {
-		return fmt.Errorf("la propuesta necesita al menos una caja, un proyecto nuevo o una página de la wiki")
+		return i18n.Errorf("the proposal needs at least one box, a new project or a wiki page")
 	}
 	if len(b.Projects) > 5 {
-		return fmt.Errorf("demasiados proyectos nuevos (%d): máximo 5", len(b.Projects))
+		return i18n.Errorf("too many new projects (%d): at most 5", len(b.Projects))
 	}
 	projects := map[string]bool{}
 	for i := range b.Projects {
 		pr := &b.Projects[i]
 		pr.Name = strings.TrimSpace(pr.Name)
 		if !keyRe.MatchString(pr.Key) {
-			return fmt.Errorf("proyecto %d: `key` es letras, dígitos, - o _, hasta 40", i+1)
+			return i18n.Errorf("project %d: `key` is letters, digits, - or _, up to 40", i+1)
 		}
 		if projects[pr.Key] {
-			return fmt.Errorf("el proyecto %q se repite", pr.Key)
+			return i18n.Errorf("the project %q is repeated", pr.Key)
 		}
 		projects[pr.Key] = true
 		if pr.Name == "" {
-			return fmt.Errorf("proyecto %s: falta `name`", pr.Key)
+			return i18n.Errorf("project %s: `name` is missing", pr.Key)
 		}
 		if len([]rune(pr.Readme)) > maxReadme {
-			return fmt.Errorf("proyecto %s: el README tiene hasta %d caracteres", pr.Key, maxReadme)
+			return i18n.Errorf("project %s: the README has up to %d characters", pr.Key, maxReadme)
 		}
 	}
 	if len(b.Boxes) > 30 {
-		return fmt.Errorf("demasiadas cajas (%d): agrupa por área, máximo 30", len(b.Boxes))
+		return i18n.Errorf("too many boxes (%d): group by area, at most 30", len(b.Boxes))
 	}
 	seen := map[string]bool{}
 	items := 0
 	if len(b.Docs) > 5 {
-		return fmt.Errorf("demasiadas páginas de la wiki (%d): máximo 5", len(b.Docs))
+		return i18n.Errorf("too many wiki pages (%d): at most 5", len(b.Docs))
 	}
 	docs := map[string]bool{}
 	for i := range b.Docs {
 		d := &b.Docs[i]
 		d.Title = strings.TrimSpace(d.Title)
 		if !keyRe.MatchString(d.Key) {
-			return fmt.Errorf("página %d: `key` es letras, dígitos, - o _, hasta 40", i+1)
+			return i18n.Errorf("page %d: `key` is letters, digits, - or _, up to 40", i+1)
 		}
 		if docs[d.Key] {
-			return fmt.Errorf("la página %q se repite", d.Key)
+			return i18n.Errorf("the page %q is repeated", d.Key)
 		}
 		docs[d.Key] = true
 		if d.Title == "" {
-			return fmt.Errorf("página %s: falta `title`", d.Key)
+			return i18n.Errorf("page %s: `title` is missing", d.Key)
 		}
 		if k := strings.TrimSpace(d.Project.Key); k != "" && !projects[k] {
-			return fmt.Errorf("página %s: el proyecto %q no está en `projects`", d.Key, k)
+			return i18n.Errorf("page %s: the project %q is not in `projects`", d.Key, k)
 		}
 		if strings.TrimSpace(d.Project.ID) == "" && strings.TrimSpace(d.Project.Key) == "" {
-			return fmt.Errorf("página %s: `project` necesita `id` (uno que existe) o `key` (uno de `projects`)", d.Key)
+			return i18n.Errorf("page %s: `project` needs `id` (an existing one) or `key` (one from `projects`)", d.Key)
 		}
 		if strings.TrimSpace(d.Markdown) == "" {
-			return fmt.Errorf("página %s: falta `markdown`", d.Key)
+			return i18n.Errorf("page %s: `markdown` is missing", d.Key)
 		}
 		if len([]rune(d.Markdown)) > maxWikiDoc {
-			return fmt.Errorf("página %s: hasta %d caracteres", d.Key, maxWikiDoc)
+			return i18n.Errorf("page %s: up to %d characters", d.Key, maxWikiDoc)
 		}
 		path, err := docPath(d.Path, d.Title)
 		if err != nil {
-			return fmt.Errorf("página %s: %v", d.Key, err)
+			return i18n.Errorf("page %s: %v", d.Key, err)
 		}
 		d.Path = path
 	}
@@ -208,68 +209,68 @@ func (b *Board) Validate() error {
 		x := &b.Boxes[i]
 		x.Title = strings.TrimSpace(x.Title)
 		if !keyRe.MatchString(x.Key) {
-			return fmt.Errorf("caja %d: `key` es letras, dígitos, - o _, hasta 40", i+1)
+			return i18n.Errorf("box %d: `key` is letters, digits, - or _, up to 40", i+1)
 		}
 		if seen[x.Key] {
-			return fmt.Errorf("la key %q se repite: cada caja y cada tarjeta lleva la suya", x.Key)
+			return i18n.Errorf("the key %q is repeated: every box and every card carries its own", x.Key)
 		}
 		seen[x.Key] = true
 		if x.Title == "" {
-			return fmt.Errorf("caja %s: falta `title`", x.Key)
+			return i18n.Errorf("box %s: `title` is missing", x.Key)
 		}
 		if k := strings.TrimSpace(x.Project.Key); k != "" && !projects[k] {
-			return fmt.Errorf("caja %s: el proyecto %q no está en `projects`", x.Key, k)
+			return i18n.Errorf("box %s: the project %q is not in `projects`", x.Key, k)
 		}
 		if strings.TrimSpace(x.Project.ID) == "" && strings.TrimSpace(x.Project.Key) == "" && strings.TrimSpace(x.Project.Name) == "" {
-			return fmt.Errorf("caja %s: `project` necesita `id` (uno que existe) o `key` (uno de `projects`)", x.Key)
+			return i18n.Errorf("box %s: `project` needs `id` (an existing one) or `key` (one from `projects`)", x.Key)
 		}
 		if !levels[x.Impact] || !levels[x.Urgency] {
-			return fmt.Errorf("caja %s: impact y urgency son high, mid o low", x.Key)
+			return i18n.Errorf("box %s: impact and urgency are high, mid or low", x.Key)
 		}
 		for j := range x.Items {
 			it := &x.Items[j]
 			it.Title = strings.TrimSpace(it.Title)
 			if !keyRe.MatchString(it.Key) {
-				return fmt.Errorf("caja %s, tarjeta %d: `key` es letras, dígitos, - o _", x.Key, j+1)
+				return i18n.Errorf("box %s, card %d: `key` is letters, digits, - or _", x.Key, j+1)
 			}
 			if seen[it.Key] {
-				return fmt.Errorf("la key %q se repite: cada caja y cada tarjeta lleva la suya", it.Key)
+				return i18n.Errorf("the key %q is repeated: every box and every card carries its own", it.Key)
 			}
 			seen[it.Key] = true
 			if it.Title == "" && it.Thread == "" {
-				return fmt.Errorf("tarjeta %s: falta `title`", it.Key)
+				return i18n.Errorf("card %s: `title` is missing", it.Key)
 			}
 			if !priosOK[it.Priority] {
-				return fmt.Errorf("tarjeta %s: priority es P1, P2, P3 o P4", it.Key)
+				return i18n.Errorf("card %s: priority is P1, P2, P3 or P4", it.Key)
 			}
 			if it.Step < 0 || it.Step > 99 {
-				return fmt.Errorf("tarjeta %s: step va de 1 a 99 (0 = fuera de la secuencia)", it.Key)
+				return i18n.Errorf("card %s: step goes from 1 to 99 (0 = outside the sequence)", it.Key)
 			}
 			items++
 		}
 	}
 	if items > 200 {
-		return fmt.Errorf("demasiadas tarjetas (%d): máximo 200", items)
+		return i18n.Errorf("too many cards (%d): at most 200", items)
 	}
 	return nil
 }
 
-// Bubbled es lo que ya se creó desde una sesión, por key. Bubblear otra vez
-// (después de cambiar la propuesta) sólo crea lo que falta.
+// Bubbled is what was already created from a session, by key. Bubbling again
+// (after changing the proposal) only creates what is missing.
 type Bubbled struct {
 	Projects map[string]string `json:"projects"`
-	// los proyectos nuevos, por su key en `projects` → id del workspace
+	// the new projects, by their key in `projects` → workspace id
 	NewProjects map[string]string `json:"new_projects,omitempty"`
-	// los README ya escritos, por key: se escriben una vez
+	// the READMEs already written, by key: they are written once
 	Readmes map[string]bool `json:"readmes,omitempty"`
-	// las páginas de la wiki ya escritas, por key: se escriben una vez
+	// the wiki pages already written, by key: they are written once
 	Docs    map[string]DocAt  `json:"docs,omitempty"`
 	Bubbles map[string]string `json:"bubbles"`
 	Threads map[string]string `json:"threads"`
 	Log     []LogLine         `json:"log"`
 }
 
-// LogLine es una línea del informe.
+// LogLine is a line of the report. Its Note is in the language it was written in.
 type LogLine struct {
 	Key  string `json:"key"`
 	Kind string `json:"kind"` // project | readme | doc | bubble | thread | sequence | priority
@@ -301,14 +302,19 @@ func (r *Bubbled) init() {
 	}
 }
 
-// Bubble crea la estructura de la propuesta, como la persona. No se detiene en
-// el primer error: lo que se pudo crear queda creado y anotado, y lo que no,
-// dice por qué. `prev` es lo que ya se creó en una vuelta anterior.
-func Bubble(app core.App, auth *core.Record, t *tree.Tree, base, team, title string, b Board, prev Bubbled) Bubbled {
+// Bubble creates the proposal's structure, as the person. It does not stop at
+// the first error: what could be created stays created and noted, and what
+// could not says why. `prev` is what was created in an earlier round. The
+// report's notes are written in `lang`; the new threads' documents in the
+// instance's language, since they are shared.
+func Bubble(app core.App, auth *core.Record, t *tree.Tree, base, team, title string, b Board, prev Bubbled, lang string) Bubbled {
 	out := prev
 	out.init()
 	out.Log = nil
 	log := func(l LogLine) { out.Log = append(out.Log, l) }
+	tr := func(format string, args ...any) string { return i18n.Sprintf(lang, format, args...) }
+	why := func(err error) string { return i18n.Render(err, lang) }
+	docLang := bubble.InstanceLang(app)
 	base = strings.TrimRight(base, "/")
 
 	seqOn := bubble.SequenceOn(app, team) && bubble.LeadsTeam(app, auth, team)
@@ -316,10 +322,10 @@ func Bubble(app core.App, auth *core.Record, t *tree.Tree, base, team, title str
 	if seqOn {
 		seqBase = maxSequence(app, team)
 	}
-	newProjects := map[string]string{} // nombre en minúsculas → id, en esta vuelta
+	newProjects := map[string]string{} // lowercase name → id, in this round
 
-	// Los proyectos nuevos primero, con su README: las cajas que los apuntan
-	// necesitan su workspace, y un proyecto puede venir sin cajas todavía.
+	// The new projects first, with their README: the boxes pointing at them
+	// need their workspace, and a project may come with no boxes yet.
 	for _, pr := range b.Projects {
 		var ws *core.Record
 		var repo string
@@ -329,12 +335,12 @@ func Bubble(app core.App, auth *core.Record, t *tree.Tree, base, team, title str
 		if ws == nil {
 			created, err := bubble.CreateWorkspace(app, auth, pr.Name, "", team)
 			if err != nil {
-				log(LogLine{Key: pr.Key, Kind: "project", Did: "failed", Name: pr.Name, Note: err.Error()})
+				log(LogLine{Key: pr.Key, Kind: "project", Did: "failed", Name: pr.Name, Note: why(err)})
 				continue
 			}
 			ws, repo, _ = bubble.WorkspaceFor(app, auth, created.Id)
 			if ws == nil {
-				log(LogLine{Key: pr.Key, Kind: "project", Did: "failed", Name: pr.Name, Note: "se creó pero no se pudo abrir"})
+				log(LogLine{Key: pr.Key, Kind: "project", Did: "failed", Name: pr.Name, Note: tr("it was created but could not be opened")})
 				continue
 			}
 			out.NewProjects[pr.Key] = ws.Id
@@ -343,7 +349,7 @@ func Bubble(app core.App, auth *core.Record, t *tree.Tree, base, team, title str
 		}
 		newProjects[strings.ToLower(pr.Name)] = ws.Id
 		if body := strings.TrimSpace(pr.Readme); body != "" && !out.Readmes[pr.Key] {
-			// Escribir un README no calienta nada (es doc, no un hilo).
+			// Writing a README warms nothing (it is a doc, not a thread).
 			cur, err := bubble.ReadDoc(app, t, ws, repo, "README.md")
 			if err != nil {
 				cur = bubble.Doc{Hash: tree.Hash("")}
@@ -351,7 +357,7 @@ func Bubble(app core.App, auth *core.Record, t *tree.Tree, base, team, title str
 			body += "\n"
 			if _, err := bubble.Apply(app, auth, t, ws, repo, "README.md", "README.md",
 				bubble.Patch{Base: cur.Hash, Content: &body, Message: "README desde Grill Me"}); err != nil {
-				log(LogLine{Key: pr.Key, Kind: "readme", Did: "failed", Name: pr.Name, Note: err.Error()})
+				log(LogLine{Key: pr.Key, Kind: "readme", Did: "failed", Name: pr.Name, Note: why(err)})
 			} else {
 				out.Readmes[pr.Key] = true
 				log(LogLine{Key: pr.Key, Kind: "readme", Did: "written", Name: pr.Name, URL: base + "/w/" + ws.GetString("slug")})
@@ -359,8 +365,8 @@ func Bubble(app core.App, auth *core.Record, t *tree.Tree, base, team, title str
 		}
 	}
 
-	// Las páginas de la wiki, después de sus proyectos. Una página que ya existe
-	// en esa ruta no se pisa: es de alguien.
+	// The wiki pages, after their projects. A page that already exists at that
+	// path is not overwritten: it is somebody's.
 	for _, d := range b.Docs {
 		if _, done := out.Docs[d.Key]; done {
 			continue
@@ -371,14 +377,14 @@ func Bubble(app core.App, auth *core.Record, t *tree.Tree, base, team, title str
 		}
 		ws, repo, err := bubble.WorkspaceFor(app, auth, id)
 		if id == "" || err != nil {
-			log(LogLine{Key: d.Key, Kind: "doc", Did: "failed", Name: d.Title, Note: "su proyecto no existe o no lo ves"})
+			log(LogLine{Key: d.Key, Kind: "doc", Did: "failed", Name: d.Title, Note: tr("its project does not exist or you do not see it")})
 			continue
 		}
 		hash := tree.Hash("")
 		if cur, err := bubble.ReadDoc(app, t, ws, repo, d.Path); err == nil {
 			if strings.TrimSpace(cur.Content) != "" {
 				log(LogLine{Key: d.Key, Kind: "doc", Did: "failed", Name: d.Title,
-					Note: "ya hay una página en " + d.Path + ": cambia la ruta o edita esa"})
+					Note: tr("there is already a page at %s: change the path or edit that one", d.Path)})
 				continue
 			}
 			hash = cur.Hash
@@ -386,7 +392,7 @@ func Bubble(app core.App, auth *core.Record, t *tree.Tree, base, team, title str
 		body := strings.TrimSpace(d.Markdown) + "\n"
 		if _, err := bubble.Apply(app, auth, t, ws, repo, d.Path, d.Title,
 			bubble.Patch{Base: hash, Content: &body, Message: "especificación desde Grill Me"}); err != nil {
-			log(LogLine{Key: d.Key, Kind: "doc", Did: "failed", Name: d.Title, Note: err.Error()})
+			log(LogLine{Key: d.Key, Kind: "doc", Did: "failed", Name: d.Title, Note: why(err)})
 			continue
 		}
 		out.Docs[d.Key] = DocAt{Workspace: ws.Id, Path: d.Path}
@@ -394,7 +400,7 @@ func Bubble(app core.App, auth *core.Record, t *tree.Tree, base, team, title str
 	}
 
 	for _, box := range b.Boxes {
-		// El proyecto.
+		// The project.
 		var ws *core.Record
 		var repo string
 		if id := out.Projects[box.Key]; id != "" {
@@ -403,7 +409,7 @@ func Bubble(app core.App, auth *core.Record, t *tree.Tree, base, team, title str
 		if ws == nil && strings.TrimSpace(box.Project.Key) != "" {
 			id := out.NewProjects[strings.TrimSpace(box.Project.Key)]
 			if id == "" {
-				log(LogLine{Key: box.Key, Kind: "project", Did: "failed", Name: box.Project.Key, Note: "su proyecto nuevo no se pudo crear"})
+				log(LogLine{Key: box.Key, Kind: "project", Did: "failed", Name: box.Project.Key, Note: tr("its new project could not be created")})
 				continue
 			}
 			ws, repo, _ = bubble.WorkspaceFor(app, auth, id)
@@ -411,7 +417,7 @@ func Bubble(app core.App, auth *core.Record, t *tree.Tree, base, team, title str
 		if ws == nil && strings.TrimSpace(box.Project.ID) != "" {
 			w, r, err := bubble.WorkspaceFor(app, auth, box.Project.ID)
 			if err != nil {
-				log(LogLine{Key: box.Key, Kind: "project", Did: "failed", Name: box.Project.ID, Note: "no existe o no lo ves"})
+				log(LogLine{Key: box.Key, Kind: "project", Did: "failed", Name: box.Project.ID, Note: tr("it does not exist or you do not see it")})
 				continue
 			}
 			ws, repo = w, r
@@ -424,12 +430,12 @@ func Bubble(app core.App, auth *core.Record, t *tree.Tree, base, team, title str
 			if ws == nil {
 				created, err := bubble.CreateWorkspace(app, auth, name, "", team)
 				if err != nil {
-					log(LogLine{Key: box.Key, Kind: "project", Did: "failed", Name: name, Note: err.Error()})
+					log(LogLine{Key: box.Key, Kind: "project", Did: "failed", Name: name, Note: why(err)})
 					continue
 				}
 				ws, repo, _ = bubble.WorkspaceFor(app, auth, created.Id)
 				if ws == nil {
-					log(LogLine{Key: box.Key, Kind: "project", Did: "failed", Name: name, Note: "se creó pero no se pudo abrir"})
+					log(LogLine{Key: box.Key, Kind: "project", Did: "failed", Name: name, Note: tr("it was created but could not be opened")})
 					continue
 				}
 				newProjects[strings.ToLower(name)] = ws.Id
@@ -438,26 +444,26 @@ func Bubble(app core.App, auth *core.Record, t *tree.Tree, base, team, title str
 			}
 		}
 		if ws.GetString("team") != team {
-			log(LogLine{Key: box.Key, Kind: "project", Did: "failed", Name: ws.GetString("name"), Note: "es de otro equipo"})
+			log(LogLine{Key: box.Key, Kind: "project", Did: "failed", Name: ws.GetString("name"), Note: tr("it belongs to another team")})
 			continue
 		}
 		out.Projects[box.Key] = ws.Id
 		slug := ws.GetString("slug")
 
-		// El módulo: el que ya se creó, el que se nombró, o uno nuevo.
+		// The module: the one already created, the one named, or a new one.
 		bubbleID := out.Bubbles[box.Key]
 		if bubbleID == "" && box.Bubble != "" {
 			if r, err := app.FindRecordById("bubbles", box.Bubble); err == nil && r.GetString("workspace") == ws.Id {
 				bubbleID = r.Id
 				log(LogLine{Key: box.Key, Kind: "bubble", Did: "linked", Name: r.GetString("name"), ID: r.Id})
 			} else {
-				log(LogLine{Key: box.Key, Kind: "bubble", Did: "failed", Name: box.Bubble, Note: "no es un módulo de " + slug})
+				log(LogLine{Key: box.Key, Kind: "bubble", Did: "failed", Name: box.Bubble, Note: tr("it is not a module of %s", slug)})
 			}
 		}
 		if bubbleID == "" {
 			r, err := bubble.CreateBubble(app, auth, ws, box.Title, box.Outcome)
 			if err != nil {
-				log(LogLine{Key: box.Key, Kind: "bubble", Did: "failed", Name: box.Title, Note: err.Error()})
+				log(LogLine{Key: box.Key, Kind: "bubble", Did: "failed", Name: box.Title, Note: why(err)})
 			} else {
 				bubbleID = r.Id
 				log(LogLine{Key: box.Key, Kind: "bubble", Did: "created", Name: box.Title, ID: r.Id})
@@ -470,7 +476,7 @@ func Bubble(app core.App, auth *core.Record, t *tree.Tree, base, team, title str
 						edit.Urgency = &box.Urgency
 					}
 					if _, err := bubble.SetBubble(app, auth, r.Id, edit); err != nil {
-						log(LogLine{Key: box.Key, Kind: "priority", Did: "failed", Name: box.Title, Note: err.Error()})
+						log(LogLine{Key: box.Key, Kind: "priority", Did: "failed", Name: box.Title, Note: why(err)})
 					}
 				}
 			}
@@ -479,11 +485,11 @@ func Bubble(app core.App, auth *core.Record, t *tree.Tree, base, team, title str
 			out.Bubbles[box.Key] = bubbleID
 		}
 
-		// Las tarjetas.
+		// The cards.
 		for _, it := range box.Items {
 			var th *core.Record
-			// Ya acomodado en una vuelta anterior: su lugar en la secuencia no se
-			// vuelve a tocar (iría detrás de sí mismo).
+			// Already placed in an earlier round: its place in the sequence is not
+			// touched again (it would go behind itself).
 			was := out.Threads[it.Key] != ""
 			if id := out.Threads[it.Key]; id != "" {
 				th, _, _, _ = bubble.ThreadFor(app, auth, id)
@@ -491,7 +497,7 @@ func Bubble(app core.App, auth *core.Record, t *tree.Tree, base, team, title str
 			if th == nil && it.Thread != "" {
 				r, _, _, err := bubble.ThreadFor(app, auth, it.Thread)
 				if err != nil {
-					log(LogLine{Key: it.Key, Kind: "thread", Did: "failed", Name: it.Title, Note: "el hilo no existe o no lo ves"})
+					log(LogLine{Key: it.Key, Kind: "thread", Did: "failed", Name: it.Title, Note: tr("the thread does not exist or you do not see it")})
 					continue
 				}
 				th = r
@@ -501,20 +507,20 @@ func Bubble(app core.App, auth *core.Record, t *tree.Tree, base, team, title str
 			if th == nil {
 				r, err := bubble.CreateThread(app, auth, ws, it.Title, bubbleID)
 				if err != nil {
-					log(LogLine{Key: it.Key, Kind: "thread", Did: "failed", Name: it.Title, Note: err.Error()})
+					log(LogLine{Key: it.Key, Kind: "thread", Did: "failed", Name: it.Title, Note: why(err)})
 					continue
 				}
 				th = r
-				body := threadDoc(it, box, title)
+				body := threadDoc(it, box, title, docLang)
 				if _, err := bubble.Apply(app, auth, t, ws, repo, r.GetString("doc_path"), r.GetString("name"),
 					bubble.Patch{Base: tree.Hash(""), Content: &body, Message: "desde Grill Me"}); err != nil {
-					log(LogLine{Key: it.Key, Kind: "thread", Did: "failed", Name: it.Title, Note: "se creó sin documento: " + err.Error()})
+					log(LogLine{Key: it.Key, Kind: "thread", Did: "failed", Name: it.Title, Note: tr("it was created without a document: %s", why(err))})
 				}
 				log(LogLine{Key: it.Key, Kind: "thread", Did: "created", Name: it.Title, ID: r.Id, URL: threadURL(app, base, r)})
 				if it.Priority != "" {
 					p := it.Priority
 					if _, err := bubble.SetThread(app, auth, r.Id, bubble.ThreadEdit{Priority: &p}); err != nil {
-						log(LogLine{Key: it.Key, Kind: "priority", Did: "skipped", Name: it.Title, Note: err.Error()})
+						log(LogLine{Key: it.Key, Kind: "priority", Did: "skipped", Name: it.Title, Note: why(err)})
 					}
 				}
 			}
@@ -526,20 +532,20 @@ func Bubble(app core.App, auth *core.Record, t *tree.Tree, base, team, title str
 				}
 				n := seqBase + it.Step*10
 				if _, err := bubble.SetSequence(app, auth, "thread", th.Id, n); err != nil {
-					log(LogLine{Key: it.Key, Kind: "sequence", Did: "failed", Name: th.GetString("name"), Note: err.Error()})
+					log(LogLine{Key: it.Key, Kind: "sequence", Did: "failed", Name: th.GetString("name"), Note: why(err)})
 				} else {
 					log(LogLine{Key: it.Key, Kind: "sequence", Did: "set", Name: th.GetString("name"),
-						Note: fmt.Sprintf("paso %d", it.Step)})
+						Note: tr("step %d", it.Step)})
 				}
 			}
 		}
 	}
 	if !seqOn && hasSteps(b) {
-		why := "el equipo no tiene la secuencia encendida"
+		note := tr("the team does not have the sequence switched on")
 		if bubble.SequenceOn(app, team) {
-			why = "sólo un lead del equipo ordena su secuencia"
+			note = tr("only a lead of the team orders its sequence")
 		}
-		log(LogLine{Kind: "sequence", Did: "skipped", Note: why})
+		log(LogLine{Kind: "sequence", Did: "skipped", Note: note})
 	}
 	return out
 }
@@ -555,8 +561,8 @@ func hasSteps(b Board) bool {
 	return false
 }
 
-// maxSequence es el último paso que ya tiene el equipo: lo nuevo va después,
-// y no se mezcla con el orden que alguien ya armó.
+// maxSequence is the last step the team already has: what is new goes after,
+// and does not mix with the order somebody already built.
 func maxSequence(app core.App, team string) int {
 	var row struct {
 		N int `db:"n"`
@@ -577,21 +583,22 @@ func threadURL(app core.App, base string, th *core.Record) string {
 	return fmt.Sprintf("%s/w/%s/t/%d", base, ws.GetString("slug"), th.GetInt("seq"))
 }
 
-// threadDoc es el documento con el que nace un hilo de la propuesta: para qué
-// existe, la siguiente acción y los pasos como casillas. Se sostiene solo,
-// porque la sesión no se enlaza desde el hilo.
-func threadDoc(it Item, box Box, session string) string {
+// threadDoc is the document a thread of the proposal is born with: what it
+// exists for, the next action and the steps as checkboxes, its headings in
+// `lang`. It stands on its own, because the session is not linked from the
+// thread.
+func threadDoc(it Item, box Box, session, lang string) string {
 	var b strings.Builder
 	if why := strings.TrimSpace(it.Why); why != "" {
-		b.WriteString("## Para qué\n\n" + why + "\n\n")
+		b.WriteString(i18n.T(lang, "## Why") + "\n\n" + why + "\n\n")
 	} else if why := strings.TrimSpace(box.Why); why != "" {
-		b.WriteString("## Para qué\n\n" + why + "\n\n")
+		b.WriteString(i18n.T(lang, "## Why") + "\n\n" + why + "\n\n")
 	}
 	if next := strings.TrimSpace(it.Next); next != "" {
-		b.WriteString("## Siguiente acción\n\n" + next + "\n\n")
+		b.WriteString(i18n.T(lang, "## Next action") + "\n\n" + next + "\n\n")
 	}
 	if len(it.Steps) > 0 {
-		b.WriteString("## Pasos\n\n")
+		b.WriteString(i18n.T(lang, "## Steps") + "\n\n")
 		for _, s := range it.Steps {
 			if s = strings.TrimSpace(s); s != "" {
 				b.WriteString("- [ ] " + s + "\n")
@@ -600,7 +607,7 @@ func threadDoc(it Item, box Box, session string) string {
 		b.WriteString("\n")
 	}
 	if strings.TrimSpace(session) != "" {
-		b.WriteString("_Planeado en Grill Me: «" + strings.TrimSpace(session) + "»._\n")
+		b.WriteString(i18n.Sprintf(lang, "_Planned in Grill Me: “%s”._", strings.TrimSpace(session)) + "\n")
 	}
 	return b.String()
 }

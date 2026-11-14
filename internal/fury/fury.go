@@ -1,29 +1,31 @@
-// Package fury es la «furia de IA»: una tercera señal, derivada, de que algo va
-// mal con un hilo o una burbuja.
+// Package fury is the "AI fury": a third, derived signal that something is
+// wrong with a thread or a bubble.
 //
-// Separada del calor y de la prioridad, y sin tocarlos: el calor dice si la
-// realidad cambia, la prioridad cuánto importa, y la furia que algo importante
-// se está rompiendo (vencido, inflado, olvidado, sin dueño). No mueve el orden
-// por flotabilidad; es un aviso encima.
+// Separate from heat and priority, and without touching them: heat says
+// whether reality changes, priority how much it matters, and fury that
+// something important is breaking (overdue, inflated, forgotten, ownerless). It
+// does not move the buoyancy order; it is a warning on top.
 //
-// Se calcula, nunca se guarda ni se pone a mano: se apaga sola cuando el
-// problema se arregla. Un sujeto toma el nivel de su regla más grave y dice qué
-// reglas dispararon. `now` es un parámetro, como en `internal/heat`: las
-// pruebas fijan el reloj.
+// It is computed, never stored or set by hand: it goes out by itself when the
+// problem is fixed. A subject takes the level of its gravest rule and says
+// which rules fired. `now` is a parameter, as in `internal/heat`: tests fix the
+// clock.
 //
-// Las reglas son un catálogo fijo con perillas (umbrales y nivel), que edita el
-// lead global. Rechazados: fórmulas libres (fáciles de escribir mal) y reglas
-// evaluadas por un LLM (caras y no repetibles). Hilo #6 de Burbujas.
+// The rules are a fixed catalogue with knobs (thresholds and level), edited by
+// the global lead. Rejected: free formulas (easy to write wrong) and rules
+// evaluated by an LLM (expensive and not repeatable). Thread #6 of Bubbles.
 package fury
 
 import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/AngelMaldonado/bubble-work/internal/i18n"
 )
 
-// Niveles. El semáforo de la oficina los pinta verde, amarillo, rojo y rojo
-// parpadeando.
+// Levels. The office traffic light paints them green, yellow, red and blinking
+// red.
 const (
 	Zen      = 0
 	Irritada = 1
@@ -31,7 +33,7 @@ const (
 	Desatada = 3
 )
 
-// Level describe un nivel como lo dibuja la UI y lo enciende un semáforo.
+// Level describes a level as the UI draws it and a traffic light shows it.
 type Level struct {
 	Level int    `json:"level"`
 	Name  string `json:"name"`
@@ -40,16 +42,38 @@ type Level struct {
 	Blink bool   `json:"blink"`
 }
 
-// Levels, del 0 al 3.
+// Levels, from 0 to 3. Names are English source; In renders them.
 var Levels = []Level{
 	{Zen, "Zen", "😌", "green", false},
-	{Irritada, "Irritada", "😤", "yellow", false},
-	{Furiosa, "Furiosa", "😡", "red", false},
-	{Desatada, "Desatada", "🔥", "red", true},
+	{Irritada, "Irritated", "😤", "yellow", false},
+	{Furiosa, "Furious", "😡", "red", false},
+	{Desatada, "Unleashed", "🔥", "red", true},
 }
 
-// Reason es una regla que disparó. En una burbuja, las de sus hilos llevan
-// de qué hilo vienen.
+// In is the level with its name in a language.
+func (l Level) In(lang string) Level {
+	l.Name = i18n.T(lang, l.Name)
+	return l
+}
+
+// LevelsIn are the levels with their names in a language.
+func LevelsIn(lang string) []Level {
+	out := make([]Level, len(Levels))
+	for i, l := range Levels {
+		out[i] = l.In(lang)
+	}
+	return out
+}
+
+// In is the verdict with its level named in a language. Its reasons are
+// written in the language of the Facts they came from.
+func (v Verdict) In(lang string) Verdict {
+	v.Level = v.Level.In(lang)
+	return v
+}
+
+// Reason is a rule that fired. In a bubble, those of its threads carry which
+// thread they come from.
 type Reason struct {
 	Rule       string `json:"rule"`
 	Level      int    `json:"level"`
@@ -58,41 +82,43 @@ type Reason struct {
 	ThreadName string `json:"thread_name,omitempty"`
 }
 
-// Verdict es la furia de un sujeto: el nivel de su regla más grave, y todas
-// las que dispararon, de la más grave a la menos.
+// Verdict is a subject's fury: the level of its gravest rule, and all those
+// that fired, from gravest to least.
 type Verdict struct {
 	Level
 	Reasons []Reason `json:"reasons"`
 }
 
-// Kind de un sujeto.
+// Kind of a subject.
 const (
 	Thread = "thread"
 	Bubble = "bubble"
 )
 
-// Facts es lo que las reglas miran de un sujeto. Lo arma quien sabe leer la
-// base; este paquete no la toca.
+// Facts is what the rules look at in a subject. Whoever knows how to read the
+// database builds it; this package does not touch it.
 type Facts struct {
 	Kind     string
-	Priority string // P1…P4; en una burbuja, la derivada de impacto × urgencia
-	Due      string // AAAA-MM-DD, o vacío
-	Done     bool   // hilo completado o burbuja cerrada: no hay furia
-	// Responsables: asignados de un hilo, owners de una burbuja.
+	Priority string // P1…P4; in a bubble, the one derived from impact × urgency
+	Due      string // YYYY-MM-DD, or empty
+	Done     bool   // completed thread or closed bubble: no fury
+	// Accountable people: a thread's assignees, a bubble's owners.
 	People int
-	// La banda de calor: hot, dormant, rip o closed.
+	// The heat band: hot, dormant, rip or closed.
 	Lifecycle string
-	// Sólo burbujas: todos sus hilos (también los cerrados, porque mide lo que
-	// se ha trabajado), las palabras de todos, los días distintos con evidencia
-	// en ellos, y cuándo nació.
+	// Bubbles only: all their threads (closed ones too, because it measures
+	// what has been worked), the words of all of them, the distinct days with
+	// evidence in them, and when it was born.
 	Threads    int
 	Words      int
 	ActiveDays int
 	Created    time.Time
+	// Lang is the language the reasons are written in; empty is English.
+	Lang string
 }
 
-// Rules es el catálogo. Cada regla se enciende o se apaga, y dice qué nivel
-// produce.
+// Rules is the catalogue. Each rule is switched on or off, and says which
+// level it produces.
 type Rules struct {
 	Inflated  InflatedRule  `json:"inflated"`
 	Overdue   OverdueRule   `json:"overdue"`
@@ -100,9 +126,8 @@ type Rules struct {
 	Ownerless OwnerlessRule `json:"ownerless"`
 }
 
-// InflatedRule (R1): una burbuja abierta con mucho trabajo y sin terminar.
-// Tiene que pasar TODOS los umbrales; con el doble de cada uno, sube a
-// `DoubleLevel`.
+// InflatedRule (R1): an open bubble with a lot of work and unfinished. It has
+// to pass ALL thresholds; with double each, it rises to `DoubleLevel`.
 type InflatedRule struct {
 	On          bool `json:"on"`
 	Threads     int  `json:"threads"`
@@ -113,8 +138,8 @@ type InflatedRule struct {
 	DoubleLevel int  `json:"double_level"`
 }
 
-// OverdueRule (R2): prioridad alta con el plazo pasado. Más de `LateDays`
-// días tarde, sube a `LateLevel`.
+// OverdueRule (R2): high priority past its due date. More than `LateDays`
+// days late, it rises to `LateLevel`.
 type OverdueRule struct {
 	On        bool `json:"on"`
 	Level     int  `json:"level"`
@@ -122,20 +147,20 @@ type OverdueRule struct {
 	LateLevel int  `json:"late_level"`
 }
 
-// ForgottenRule (R4): prioridad alta y el calor dice que nadie la toca.
+// ForgottenRule (R4): high priority and heat says nobody touches it.
 type ForgottenRule struct {
 	On           bool `json:"on"`
 	DormantLevel int  `json:"dormant_level"`
 	RipLevel     int  `json:"rip_level"`
 }
 
-// OwnerlessRule (R5): prioridad alta sin nadie que responda.
+// OwnerlessRule (R5): high priority with nobody accountable.
 type OwnerlessRule struct {
 	On    bool `json:"on"`
 	Level int  `json:"level"`
 }
 
-// Defaults son los valores acordados con Angel el 22 oct.
+// Defaults are the values agreed with Angel on Oct 22.
 func Defaults() Rules {
 	return Rules{
 		Inflated:  InflatedRule{On: true, Threads: 8, Words: 6000, ActiveDays: 10, AgeDays: 21, Level: Irritada, DoubleLevel: Furiosa},
@@ -145,28 +170,35 @@ func Defaults() Rules {
 	}
 }
 
-// Validate rechaza lo que no tiene sentido: niveles fuera de 0–3, umbrales
-// negativos o en cero (una regla que dispara con todo no avisa de nada).
+// Validate refuses what makes no sense: levels outside 0–3, negative or zero
+// thresholds (a rule that fires on everything warns of nothing). Each message
+// is whole, so it translates whole.
 func (r Rules) Validate() error {
-	lv := func(name string, v int) error {
+	lv := func(v int, msg string) error {
 		if v < Zen || v > Desatada {
-			return fmt.Errorf("%s: el nivel va de 0 (Zen) a 3 (Desatada), no %d", name, v)
+			return i18n.Errorf(msg, v)
 		}
 		return nil
 	}
-	pos := func(name string, v int) error {
+	pos := func(v int, msg string) error {
 		if v < 1 {
-			return fmt.Errorf("%s: el umbral tiene que ser al menos 1", name)
+			return i18n.Errorf(msg)
 		}
 		return nil
 	}
 	for _, err := range []error{
-		lv("burbuja inflada", r.Inflated.Level), lv("burbuja inflada (doble)", r.Inflated.DoubleLevel),
-		pos("hilos de la burbuja inflada", r.Inflated.Threads), pos("palabras de la burbuja inflada", r.Inflated.Words),
-		pos("días activos de la burbuja inflada", r.Inflated.ActiveDays), pos("edad de la burbuja inflada", r.Inflated.AgeDays),
-		lv("vencida", r.Overdue.Level), lv("vencida hace mucho", r.Overdue.LateLevel), pos("días de retraso", r.Overdue.LateDays),
-		lv("olvidada (dormida)", r.Forgotten.DormantLevel), lv("olvidada (tumba)", r.Forgotten.RipLevel),
-		lv("sin dueño", r.Ownerless.Level),
+		lv(r.Inflated.Level, "inflated bubble: the level goes from 0 (Zen) to 3 (Unleashed), not %d"),
+		lv(r.Inflated.DoubleLevel, "inflated bubble (double): the level goes from 0 (Zen) to 3 (Unleashed), not %d"),
+		pos(r.Inflated.Threads, "threads of the inflated bubble: the threshold has to be at least 1"),
+		pos(r.Inflated.Words, "words of the inflated bubble: the threshold has to be at least 1"),
+		pos(r.Inflated.ActiveDays, "active days of the inflated bubble: the threshold has to be at least 1"),
+		pos(r.Inflated.AgeDays, "age of the inflated bubble: the threshold has to be at least 1"),
+		lv(r.Overdue.Level, "overdue: the level goes from 0 (Zen) to 3 (Unleashed), not %d"),
+		lv(r.Overdue.LateLevel, "long overdue: the level goes from 0 (Zen) to 3 (Unleashed), not %d"),
+		pos(r.Overdue.LateDays, "days late: the threshold has to be at least 1"),
+		lv(r.Forgotten.DormantLevel, "forgotten (dormant): the level goes from 0 (Zen) to 3 (Unleashed), not %d"),
+		lv(r.Forgotten.RipLevel, "forgotten (rip): the level goes from 0 (Zen) to 3 (Unleashed), not %d"),
+		lv(r.Ownerless.Level, "ownerless: the level goes from 0 (Zen) to 3 (Unleashed), not %d"),
 	} {
 		if err != nil {
 			return err
@@ -175,10 +207,10 @@ func (r Rules) Validate() error {
 	return nil
 }
 
-// High: P1 o P2. Lo mismo en hilos y burbujas.
+// High: P1 or P2. The same in threads and bubbles.
 func High(priority string) bool { return priority == "P1" || priority == "P2" }
 
-// Evaluate es la furia de un sujeto en `now`.
+// Evaluate is a subject's fury at `now`, its reasons written in `f.Lang`.
 func Evaluate(f Facts, r Rules, now time.Time) Verdict {
 	v := Verdict{Level: Levels[Zen], Reasons: []Reason{}}
 	if f.Done {
@@ -190,6 +222,7 @@ func Evaluate(f Facts, r Rules, now time.Time) Verdict {
 		}
 	}
 	high := High(f.Priority)
+	lang := f.Lang
 
 	if r.Overdue.On && high && f.Due != "" {
 		if late := daysLate(f.Due, now); late > 0 {
@@ -197,23 +230,23 @@ func Evaluate(f Facts, r Rules, now time.Time) Verdict {
 			if late > r.Overdue.LateDays {
 				lvl = max(lvl, r.Overdue.LateLevel)
 			}
-			add("overdue", lvl, fmt.Sprintf("vencida hace %s · %s", plural(late, "día", "días"), f.Priority))
+			add("overdue", lvl, i18n.Sprintf(lang, "overdue by %s · %s", days(lang, late), f.Priority))
 		}
 	}
 	if r.Forgotten.On && high {
 		switch f.Lifecycle {
 		case "dormant":
-			add("forgotten", r.Forgotten.DormantLevel, "olvidada: nadie la toca · "+f.Priority)
+			add("forgotten", r.Forgotten.DormantLevel, i18n.Sprintf(lang, "forgotten: nobody touches it · %s", f.Priority))
 		case "rip":
-			add("forgotten", r.Forgotten.RipLevel, "olvidada y sin responsable · "+f.Priority)
+			add("forgotten", r.Forgotten.RipLevel, i18n.Sprintf(lang, "forgotten and nobody accountable · %s", f.Priority))
 		}
 	}
 	if r.Ownerless.On && high && f.People == 0 {
-		who := "sin asignados"
+		who := i18n.Sprintf(lang, "no assignees · %s", f.Priority)
 		if f.Kind == Bubble {
-			who = "sin responsables"
+			who = i18n.Sprintf(lang, "no owners · %s", f.Priority)
 		}
-		add("ownerless", r.Ownerless.Level, who+" · "+f.Priority)
+		add("ownerless", r.Ownerless.Level, who)
 	}
 	if r.Inflated.On && f.Kind == Bubble {
 		i := r.Inflated
@@ -229,16 +262,16 @@ func Evaluate(f Facts, r Rules, now time.Time) Verdict {
 			if over(2) {
 				lvl = max(lvl, i.DoubleLevel)
 			}
-			add("inflated", lvl, fmt.Sprintf("inflada: %s · %s · %s activos · %s abierta",
-				plural(f.Threads, "hilo", "hilos"), plural(f.Words, "palabra", "palabras"),
-				plural(f.ActiveDays, "día", "días"), plural(age, "día", "días")))
+			add("inflated", lvl, i18n.Sprintf(lang, "inflated: %s · %s · %s active · %s open",
+				plural(lang, f.Threads, "1 thread", "%s threads"), plural(lang, f.Words, "1 word", "%s words"),
+				days(lang, f.ActiveDays), days(lang, age)))
 		}
 	}
 	return v.settle()
 }
 
-// Merge junta la furia propia de una burbuja con la de sus hilos abiertos: el
-// máximo, con todas las razones. Las de un hilo dicen de cuál vienen.
+// Merge joins a bubble's own fury with that of its open threads: the maximum,
+// with all the reasons. A thread's say which one they come from.
 func Merge(own Verdict, threads []Verdict, ids, names []string) Verdict {
 	out := Verdict{Reasons: append([]Reason{}, own.Reasons...)}
 	for i, t := range threads {
@@ -250,8 +283,8 @@ func Merge(own Verdict, threads []Verdict, ids, names []string) Verdict {
 	return out.settle()
 }
 
-// settle ordena las razones de la más grave a la menos y pone el nivel de la
-// primera.
+// settle sorts the reasons from gravest to least and takes the level of the
+// first.
 func (v Verdict) settle() Verdict {
 	rs := v.Reasons
 	for i := 1; i < len(rs); i++ {
@@ -267,8 +300,8 @@ func (v Verdict) settle() Verdict {
 	return v
 }
 
-// daysLate: días completos desde que venció. Un plazo vence al terminar su
-// día; se cuenta en UTC (las zonas por equipo son del diseño largo, hilo #3).
+// daysLate: whole days since it fell due. A due date falls due at the end of
+// its day; counted in UTC (per-team zones belong to the long design, thread #3).
 func daysLate(due string, now time.Time) int {
 	d, err := time.Parse("2006-01-02", strings.TrimSpace(due)[:min(10, len(strings.TrimSpace(due)))])
 	if err != nil {
@@ -278,14 +311,18 @@ func daysLate(due string, now time.Time) int {
 	return int(today.Sub(d).Hours() / 24)
 }
 
-func plural(n int, one, many string) string {
+// plural is `one` for 1 and `many` (with the number as %s) otherwise, in a
+// language.
+func plural(lang string, n int, one, many string) string {
 	if n == 1 {
-		return "1 " + one
+		return i18n.T(lang, one)
 	}
-	return fmt.Sprintf("%s %s", thousands(n), many)
+	return i18n.Sprintf(lang, many, thousands(n))
 }
 
-// thousands: 6000 → «6 000», como se escribe aquí.
+func days(lang string, n int) string { return plural(lang, n, "1 day", "%s days") }
+
+// thousands: 6000 → "6 000", as it is written here.
 func thousands(n int) string {
 	s := fmt.Sprint(n)
 	if n < 10000 && n > -10000 {

@@ -1,14 +1,18 @@
-// Package whatsapp es el canal de WhatsApp: los mensajes de UN grupo entran al
-// inbox, y cada uno recibe una reacción 📥 al quedar capturado.
+// Package whatsapp is the WhatsApp channel: the messages of ONE group enter the
+// inbox, and each gets a 📥 reaction once captured.
 //
-// Usa whatsmeow (go.mau.fi/whatsmeow), que habla el protocolo de WhatsApp Web
-// multidispositivo — el mismo que Baileys, en Go. No es una API oficial: la
-// cuenta vinculada puede ser bloqueada si se usa para mandar mensajes. Por eso
-// este canal sólo ESCUCHA un grupo y contesta con una reacción, nunca escribe
-// primero. Conviene vincular un número dedicado, no el de una persona.
+// It uses whatsmeow (go.mau.fi/whatsmeow), which speaks the multi-device
+// WhatsApp Web protocol — the same as Baileys, in Go. It is not an official
+// API: the linked account can be banned if it is used to send messages. So
+// this channel only LISTENS to a group and answers with a reaction, never
+// writes first. Linking a dedicated number is advisable, not a person's.
 //
-// La sesión (las llaves de la cuenta vinculada) vive en su propio SQLite,
-// `pb_data/channels/whatsapp.db`, con el mismo driver sin CGO que PocketBase.
+// The session (the linked account's keys) lives in its own SQLite,
+// `pb_data/channels/whatsapp.db`, with the same CGO-free driver as PocketBase.
+//
+// What a person reads on the channel screen (the detail) is a translatable
+// message the manager renders; what goes into the inbox or back to the group is
+// in the instance's language.
 package whatsapp
 
 import (
@@ -35,15 +39,16 @@ import (
 	_ "modernc.org/sqlite"
 
 	"github.com/AngelMaldonado/bubble-work/internal/channels"
+	"github.com/AngelMaldonado/bubble-work/internal/i18n"
 )
 
 const kind = "whatsapp"
 
-// La reacción con que se acusa recibo. Si reaccionar falla, se contesta con
-// este texto en su lugar.
+// The reaction that acknowledges receipt. If reacting fails, this text is sent
+// instead.
 const (
 	receivedEmoji = "📥"
-	receivedText  = "📥 Recibido en el inbox"
+	receivedText  = "📥 Received in the inbox"
 )
 
 func init() {
@@ -52,7 +57,7 @@ func init() {
 	})
 }
 
-// WhatsApp es el canal.
+// WhatsApp is the channel.
 type WhatsApp struct {
 	dir   string
 	store channels.Store
@@ -63,17 +68,17 @@ type WhatsApp struct {
 	client    *whatsmeow.Client
 	sink      channels.Sink
 	state     string
-	detail    string
+	detail    error // translatable (i18n.Errorf), or a raw error; nil is none
 	qr        string
 	cancelQR  context.CancelFunc
-	// Los álbumes que están llegando, por el id del mensaje álbum.
+	// The albums arriving, by the id of the album message.
 	albums map[string]*album
 }
 
-// album junta las fotos de un envío múltiple. WhatsApp no manda un mensaje con
-// varias imágenes: manda un mensaje «álbum» (con cuántas vienen) y después cada
-// foto como un mensaje propio que apunta a él. Sin juntarlas, cinco fotos de
-// una misma tarea serían cinco notas en el inbox.
+// album gathers the photos of a multiple send. WhatsApp does not send one
+// message with several images: it sends an "album" message (with how many are
+// coming) and then each photo as its own message pointing at it. Without
+// gathering them, five photos of one task would be five notes in the inbox.
 type album struct {
 	in       channels.Inbound
 	expected int
@@ -82,13 +87,13 @@ type album struct {
 	timer    *time.Timer
 }
 
-// Cuánto se espera a la siguiente foto de un álbum antes de capturarlo con lo
-// que llegó. Las fotos llegan casi juntas; esto cubre una conexión lenta.
+// How long to wait for the next photo of an album before capturing it with
+// what arrived. Photos arrive almost together; this covers a slow connection.
 const albumWait = 6 * time.Second
 
 func (w *WhatsApp) Kind() string { return kind }
 
-func (w *WhatsApp) set(state, detail string) {
+func (w *WhatsApp) set(state string, detail error) {
 	w.mu.Lock()
 	w.state, w.detail = state, detail
 	if state != "pairing" {
@@ -97,7 +102,7 @@ func (w *WhatsApp) set(state, detail string) {
 	w.mu.Unlock()
 }
 
-// Start abre la sesión guardada y conecta si ya hay una cuenta vinculada.
+// Start opens the stored session and connects if an account is linked.
 func (w *WhatsApp) Start(ctx context.Context, sink channels.Sink) error {
 	if err := os.MkdirAll(w.dir, 0o700); err != nil {
 		return err
@@ -111,7 +116,7 @@ func (w *WhatsApp) Start(ctx context.Context, sink channels.Sink) error {
 	container := sqlstore.NewWithDB(db, "sqlite", waLog.Noop)
 	if err := container.Upgrade(ctx); err != nil {
 		_ = db.Close()
-		return fmt.Errorf("sesión de WhatsApp: %w", err)
+		return i18n.Errorf("WhatsApp session: %v", err)
 	}
 	device, err := container.GetFirstDevice(ctx)
 	if err != nil {
@@ -125,12 +130,12 @@ func (w *WhatsApp) Start(ctx context.Context, sink channels.Sink) error {
 	w.newClient(device)
 
 	if device.ID == nil {
-		w.set("unlinked", "Vincula una cuenta de WhatsApp para empezar.")
+		w.set("unlinked", i18n.Errorf("Link a WhatsApp account to start."))
 		return nil
 	}
-	w.set("connecting", "")
+	w.set("connecting", nil)
 	if err := w.client.Connect(); err != nil {
-		w.set("error", err.Error())
+		w.set("error", err)
 	}
 	return nil
 }
@@ -143,7 +148,7 @@ func (w *WhatsApp) newClient(device *store.Device) {
 	w.mu.Unlock()
 }
 
-// Stop desconecta y cierra la sesión.
+// Stop disconnects and closes the session.
 func (w *WhatsApp) Stop() {
 	w.mu.Lock()
 	cli, db, cancel := w.client, w.db, w.cancelQR
@@ -159,7 +164,7 @@ func (w *WhatsApp) Stop() {
 	}
 }
 
-// Status dice cómo está, con la cuenta y el grupo que escucha.
+// Status says how it is, with the account and the group it listens to.
 func (w *WhatsApp) Status() channels.Status {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -172,7 +177,11 @@ func (w *WhatsApp) Status() channels.Status {
 		extra["account"] = "+" + w.client.Store.ID.User
 		extra["push_name"] = w.client.Store.PushName
 	}
-	return channels.Status{State: w.state, Detail: w.detail, QR: w.qr, Extra: extra}
+	detail := ""
+	if w.detail != nil {
+		detail = w.detail.Error()
+	}
+	return channels.Status{State: w.state, Detail: detail, Note: w.detail, QR: w.qr, Extra: extra}
 }
 
 // Action: pair (QR) · pair-phone {phone} · groups · group {id|name} · unlink.
@@ -202,17 +211,17 @@ func (w *WhatsApp) Action(ctx context.Context, action string, body json.RawMessa
 	case "unlink":
 		return nil, w.unlink(ctx)
 	}
-	return nil, fmt.Errorf("acción desconocida: %q", action)
+	return nil, i18n.Errorf("unknown action: %q", action)
 }
 
-// pairQR arranca la vinculación por QR. Los códigos rotan cada ~20 s; el
-// estado lleva el vigente, y el manager lo sirve como imagen.
+// pairQR starts linking by QR. The codes rotate every ~20 s; the state carries
+// the current one, and the manager serves it as an image.
 func (w *WhatsApp) pairQR() error {
 	w.mu.Lock()
 	cli := w.client
 	w.mu.Unlock()
 	if cli.Store.ID != nil {
-		return errors.New("ya hay una cuenta vinculada: desvincúlala primero")
+		return i18n.Errorf("an account is already linked: unlink it first")
 	}
 	cli.Disconnect()
 	qctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
@@ -230,7 +239,7 @@ func (w *WhatsApp) pairQR() error {
 		w.cancelQR()
 	}
 	w.cancelQR = cancel
-	w.state, w.detail = "pairing", "Escanea el código desde WhatsApp → Dispositivos vinculados."
+	w.state, w.detail = "pairing", i18n.Errorf("Scan the code from WhatsApp → Linked devices.")
 	w.mu.Unlock()
 
 	go func() {
@@ -242,12 +251,12 @@ func (w *WhatsApp) pairQR() error {
 				w.qr, w.state = item.Code, "pairing"
 				w.mu.Unlock()
 			case item == whatsmeow.QRChannelSuccess:
-				w.set("connecting", "Vinculado. Conectando…")
+				w.set("connecting", i18n.Errorf("Linked. Connecting…"))
 			case item == whatsmeow.QRChannelTimeout:
-				w.set("unlinked", "El código caducó sin escanearse. Vuelve a intentarlo.")
+				w.set("unlinked", i18n.Errorf("The code expired without being scanned. Try again."))
 				cli.Disconnect()
 			case item.Event == whatsmeow.QRChannelEventError:
-				w.set("unlinked", fmt.Sprintf("No se pudo vincular: %v", item.Error))
+				w.set("unlinked", i18n.Errorf("Could not link: %v", item.Error))
 				cli.Disconnect()
 			}
 		}
@@ -255,8 +264,8 @@ func (w *WhatsApp) pairQR() error {
 	return nil
 }
 
-// pairPhone vincula con un código de 8 caracteres en vez de un QR: útil cuando
-// el teléfono a vincular es el mismo en el que se mira la pantalla.
+// pairPhone links with an 8-character code instead of a QR: useful when the
+// phone to link is the same one the screen is being looked at on.
 func (w *WhatsApp) pairPhone(ctx context.Context, phone string) (string, error) {
 	digits := strings.Map(func(r rune) rune {
 		if r >= '0' && r <= '9' {
@@ -265,26 +274,26 @@ func (w *WhatsApp) pairPhone(ctx context.Context, phone string) (string, error) 
 		return -1
 	}, phone)
 	if len(digits) < 8 {
-		return "", errors.New("escribe el número completo, con lada de país (p. ej. 52 55 1234 5678)")
+		return "", i18n.Errorf("write the full number, with the country code (e.g. 52 55 1234 5678)")
 	}
 	w.mu.Lock()
 	cli := w.client
 	w.mu.Unlock()
 	if cli.Store.ID != nil {
-		return "", errors.New("ya hay una cuenta vinculada: desvincúlala primero")
+		return "", i18n.Errorf("an account is already linked: unlink it first")
 	}
 	if !cli.IsConnected() {
 		if err := cli.Connect(); err != nil {
 			return "", err
 		}
-		// El socket tiene que estar listo antes de pedir el código.
+		// The socket has to be ready before asking for the code.
 		time.Sleep(2 * time.Second)
 	}
 	code, err := cli.PairPhone(ctx, digits, true, whatsmeow.PairClientChrome, "Chrome (Bubble Work)")
 	if err != nil {
 		return "", err
 	}
-	w.set("pairing", "Escribe el código en WhatsApp → Dispositivos vinculados → Vincular con número de teléfono.")
+	w.set("pairing", i18n.Errorf("Type the code in WhatsApp → Linked devices → Link with phone number."))
 	return code, nil
 }
 
@@ -298,7 +307,7 @@ func (w *WhatsApp) groups(ctx context.Context) ([]group, error) {
 	cli := w.client
 	w.mu.Unlock()
 	if cli.Store.ID == nil || !cli.IsLoggedIn() {
-		return nil, errors.New("vincula y conecta la cuenta primero")
+		return nil, i18n.Errorf("link and connect the account first")
 	}
 	list, err := cli.GetJoinedGroups(ctx)
 	if err != nil {
@@ -311,8 +320,8 @@ func (w *WhatsApp) groups(ctx context.Context) ([]group, error) {
 	return out, nil
 }
 
-// chooseGroup fija el grupo que se escucha, por id o por nombre. Por nombre
-// tiene que ser uno solo: dos grupos con el mismo nombre no se adivinan.
+// chooseGroup sets the group listened to, by id or by name. By name it has to
+// be just one: two groups with the same name are not guessed.
 func (w *WhatsApp) chooseGroup(ctx context.Context, id, name string) error {
 	list, err := w.groups(ctx)
 	if err != nil {
@@ -326,37 +335,37 @@ func (w *WhatsApp) chooseGroup(ctx context.Context, id, name string) error {
 	}
 	switch len(hit) {
 	case 0:
-		return fmt.Errorf("la cuenta vinculada no está en ningún grupo llamado %q: agrégala al grupo primero", name)
+		return i18n.Errorf("the linked account is in no group called %q: add it to the group first", name)
 	case 1:
 	default:
-		return fmt.Errorf("hay %d grupos llamados %q: elígelo de la lista", len(hit), name)
+		return i18n.Errorf("there are %d groups called %q: pick it from the list", len(hit), name)
 	}
 	cfg := w.store.Config()
 	cfg["group_id"], cfg["group_name"] = hit[0].ID, hit[0].Name
 	return w.store.SaveConfig(cfg)
 }
 
-// unlink cierra la sesión en WhatsApp y deja el canal listo para vincular otra.
+// unlink closes the session in WhatsApp and leaves the channel ready to link
+// another.
 func (w *WhatsApp) unlink(ctx context.Context) error {
 	w.mu.Lock()
 	cli, container := w.client, w.container
 	w.mu.Unlock()
 	if cli.Store.ID != nil {
 		if err := cli.Logout(ctx); err != nil {
-			// Si WhatsApp ya la había cerrado, igual se borra la local.
+			// If WhatsApp had already closed it, the local one is deleted anyway.
 			_ = cli.Store.Delete(ctx)
 		}
 	}
 	cli.Disconnect()
 	w.newClient(container.NewDevice())
 	w.forgetAccount()
-	w.set("unlinked", "Cuenta desvinculada.")
+	w.set("unlinked", i18n.Errorf("Account unlinked."))
 	return nil
 }
 
-// rememberAccount guarda en la configuración del canal qué número está
-// vinculado: así se ve también con el canal apagado, cuando no hay cliente
-// que preguntar.
+// rememberAccount stores in the channel's configuration which number is
+// linked: so it shows with the channel off too, when there is no client to ask.
 func (w *WhatsApp) rememberAccount() {
 	w.mu.Lock()
 	cli := w.client
@@ -373,7 +382,7 @@ func (w *WhatsApp) rememberAccount() {
 	_ = w.store.SaveConfig(cfg)
 }
 
-// forgetAccount: ya no hay número vinculado.
+// forgetAccount: there is no linked number any more.
 func (w *WhatsApp) forgetAccount() {
 	cfg := w.store.Config()
 	if cfg["account"] == nil && cfg["push_name"] == nil {
@@ -384,47 +393,48 @@ func (w *WhatsApp) forgetAccount() {
 	_ = w.store.SaveConfig(cfg)
 }
 
-// handle recibe los eventos de whatsmeow.
+// handle receives whatsmeow's events.
 func (w *WhatsApp) handle(evt any) {
 	switch v := evt.(type) {
 	case *events.Connected:
-		w.set("connected", "")
+		w.set("connected", nil)
 		w.rememberAccount()
 	case *events.Disconnected:
 		w.mu.Lock()
 		if w.state == "connected" {
-			w.state, w.detail = "connecting", "Reconectando…"
+			w.state, w.detail = "connecting", i18n.Errorf("Reconnecting…")
 		}
 		w.mu.Unlock()
 	case *events.LoggedOut:
 		w.forgetAccount()
-		w.set("unlinked", "WhatsApp cerró la sesión de este dispositivo. Vuelve a vincular.")
+		w.set("unlinked", i18n.Errorf("WhatsApp closed this device's session. Link again."))
 	case *events.StreamReplaced:
-		w.set("error", "Otra instancia abrió esta misma sesión.")
+		w.set("error", i18n.Errorf("Another instance opened this same session."))
 	case *events.Message:
 		w.message(v)
 	}
 }
 
-// message captura un mensaje del grupo escuchado y le pone 📥.
+// message captures a message of the group listened to and marks it 📥.
 func (w *WhatsApp) message(v *events.Message) {
 	cfg := w.store.Config()
 	groupID, _ := cfg["group_id"].(string)
 	if groupID == "" || !v.Info.IsGroup || v.Info.Chat.String() != groupID {
 		return
 	}
-	// Todo lo que llega del grupo, con lo que hace falta para saber por qué se
-	// capturó o no: sin esto, «no se reflejó» no se puede diagnosticar.
+	// Everything that arrives from the group, with what is needed to know why it
+	// was captured or not: without this, "it did not show up" cannot be
+	// diagnosed.
 	w.store.Logger().Debug("mensaje del grupo", "id", v.Info.ID, "from_me", v.Info.IsFromMe,
 		"device", v.Info.Sender.Device, "edit", string(v.Info.Edit), "is_edit", v.IsEdit,
 		"protocol", v.Message.GetProtocolMessage() != nil)
 	w.mu.Lock()
 	self := w.client.Store.ID
 	w.mu.Unlock()
-	// Lo propio sí entra: la cuenta vinculada puede ser la de quien escribe
-	// tareas desde su teléfono, y esos mensajes llegan marcados como «míos».
-	// Lo único que se ignora es lo que manda ESTE dispositivo —el acuse de
-	// recibo—, que si no se capturaría a sí mismo.
+	// Our own messages do come in: the linked account may be that of whoever
+	// writes tasks from their phone, and those messages arrive marked as
+	// "mine". The only thing ignored is what THIS device sends — the
+	// acknowledgement — which would otherwise capture itself.
 	if v.Info.IsFromMe && self != nil && v.Info.Sender.Device == self.Device {
 		return
 	}
@@ -432,8 +442,8 @@ func (w *WhatsApp) message(v *events.Message) {
 	if msg == nil || msg.GetReactionMessage() != nil {
 		return
 	}
-	// «Eliminar para todos»: llega como un mensaje de protocolo que nombra el
-	// mensaje borrado. Lo capturado de él se deshace (ver `Retract`).
+	// "Delete for everyone": arrives as a protocol message naming the deleted
+	// message. What was captured from it is undone (see `Retract`).
 	if p := msg.GetProtocolMessage(); p != nil {
 		w.store.Logger().Info("mensaje de protocolo", "type", p.GetType().String(), "ref", p.GetKey().GetID(),
 			"edited_text", textOf(p.GetEditedMessage()))
@@ -441,8 +451,8 @@ func (w *WhatsApp) message(v *events.Message) {
 		case waE2E.ProtocolMessage_REVOKE:
 			w.retract(p.GetKey().GetID())
 		case waE2E.ProtocolMessage_MESSAGE_EDIT:
-			// Editar: el mismo mensaje con otro texto. Sólo se reescribe el texto;
-			// una edición no cambia las imágenes.
+			// Edit: the same message with another text. Only the text is
+			// rewritten; an edit does not change the images.
 			w.revise(p.GetKey().GetID(), textOf(p.GetEditedMessage()))
 		}
 		return
@@ -454,9 +464,9 @@ func (w *WhatsApp) message(v *events.Message) {
 	cli := w.client
 	w.mu.Unlock()
 
-	// Una edición, tal como la manda hoy WhatsApp: cifrada aparte con la clave
-	// del mensaje original (`SecretEncryptedMessage`, tipo MESSAGE_EDIT), no como
-	// un mensaje de protocolo en claro. Se descifra y se lleva al inbox.
+	// An edit, as WhatsApp sends it today: encrypted apart with the original
+	// message's key (`SecretEncryptedMessage`, type MESSAGE_EDIT), not as a
+	// plain protocol message. It is decrypted and taken to the inbox.
 	if enc := msg.GetSecretEncryptedMessage(); enc != nil {
 		if enc.GetSecretEncType() != waE2E.SecretEncryptedMessage_MESSAGE_EDIT {
 			return
@@ -471,15 +481,17 @@ func (w *WhatsApp) message(v *events.Message) {
 		return
 	}
 
-	// El mensaje álbum no trae nada que capturar: dice cuántas fotos vienen.
+	// The album message brings nothing to capture: it says how many photos are
+	// coming.
 	if a := msg.GetAlbumMessage(); a != nil {
 		w.albumStart(v.Info.ID, int(a.GetExpectedImageCount()+a.GetExpectedVideoCount()))
 		return
 	}
 
+	lang := w.store.Lang()
 	in := channels.Inbound{
 		Ref:  v.Info.ID,
-		From: sender(ctx, cli, v),
+		From: sender(ctx, cli, v, lang),
 		At:   v.Info.Timestamp,
 	}
 	switch {
@@ -498,17 +510,17 @@ func (w *WhatsApp) message(v *events.Message) {
 			})
 		}
 	case msg.GetVideoMessage() != nil:
-		in.Text = strings.TrimSpace(msg.GetVideoMessage().GetCaption() + "\n\n[video en WhatsApp: no se adjunta]")
+		in.Text = strings.TrimSpace(msg.GetVideoMessage().GetCaption() + "\n\n" + i18n.Sprintf(lang, "[video on WhatsApp: not attached]"))
 	case msg.GetDocumentMessage() != nil:
 		d := msg.GetDocumentMessage()
-		in.Text = strings.TrimSpace(d.GetCaption() + "\n\n[documento en WhatsApp: " + d.GetFileName() + " — no se adjunta]")
+		in.Text = strings.TrimSpace(d.GetCaption() + "\n\n" + i18n.Sprintf(lang, "[document on WhatsApp: %s — not attached]", d.GetFileName()))
 	case msg.GetAudioMessage() != nil:
-		in.Text = "[nota de voz en WhatsApp: no se adjunta]"
+		in.Text = i18n.Sprintf(lang, "[voice note on WhatsApp: not attached]")
 	default:
 		return
 	}
 
-	// Una foto de un álbum se suma a él en vez de ser su propia nota.
+	// A photo of an album joins it instead of being its own note.
 	if assoc := msg.GetMessageContextInfo().GetMessageAssociation(); assoc != nil &&
 		assoc.GetAssociationType() == waE2E.MessageAssociation_MEDIA_ALBUM &&
 		assoc.GetParentMessageKey().GetID() != "" {
@@ -519,7 +531,7 @@ func (w *WhatsApp) message(v *events.Message) {
 	w.capture(ctx, in, v)
 }
 
-// capture da de alta la nota y acusa recibo sobre `v`.
+// capture creates the note and acknowledges receipt on `v`.
 func (w *WhatsApp) capture(ctx context.Context, in channels.Inbound, v *events.Message) {
 	w.mu.Lock()
 	cli, sink := w.client, w.sink
@@ -531,10 +543,11 @@ func (w *WhatsApp) capture(ctx context.Context, in channels.Inbound, v *events.M
 	}
 	if err != nil {
 		w.store.Logger().Error("no se pudo capturar", "ref", in.Ref, "from", in.From, "error", err)
-		// Sin 📥: quien escribió en el grupo no debe creer que entró. Y se dice
-		// en la pantalla del canal, que es donde el lead lo va a buscar.
+		// No 📥: whoever wrote in the group must not believe it got in. And it is
+		// said on the channel screen, which is where the lead will look for it.
+		why := i18n.Render(err, w.store.Lang())
 		w.mu.Lock()
-		w.detail = fmt.Sprintf("Un mensaje de %s no se pudo capturar: %v", in.From, err)
+		w.detail = i18n.Errorf("A message from %s could not be captured: %s", in.From, why)
 		w.mu.Unlock()
 		return
 	}
@@ -542,8 +555,8 @@ func (w *WhatsApp) capture(ctx context.Context, in channels.Inbound, v *events.M
 	w.ack(ctx, cli, v)
 }
 
-// retract deshace lo capturado de un mensaje borrado en el grupo. Si era una
-// foto de un álbum que todavía no se captura, sólo se saca del álbum.
+// retract undoes what was captured from a message deleted in the group. If it
+// was a photo of an album not captured yet, it is only taken out of the album.
 func (w *WhatsApp) retract(id string) {
 	if id == "" {
 		return
@@ -568,14 +581,14 @@ func (w *WhatsApp) retract(id string) {
 	defer w.mu.Unlock()
 	switch {
 	case err != nil:
-		w.detail = fmt.Sprintf("Se borró un mensaje en el grupo y no se pudo quitar del inbox: %v", err)
+		w.detail = i18n.Errorf("A message was deleted in the group and could not be removed from the inbox: %v", err)
 	case res == channels.OutcomeKept:
-		w.detail = "Se borró en el grupo un mensaje cuya nota ya se trió: la nota se conserva."
+		w.detail = i18n.Errorf("A message whose note was already triaged was deleted in the group: the note is kept.")
 	}
 }
 
-// revise lleva al inbox la edición de un mensaje. Si era una foto de un álbum
-// que todavía no se captura, se cambia su pie dentro del álbum.
+// revise takes a message's edit to the inbox. If it was a photo of an album not
+// captured yet, its caption is changed inside the album.
 func (w *WhatsApp) revise(id, text string) {
 	if id == "" {
 		return
@@ -607,15 +620,15 @@ func (w *WhatsApp) revise(id, text string) {
 	defer w.mu.Unlock()
 	switch {
 	case err != nil:
-		w.detail = fmt.Sprintf("Se editó un mensaje en el grupo y no se pudo actualizar en el inbox: %v", err)
+		w.detail = i18n.Errorf("A message was edited in the group and could not be updated in the inbox: %v", err)
 	case res == channels.OutcomeKept:
-		w.detail = "Se editó en el grupo un mensaje cuya nota ya se trió: la nota se conserva como estaba."
+		w.detail = i18n.Errorf("A message whose note was already triaged was edited in the group: the note is kept as it was.")
 	}
 }
 
-// editedText es el texto nuevo de una edición ya descifrada. Puede venir como
-// el mensaje nuevo tal cual, o envuelto como en el formato viejo (un mensaje de
-// protocolo con el mensaje editado dentro, a veces dentro de `EditedMessage`).
+// editedText is the new text of an already decrypted edit. It may come as the
+// new message as is, or wrapped as in the old format (a protocol message with
+// the edited message inside, sometimes inside `EditedMessage`).
 func editedText(m *waE2E.Message) string {
 	if inner := m.GetEditedMessage().GetMessage(); inner != nil {
 		m = inner
@@ -626,8 +639,8 @@ func editedText(m *waE2E.Message) string {
 	return textOf(m)
 }
 
-// textOf es el texto de un mensaje, sea cual sea su forma: texto simple, texto
-// con formato o el pie de una imagen, un video o un documento.
+// textOf is a message's text, whatever its shape: plain text, formatted text
+// or the caption of an image, a video or a document.
 func textOf(m *waE2E.Message) string {
 	switch {
 	case m == nil:
@@ -668,7 +681,7 @@ func (w *WhatsApp) albumAdd(id string, part channels.Inbound, v *events.Message)
 	}
 	a := w.albums[id]
 	if a == nil {
-		// La foto llegó antes que el mensaje álbum: se abre igual.
+		// The photo arrived before the album message: it is opened anyway.
 		a = &album{}
 		w.albums[id] = a
 	}
@@ -694,8 +707,8 @@ func (w *WhatsApp) albumAdd(id string, part channels.Inbound, v *events.Message)
 	}
 }
 
-// armAlbum (re)programa la captura del álbum por si no llegan todas las fotos.
-// Se llama con `w.mu` tomado.
+// armAlbum (re)schedules the album's capture in case not all photos arrive.
+// Called with `w.mu` held.
 func (w *WhatsApp) armAlbum(id string, a *album) {
 	if a.timer != nil {
 		a.timer.Stop()
@@ -719,22 +732,23 @@ func (w *WhatsApp) flushAlbum(id string) {
 	w.capture(ctx, a.in, a.first)
 }
 
-// ack acusa recibo con una reacción; si WhatsApp no la acepta, con un texto.
+// ack acknowledges receipt with a reaction; if WhatsApp does not accept it,
+// with a text in the instance's language.
 func (w *WhatsApp) ack(ctx context.Context, cli *whatsmeow.Client, v *events.Message) {
 	reaction := cli.BuildReaction(v.Info.Chat, v.Info.Sender, v.Info.ID, receivedEmoji)
 	if _, err := cli.SendMessage(ctx, v.Info.Chat, reaction); err == nil {
 		return
 	}
-	_, _ = cli.SendMessage(ctx, v.Info.Chat, &waE2E.Message{Conversation: proto.String(receivedText)})
+	_, _ = cli.SendMessage(ctx, v.Info.Chat, &waE2E.Message{Conversation: proto.String(i18n.T(w.store.Lang(), receivedText))})
 }
 
-// sender es quién lo mandó, como se lee: su nombre en WhatsApp y su número.
+// sender is who sent it, as it reads: their WhatsApp name and number.
 //
-// En grupos WhatsApp identifica al remitente por un LID —un id interno que no
-// es su teléfono— y a veces trae el número aparte (`SenderAlt`). Si no, se
-// busca en el mapa LID → número que whatsmeow va guardando; sin ninguno de los
-// dos se dice el nombre sin número antes que un número que no es de nadie.
-func sender(ctx context.Context, cli *whatsmeow.Client, v *events.Message) string {
+// In groups WhatsApp identifies the sender by a LID — an internal id that is not
+// their phone — and sometimes brings the number apart (`SenderAlt`). If not, it
+// is looked up in the LID → number map whatsmeow keeps; with neither, the name
+// without a number is said rather than a number that is nobody's.
+func sender(ctx context.Context, cli *whatsmeow.Client, v *events.Message, lang string) string {
 	num := ""
 	switch {
 	case v.Info.Sender.Server == types.DefaultUserServer:
@@ -752,7 +766,7 @@ func sender(ctx context.Context, cli *whatsmeow.Client, v *events.Message) strin
 		if v.Info.PushName != "" {
 			return v.Info.PushName + " · WhatsApp"
 		}
-		return "alguien · WhatsApp"
+		return i18n.Sprintf(lang, "someone · WhatsApp")
 	}
 	if v.Info.PushName != "" {
 		return fmt.Sprintf("%s (+%s) · WhatsApp", v.Info.PushName, num)

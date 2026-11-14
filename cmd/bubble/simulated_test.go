@@ -6,8 +6,8 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 )
 
-// La limpieza borra a las simuladas y todo lo que apunta a ellas, y no toca a
-// nadie más: ni sus filas, ni su lugar en una relación compartida.
+// The cleanup deletes the simulated people and everything pointing at them, and
+// touches nobody else: neither their rows nor their place in a shared relation.
 func TestPurgeSimulated(t *testing.T) {
 	app := core.NewBaseApp(core.BaseAppConfig{DataDir: t.TempDir()})
 	if err := app.Bootstrap(); err != nil {
@@ -42,7 +42,7 @@ func TestPurgeSimulated(t *testing.T) {
 	real := person("angel@cuby.mx", "lead")
 	sim := person("ana@simulado.test", "member")
 	simLead := person("lead@simulado.test", "lead")
-	// Un correo que CONTIENE el dominio sin terminar en él no es simulado.
+	// An email that CONTAINS the domain without ending in it is not simulated.
 	lookalike := person("x@simulado.test.mx", "member")
 
 	token := func(owner *core.Record) *core.Record {
@@ -64,8 +64,8 @@ func TestPurgeSimulated(t *testing.T) {
 	agents(real, "# real")
 	agents(simLead, "# simulada")
 
-	// Una relación de varias personas: la simulada sale de la lista, la fila se
-	// queda con las demás.
+	// A multi-person relation: the simulated one leaves the list, the row stays
+	// with the others.
 	teams := col("teams")
 	team := core.NewRecord(teams)
 	team.Set("name", "Equipo")
@@ -116,7 +116,7 @@ func TestPurgeSimulated(t *testing.T) {
 		t.Fatalf("assignees = %v", got)
 	}
 
-	// Otra vez: no hay nada que hacer, y no es un error.
+	// Again: there is nothing to do, and it is not an error.
 	if people, rows, err := purgeSimulated(app); err != nil || people != 0 || rows != 0 {
 		t.Fatalf("segunda pasada: %d personas, %d filas, %v", people, rows, err)
 	}

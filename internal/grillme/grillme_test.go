@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/AngelMaldonado/bubble-work/internal/i18n"
 )
 
 func board() Board {
@@ -37,11 +39,12 @@ func TestValidate(t *testing.T) {
 		b := board()
 		c.edit(&b)
 		err := b.Validate()
-		if err == nil || !strings.Contains(err.Error(), c.want) {
+		// In Spanish, word for word what it said before the catalogue.
+		if err == nil || !strings.Contains(i18n.Render(err, i18n.ES), c.want) {
 			t.Errorf("%s: esperaba un error con %q, dio %v", c.name, c.want, err)
 		}
 	}
-	// Una tarjeta que nombra un hilo existente no necesita título: tiene el suyo.
+	// A card naming an existing thread needs no title: it has its own.
 	b := board()
 	b.Boxes[0].Items[0].Title, b.Boxes[0].Items[0].Thread = "", "abc"
 	if err := b.Validate(); err != nil {
@@ -51,7 +54,7 @@ func TestValidate(t *testing.T) {
 
 func TestThreadDoc(t *testing.T) {
 	doc := threadDoc(Item{Why: "para algo", Next: "pedir la clave", Steps: []string{"uno", " ", "dos"}},
-		Box{Why: "de la caja"}, "Planear la IA")
+		Box{Why: "de la caja"}, "Planear la IA", i18n.ES)
 	for _, want := range []string{"## Para qué\n\npara algo", "## Siguiente acción\n\npedir la clave",
 		"- [ ] uno\n- [ ] dos\n", "«Planear la IA»"} {
 		if !strings.Contains(doc, want) {
@@ -61,7 +64,10 @@ func TestThreadDoc(t *testing.T) {
 	if strings.Contains(doc, "<") {
 		t.Errorf("sin HTML crudo: el render lo omite\n%s", doc)
 	}
-	if !strings.Contains(threadDoc(Item{}, Box{Why: "de la caja"}, ""), "de la caja") {
+	if en := threadDoc(Item{Why: "x", Steps: []string{"a"}}, Box{}, "s", ""); !strings.Contains(en, "## Why\n\nx") || !strings.Contains(en, "## Steps") {
+		t.Errorf("English headings: %s", en)
+	}
+	if !strings.Contains(threadDoc(Item{}, Box{Why: "de la caja"}, "", ""), "de la caja") {
 		t.Error("sin `why` propio, la tarjeta toma el de su caja")
 	}
 }
@@ -90,7 +96,7 @@ func TestClient(t *testing.T) {
 	if err != nil || strings.Join(models, ",") != "a,b" {
 		t.Fatalf("modelos: %v %v", models, err)
 	}
-	m, err := c.Chat(ctx, "fake", []Message{{Role: "user", Content: "hola"}}, []Tool{askTool()})
+	m, err := c.Chat(ctx, "fake", []Message{{Role: "user", Content: "hola"}}, []Tool{askTool("")})
 	if err != nil || len(m.ToolCalls) != 1 || m.ToolCalls[0].Function.Name != "project_list" {
 		t.Fatalf("chat: %+v %v", m, err)
 	}
@@ -104,10 +110,10 @@ func TestClient(t *testing.T) {
 }
 
 func TestTitleOf(t *testing.T) {
-	if got := titleOf("# Planear la IA\n\ncon detalle"); got != "Planear la IA" {
+	if got := titleOf("# Planear la IA\n\ncon detalle", ""); got != "Planear la IA" {
 		t.Errorf("título: %q", got)
 	}
-	if got := titleOf(strings.Repeat("a", 200)); len([]rune(got)) != 80 {
+	if got := titleOf(strings.Repeat("a", 200), ""); len([]rune(got)) != 80 {
 		t.Errorf("largo: %d", len([]rune(got)))
 	}
 }
@@ -136,14 +142,14 @@ func TestCleanComments(t *testing.T) {
 }
 
 func TestWithComments(t *testing.T) {
-	if withComments("hola", nil) != "hola" {
+	if withComments("hola", nil, i18n.ES) != "hola" {
 		t.Fatal("sin comentarios el texto no cambia")
 	}
 	out := withComments("", []Comment{
 		{On: "spec", Quote: "Flujo\nel cobro va al final", Note: "va antes de cocina"},
 		{On: "spec", Note: "falta el caso sin red"},
 		{On: "summary", Quote: "P1", Note: "es P2"},
-	})
+	}, i18n.ES)
 	for _, want := range []string{"el spec que propusiste", "1. Sobre este pedazo:\n> Flujo\n> el cobro va al final\nComentario: va antes de cocina",
 		"2. En general:\nComentario: falta el caso sin red", "[Sobre el resumen de tu propuesta:]", "3. Sobre este pedazo:\n> P1\nComentario: es P2"} {
 		if !strings.Contains(out, want) {
@@ -164,7 +170,7 @@ func TestValidateNewProjects(t *testing.T) {
 		t.Fatalf("una caja en un proyecto nuevo: %v", err)
 	}
 	b.Boxes[0].Project = ProjectRef{Key: "otro"}
-	if err := b.Validate(); err == nil || !strings.Contains(err.Error(), "no está en `projects`") {
+	if err := b.Validate(); err == nil || !strings.Contains(i18n.Render(err, i18n.ES), "no está en `projects`") {
 		t.Fatalf("una caja en un proyecto que no se propuso debía rechazarse: %v", err)
 	}
 	dup := Board{Projects: []NewProject{{Key: "a", Name: "A"}, {Key: "a", Name: "B"}}}
@@ -178,13 +184,13 @@ func TestValidateNewProjects(t *testing.T) {
 	if _, err := cleanComments([]Comment{{On: "map", Quote: "«Pantalla de captura» (cap-1)", Note: "va antes"}}); err != nil {
 		t.Fatalf("un comentario sobre el mapa: %v", err)
 	}
-	if !strings.Contains(withComments("", []Comment{{On: "map", Note: "falta cocina"}}), "el mapa de tu propuesta") {
+	if !strings.Contains(withComments("", []Comment{{On: "map", Note: "falta cocina"}}, i18n.ES), "el mapa de tu propuesta") {
 		t.Fatal("el modelo debía saber que habla del mapa")
 	}
 	if _, err := cleanComments([]Comment{{On: "readme:comandas", Quote: "x", Note: "y"}}); err != nil {
 		t.Fatalf("un comentario sobre el README de un proyecto nuevo: %v", err)
 	}
-	if !strings.Contains(withComments("", []Comment{{On: "readme:comandas", Quote: "x", Note: "y"}}), "README del proyecto nuevo `comandas`") {
+	if !strings.Contains(withComments("", []Comment{{On: "readme:comandas", Quote: "x", Note: "y"}}, i18n.ES), "README del proyecto nuevo `comandas`") {
 		t.Fatal("el modelo debía saber de qué README habla")
 	}
 }

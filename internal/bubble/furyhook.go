@@ -8,7 +8,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"sort"
 	"sync"
@@ -18,43 +17,46 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 
 	"github.com/AngelMaldonado/bubble-work/internal/fury"
+	"github.com/AngelMaldonado/bubble-work/internal/i18n"
 )
 
-// El webhook de los semáforos (hilo #6, historia 3).
+// The traffic-light webhook (thread #6, story 3).
 //
-// Bubble AVISA (push) a una sola URL, que configura el lead global; del otro
-// lado, el receptor del hardware reparte a cada escritorio. Un aviso por
-// persona cuyo nivel cambió, y un LATIDO cada 5 minutos con el nivel de todas
-// las personas activas: un semáforo que se reinicia se pone al día en el
-// siguiente latido, y el firmware apaga la luz si deja de oír latidos (el verde
-// nunca miente). Sin reintentos: el latido corrige.
+// Bubble PUSHES to a single URL, configured by the global lead; on the other
+// side, the hardware receiver hands out to each desk. One notice per person
+// whose level changed, and a HEARTBEAT every 5 minutes with the level of every
+// active person: a traffic light that restarts catches up on the next
+// heartbeat, and the firmware turns the light off if it stops hearing
+// heartbeats (green never lies). No retries: the heartbeat corrects.
 //
-// La luz de una persona es la furia de lo suyo: hilos asignados y burbujas de
-// las que responde (como su cabeza en el dock). Con la furia apagada en el
-// departamento, todas en Zen (verde). Fuera de horario la luz sigue diciendo
-// el nivel: el horario es del firmware.
+// A person's light is the fury of what is theirs: assigned threads and bubbles
+// they are accountable for (like their head in the dock). With fury off in the
+// department, all Zen (green). Outside office hours the light still says the
+// level: office hours belong to the firmware.
 //
-// Cada aviso va firmado: `X-Bubble-Signature: sha256=<hex>`, el HMAC-SHA256
-// del cuerpo con el secreto, que se enseña una sola vez. Rechazados: MQTT y
-// que el semáforo pregunte (decisión de Angel, push por webhook) y una URL por
-// semáforo (Bubble tendría que alcanzar IPs de la oficina).
+// Every notice is signed: `X-Bubble-Signature: sha256=<hex>`, the HMAC-SHA256
+// of the body with the secret, shown only once. Rejected: MQTT and the light
+// asking (Angel's decision, push by webhook) and one URL per light (Bubble
+// would have to reach office IPs).
+//
+// Reasons and statuses are written in the instance's language.
 
-// FuryLight es lo que recibe el receptor por persona.
+// FuryLight is what the receiver gets per person.
 type FuryLight struct {
 	Type    string   `json:"type"` // fury.changed | fury.heartbeat
 	Person  string   `json:"person"`
 	Email   string   `json:"email"`
 	Name    string   `json:"name"`
 	Level   int      `json:"level"`
-	Mood    string   `json:"mood"` // Zen, Irritada…
+	Mood    string   `json:"mood"` // Zen, Irritated… (in the instance's language)
 	Color   string   `json:"color"`
 	Blink   bool     `json:"blink"`
 	Reasons []string `json:"reasons"`
 	At      string   `json:"at"`
 }
 
-// furyLights calcula la luz de cada persona activa, con un solo cálculo de
-// todos los tableros. Sin furia encendida, todas Zen.
+// furyLights computes the light of every active person, with one computation
+// of all the boards. With fury off, all Zen.
 func furyLights(app core.App, now time.Time) []FuryLight {
 	people, err := app.FindRecordsByFilter("users", "deleted_at = ''", "email", 0, 0)
 	if err != nil {
@@ -66,6 +68,7 @@ func furyLights(app core.App, now time.Time) []FuryLight {
 		text  string
 	}
 	why := map[string][]cause{}
+	lang := InstanceLang(app)
 	if rules := activeFuryRules(app); rules != nil {
 		wss, _ := app.FindAllRecords("workspaces")
 		take := func(ids []string, v *fury.Verdict, label string) {
@@ -77,7 +80,7 @@ func furyLights(app core.App, now time.Time) []FuryLight {
 					best[id] = v
 				}
 				if len(v.Reasons) > 0 {
-					why[id] = append(why[id], cause{v.Level.Level, fmt.Sprintf("«%s» %s", label, v.Reasons[0].Text)})
+					why[id] = append(why[id], cause{v.Level.Level, i18n.Sprintf(lang, "“%s” %s", label, v.Reasons[0].Text)})
 				}
 			}
 		}
@@ -97,7 +100,7 @@ func furyLights(app core.App, now time.Time) []FuryLight {
 	at := now.UTC().Format(time.RFC3339)
 	out := make([]FuryLight, 0, len(people))
 	for _, u := range people {
-		lv := fury.Levels[fury.Zen]
+		lv := fury.Levels[fury.Zen].In(lang)
 		if v := best[u.Id]; v != nil {
 			lv = v.Level
 		}
@@ -105,7 +108,7 @@ func furyLights(app core.App, now time.Time) []FuryLight {
 		if name == "" {
 			name = u.Email()
 		}
-		// La más grave primero: es la que el semáforo enseña si sólo cabe una.
+		// The gravest first: it is the one the light shows if only one fits.
 		cs := why[u.Id]
 		sort.SliceStable(cs, func(i, j int) bool { return cs[i].level > cs[j].level })
 		reasons := []string{}
@@ -121,9 +124,9 @@ func furyLights(app core.App, now time.Time) []FuryLight {
 	return out
 }
 
-// furyHook lleva lo que el proceso recuerda entre envíos: el último nivel que
-// se avisó de cada persona. En memoria: al arrancar, el primer cálculo cuenta
-// como cambio para todos, que es lo mismo que un latido.
+// furyHook carries what the process remembers between sends: the last level
+// announced for each person. In memory: on start, the first computation counts
+// as a change for everybody, which is the same as a heartbeat.
 type furyHook struct {
 	mu     sync.Mutex
 	sent   map[string]int
@@ -141,19 +144,21 @@ func hookRow(app core.App) *core.Record {
 	return r
 }
 
-// Sign es la firma de un cuerpo: lo que el receptor recalcula para fiarse.
+// Sign is a body's signature: what the receiver recomputes to trust it.
 func Sign(secret string, body []byte) string {
 	m := hmac.New(sha256.New, []byte(secret))
 	m.Write(body)
 	return "sha256=" + hex.EncodeToString(m.Sum(nil))
 }
 
-// pushFury avisa: con `heartbeat`, a todos; si no, sólo a quien cambió.
-// Devuelve cuántos avisos salieron y cuántos fallaron.
+// pushFury notifies: with `heartbeat`, everybody; otherwise only whoever
+// changed. Returns how many notices went out and how many failed, and a status
+// line in the instance's language.
 func pushFury(app core.App, heartbeat bool) (sent, failed int, status string) {
+	lang := InstanceLang(app)
 	row := hookRow(app)
 	if row == nil || row.GetString("url") == "" || row.GetString("secret") == "" {
-		return 0, 0, "sin URL configurada"
+		return 0, 0, i18n.Sprintf(lang, "no URL configured")
 	}
 	url, secret := row.GetString("url"), row.GetString("secret")
 	lights := furyLights(app, time.Now())
@@ -189,7 +194,7 @@ func pushFury(app core.App, heartbeat bool) (sent, failed int, status string) {
 			last = err.Error()
 		case res.StatusCode >= 300:
 			failed++
-			last = fmt.Sprintf("el receptor contestó %d", res.StatusCode)
+			last = i18n.Sprintf(lang, "the receiver answered %d", res.StatusCode)
 			res.Body.Close()
 		default:
 			res.Body.Close()
@@ -199,9 +204,9 @@ func pushFury(app core.App, heartbeat bool) (sent, failed int, status string) {
 			furySent.mu.Unlock()
 		}
 	}
-	status = fmt.Sprintf("%d enviados", sent)
+	status = i18n.Sprintf(lang, "%d sent", sent)
 	if failed > 0 {
-		status = fmt.Sprintf("%d enviados, %d fallaron: %s", sent, failed, last)
+		status = i18n.Sprintf(lang, "%d sent, %d failed: %s", sent, failed, last)
 	}
 	if len(due) > 0 || heartbeat {
 		row.Set("last_status", status)
@@ -212,8 +217,8 @@ func pushFury(app core.App, heartbeat bool) (sent, failed int, status string) {
 	return sent, failed, status
 }
 
-// soon agrupa una ráfaga de escrituras en un solo cálculo, 2 s después de la
-// última: crear un hilo y su documento son varias escrituras seguidas.
+// soon groups a burst of writes into one computation, 2 s after the last:
+// creating a thread and its document are several writes in a row.
 func (h *furyHook) soon(app core.App) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -238,20 +243,21 @@ func hookJSON(r *core.Record) map[string]any {
 }
 
 func registerFuryHook(app core.App) {
-	// Lo que cambia la furia de alguien: se avisa a quien cambió.
+	// What changes someone's fury: whoever changed is notified.
 	for _, col := range []string{"threads", "bubbles", "features", "fury_rules", "events", "users"} {
 		changed := func(e *core.RecordEvent) error { furySent.soon(e.App); return e.Next() }
 		app.OnRecordAfterCreateSuccess(col).BindFunc(changed)
 		app.OnRecordAfterUpdateSuccess(col).BindFunc(changed)
 		app.OnRecordAfterDeleteSuccess(col).BindFunc(changed)
 	}
-	// El latido, y lo que cambia solo con el tiempo (vencer, dormirse).
+	// The heartbeat, and what changes with time alone (falling due, going dormant).
 	app.Cron().MustAdd("bubbleFuryHeartbeat", "*/5 * * * *", func() { pushFury(app, true) })
 
 	app.OnServe().BindFunc(func(se *core.ServeEvent) error {
 		lead := func(e *core.RequestEvent) error {
 			if !isGlobalLead(e.Auth) {
-				return e.ForbiddenError("el webhook de los semáforos es del lead global", nil)
+				err := i18n.Errorf("the traffic-light webhook belongs to the global lead")
+				return e.ForbiddenError(err.Error(), err)
 			}
 			return nil
 		}
@@ -262,8 +268,8 @@ func registerFuryHook(app core.App) {
 			return e.JSON(http.StatusOK, hookJSON(hookRow(e.App)))
 		}).Bind(apis.RequireAuth("users"))
 
-		// Guardar la URL; la primera vez, o con `rotate`, nace un secreto nuevo
-		// y es la ÚNICA vez que sale del servidor.
+		// Save the URL; the first time, or with `rotate`, a new secret is born
+		// and this is the ONLY time it leaves the server.
 		se.Router.POST("/api/fury/hook", func(e *core.RequestEvent) error {
 			if err := lead(e); err != nil {
 				return err
@@ -273,7 +279,8 @@ func registerFuryHook(app core.App) {
 				Rotate bool    `json:"rotate"`
 			}
 			if err := e.BindBody(&body); err != nil {
-				return e.BadRequestError("no se pudo leer", err)
+				err := i18n.Errorf("could not read")
+				return e.BadRequestError(err.Error(), err)
 			}
 			row := hookRow(e.App)
 			if row == nil {
@@ -301,7 +308,7 @@ func registerFuryHook(app core.App) {
 			return e.JSON(http.StatusOK, out)
 		}).Bind(apis.RequireAuth("users"))
 
-		// Un latido ahora: para probar el receptor sin esperar 5 minutos.
+		// A heartbeat now: to test the receiver without waiting 5 minutes.
 		se.Router.POST("/api/fury/hook/test", func(e *core.RequestEvent) error {
 			if err := lead(e); err != nil {
 				return err

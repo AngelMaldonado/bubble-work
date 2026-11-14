@@ -1,27 +1,27 @@
-// Package boot es el arranque que puede deshacer una actualización.
+// Package boot is the launcher that can undo an update.
 //
-// El binario que se instala —el de la imagen, o el que puso una persona— NO
-// sirve nada: resuelve cuál es la versión vigente, la lanza como hijo y la
-// vigila. Si esa versión no llega a contestar, vuelve a la última que sí lo hizo
-// y la relanza. El que deshace nunca es el que se actualizó, que es la única
-// forma de que quede alguien para deshacerlo.
+// The binary that is installed — the image's, or the one a person put there —
+// serves NOTHING: it resolves which version is in force, launches it as a child
+// and watches it. If that version never answers, it goes back to the last one
+// that did and relaunches it. The one undoing is never the one that was
+// updated, which is the only way somebody is left to undo it.
 //
-//	<dir>/versions/v1.0.0    los binarios, uno por versión
-//	<dir>/current            qué versión se está sirviendo
-//	<dir>/last-good          la última que llegó a contestar de verdad
-//	<dir>/next               lo que el servidor dejó pedido al actualizarse
-//	<dir>/failed             la última versión que no llegó a contestar
+//	<dir>/versions/v1.0.0    the binaries, one per version
+//	<dir>/current            which version is being served
+//	<dir>/last-good          the last one that really answered
+//	<dir>/next               what the server left requested when updating
+//	<dir>/failed             the last version that never answered
 //
-// Los binarios viven en el DIRECTORIO DE DATOS y no en la imagen a propósito.
-// En la imagen, un `docker compose up` los borraría y la instancia «volvería» a
-// la versión de la imagen sin que nadie entienda por qué. El volumen es el
-// estado; la imagen es sólo el arranque.
+// The binaries live in the DATA DIRECTORY and not in the image on purpose. In
+// the image, a `docker compose up` would erase them and the instance would
+// "go back" to the image's version with nobody understanding why. The volume is
+// the state; the image is only the launcher.
 //
-// Salvo cuando la imagen trae una versión MÁS NUEVA que la vigente: entonces es
-// una actualización que llega por el otro camino —un orquestador que cambia la
-// imagen, como Coolify— y se adopta igual que la del botón, con la vigente como
-// red. Una imagen más vieja nunca pisa nada: quien actualizó con el botón no
-// retrocede porque alguien reinició el contenedor.
+// Except when the image brings a NEWER version than the one in force: then it
+// is an update arriving by the other road — an orchestrator changing the image,
+// like Coolify — and it is adopted like the button's, with the one in force as
+// the net. An older image never overwrites anything: whoever updated with the
+// button does not go back because somebody restarted the container.
 package boot
 
 import (
@@ -34,18 +34,19 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/AngelMaldonado/bubble-work/internal/i18n"
 	"github.com/AngelMaldonado/bubble-work/internal/release"
 )
 
 const (
-	// PendingExit es cómo el servidor pide que lo relancen con otra versión: se
-	// va con este código y el arranque lee `next`. Un código de salida y no una
-	// señal ni un socket, porque es lo único que un hijo puede decirle a su
-	// padre sin inventar un canal.
+	// PendingExit is how the server asks to be relaunched with another version:
+	// it exits with this code and the launcher reads `next`. An exit code and
+	// not a signal or a socket, because it is the only thing a child can tell
+	// its parent without inventing a channel.
 	PendingExit = 75 // EX_TEMPFAIL
 
-	// ChildEnv marca al hijo. Sin esto, el servidor volvería a arrancarse a sí
-	// mismo y la recursión sólo se notaría al quedarse sin procesos.
+	// ChildEnv marks the child. Without it, the server would launch itself again
+	// and the recursion would only show when processes ran out.
 	ChildEnv = "BUBBLE_CHILD"
 
 	current  = "current"
@@ -55,11 +56,11 @@ const (
 	versions = "versions"
 )
 
-// Store es el directorio donde viven las versiones y los punteros.
+// Store is the directory where the versions and the pointers live.
 type Store struct{ Dir string }
 
-// Dir devuelve dónde guardar los binarios: `BUBBLE_BIN_DIR`, o `bin/` al lado
-// del directorio de datos — que es el sitio que ya se respalda.
+// Dir returns where to keep the binaries: `BUBBLE_BIN_DIR`, or `bin/` next to
+// the data directory — which is the place already backed up.
 func Dir(data string) string {
 	if d := os.Getenv("BUBBLE_BIN_DIR"); d != "" {
 		return d
@@ -81,9 +82,9 @@ func (s Store) read(name string) string {
 	return strings.TrimSpace(string(b))
 }
 
-// write deja el puntero de una pieza, ATÓMICAMENTE: se escribe al lado y se
-// renombra. Un `current` a medias es una instancia que no arranca, y ese es el
-// único fallo del que este paquete no puede recuperarse.
+// write leaves a pointer in one piece, ATOMICALLY: written beside and renamed.
+// A half-written `current` is an instance that does not start, and that is the
+// one failure this package cannot recover from.
 func (s Store) write(name, tag string) error {
 	if err := os.MkdirAll(s.Dir, 0o755); err != nil {
 		return err
@@ -106,21 +107,21 @@ func (s Store) ClearNext() error             { return os.Remove(s.path(next)) }
 func (s Store) Failed() string               { return s.read(failed) }
 func (s Store) SetFailed(tag string) error   { return s.write(failed, tag) }
 
-// Seed deja instalada la versión que trae este binario, si no había ninguna o
-// si la que trae es más nueva que la vigente.
+// Seed installs the version this binary brings, if there was none or if the
+// one it brings is newer than the one in force.
 //
-// Es lo que hace que una instancia nueva arranque sin descargar nada: la
-// primera versión vigente es, literalmente, una copia del ejecutable que la
-// imagen trae dentro.
+// It is what makes a new instance start without downloading anything: the
+// first version in force is, literally, a copy of the executable the image
+// carries.
 //
-// Con una versión vigente, sólo la reemplaza una MÁS NUEVA, y sin tocar
-// `last-good`: si la de la imagen no contesta, el arranque vuelve a la que
-// servía. Y una que ya falló no se reintenta en cada reinicio del contenedor
-// —cada intento es un minuto sin servicio—; la siguiente imagen, o el botón,
-// sí.
+// With a version in force, only a NEWER one replaces it, and without touching
+// `last-good`: if the image's does not answer, the launcher goes back to the
+// one that served. And one that already failed is not retried on every
+// container restart — each attempt is a minute without service —; the next
+// image, or the button, does retry.
 func (s Store) Seed(exe, tag string) error {
 	if tag == "" {
-		return errors.New("un binario sin versión no se puede instalar: no habría cómo nombrarlo")
+		return i18n.Errorf("a binary without a version cannot be installed: there would be no way to name it")
 	}
 	if cur := s.Current(); cur != "" {
 		if _, err := os.Stat(s.Binary(cur)); err == nil {
@@ -132,8 +133,8 @@ func (s Store) Seed(exe, tag string) error {
 			}
 			return s.SetCurrent(tag)
 		}
-		// El puntero apunta a algo que no está. Pasa si alguien limpió el
-		// volumen a mano; se reinstala en vez de morir.
+		// The pointer points at something that is not there. It happens if
+		// someone cleaned the volume by hand; it is reinstalled instead of dying.
 	}
 	if err := s.Install(exe, tag); err != nil {
 		return err
@@ -144,9 +145,9 @@ func (s Store) Seed(exe, tag string) error {
 	return s.SetLastGood(tag)
 }
 
-// Adopts dice si sembrar `tag` reemplazaría una versión vigente que funciona:
-// es más nueva y no es la que ya falló. Quien arranca lo pregunta ANTES de
-// sembrar, para copiar la base mientras nadie la está escribiendo.
+// Adopts says whether seeding `tag` would replace a working version in force:
+// it is newer and not the one that already failed. The launcher asks BEFORE
+// seeding, to copy the database while nobody is writing it.
 func (s Store) Adopts(tag string) bool {
 	cur := s.Current()
 	if cur == "" {
@@ -158,13 +159,13 @@ func (s Store) Adopts(tag string) bool {
 	return release.Newer(cur, tag) && s.Failed() != tag
 }
 
-// Snapshot copia el directorio de datos en `<data>/backups/<name>`, con la
-// forma de un respaldo de PocketBase —un zip del directorio sin `backups/`—
-// para poder restaurarlo desde el dashboard como cualquier otro.
+// Snapshot copies the data directory into `<data>/backups/<name>`, shaped like
+// a PocketBase backup — a zip of the directory without `backups/` — so it can
+// be restored from the dashboard like any other.
 //
-// Es la copia que `POST /api/update` hace con el servidor vivo, hecha aquí en
-// frío: se llama antes de lanzar al hijo, así que SQLite no está a medio
-// escribir.
+// It is the copy `POST /api/update` makes with the server alive, made here
+// cold: it is called before launching the child, so SQLite is not half
+// written.
 func Snapshot(data, name string) error {
 	dir := filepath.Join(data, "backups")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -212,8 +213,8 @@ func Snapshot(data, name string) error {
 	return os.Rename(tmp, filepath.Join(dir, name))
 }
 
-// Install copia un binario a su sitio con su nombre. Copiar y renombrar, nunca
-// escribir encima del que se está ejecutando.
+// Install copies a binary to its place under its name. Copy and rename, never
+// write over the one that is running.
 func (s Store) Install(src, tag string) error {
 	if err := os.MkdirAll(filepath.Join(s.Dir, versions), 0o755); err != nil {
 		return err
@@ -238,36 +239,36 @@ func (s Store) Install(src, tag string) error {
 	return os.Rename(tmp, s.Binary(tag))
 }
 
-// Decision es qué hacer cuando el hijo termina.
+// Decision is what to do when the child ends.
 type Decision struct {
-	Tag      string // la versión a lanzar ahora
-	Rollback bool   // ...porque la anterior no sirvió
-	Why      string // para el log, que es donde se entiende un rollback
+	Tag      string // the version to launch now
+	Rollback bool   // ...because the previous one did not work
+	Why      string // for the log, which is where a rollback is understood
 }
 
-// Decide contesta la única pregunta del arranque: el hijo se fue, ¿y ahora qué?
+// Decide answers the launcher's only question: the child left, now what?
 //
-// Separado de los procesos para poder probarlo: lo que hay que poder afirmar es
-// esta tabla, no que os/exec funciona.
+// Kept apart from the processes so it can be tested: what has to be asserted
+// is this table, not that os/exec works.
 func Decide(cur, good, pending string, healthy bool, code int) Decision {
 	switch {
 	case code == PendingExit && pending != "":
 		return Decision{Tag: pending, Why: "actualizando a " + pending}
 
 	case !healthy && good != "" && good != cur:
-		// Nunca llegó a contestar. Es el caso para el que existe todo esto.
+		// It never answered. The case all of this exists for.
 		return Decision{Tag: good, Rollback: true,
 			Why: fmt.Sprintf("%s no llegó a contestar; volviendo a %s", cur, good)}
 
 	case !healthy:
-		// No hay a dónde volver: la que falla es la única que hay. Se reintenta,
-		// porque la causa puede ser de fuera —un disco lleno, un puerto
-		// ocupado— y rendirse dejaría la instancia muerta sin haberlo mirado.
+		// Nowhere to go back to: the failing one is the only one. It is retried,
+		// because the cause may be outside — a full disk, a busy port — and
+		// giving up would leave the instance dead without having looked.
 		return Decision{Tag: cur, Why: "no llegó a contestar y no hay versión anterior; reintentando"}
 
 	default:
-		// Servía y se murió. Se relanza la misma: eso es un servicio, no una
-		// actualización fallida.
+		// It served and died. The same one is relaunched: that is a service, not
+		// a failed update.
 		return Decision{Tag: cur, Why: "se detuvo; relanzando"}
 	}
 }

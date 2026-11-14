@@ -38,20 +38,28 @@ func TestZenByDefault(t *testing.T) {
 	}
 }
 
-// R2: vence al terminar su día. El mismo día no está vencida; al día siguiente
-// sí, y a los 8 días (más de 7) está desatada.
+// R2: falls due at the end of its day. The same day it is not overdue; the
+// next day it is, and at 8 days (more than 7) it is unleashed.
 func TestOverdue(t *testing.T) {
 	rules(t, thread(func(f *Facts) { f.Due = "2026-10-22" }), Zen)
 	v := rules(t, thread(func(f *Facts) { f.Due = "2026-10-21" }), Furiosa, "overdue")
+	if v.Reasons[0].Text != "overdue by 1 day · P1" {
+		t.Fatalf("%q", v.Reasons[0].Text)
+	}
+	// In Spanish, word for word what it said before the catalogue.
+	v = rules(t, thread(func(f *Facts) { f.Due = "2026-10-21"; f.Lang = "es" }), Furiosa, "overdue")
 	if v.Reasons[0].Text != "vencida hace 1 día · P1" {
 		t.Fatalf("%q", v.Reasons[0].Text)
 	}
-	rules(t, thread(func(f *Facts) { f.Due = "2026-10-15" }), Furiosa, "overdue") // 7 días: aún no
+	if n := v.In("es").Name; n != "Furiosa" {
+		t.Fatalf("%q", n)
+	}
+	rules(t, thread(func(f *Facts) { f.Due = "2026-10-15" }), Furiosa, "overdue") // 7 days: not yet
 	v = rules(t, thread(func(f *Facts) { f.Due = "2026-10-14" }), Desatada, "overdue")
 	if !v.Blink || v.Color != "red" {
 		t.Fatalf("desatada parpadea en rojo: %+v", v.Level)
 	}
-	// Una fecha con hora, como la guarda la base, se lee igual.
+	// A date with a time, as the database stores it, reads the same.
 	rules(t, thread(func(f *Facts) { f.Due = "2026-10-21 00:00:00.000Z" }), Furiosa, "overdue")
 }
 
@@ -69,11 +77,11 @@ func TestDoneHasNoFury(t *testing.T) {
 func TestForgottenAndOwnerless(t *testing.T) {
 	rules(t, thread(func(f *Facts) { f.Lifecycle = "dormant" }), Irritada, "forgotten")
 	v := rules(t, Facts{Kind: Bubble, Priority: "P2", Lifecycle: "rip"}, Furiosa, "forgotten", "ownerless")
-	if v.Reasons[1].Text != "sin responsables · P2" {
+	if v.Reasons[1].Text != "no owners · P2" {
 		t.Fatalf("%q", v.Reasons[1].Text)
 	}
 	v = rules(t, thread(func(f *Facts) { f.People = 0 }), Irritada, "ownerless")
-	if v.Reasons[0].Text != "sin asignados · P1" {
+	if v.Reasons[0].Text != "no assignees · P1" {
 		t.Fatalf("%q", v.Reasons[0].Text)
 	}
 }
@@ -83,22 +91,27 @@ func inflated(k int) Facts {
 		Threads: 8 * k, Words: 6000 * k, ActiveDays: 10 * k, Created: now.Add(-time.Duration(21*k) * 24 * time.Hour)}
 }
 
-// R1 pide TODOS los umbrales; con el doble de todos, sube. Sin prioridad alta
-// también: lo inflado es inflado.
+// R1 asks for ALL thresholds; with double all of them, it rises. Without high
+// priority too: inflated is inflated.
 func TestInflated(t *testing.T) {
 	v := rules(t, inflated(1), Irritada, "inflated")
-	if !strings.HasPrefix(v.Reasons[0].Text, "inflada: 8 hilos · 6000 palabras · 10 días activos · 21 días abierta") {
+	if !strings.HasPrefix(v.Reasons[0].Text, "inflated: 8 threads · 6000 words · 10 days active · 21 days open") {
+		t.Fatalf("%q", v.Reasons[0].Text)
+	}
+	f0 := inflated(1)
+	f0.Lang = "es"
+	if v := Evaluate(f0, Defaults(), now); !strings.HasPrefix(v.Reasons[0].Text, "inflada: 8 hilos · 6000 palabras · 10 días activos · 21 días abierta") {
 		t.Fatalf("%q", v.Reasons[0].Text)
 	}
 	rules(t, inflated(2), Furiosa, "inflated")
 	f := inflated(2)
-	f.Words = 11999 // le falta el doble de palabras
+	f.Words = 11999 // short of double the words
 	rules(t, f, Irritada, "inflated")
 	f = inflated(1)
 	f.ActiveDays = 9
 	rules(t, f, Zen)
 	f = inflated(1)
-	f.Kind = Thread // un hilo no se infla
+	f.Kind = Thread // a thread does not inflate
 	rules(t, f, Zen)
 }
 
@@ -110,15 +123,15 @@ func TestRulesCanBeOff(t *testing.T) {
 	}
 }
 
-// El máximo de las causas, con todas: la más grave primero.
+// The maximum of the causes, with all of them: the gravest first.
 func TestMaxOfCauses(t *testing.T) {
 	rules(t, thread(func(f *Facts) { f.Due = "2026-10-01"; f.People = 0; f.Lifecycle = "dormant" }),
 		Desatada, "overdue", "forgotten", "ownerless")
 }
 
 func TestMergeBubbleWithThreads(t *testing.T) {
-	own := Evaluate(Facts{Kind: Bubble, Priority: "P1", Lifecycle: "hot"}, Defaults(), now) // sin responsables: 1
-	hot := Evaluate(thread(func(f *Facts) { f.Due = "2026-10-01" }), Defaults(), now)       // vencida: 3
+	own := Evaluate(Facts{Kind: Bubble, Priority: "P1", Lifecycle: "hot"}, Defaults(), now) // no owners: 1
+	hot := Evaluate(thread(func(f *Facts) { f.Due = "2026-10-01" }), Defaults(), now)       // overdue: 3
 	v := Merge(own, []Verdict{hot}, []string{"t1"}, []string{"Pagos"})
 	if v.Level.Level != Desatada || v.Reasons[0].ThreadName != "Pagos" || v.Reasons[1].Rule != "ownerless" || v.Reasons[1].Thread != "" {
 		t.Fatalf("%+v", v)

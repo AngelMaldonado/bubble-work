@@ -62,11 +62,11 @@ func personCommand(app *pocketbase.PocketBase) *cobra.Command {
 				r.Set("role", role)
 				changed = true
 			}
-			// Nombrable, como una persona creada por la API (ver `nameable`). Ese
-			// hook sólo corre en peticiones HTTP, y este comando guarda directo:
-			// sin esto la persona salía sin correo para sus colegas y, sin
-			// `display_name`, sin nada con qué nombrarla — la lista de Ajustes se
-			// rompía leyendo la inicial de nada.
+			// Nameable, like a person created through the API (see `nameable`).
+			// That hook only runs on HTTP requests, and this command saves
+			// directly: without this the person came out with no email for their
+			// colleagues and, without `display_name`, nothing to name them by —
+			// the Settings list broke reading the initial of nothing.
 			if !r.GetBool("emailVisibility") {
 				r.SetEmailVisibility(true)
 				changed = true

@@ -38,7 +38,11 @@ Prompts are embedded in the binary and a global lead can edit them under
 
 ## Tools
 
-68 tools, grouped by what they touch.
+68 tools, grouped by what they touch. A session lists the core tools plus the
+groups whose feature is on in one of the person's teams: sequence
+(`sequence_*`), code (`repo_*`), thinking artifacts (`artifact_*`), inventory
+(`inventory_*`) and My space (`space_note_*`). A fresh instance lists the core
+only.
 
 | Group | Tools |
 |---|---|

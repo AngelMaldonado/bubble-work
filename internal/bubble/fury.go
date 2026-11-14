@@ -20,8 +20,25 @@ import (
 // lo mismo: hay un solo cálculo. Con `features.fury` apagado no se calcula
 // nada. Hilo #6 de Burbujas.
 
-// FuryOn: la función del departamento.
-func FuryOn(app core.App) bool { return globalFeature(app, "fury") }
+// FuryOn says whether fury is on anywhere: the department default, or any team
+// that switched it on. Each board then applies it only for its own team
+// (boardFor).
+func FuryOn(app core.App) bool {
+	if globalFeature(app, "fury") {
+		return true
+	}
+	n, err := app.CountRecords("team_features", dbx.HashExp{"fury": "on"})
+	return err == nil && n > 0
+}
+
+// teamFury: the rules if fury is on for the workspace's team, nil otherwise.
+// Fury is a per-team switch.
+func teamFury(app core.App, ws *core.Record, rules *fury.Rules) *fury.Rules {
+	if rules == nil || !FeatureOn(app, ws.GetString("team"), "fury") {
+		return nil
+	}
+	return rules
+}
 
 // FuryRules son las reglas guardadas, o las de serie si no hay o no se leen.
 func FuryRules(app core.App) fury.Rules {
@@ -210,7 +227,7 @@ func myFury(e *core.RequestEvent) (MyFury, error) {
 		return out, nil
 	}
 	r := FuryRules(e.App)
-	b, err := allBoards(e, &r)
+	b, err := allBoards(e, &r, true)
 	if err != nil {
 		return out, err
 	}
@@ -319,7 +336,7 @@ func registerFury(app core.App) {
 			if err := r.Validate(); err != nil {
 				return e.BadRequestError(err.Error(), err)
 			}
-			b, err := allBoards(e, &r)
+			b, err := allBoards(e, &r, false)
 			if err != nil {
 				return err
 			}

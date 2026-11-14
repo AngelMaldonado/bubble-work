@@ -169,10 +169,19 @@ Every provider speaks the same small set of facts (`internal/bubble/forge.go`),
 so another forge only needs an adapter. Nothing is written back to GitHub. The
 instance must be reachable from GitHub for the webhook to arrive.
 
-## Optional features
+## Feature tiers
 
-Switches live in Settings. Today `sequence` and `roadmap` can be set per team;
-**AI fury** and **My space** are global.
+| Tier | Features |
+|---|---|
+| **Core**, always on | teams, projects, bubbles, threads, documents, comments, evidence, inbox, people, objectives, personal pins, iterations and flow |
+| **Per-team switch** | sequence, roadmap, code (repos, GitHub, `BW-n`), thinking artifacts (grills, ephemeral markdown), inventory |
+| **Experimental**, per team, labelled | AI fury, Grill Me |
+| **Per person** | My space (a department switch) |
+
+A global lead sets each switch's default in **Ajustes → Funciones**; a team lead
+overrides it for the team in **Ajustes → Equipos**. A switch that is off hides
+the screen **and** its MCP tools: an agent is only offered what its person's
+teams use. A fresh instance starts with the optional features off.
 
 **AI fury** flags important work that is going wrong (overdue at high priority,
 an inflated bubble, forgotten, no owner) at levels 1–3. Rules are set by a

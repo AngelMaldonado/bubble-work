@@ -61,6 +61,7 @@
     onopenthread,
     onopenboard,
     sequenceEnabled = false,
+    grillme = false,
   }: {
     onback?: () => void;
     onsearch?: () => void;
@@ -71,6 +72,8 @@
     onopenboard?: (slug: string) => void;
     /** el departamento tiene encendida la secuencia (Ajustes → Funciones) */
     sequenceEnabled?: boolean;
+    /** Grill Me, an experimental per-team switch */
+    grillme?: boolean;
   } = $props();
 
   // The planner has NO workspace. Not a default one, not the one you came from:
@@ -1383,6 +1386,7 @@
 {/snippet}
 
 <PlannerView
+  {grillme}
   {cards}
   {inbox}
   {peek}

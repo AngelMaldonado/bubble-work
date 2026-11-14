@@ -237,7 +237,7 @@ export type TeamFlow = {
 };
 
 /** Las funciones que un equipo puede decidir por su cuenta. */
-export type TeamFeatureKey = 'sequence' | 'roadmap';
+export type TeamFeatureKey = 'sequence' | 'roadmap' | 'code' | 'artifacts' | 'inventory' | 'fury' | 'grillme';
 export type TeamFeatureValue = 'on' | 'off' | '';
 
 
@@ -343,7 +343,7 @@ export type Person = {
 };
 
 /** Qué partes del producto tiene encendidas el departamento. Una fila. */
-export type Features = { id: string; sequence: boolean; roadmap?: boolean; /** furia de IA */ fury?: boolean; /** Mi espacio; sin la columna (servidor viejo) cuenta como encendido */ space?: boolean; updated?: string };
+export type Features = { id: string; sequence: boolean; roadmap?: boolean; /** furia de IA */ fury?: boolean; /** Mi espacio; sin la columna (servidor viejo) cuenta como encendido */ space?: boolean; /** linked repos, GitHub, BW-n */ code?: boolean; /** grills and ephemeral markdown */ artifacts?: boolean; inventory?: boolean; /** server-side AI planning */ grillme?: boolean; updated?: string };
 
 /** Lo que una persona eligió y tiene que seguirla entre dispositivos.
  *

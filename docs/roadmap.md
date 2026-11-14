@@ -7,14 +7,8 @@ the other docs.
 
 - English becomes the source language of the UI and server messages; Spanish
   becomes a catalogue.
-- Agent prompts ship in both languages.
-
-## Feature tiers
-
-- Every optional feature gets a switch per team; experimental ones are
-  labelled.
-- The MCP tool list follows the team's switches, so a default agent session
-  loads the core tools only.
+- Agent prompts ship in both languages, and the agent guide is cut to the
+  core, with each optional feature explained only when it is on.
 
 ## Thread templates
 

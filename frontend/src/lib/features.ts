@@ -3,9 +3,16 @@
 // si no, el del departamento. Mi espacio no es de un equipo: siempre global.
 import type { Features, Team, TeamFeatureKey } from './api';
 
-export const TEAM_FEATURES: { key: TeamFeatureKey; label: string; icon: string }[] = [
-  { key: 'sequence', label: 'Secuencia', icon: 'compass' },
-  { key: 'roadmap', label: 'Roadmap', icon: 'map' },
+/** Per-team switches. `experimental` ones are labelled so and start off on a
+ *  new instance. Core features have no switch. */
+export const TEAM_FEATURES: { key: TeamFeatureKey; label: string; icon: string; experimental?: boolean; help: string }[] = [
+  { key: 'sequence', label: 'Secuencia', icon: 'compass', help: 'el orden de ejecución del equipo' },
+  { key: 'roadmap', label: 'Roadmap', icon: 'map', help: 'el calendario como un camino' },
+  { key: 'code', label: 'Código', icon: 'tools', help: 'repositorios enlazados, GitHub y BW-n' },
+  { key: 'artifacts', label: 'Artefactos', icon: 'question', help: 'interrogatorios y markdown efímero de los agentes' },
+  { key: 'inventory', label: 'Inventario', icon: 'key', help: 'servidores, dominios y servicios' },
+  { key: 'fury', label: 'Furia de IA', icon: 'furious', experimental: true, help: 'lo importante que se está rompiendo' },
+  { key: 'grillme', label: 'Grill Me', icon: 'search', experimental: true, help: 'planear con una IA en el servidor' },
 ];
 
 /** ¿Encendida para este equipo? Sin equipo, la del departamento. */

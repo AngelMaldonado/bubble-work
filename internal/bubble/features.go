@@ -6,14 +6,18 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 )
 
-// Funciones por equipo (`team_features`) sobre las del departamento
-// (`features`): el valor de un equipo, si lo dice; si no, el global.
-//
-// Sólo secuencia y roadmap: son de cada equipo. Mi espacio es de cada persona y
-// se queda global.
+// Feature tiers. Core features are always on and have no switch. Optional ones
+// are switched per team (`team_features`) over the department default
+// (`features`): the team's value if it says one, otherwise the default. Some
+// are experimental and labelled so. My space belongs to each person and stays
+// a department switch. An MCP session lists a feature's tools only when it is
+// on (mcpapi).
 
-// TeamFeatureKeys son las funciones que un equipo puede decidir por su cuenta.
-var TeamFeatureKeys = []string{"sequence", "roadmap"}
+// TeamFeatureKeys are the features a team decides for itself.
+var TeamFeatureKeys = []string{"sequence", "roadmap", "code", "artifacts", "inventory", "fury", "grillme"}
+
+// ExperimentalFeatures are switched per team like the others, and labelled.
+var ExperimentalFeatures = []string{"fury", "grillme"}
 
 func isTeamFeature(key string) bool {
 	for _, k := range TeamFeatureKeys {

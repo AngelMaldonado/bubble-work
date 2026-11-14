@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -62,25 +63,49 @@ func Register(app core.App, t *tree.Tree) {
 	// The first build runs before the database is open: it only registers the
 	// built-in descriptions as the originals (with no app, Prompt returns them).
 	// The first request builds again, now reading the edits.
-	srv, tb := build()
+	build(nil)
 	promptApp = app
+	// One server per set of switched-on features, built on first use and
+	// rebuilt when a prompt is edited: what a session lists follows the
+	// caller's teams (toolFeature, switchesFor).
+	type built struct {
+		s  *mcp.Server
+		tb *toolbox
+	}
 	var (
-		mu    sync.Mutex
-		built = int64(-1)
+		mu      sync.Mutex
+		servers = map[string]built{}
+		gen     = int64(-1)
 	)
-	current := func() (*mcp.Server, *toolbox) {
+	current := func(on map[string]bool) (*mcp.Server, *toolbox) {
 		mu.Lock()
 		defer mu.Unlock()
-		if g := bubble.PromptsGen(); g != built {
-			srv, tb = build()
-			built = g
+		if g := bubble.PromptsGen(); g != gen {
+			servers = map[string]built{}
+			gen = g
 		}
-		return srv, tb
+		k := switchKey(on)
+		if b, ok := servers[k]; ok {
+			return b.s, b.tb
+		}
+		s, tb := build(on)
+		servers[k] = built{s, tb}
+		return s, tb
 	}
-	localCurrent, localTree = current, t
+	// Grill Me's in-process client reads with every read tool.
+	localCurrent = func() (*mcp.Server, *toolbox) { return current(nil) }
+	localTree = t
 
 	handler := mcp.NewStreamableHTTPHandler(
-		func(*http.Request) *mcp.Server { s, _ := current(); return s },
+		func(r *http.Request) *mcp.Server {
+			c, err := from(r.Context())
+			if err != nil {
+				s, _ := current(nil)
+				return s
+			}
+			s, _ := current(switchesFor(c.app, c.auth))
+			return s
+		},
 		&mcp.StreamableHTTPOptions{
 			// Stateless: PocketBase may run behind anything, and a session held in
 			// one process is a session the next request may not find.
@@ -107,7 +132,7 @@ func Register(app core.App, t *tree.Tree) {
 		// Las releases vigentes, para comparar en Ajustes → Tokens lo que leyó
 		// cada agente. Son huellas: no dicen nada del contenido.
 		se.Router.GET("/api/agents/release", func(e *core.RequestEvent) error {
-			_, tb := current()
+			_, tb := current(switchesFor(e.App, e.Auth))
 			return e.JSON(http.StatusOK, releases(e.App, e.Auth, tb.entries))
 		}).Bind(apis.RequireAuth("users"))
 		return se.Next()
@@ -151,6 +176,62 @@ var toolGroups = []string{"Guía", "Equipos", "Personas y cambios", "Proyectos",
 type toolbox struct {
 	s       *mcp.Server
 	entries []toolEntry
+	// the switched-on features; nil means every tool
+	on map[string]bool
+}
+
+// toolFeature is the switch a tool belongs to; empty is core, always listed.
+func toolFeature(name string) string {
+	switch {
+	case name == "sequence_next" || name == "sequence_set":
+		return "sequence"
+	case strings.HasPrefix(name, "repo_"):
+		return "code"
+	case strings.HasPrefix(name, "artifact_"):
+		return "artifacts"
+	case strings.HasPrefix(name, "inventory_"):
+		return "inventory"
+	case strings.HasPrefix(name, "space_note_"):
+		return "space"
+	}
+	return ""
+}
+
+// switchesFor is what a person's sessions list: a team switch counts when it
+// is on in any of their teams (or, with no team, in the department); My space
+// is a department switch.
+func switchesFor(app core.App, auth *core.Record) map[string]bool {
+	teams, err := bubble.TeamsOf(app, auth)
+	if err != nil {
+		return nil // not a person: a superuser sees every tool
+	}
+	on := map[string]bool{"space": bubble.FeatureOn(app, "", "space")}
+	for _, k := range []string{"sequence", "code", "artifacts", "inventory"} {
+		if len(teams) == 0 {
+			on[k] = bubble.FeatureOn(app, "", k)
+		}
+		for _, t := range teams {
+			if bubble.FeatureOn(app, t.ID, k) {
+				on[k] = true
+				break
+			}
+		}
+	}
+	return on
+}
+
+func switchKey(on map[string]bool) string {
+	if on == nil {
+		return "*"
+	}
+	keys := []string{}
+	for k, v := range on {
+		if v {
+			keys = append(keys, k)
+		}
+	}
+	sort.Strings(keys)
+	return strings.Join(keys, ",")
 }
 
 // add es mcp.AddTool con la descripción vigente (la del binario se registra
@@ -158,6 +239,9 @@ type toolbox struct {
 // que corresponden a su tipo, y una fila en el catálogo.
 func add[In, Out any](tb *toolbox, group string, kind toolKind, title string, t *mcp.Tool, h mcp.ToolHandlerFor[In, Out]) {
 	bubble.RegisterToolPrompt(t.Name, t.Description)
+	if f := toolFeature(t.Name); f != "" && tb.on != nil && !tb.on[f] {
+		return // its feature is off for this caller: not listed, not callable
+	}
 	t.Description = bubble.Prompt(promptApp, "tool/"+t.Name, t.Description)
 	closed := false
 	a := &mcp.ToolAnnotations{Title: title, ReadOnlyHint: kind == reads, OpenWorldHint: &closed}
@@ -212,12 +296,12 @@ func catalog(entries []toolEntry) string {
 	return b.String()
 }
 
-func build() (*mcp.Server, *toolbox) {
+func build(on map[string]bool) (*mcp.Server, *toolbox) {
 	s := mcp.NewServer(&mcp.Implementation{
 		Name:    "bubble-work",
 		Version: "3",
 	}, nil)
-	tb := &toolbox{s: s}
+	tb := &toolbox{s: s, on: on}
 	// `instructions` por quien se conecta (release.go): el cargador que llega en
 	// cada sesión sin depender de que el modelo se acuerde de `agents_md`.
 	s.AddReceivingMiddleware(instructionsMiddleware(tb))

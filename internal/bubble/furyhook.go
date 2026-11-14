@@ -82,7 +82,7 @@ func furyLights(app core.App, now time.Time) []FuryLight {
 			}
 		}
 		for _, ws := range wss {
-			b, err := boardFor(app, ws, rules)
+			b, err := boardFor(app, ws, teamFury(app, ws, rules))
 			if err != nil {
 				continue
 			}

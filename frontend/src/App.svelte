@@ -779,6 +779,7 @@
        and no workspace: the plan is the department's, not this project's. -->
   <Planner
     sequenceEnabled={features.sequence}
+    grillme={!!features.grillme}
     onback={back}
     onsearch={() => (omni = true)}
     onopenthread={(slug, seq) => {
@@ -795,6 +796,7 @@
   <ReadPlanner
     inboxOnly={route.inboxOnly}
     sequenceEnabled={features.sequence}
+    grillme={!!features.grillme}
     onback={back}
     onsearch={() => (omni = true)}
     onopenartifact={(id) => attentionGo(artifactUrl(id))}
@@ -885,7 +887,7 @@
       // El planeador escribe en UN equipo: desde «Todos los equipos» no hay
       // cuál, así que se ve pero no se elige.
       { id: 'planner', name: 'Planeador', face: '🗓', href: plannerUrl, off: teams.viewing ? 'entra a un equipo' : undefined },
-      ...(seesInv ? [{ id: 'inventory', name: 'Inventario', face: '🗄', href: inventoryUrl }] : []),
+      ...(seesInv && features.inventory ? [{ id: 'inventory', name: 'Inventario', face: '🗄', href: inventoryUrl }] : []),
       // La forma de trabajar que leen los agentes: el lead edita la de cada rol.
       // Quien opera ve sólo el suyo, para leerlo.
       // Todo lo que se le dice a la IA, en una sola entrada.
@@ -1013,9 +1015,9 @@
     {#snippet corner()}
       <div class="corner-dock">
         {#if current && route.kind !== 'sequence' && route.kind !== 'roadmap' && route.kind !== 'flow' && route.kind !== 'space'}
-          <Repos workspace={current} canWrite={hereLead} />
+          {#if features.code}<Repos workspace={current} canWrite={hereLead} />{/if}
         {/if}
-        <ArtifactOrb docked onopen={(id) => attentionGo(artifactUrl(id))} onmore={() => attentionGo(readonlyInboxUrl)} ondeleted={artifactDeleted} />
+        {#if features.artifacts}<ArtifactOrb docked onopen={(id) => attentionGo(artifactUrl(id))} onmore={() => attentionGo(readonlyInboxUrl)} ondeleted={artifactDeleted} />{/if}
         <FuryOrb onopen={openFury} />
         <ThreadPins left onopen={attentionGo} />
       </div>
@@ -1084,7 +1086,7 @@
      y la esquina se la comía el cerebro, la furia y los pines. -->
 {#if signedIn && ready && !onShell && !['planner', 'thread', 'wiki', 'prompts', 'artifact'].includes(route.kind)}
   <div class="attention-dock">
-    <ArtifactOrb docked onopen={(id) => attentionGo(artifactUrl(id))} onmore={() => attentionGo(readonlyInboxUrl)} ondeleted={artifactDeleted} />
+    {#if features.artifacts}<ArtifactOrb docked onopen={(id) => attentionGo(artifactUrl(id))} onmore={() => attentionGo(readonlyInboxUrl)} ondeleted={artifactDeleted} />{/if}
     <FuryOrb onopen={openFury} />
     <ThreadPins thread={route.kind === 'thread' && open ? { id: open.id, name: open.name } : undefined} onopen={attentionGo} />
   </div>

@@ -15,8 +15,8 @@
   import type { CalEvent } from './PlannerCalendar.svelte';
   import { projectColors } from '../lib/projectColors.svelte';
 
-  let { inboxOnly = false, sequenceEnabled = false, onback, onsearch, onopenthread, onopenboard, onopenartifact }: {
-    inboxOnly?: boolean; sequenceEnabled?: boolean;
+  let { inboxOnly = false, sequenceEnabled = false, grillme = false, onback, onsearch, onopenthread, onopenboard, onopenartifact }: {
+    inboxOnly?: boolean; sequenceEnabled?: boolean; grillme?: boolean;
     onback?: () => void; onsearch?: () => void;
     onopenthread?: (workspace: string, seq: number) => void;
     onopenboard?: (workspace: string) => void;
@@ -102,7 +102,7 @@
 {/snippet}
 {#if failure}<p class="failure" role="alert">{failure} <button onclick={load}>Reintentar</button></p>{/if}
 {#if !board && !failure}<Loading viewport label="Cargando planeador" />{:else}
-<PlannerView {inbox} {events} readonly {inboxOnly} title="Planeador · sólo lectura" {onback} {onsearch} {onopenartifact}
+<PlannerView {inbox} {events} readonly {inboxOnly} {grillme} title="Planeador · sólo lectura" {onback} {onsearch} {onopenartifact}
   render={(md) => api.renderMarkdown(md)} boardPane={sequenceEnabled ? line : undefined} ondeletenote={deleteNote}
   oncalrange={(from, to) => { if (from !== window.from || to !== window.to) window={from,to}; }}
   onpickevent={(id) => {

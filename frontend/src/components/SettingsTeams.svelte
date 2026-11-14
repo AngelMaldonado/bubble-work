@@ -175,7 +175,7 @@
           <div class="feat" class:on>
             <Icon of={f.icon} tint={on} clay={!on} size="2.4rem" />
             <div class="feat-body">
-              <b class="feat-name">{f.label}</b>
+              <b class="feat-name">{f.label}{#if f.experimental} <span class="exp">experimental</span>{/if}</b>
               <span class="feat-state">
                 {on ? 'Encendida' : 'Apagada'}{own ? ' por el equipo' : ', heredada'}
               </span>
@@ -283,6 +283,7 @@
   .grow { flex: 1; min-width: 0; }
   .iter { display: flex; align-items: center; flex-wrap: wrap; gap: 0.6rem; margin-top: 0.7rem; }
   .iter select, .iter input { padding: 0.2rem 0.4rem; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+  .exp { font-size: 0.68rem; font-weight: 500; padding: 0.05rem 0.4rem; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
   .feats { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 0.6rem; }
   .feat { display: flex; align-items: flex-start; gap: 0.7rem; padding: 0.7rem 0.8rem; border-radius: 12px; border: 1px solid var(--line); background: var(--hover); }
   .feat.on { background: color-mix(in oklab, var(--color-success-500) 9%, transparent); }

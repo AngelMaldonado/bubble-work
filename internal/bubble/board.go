@@ -298,7 +298,7 @@ func stepOf(steps map[int]int, sequence int, done bool) int {
 // BoardFor computes both axes for a workspace, storing nothing. Con la furia de
 // IA encendida, también la furia (con las reglas guardadas).
 func BoardFor(app core.App, ws *core.Record) (Board, error) {
-	return boardFor(app, ws, activeFuryRules(app))
+	return boardFor(app, ws, teamFury(app, ws, activeFuryRules(app)))
 }
 
 // boardFor: `rules` nil es sin furia. La vista previa de Ajustes → Furia pasa
@@ -495,10 +495,12 @@ func stamp(t time.Time) string {
 // and TIME, so two rows compared against two different "now" are not comparable,
 // and comparison is the entire point of putting them on one board.
 func AllBoards(e *core.RequestEvent) (Board, error) {
-	return allBoards(e, activeFuryRules(e.App))
+	return allBoards(e, activeFuryRules(e.App), true)
 }
 
-func allBoards(e *core.RequestEvent, rules *fury.Rules) (Board, error) {
+// allBoards: with `gated`, fury only for teams that have it on; the preview in
+// Ajustes → Furia passes false to calibrate rules while fury is off.
+func allBoards(e *core.RequestEvent, rules *fury.Rules, gated bool) (Board, error) {
 	list, err := reachableWorkspaces(e)
 	if err != nil {
 		return Board{}, err
@@ -513,7 +515,11 @@ func allBoards(e *core.RequestEvent, rules *fury.Rules) (Board, error) {
 	teamOf := map[string]string{}
 
 	for _, ws := range list {
-		b, err := boardFor(e.App, ws, rules)
+		r := rules
+		if gated {
+			r = teamFury(e.App, ws, rules)
+		}
+		b, err := boardFor(e.App, ws, r)
 		if err != nil {
 			// One workspace that cannot be computed must not blank the other
 			// nine: it is missing from the board, and the rest still answers.

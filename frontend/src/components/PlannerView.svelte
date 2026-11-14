@@ -36,6 +36,7 @@
 
   let {
     workspace = '',
+    grillme = false,
     cards = $bindable([]),
     inbox = $bindable([]),
     peek = null,
@@ -153,6 +154,8 @@
      *  able to look at it in the same place. */
     readonly?: boolean;
     inboxOnly?: boolean;
+    /** Grill Me is on for this team (experimental switch) */
+    grillme?: boolean;
     onopenartifact?: (id: string) => void;
     title?: string;
     /** where a click on an event goes when nothing here may be edited */
@@ -182,7 +185,9 @@
         })(),
   );
   // La secuencia sólo existe si el departamento la encendió.
-  const shownView = $derived<View>(inboxOnly || (view === 'sequence' && !boardPane) ? 'inbox' : view);
+  const shownView = $derived<View>(
+    inboxOnly || (view === 'sequence' && !boardPane) || (view === 'grill' && !grillme) ? 'inbox' : view,
+  );
   $effect(() => {
     if (readonly) return;
     try {
@@ -301,7 +306,7 @@
           ...(boardPane ? [{ k: 'sequence' as const, face: '🧭', label: 'Secuencia' }] : []),
           // Para todos, también en el planeador de lectura: planear con la IA no
           // escribe nada hasta «Bubblear», y entonces con las reglas de quien pulsa.
-          { k: 'grill' as const, face: '💬', label: 'Grill Me' },
+          ...(grillme ? [{ k: 'grill' as const, face: '💬', label: 'Grill Me' }] : []),
         ],
   );
   const opens = $derived(

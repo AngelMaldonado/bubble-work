@@ -949,11 +949,21 @@ chk ">>> /api/version contesta sin sesión" \
 chk ">>> ...y dice qué versión es" \
   "$(curl -s "$API/api/version" | python3 -c 'import sys,json;print(bool(json.load(sys.stdin).get("version")))')" True
 
-chk ">>> tools/list expone la superficie" \
-  "$(mcp "$A" "tools/list" "{}" | python3 -c 'import sys,json
+TOOLS='import sys,json
 n=sorted(t["name"] for t in json.load(sys.stdin)["result"]["tools"])
-print(",".join(n))')" \
-  "agents_md,artifact_append,artifact_create,artifact_delete,artifact_handoff,artifact_list,artifact_pin,artifact_read,artifact_wait,attachment_list,attachment_read,attachment_upload,bubble_close,bubble_create,bubble_reopen,bubble_update,change_list,checkbox_toggle,comment_create,comment_list,document_delete,document_edit,document_list,document_read,document_replace,document_search,evidence_add,inbox_capture,inbox_delete,inbox_list,inbox_read,inbox_triage,inbox_update,inventory_group_create,inventory_group_delete,inventory_group_update,inventory_item_create,inventory_item_delete,inventory_item_update,inventory_list,objective_create,objective_list,objective_update,people_list,pin_add,pin_list,pin_remove,project_board,project_create,project_list,repo_link,repo_list,repo_unlink,sequence_next,sequence_set,space_note_arrange,space_note_create,space_note_delete,space_note_list,space_note_update,team_list,thread_complete,thread_create,thread_get,thread_history,thread_relate,thread_unrelate,thread_update"
+print(",".join(n))'
+# Feature tiers: a fresh instance lists the core tools only (and My space, a
+# department switch that starts on).
+chk ">>> a fresh instance lists the core tools only" \
+  "$(mcp "$A" "tools/list" "{}" | python3 -c "$TOOLS")" \
+  "agents_md,attachment_list,attachment_read,attachment_upload,bubble_close,bubble_create,bubble_reopen,bubble_update,change_list,checkbox_toggle,comment_create,comment_list,document_delete,document_edit,document_list,document_read,document_replace,document_search,evidence_add,inbox_capture,inbox_delete,inbox_list,inbox_read,inbox_triage,inbox_update,objective_create,objective_list,objective_update,people_list,pin_add,pin_list,pin_remove,project_board,project_create,project_list,space_note_arrange,space_note_create,space_note_delete,space_note_list,space_note_update,team_list,thread_complete,thread_create,thread_get,thread_history,thread_relate,thread_unrelate,thread_update"
+# Switching features on lists their tools. Sequence stays off for now: its
+# own checks switch it on further down.
+code -X PATCH "$API/api/collections/features/records/$(curl -s "$API/api/collections/features/records" -H "Authorization: $SU" | j "['items'][0]['id']")" \
+  -H "Authorization: $SU" -H "$JS" -d '{"code":true,"artifacts":true,"inventory":true}' >/dev/null
+chk ">>> tools/list expone la superficie" \
+  "$(mcp "$A" "tools/list" "{}" | python3 -c "$TOOLS")" \
+  "agents_md,artifact_append,artifact_create,artifact_delete,artifact_handoff,artifact_list,artifact_pin,artifact_read,artifact_wait,attachment_list,attachment_read,attachment_upload,bubble_close,bubble_create,bubble_reopen,bubble_update,change_list,checkbox_toggle,comment_create,comment_list,document_delete,document_edit,document_list,document_read,document_replace,document_search,evidence_add,inbox_capture,inbox_delete,inbox_list,inbox_read,inbox_triage,inbox_update,inventory_group_create,inventory_group_delete,inventory_group_update,inventory_item_create,inventory_item_delete,inventory_item_update,inventory_list,objective_create,objective_list,objective_update,people_list,pin_add,pin_list,pin_remove,project_board,project_create,project_list,repo_link,repo_list,repo_unlink,space_note_arrange,space_note_create,space_note_delete,space_note_list,space_note_update,team_list,thread_complete,thread_create,thread_get,thread_history,thread_relate,thread_unrelate,thread_update"
 chk ">>> cada tool dice si sólo lee (anotaciones MCP)" \
   "$(mcp "$A" "tools/list" "{}" | python3 -c 'import sys,json
 t={x["name"]:x.get("annotations",{}) for x in json.load(sys.stdin)["result"]["tools"]}
@@ -1013,7 +1023,7 @@ chk ">>> agents_md trae la guía de Bubble" \
 chk ">>> ...las entidades, con wiki, artefactos y pines" \
   "$(mcptext "$A" agents_md '{}' | grep -cE '^- \*\*(Proyecto|Módulo|Hilo|Artefactos temporales|Pines)\*\*')" 5
 chk ">>> ...y la tabla de tools, generada del registro" \
-  "$(mcptext "$A" agents_md '{}' | grep -cE '^\| `[a-z_]+` \|')" 68
+  "$(mcptext "$A" agents_md '{}' | grep -cE '^\| `[a-z_]+` \|')" 66
 chk ">>> ...por categoría" \
   "$(mcptext "$A" agents_md '{}' | grep -c '^### Módulos (burbujas)$')" 1
 chk ">>> ...y el protocolo de interrogatorio NO: llega al crear el artefacto" \
@@ -1399,12 +1409,16 @@ chk ">>> erin no ve los cambios de alpha" "$(mcptext "$ER" change_list '{"projec
 chk "...ni en el total" "$(mcptext "$ER" change_list '{}')" "[]"
 chk ">>> un since sin forma se rechaza" "$(mcptext "$A" change_list '{"since":"ayer"}' | grep -c 'RFC 3339')" 1
 
+# Sequence is off here; its tools are listed only while it is on (feature tiers).
+SUFEAT=$(curl -s "$API/api/collections/features/records" -H "Authorization: $SU" | j "['items'][0]['id']")
+code -X PATCH "$API/api/collections/features/records/$SUFEAT" -H "Authorization: $SU" -H "$JS" -d '{"sequence":true}' >/dev/null
 ARG="{\"thread\":\"$T2\",\"sequence\":30}"
 chk ">>> sólo un lead del equipo ordena la secuencia" \
   "$(mcptext "$A" sequence_set "$ARG" | grep -c 'lead del equipo')" 1
 ARG="{\"thread\":\"$T2\",\"sequence\":30}"
 chk "...el lead sí" "$(mcptext "$C" sequence_set "$ARG" | j "['sequence']")" 30
 mcptext "$C" sequence_set "{\"thread\":\"$T2\",\"sequence\":0}" >/dev/null
+code -X PATCH "$API/api/collections/features/records/$SUFEAT" -H "Authorization: $SU" -H "$JS" -d '{"sequence":false}' >/dev/null
 T2SEQ=$(curl -s "$API/api/collections/threads/records/$T2" -H "Authorization: $SU" | j "['seq']")
 curl -s -X DELETE "$API/api/collections/threads/records/$T2" -H "Authorization: $A" >/dev/null
 
@@ -1973,7 +1987,8 @@ SQ3=$(post threads "$A" "{\"workspace\":\"$ALPHA\",\"name\":\"Paso dos\",\"assig
 tpatch(){ code -X PATCH "$API/api/collections/threads/records/$2" -H "Authorization: $1" -H "$JS" -d "$3"; }
 FEAT=$(list features "$A" | j "['items'][0]['id']")
 chk ">>> la secuencia nace apagada" "$(list features "$A" | j "['items'][0]['sequence']")" False
-chk "...y next lo dice en vez de inventar una línea" "$(mcptext "$A" sequence_next '{}' | j "['enabled']")" False
+chk "...and an agent is not even offered sequence_next" \
+  "$(mcp "$A" "tools/list" "{}" | grep -c '"sequence_next"')" 0
 chk ">>> un member no la enciende" \
   "$(code -X PATCH "$API/api/collections/features/records/$FEAT" -H "Authorization: $A" -H "$JS" -d '{"sequence":true}')" 404
 chk ">>> el lead global sí" \
@@ -2805,7 +2820,7 @@ featc(){ code -X POST "$API/api/teams/$2/features" -H "Authorization: $1" -H "$J
 seqon(){ mcptext "$1" sequence_next "{\"team\":\"$2\"}" | python3 -c 'import sys,json;print(json.load(sys.stdin).get("enabled", True))'; }
 chk ">>> un equipo nace heredando las funciones del departamento" \
   "$(curl -s "$API/api/teams" -H "Authorization: $GI" | python3 -c 'import sys,json;t=[x for x in json.load(sys.stdin)["teams"] if x["id"]=="'"$GP"'"][0];print(sorted(t["features"].items()))')" \
-  "[('roadmap', ''), ('sequence', '')]"
+  "[('artifacts', ''), ('code', ''), ('fury', ''), ('grillme', ''), ('inventory', ''), ('roadmap', ''), ('sequence', '')]"
 chk ">>> un member no decide las funciones de su equipo" "$(featc "$A" "$TI" '{"key":"sequence","value":"off"}')" 403
 chk "...ni el lead global las de un equipo personal ajeno" "$(featc "$C" "$GP" '{"key":"sequence","value":"off"}')" 403
 chk ">>> Mi espacio no es de un equipo" "$(featc "$GI" "$GP" '{"key":"space","value":"off"}')" 400

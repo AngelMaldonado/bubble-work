@@ -7,6 +7,7 @@
   // cosas como estaban.
   import { Switch } from '@skeletonlabs/skeleton-svelte';
   import { api, type Features } from '../lib/api';
+  import { TEAM_FEATURES } from '../lib/features';
 
   let { features, onfeatures }: { features: Features; onfeatures?: (f: Features) => void } = $props();
 
@@ -33,9 +34,9 @@
     volver a encenderla, todo está como se dejó.
   </p>
   <p class="set-lead">
-    La secuencia y el roadmap son de cada equipo: aquí se elige el valor por defecto, y cada
-    equipo puede encenderlas o apagarlas por su cuenta en Ajustes → Equipos. Mi espacio es de cada
-    persona y vale para todos.
+    Todo menos Mi espacio es de cada equipo: aquí se elige el valor por defecto, y cada equipo puede
+    encenderlo o apagarlo por su cuenta en Ajustes → Equipos. Apagada, una función tampoco le llega a
+    los agentes: sus tools no aparecen. Mi espacio es de cada persona y vale para todos.
   </p>
 
   {#if error}<p class="set-err" role="alert">{error}</p>{/if}
@@ -101,10 +102,23 @@
       <p class="help">
         La IA se enoja cuando algo importante se rompe: prioridad alta vencida, burbuja inflada,
         olvidada o sin dueño. Encendida, los agentes la ven por MCP con sus razones. Las reglas están
-        en Ajustes → Furia, donde se pueden calibrar con datos reales antes de encenderla. Es del
-        departamento: vale para todos los equipos.
+        en Ajustes → Furia, donde se pueden calibrar con datos reales antes de encenderla.
+        Experimental.
       </p>
     </div>
+    {#each TEAM_FEATURES.filter((f) => f.key === 'code' || f.key === 'artifacts' || f.key === 'inventory' || f.key === 'grillme') as f (f.key)}
+      <div class="feature">
+        <Switch
+          checked={!!features[f.key]}
+          disabled={saving || !features.id}
+          onCheckedChange={(e: { checked: boolean }) => set({ [f.key]: e.checked })}>
+          <Switch.Control><Switch.Thumb /></Switch.Control>
+          <Switch.Label><Icon of={f.icon} tint /> {f.label}</Switch.Label>
+          <Switch.HiddenInput />
+        </Switch>
+        <p class="help">{f.help}{f.experimental ? '. Experimental.' : '.'}</p>
+      </div>
+    {/each}
   </div>
 </section>
 

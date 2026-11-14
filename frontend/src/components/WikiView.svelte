@@ -178,7 +178,7 @@
         <Tooltip positioning={{ placement: 'top' }} openDelay={120} closeDelay={60}>
           <Tooltip.Trigger>
             {#snippet element(attributes: Record<string, unknown>)}
-              <button class="hud-btn" {...attributes} onclick={a.go}>
+              <button class="hud-btn" {...attributes} aria-label={a.label} onclick={a.go}>
                 <Icon of={a.face} size="1.35rem" tint />
               </button>
             {/snippet}

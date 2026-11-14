@@ -22,7 +22,7 @@
   import { droppedFile, insertAttachment, pastedImage } from '../lib/attach';
   import { annotate } from '../lib/annotate';
   import { fit, overText } from '../lib/limits.svelte';
-  import { t } from '../lib/i18n';
+  import { i18n, t } from '../lib/i18n';
 
   let {
     value = $bindable(''),
@@ -205,7 +205,7 @@
   {#if room?.over}
     <p class="room over" role="alert">{overText(room)}</p>
   {:else if room?.near && editing}
-    <p class="room">{t('{used} / {max} characters', { used: room.used.toLocaleString('es'), max: room.max.toLocaleString('es') })}</p>
+    <p class="room">{t('{used} / {max} characters', { used: room.used.toLocaleString(i18n.lang), max: room.max.toLocaleString(i18n.lang) })}</p>
   {/if}
 </div>
 

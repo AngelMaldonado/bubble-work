@@ -20,7 +20,7 @@
   import type { Snippet } from 'svelte';
   import { ago, when } from '../lib/when';
   import type { Card } from '../lib/cards';
-  import { t } from '../lib/i18n';
+  import { i18n, t } from '../lib/i18n';
 
   let {
     card,
@@ -49,14 +49,14 @@
   } = $props();
 
   /** The card says the date the way a person does; the value stays ISO. */
-  const dayFmt = new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short' });
+  const dayFmt = new Intl.DateTimeFormat(i18n.lang === 'es' ? 'es-MX' : 'en-US', { day: 'numeric', month: 'short' });
   function shortDate(iso: string): string {
     const d = new Date(iso + 'T00:00:00');
     return Number.isNaN(d.getTime()) ? iso : dayFmt.format(d);
   }
 
   /** The day it was born, for the tooltip — where "3 months ago" is not enough. */
-  const bornFmt = new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short', year: 'numeric' });
+  const bornFmt = new Intl.DateTimeFormat(i18n.lang === 'es' ? 'es-MX' : 'en-US', { day: 'numeric', month: 'short', year: 'numeric' });
   function bornOn(iso: string): string {
     const ms = when(iso);
     return Number.isNaN(ms) ? iso : bornFmt.format(new Date(ms));

@@ -1113,7 +1113,7 @@
 
   <div class="rm-filters">
     <div class="seg" role="group" aria-label={t('What shows on the road')}>
-      <button class:on={mode === 'all'} aria-pressed={mode === 'all'} onclick={() => (mode = 'all')}>{t('All')}</button>
+      <button class:on={mode === 'all'} aria-pressed={mode === 'all'} onclick={() => (mode = 'all')}>{t('Everything')}</button>
       <button class:on={mode === 'bubbles'} aria-pressed={mode === 'bubbles'} onclick={() => (mode = 'bubbles')}>{t('Modules')}</button>
       <button class:on={mode === 'threads'} aria-pressed={mode === 'threads'} onclick={() => (mode = 'threads')}>{t('Threads')}</button>
     </div>

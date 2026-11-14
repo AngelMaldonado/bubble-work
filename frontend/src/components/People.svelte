@@ -251,7 +251,7 @@
                 {/if}
                 <button
                   class="x"
-                  aria-label={t('remove {name}', { name: m.name })}
+                  aria-label={t('take {name} out', { name: m.name })}
                   disabled={m.role === 'lead' && leads === 1}
                   title={m.role === 'lead' && leads === 1 ? t('is the last lead') : t('remove from project')}
                   onclick={() => drop(m)}>×</button>

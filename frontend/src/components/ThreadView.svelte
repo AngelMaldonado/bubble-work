@@ -30,7 +30,7 @@
   import ThemeToggle from './ThemeToggle.svelte';
   import type { Heading } from '../lib/prose';
   import DueDate from './DueDate.svelte';
-  import { t } from '../lib/i18n';
+  import { i18n, t } from '../lib/i18n';
 
   let {
     seq,
@@ -242,7 +242,7 @@
       role="textbox"
       aria-label={t('rename')}
       tabindex="0"
-      spellcheck="true" lang="es"
+      spellcheck="true" lang={i18n.lang}
       title={t('click to rename')}>{title}</h2>
     {#if openPage}<span class="crumbs page"><span class="sep" aria-hidden="true">/</span><span class="crumb still">{pages.find((p) => p.path === openPage)?.name ?? openPage}</span></span>{/if}
 

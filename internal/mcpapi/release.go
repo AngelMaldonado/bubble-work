@@ -37,7 +37,7 @@ func releaseFor(app core.App, auth *core.Record, role string, tb *toolbox) (agen
 	if doc.Version != "" {
 		dept = doc.Content
 	}
-	body := bubble.SystemPrompt(app, "agents_guide") + "\n\n" +
+	body := bubble.CutGuide(bubble.SystemPrompt(app, "agents_guide"), tb.on) + "\n\n" +
 		catalog(lang, tb.entries) + "\n---\n\n" +
 		bubble.SystemPrompt(app, "markdown") + "\n\n---\n\n" +
 		sectionNote(app, lang) +

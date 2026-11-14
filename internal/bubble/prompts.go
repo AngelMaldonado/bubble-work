@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/http"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -335,3 +336,44 @@ func mustPrompt(key string) string {
 
 // SystemPrompt is the text in force for one of the embedded documents.
 func SystemPrompt(app core.App, key string) string { return Prompt(app, key, mustPrompt(key)) }
+
+// guideMark is a line that opens (`<!-- if:code,inventory -->`) or closes
+// (`<!-- end -->`) a block of the guide that only applies when one of those
+// features is on.
+var guideMark = regexp.MustCompile(`^\s*<!--\s*(?:if:([a-z,]+)|end)\s*-->\s*$`)
+
+// CutGuide fits the agent guide to what a caller can use: a block marked for
+// features keeps its lines only when one of them is on. `on` nil keeps every
+// block. The marks themselves never reach the agent.
+func CutGuide(text string, on map[string]bool) string {
+	var out []string
+	var stack []bool
+	keep := func() bool {
+		for _, k := range stack {
+			if !k {
+				return false
+			}
+		}
+		return true
+	}
+	for _, line := range strings.Split(text, "\n") {
+		if m := guideMark.FindStringSubmatch(line); m != nil {
+			if m[1] == "" {
+				if len(stack) > 0 {
+					stack = stack[:len(stack)-1]
+				}
+				continue
+			}
+			any := on == nil
+			for _, f := range strings.Split(m[1], ",") {
+				any = any || on[f]
+			}
+			stack = append(stack, any)
+			continue
+		}
+		if keep() {
+			out = append(out, line)
+		}
+	}
+	return strings.Join(out, "\n")
+}

@@ -148,6 +148,7 @@ copies cover `pb_data` only, not the repositories or the WhatsApp session.
 ## Instance settings
 
 Everything else is configured in the app by a global lead under **Ajustes**:
+the instance language (English or Spanish; each person may pick their own),
 teams and people, tokens, AI provider (an OpenAI-compatible proxy for Grill Me),
 WhatsApp channels per team, webhooks, buoyancy (`cycle_hours`), fury rules and
 feature switches.

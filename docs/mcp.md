@@ -27,10 +27,14 @@ Tokens screen also shows which agents installed an outdated connect prompt.
 
 ## What the agent reads first
 
-- **Server instructions** (`prompts/instructions.md`), sent on connect: the
+Agents are addressed in the instance's language: prompts, tool descriptions
+and server messages come in English or Spanish.
+
+- **Server instructions** (`prompts/<lang>/instructions.md`), sent on connect: the
   release, the connect version, and the four rules that matter most.
-- **`agents_md`**: the guide (`prompts/bubble-work.md`: entities, how to write,
-  every tool by category) followed by the team's **way of working**, which a
+- **`agents_md`**: the guide (`prompts/<lang>/bubble-work.md`: entities, how to
+  write, every tool by category; optional features are explained only when one
+  of the person's teams has them on) followed by the team's **way of working**, which a
   lead writes in the app. It is read live; agents should not copy it.
 
 Prompts are embedded in the binary and a global lead can edit them under

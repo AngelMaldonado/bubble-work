@@ -212,7 +212,8 @@ func switchesFor(app core.App, auth *core.Record) map[string]bool {
 		return nil // not a person: a superuser sees every tool
 	}
 	on := map[string]bool{"space": bubble.FeatureOn(app, "", "space")}
-	for _, k := range []string{"sequence", "code", "artifacts", "inventory"} {
+	// fury and grillme list no tools; they only fit the guide (CutGuide).
+	for _, k := range []string{"sequence", "code", "artifacts", "inventory", "fury", "grillme"} {
 		if len(teams) == 0 {
 			on[k] = bubble.FeatureOn(app, "", k)
 		}
@@ -359,7 +360,7 @@ func build(on map[string]bool, lang string) (*mcp.Server, *toolbox) {
 			Description: "Bubble Work",
 			Messages: []*mcp.PromptMessage{{
 				Role:    "user",
-				Content: &mcp.TextContent{Text: bubble.SystemPrompt(promptApp, "agents_guide")},
+				Content: &mcp.TextContent{Text: bubble.CutGuide(bubble.SystemPrompt(promptApp, "agents_guide"), nil)},
 			}},
 		}, nil
 	})

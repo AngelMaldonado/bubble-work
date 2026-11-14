@@ -964,6 +964,8 @@ print(",".join(n))'
 chk ">>> a fresh instance lists the core tools only" \
   "$(mcp "$A" "tools/list" "{}" | python3 -c "$TOOLS")" \
   "agents_md,attachment_list,attachment_read,attachment_upload,bubble_close,bubble_create,bubble_reopen,bubble_update,change_list,checkbox_toggle,comment_create,comment_list,document_delete,document_edit,document_list,document_read,document_replace,document_search,evidence_add,inbox_capture,inbox_delete,inbox_list,inbox_read,inbox_triage,inbox_update,objective_create,objective_list,objective_update,people_list,pin_add,pin_list,pin_remove,project_board,project_create,project_list,space_note_arrange,space_note_create,space_note_delete,space_note_list,space_note_update,team_list,thread_complete,thread_create,thread_get,thread_history,thread_relate,thread_unrelate,thread_update"
+chk ">>> ...and its guide does not explain the features that are off" \
+  "$(mcptext "$A" agents_md '{}' | grep -c 'Artefactos temporales')" 0
 # Switching features on lists their tools. Sequence stays off for now: its
 # own checks switch it on further down.
 code -X PATCH "$API/api/collections/features/records/$(curl -s "$API/api/collections/features/records" -H "Authorization: $SU" | j "['items'][0]['id']")" \

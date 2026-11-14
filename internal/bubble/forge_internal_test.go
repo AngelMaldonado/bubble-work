@@ -58,3 +58,14 @@ func TestGithubFacts(t *testing.T) {
 		}
 	}
 }
+
+// The guide drops a feature's blocks when it is off and never shows the marks.
+func TestCutGuide(t *testing.T) {
+	text := "a\n<!-- if:code,inventory -->\nrepos\n<!-- end -->\n<!-- if:fury -->\nfury\n<!-- end -->\nb"
+	if got := CutGuide(text, map[string]bool{"inventory": true}); got != "a\nrepos\nb" {
+		t.Errorf("got %q", got)
+	}
+	if got := CutGuide(text, nil); got != "a\nrepos\nfury\nb" {
+		t.Errorf("nil keeps every block, got %q", got)
+	}
+}

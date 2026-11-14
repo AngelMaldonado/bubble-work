@@ -28,8 +28,8 @@ Team ─ Workspace ─ Bubble ─ Thread ─ document (markdown, in git)
 
 The model is explained in [docs/concepts.md](docs/concepts.md).
 
-> The UI and server messages are in Spanish for now. English is on the
-> [roadmap](docs/roadmap.md).
+The app speaks English and Spanish: a global lead sets the instance's language,
+and each person may choose their own.
 
 ## Run it
 

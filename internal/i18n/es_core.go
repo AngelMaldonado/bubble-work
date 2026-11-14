@@ -13,7 +13,7 @@ func init() {
 		"an iteration lasts 1 to 8 weeks (0 is none)":      "una iteración dura de 1 a 8 semanas (0 es ninguna)",
 		"the start is a day: 2026-11-02, not %q":           "el inicio es un día: 2026-11-02, no %q",
 		"an iteration needs the day the first one started": "una iteración necesita el día en que empezó la primera",
-		// agentops.go
+		// ops_*.go (people, threads)
 		"(no name)": "(sin nombre)",
 		"%s is not in this project, and only a lead of the project or of its team can invite them: ask them to invite them": "%s no está en este proyecto, y sólo un lead del proyecto o de su equipo puede invitarlo: pídele que lo invite",
 		"there is no active person with id %q (people_list lists them)":                                                     "no hay ninguna persona activa con id %q (people_list las dice)",

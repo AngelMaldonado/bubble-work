@@ -111,7 +111,7 @@ func enqueueWebhooks(app core.App, ev *core.Record) bool {
 		d.Set("status", "pending")
 		d.Set("next_at", time.Now().UTC())
 		if err := app.Save(d); err != nil {
-			app.Logger().Error("webhook: no se pudo encolar", "webhook", h.Id, "event", ev.Id, "err", err)
+			app.Logger().Error("webhook: could not enqueue", "webhook", h.Id, "event", ev.Id, "err", err)
 			continue
 		}
 		queued = true
@@ -184,7 +184,7 @@ func deliverOne(app core.App, t *tree.Tree, d *core.Record) bool {
 		}
 	}
 	if err := app.Save(d); err != nil {
-		app.Logger().Error("webhook: no se pudo anotar el intento", "delivery", d.Id, "err", err)
+		app.Logger().Error("webhook: could not record the attempt", "delivery", d.Id, "err", err)
 	}
 	h.Set("last_status", truncateText(status, 300))
 	h.Set("last_at", time.Now().UTC())

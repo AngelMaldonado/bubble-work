@@ -55,7 +55,7 @@ func bootCommand(version string) *cobra.Command {
 				if err := boot.Snapshot(data, name); err != nil {
 					return i18n.Errorf("could not copy the database before adopting %s, so not adopting it: %v", version, err)
 				}
-				log.Printf("boot: la imagen trae %s, más nueva que %s; base copiada en backups/%s",
+				log.Printf("boot: the image carries %s, newer than %s; database copied to backups/%s",
 					version, store.Current(), name)
 			}
 			if err := store.Seed(exe, version); err != nil {

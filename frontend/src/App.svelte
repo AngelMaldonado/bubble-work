@@ -131,7 +131,7 @@
   /** the last thing that blew up while drawing, if anything did */
   let crash = $state<unknown>(null);
   $effect(() => {
-    if (crash) console.error('bubble: la pantalla se cayó', crash);
+    if (crash) console.error('bubble: the screen crashed', crash);
   });
 
 

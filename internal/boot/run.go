@@ -113,7 +113,7 @@ func (s *Supervisor) once(ctx context.Context, tag string) (healthy bool, code i
 			if err := s.Store.SetLastGood(tag); err != nil {
 				log.Printf("boot: no pude anotar %s como buena: %v", tag, err)
 			} else {
-				log.Printf("boot: %s aguantó %s contestando; queda como última buena", tag, s.Settle)
+				log.Printf("boot: %s answered for %s; it is now the last good version", tag, s.Settle)
 			}
 		}
 		err = <-done

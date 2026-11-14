@@ -87,7 +87,7 @@ func indexThread(app core.App, t *tree.Tree, repo, threadID, path, content strin
 	th.Set("doc_files", st.files)
 	// app.Save, not SQL: that way it reaches whoever watches the board via realtime.
 	if err := app.Save(th); err != nil {
-		slog.Error("índice del hilo: no se pudo guardar", "thread", threadID, "err", err)
+		slog.Error("thread index: could not save", "thread", threadID, "err", err)
 	}
 }
 
@@ -102,7 +102,7 @@ func indexOwner(app core.App, t *tree.Tree, ws *core.Record, repo, doc string) {
 func reindexTags(app core.App, t *tree.Tree) {
 	rows, err := app.FindAllRecords("threads", dbx.NewExp("doc_path != ''"))
 	if err != nil {
-		slog.Error("tags: no se pudieron leer los hilos", "err", err)
+		slog.Error("tags: could not read the threads", "err", err)
 		return
 	}
 	repos := map[string]string{}
@@ -142,7 +142,7 @@ func reindexTags(app core.App, t *tree.Tree) {
 		}
 	}
 	if fixed > 0 {
-		slog.Info("índice de hilos (tags y lo escrito) corregido contra los documentos", "hilos", fixed)
+		slog.Info("thread index (tags and words) corrected against the documents", "threads", fixed)
 	}
 }
 

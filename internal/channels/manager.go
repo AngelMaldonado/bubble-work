@@ -52,7 +52,7 @@ func Mount(app core.App) *Manager {
 			for _, row := range rows {
 				team, kind := row.GetString("team"), row.GetString("kind")
 				if err := m.start(team, kind); err != nil {
-					app.Logger().Error("canal no arrancó", "team", team, "kind", kind, "error", err)
+					app.Logger().Error("channel did not start", "team", team, "kind", kind, "error", err)
 				}
 			}
 		}

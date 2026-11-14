@@ -56,7 +56,7 @@ func sweepDeletedPeople(app core.App, now time.Time) int {
 	n := 0
 	for _, u := range rows {
 		if err := purgePerson(app, u, now); err != nil {
-			app.Logger().Error("no se pudo purgar a una persona borrada", "user", u.Id, "error", err)
+			app.Logger().Error("could not purge a deleted person", "user", u.Id, "error", err)
 			continue
 		}
 		n++

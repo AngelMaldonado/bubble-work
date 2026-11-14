@@ -352,7 +352,7 @@ func joinDefaultTeam(e *core.RecordEvent) error {
 	}
 	row.Set("role", role)
 	if err := e.App.Save(row); err != nil {
-		e.App.Logger().Error("no se pudo sumar a la persona a su equipo", "user", e.Record.Id, "error", err)
+		e.App.Logger().Error("could not add the person to their team", "user", e.Record.Id, "error", err)
 	}
 	ensurePersonal(e.App, e.Record)
 	return nil
@@ -369,7 +369,7 @@ func ensurePersonal(app core.App, u *core.Record) {
 		return
 	}
 	if _, err := CreateTeam(app, u, "", true); err != nil {
-		app.Logger().Error("no se pudo crear el equipo personal", "user", u.Id, "error", err)
+		app.Logger().Error("could not create the personal team", "user", u.Id, "error", err)
 	}
 }
 

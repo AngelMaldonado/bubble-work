@@ -425,7 +425,7 @@ func (w *WhatsApp) message(v *events.Message) {
 	// Everything that arrives from the group, with what is needed to know why it
 	// was captured or not: without this, "it did not show up" cannot be
 	// diagnosed.
-	w.store.Logger().Debug("mensaje del grupo", "id", v.Info.ID, "from_me", v.Info.IsFromMe,
+	w.store.Logger().Debug("group message", "id", v.Info.ID, "from_me", v.Info.IsFromMe,
 		"device", v.Info.Sender.Device, "edit", string(v.Info.Edit), "is_edit", v.IsEdit,
 		"protocol", v.Message.GetProtocolMessage() != nil)
 	w.mu.Lock()
@@ -474,7 +474,7 @@ func (w *WhatsApp) message(v *events.Message) {
 		target := enc.GetTargetMessageKey().GetID()
 		dec, err := cli.DecryptSecretEncryptedMessage(ctx, v)
 		if err != nil {
-			w.store.Logger().Error("no se pudo descifrar una edición", "ref", target, "error", err)
+			w.store.Logger().Error("could not decrypt an edit", "ref", target, "error", err)
 			return
 		}
 		w.revise(target, editedText(dec))
@@ -542,7 +542,7 @@ func (w *WhatsApp) capture(ctx context.Context, in channels.Inbound, v *events.M
 		return
 	}
 	if err != nil {
-		w.store.Logger().Error("no se pudo capturar", "ref", in.Ref, "from", in.From, "error", err)
+		w.store.Logger().Error("could not capture", "ref", in.Ref, "from", in.From, "error", err)
 		// No 📥: whoever wrote in the group must not believe it got in. And it is
 		// said on the channel screen, which is where the lead will look for it.
 		why := i18n.Render(err, w.store.Lang())

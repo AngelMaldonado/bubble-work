@@ -4,6 +4,7 @@ import (
 	"errors"
 
 	"github.com/pocketbase/pocketbase/core"
+	"github.com/pocketbase/pocketbase/tools/inflector"
 	"github.com/pocketbase/pocketbase/tools/router"
 
 	"github.com/AngelMaldonado/bubble-work/internal/i18n"
@@ -54,7 +55,8 @@ func registerLanguage(app core.App) {
 				if raw, ok := apiErr.RawData().(error); ok {
 					var m *i18n.Msg
 					if errors.As(raw, &m) {
-						apiErr.Message = m.In(RequestLang(e))
+						// Sentenize, as PocketBase does when it builds the error.
+						apiErr.Message = inflector.Sentenize(m.In(RequestLang(e)))
 					}
 				}
 				return err

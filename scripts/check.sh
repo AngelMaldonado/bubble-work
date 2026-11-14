@@ -32,7 +32,8 @@ if [[ "$before" != "$after" ]]; then
 fi
 
 echo "==> gofmt"
-unformatted="$(gofmt -l . | grep -v '^dist/' || true)"
+# Tracked files only: agent worktrees under .claude/ are not this tree.
+unformatted="$(git ls-files -z '*.go' | xargs -0 gofmt -l || true)"
 if [[ -n "$unformatted" ]]; then
   echo "not gofmt'd:"; echo "$unformatted"; exit 1
 fi

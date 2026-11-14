@@ -465,7 +465,7 @@ func BaseURL(app core.App, r *http.Request) string {
 // seq the agent has seen, so the command does not wake it for old answers.
 func WithLinks(app core.App, v ArtifactView, base string) ArtifactView {
 	base = strings.TrimRight(base, "/")
-	v.URL = base + "/artefacto/" + v.ID
+	v.URL = base + "/artifact/" + v.ID
 	art, err := app.FindRecordById("artifacts", v.ID)
 	if err != nil || art.GetString("watch_key") == "" || v.Status != "open" || v.Kind != "grill" {
 		return v

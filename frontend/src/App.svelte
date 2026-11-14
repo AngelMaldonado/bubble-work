@@ -2,7 +2,8 @@
   import Loading from './components/Loading.svelte';
   import Icon from './components/Icon.svelte';
   import { effectiveFeatures, teamsWith } from './lib/features';
-  import { api, type Board as BoardData, type Features, type Person, type ThreadHeat, type ThreadTemplate, type Version, type Workspace } from './lib/api';
+  import { api, type Board as BoardData, type Features, type Person, type Prefs, type ThreadHeat, type ThreadTemplate, type Version, type Workspace } from './lib/api';
+  import { i18n } from './lib/i18n';
   import { isEditable } from './lib/keys';
   import { promptsUrl, allUrl, artifactUrl, boardUrl, inventoryUrl, parse, plannerUrl, readonlyInboxUrl, roadmapUrl, flowUrl, sequenceUrl, settingsUrl, spaceUrl, threadUrl, wikiUrl } from './lib/routes';
   import SignIn from './components/SignIn.svelte';
@@ -143,7 +144,10 @@
       // presence is about people, and there is nobody yet.
       presence.start();
       api.seesInventory().then((yes) => (seesInv = yes));
-      api.features().then((f) => (globalFeatures = f));
+      Promise.all([api.features(), api.prefs().catch(() => ({}) as Prefs)]).then(([f, p]) => {
+        globalFeatures = f;
+        i18n.set(f.language, p.language);
+      });
       api.version().then((v) => (serverVersion = devLatest(v)));
       loadHeat();
       projectColors.load().catch(() => {});

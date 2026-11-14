@@ -7,9 +7,14 @@
 package mcpapi
 
 import (
+	"errors"
+
+	"github.com/google/jsonschema-go/jsonschema"
+
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/AngelMaldonado/bubble-work/internal/i18n"
 	"net/http"
 	"regexp"
 	"sort"
@@ -63,7 +68,7 @@ func Register(app core.App, t *tree.Tree) {
 	// The first build runs before the database is open: it only registers the
 	// built-in descriptions as the originals (with no app, Prompt returns them).
 	// The first request builds again, now reading the edits.
-	build(nil)
+	build(nil, "es")
 	promptApp = app
 	// One server per set of switched-on features, built on first use and
 	// rebuilt when a prompt is edited: what a session lists follows the
@@ -77,33 +82,33 @@ func Register(app core.App, t *tree.Tree) {
 		servers = map[string]built{}
 		gen     = int64(-1)
 	)
-	current := func(on map[string]bool) (*mcp.Server, *toolbox) {
+	current := func(on map[string]bool, lang string) (*mcp.Server, *toolbox) {
 		mu.Lock()
 		defer mu.Unlock()
 		if g := bubble.PromptsGen(); g != gen {
 			servers = map[string]built{}
 			gen = g
 		}
-		k := switchKey(on)
+		k := lang + "|" + switchKey(on)
 		if b, ok := servers[k]; ok {
 			return b.s, b.tb
 		}
-		s, tb := build(on)
+		s, tb := build(on, lang)
 		servers[k] = built{s, tb}
 		return s, tb
 	}
 	// Grill Me's in-process client reads with every read tool.
-	localCurrent = func() (*mcp.Server, *toolbox) { return current(nil) }
+	localCurrent = func() (*mcp.Server, *toolbox) { return current(nil, bubble.InstanceLang(app)) }
 	localTree = t
 
 	handler := mcp.NewStreamableHTTPHandler(
 		func(r *http.Request) *mcp.Server {
 			c, err := from(r.Context())
 			if err != nil {
-				s, _ := current(nil)
+				s, _ := current(nil, bubble.InstanceLang(app))
 				return s
 			}
-			s, _ := current(switchesFor(c.app, c.auth))
+			s, _ := current(switchesFor(c.app, c.auth), bubble.InstanceLang(c.app))
 			return s
 		},
 		&mcp.StreamableHTTPOptions{
@@ -132,7 +137,7 @@ func Register(app core.App, t *tree.Tree) {
 		// Las releases vigentes, para comparar en Ajustes → Tokens lo que leyó
 		// cada agente. Son huellas: no dicen nada del contenido.
 		se.Router.GET("/api/agents/release", func(e *core.RequestEvent) error {
-			_, tb := current(switchesFor(e.App, e.Auth))
+			_, tb := current(switchesFor(e.App, e.Auth), bubble.InstanceLang(e.App))
 			return e.JSON(http.StatusOK, releases(e.App, e.Auth, tb.entries))
 		}).Bind(apis.RequireAuth("users"))
 		return se.Next()
@@ -178,6 +183,8 @@ type toolbox struct {
 	entries []toolEntry
 	// the switched-on features; nil means every tool
 	on map[string]bool
+	// the language descriptions and errors are rendered in: the instance's
+	lang string
 }
 
 // toolFeature is the switch a tool belongs to; empty is core, always listed.
@@ -238,11 +245,29 @@ func switchKey(on map[string]bool) string {
 // como original; una edición hecha en Prompts la reemplaza), las anotaciones
 // que corresponden a su tipo, y una fila en el catálogo.
 func add[In, Out any](tb *toolbox, group string, kind toolKind, title string, t *mcp.Tool, h mcp.ToolHandlerFor[In, Out]) {
-	bubble.RegisterToolPrompt(t.Name, t.Description)
+	// Descriptions are written in English and rendered in the instance's
+	// language (i18n catalogue); a lead's edit in Prompts wins over both.
+	desc := i18n.T(tb.lang, t.Description)
+	bubble.RegisterToolPrompt(t.Name, desc)
 	if f := toolFeature(t.Name); f != "" && tb.on != nil && !tb.on[f] {
 		return // its feature is off for this caller: not listed, not callable
 	}
-	t.Description = bubble.Prompt(promptApp, "tool/"+t.Name, t.Description)
+	t.Description = bubble.Prompt(promptApp, "tool/"+t.Name, desc)
+	if t.InputSchema == nil {
+		if s, err := jsonschema.For[In](nil); err == nil {
+			localize(s, tb.lang)
+			t.InputSchema = s
+		}
+	}
+	title = i18n.T(tb.lang, title)
+	inner := h
+	h = func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, Out, error) {
+		res, out, err := inner(ctx, req, in)
+		if err != nil {
+			err = errors.New(i18n.Render(err, tb.lang))
+		}
+		return res, out, err
+	}
 	closed := false
 	a := &mcp.ToolAnnotations{Title: title, ReadOnlyHint: kind == reads, OpenWorldHint: &closed}
 	if kind != reads {
@@ -254,6 +279,18 @@ func add[In, Out any](tb *toolbox, group string, kind toolKind, title string, t 
 	t.Annotations = a
 	mcp.AddTool(tb.s, t, h)
 	tb.entries = append(tb.entries, toolEntry{group: group, name: t.Name, summary: firstSentence(t.Description), kind: kind})
+}
+
+// localize renders a schema's descriptions in a language, all the way down.
+func localize(s *jsonschema.Schema, lang string) {
+	if s == nil {
+		return
+	}
+	s.Description = i18n.T(lang, s.Description)
+	for _, p := range s.Properties {
+		localize(p, lang)
+	}
+	localize(s.Items, lang)
 }
 
 // firstSentence es lo que cabe en una fila de la tabla: la primera oración de
@@ -296,12 +333,12 @@ func catalog(entries []toolEntry) string {
 	return b.String()
 }
 
-func build(on map[string]bool) (*mcp.Server, *toolbox) {
+func build(on map[string]bool, lang string) (*mcp.Server, *toolbox) {
 	s := mcp.NewServer(&mcp.Implementation{
 		Name:    "bubble-work",
 		Version: "3",
 	}, nil)
-	tb := &toolbox{s: s, on: on}
+	tb := &toolbox{s: s, on: on, lang: lang}
 	// `instructions` por quien se conecta (release.go): el cargador que llega en
 	// cada sesión sin depender de que el modelo se acuerde de `agents_md`.
 	s.AddReceivingMiddleware(instructionsMiddleware(tb))

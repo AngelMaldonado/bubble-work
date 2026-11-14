@@ -135,10 +135,11 @@ Done when: a newcomer installs it and connects an agent from the README alone. (
 ### Phase 4 — Language
 
 - [ ] Agent guide cut to the core; optional features explained only when on (from Phase 5).
-- [ ] Instance language and per-person override.
-- [ ] UI strings: English source, Spanish catalogue.
-- [ ] Server messages: the same catalogue mechanism.
-- [ ] `prompts/en/` and `prompts/es/`; the instance language picks one.
+- [x] UI routes in English, no redirects (`/planner`, `/sequence`, `/settings/<tab>`, `/inventory`, `/space`, `/artifact/<id>`, `/all`).
+- [x] Instance language (`features.language`; existing instances `es`, fresh `en`) and per-person override (prefs; Ajustes → Mi usuario). The app reloads when the language changes.
+- [ ] UI strings: English source, Spanish catalogue. *(mechanism built: `t()`, `lib/i18n/es/*.ts`; components not yet converted)*
+- [ ] Server messages: the same catalogue mechanism. *(mechanism built: `i18n.Errorf`, edge rendering for REST and MCP; messages not yet converted)*
+- [ ] `prompts/en/` and `prompts/es/`; the instance language picks one. *(structure built; English files not yet written, Spanish is the fallback)*
 
 Done when: the same instance reads fully in English or fully in Spanish, and an agent is addressed in the instance's language.
 

@@ -58,7 +58,7 @@ Coolify, updates and backups are in [docs/self-hosting.md](docs/self-hosting.md)
 
 ## Connect an agent
 
-1. In the app, open **Ajustes → Tokens** (`/ajustes/tokens`) and create a token.
+1. In the app, open **Ajustes → Tokens** (`/settings/tokens`) and create a token.
 2. Copy the prompt it offers and paste it into your agent (Claude Code, Codex,
    Cursor…). The agent adds the server to its own config:
 

@@ -57,23 +57,23 @@ func init() {
 		// tools renombradas, y una edición vieja de `guide` taparía el texto
 		// nuevo con nombres que ya no existen. Las filas viejas quedan como
 		// historia y nadie las lee.
-		{Key: "agents_guide", Title: "Guía para agentes", Group: "sistema", def: func() string { return prompts.Guide },
+		{Key: "agents_guide", Title: "Guía para agentes", Group: "sistema", def: func() string { return prompts.Guide() },
 			Hint: "Primera parte de cada respuesta de `agents_md`: entidades, ciclo de trabajo y cómo se escribe. La tabla de tools se genera sola. Promete cosas sobre la API: cámbiala con cuidado."},
-		{Key: "instructions", Title: "Instrucciones del servidor MCP", Group: "sistema", def: func() string { return prompts.Instructions },
+		{Key: "instructions", Title: "Instrucciones del servidor MCP", Group: "sistema", def: func() string { return prompts.Instructions() },
 			Hint: "Lo que el cliente pone en el contexto del agente en CADA sesión, sin que el modelo tenga que acordarse (campo `instructions` del `initialize`). Máximo 2 048 caracteres ya rellenado: Claude Code corta lo demás. Lleva `{{release}}`, `{{role}}` y `{{connect}}`."},
-		{Key: "markdown", Title: "Escritura de markdown", Group: "sistema", def: func() string { return prompts.Markdown },
+		{Key: "markdown", Title: "Escritura de markdown", Group: "sistema", def: func() string { return prompts.Markdown() },
 			Hint: "Va en cada respuesta de `agents_md`: idioma, forma sugerida, qué se renderiza."},
-		{Key: "grill", Title: "Protocolo de interrogatorio", Group: "sistema", def: func() string { return prompts.Grill },
+		{Key: "grill", Title: "Protocolo de interrogatorio", Group: "sistema", def: func() string { return prompts.Grill() },
 			Hint: "Llega en la respuesta de `artifact_create(kind: grill)`: cómo interroga un agente a través de Bubble."},
-		{Key: "ephemeral_markdown", Title: "Documentos Markdown efímeros", Group: "sistema", def: func() string { return prompts.EphemeralMarkdown },
+		{Key: "ephemeral_markdown", Title: "Documentos Markdown efímeros", Group: "sistema", def: func() string { return prompts.EphemeralMarkdown() },
 			Hint: "Llega en la respuesta de `artifact_create(kind: markdown)`: publicación por el agente, lectura temporal en Bubble."},
-		{Key: "grill_me", Title: "Grill Me · planeación", Group: "sistema", def: func() string { return prompts.GrillMe },
+		{Key: "grill_me", Title: "Grill Me · planeación", Group: "sistema", def: func() string { return prompts.GrillMe() },
 			Hint: "Lo que lee la IA del servidor en una sesión de Grill Me de planeación (el mapa por área). Lleva `{{person}}`, `{{team}}`, `{{date}}`, `{{sequence}}`, `{{sequence_hint}}` y `{{lead_hint}}`."},
-		{Key: "grill_me_spec", Title: "Grill Me · spec de tarea", Group: "sistema", def: func() string { return prompts.GrillMeSpec },
+		{Key: "grill_me_spec", Title: "Grill Me · spec de tarea", Group: "sistema", def: func() string { return prompts.GrillMeSpec() },
 			Hint: "El modo spec de Grill Me: interroga sobre una tarea y escribe el documento de su hilo (o ediciones, si ya existe). Mismos huecos que el de planeación."},
-		{Key: "grill_me_chat", Title: "Grill Me · sólo chatear", Group: "sistema", def: func() string { return prompts.GrillMeChat },
+		{Key: "grill_me_chat", Title: "Grill Me · sólo chatear", Group: "sistema", def: func() string { return prompts.GrillMeChat() },
 			Hint: "El modo de conversación libre de Grill Me: lee Bubble y contesta, sin protocolo ni propuesta. Mismos huecos que el de planeación."},
-		{Key: "connect", Title: "Prompt de conexión", Group: "sistema", def: func() string { return prompts.Connect },
+		{Key: "connect", Title: "Prompt de conexión", Group: "sistema", def: func() string { return prompts.Connect() },
 			Hint: "Lo que una persona copia para conectar su IA. Lleva `{{url}}`, `{{token}}` y `{{version}}`, y la sección que el agente se instala en su CLAUDE.md / AGENTS.md (el bloque ```markdown). Cambiar esa sección envejece las instalaciones; cambiar el resto, no."},
 	} {
 		promptDefs[d.Key] = d

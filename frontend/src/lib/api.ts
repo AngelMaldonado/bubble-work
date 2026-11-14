@@ -5,6 +5,7 @@
 // express — the board, documents, the tree, search, assets. Both are the same
 // origin (vite proxies in development), so nothing here deals with CORS.
 
+import { i18n } from './i18n';
 import { named } from './people';
 
 export type Lifecycle = 'hot' | 'dormant' | 'rip' | 'closed';
@@ -346,7 +347,7 @@ export type Person = {
 };
 
 /** Qué partes del producto tiene encendidas el departamento. Una fila. */
-export type Features = { id: string; sequence: boolean; roadmap?: boolean; /** furia de IA */ fury?: boolean; /** Mi espacio; sin la columna (servidor viejo) cuenta como encendido */ space?: boolean; /** linked repos, GitHub, BW-n */ code?: boolean; /** grills and ephemeral markdown */ artifacts?: boolean; inventory?: boolean; /** server-side AI planning */ grillme?: boolean; updated?: string };
+export type Features = { id: string; sequence: boolean; roadmap?: boolean; /** furia de IA */ fury?: boolean; /** Mi espacio; sin la columna (servidor viejo) cuenta como encendido */ space?: boolean; /** linked repos, GitHub, BW-n */ code?: boolean; /** grills and ephemeral markdown */ artifacts?: boolean; inventory?: boolean; /** server-side AI planning */ grillme?: boolean; /** the instance's language */ language?: 'en' | 'es'; updated?: string };
 
 /** Lo que una persona eligió y tiene que seguirla entre dispositivos.
  *
@@ -354,6 +355,8 @@ export type Features = { id: string; sequence: boolean; roadmap?: boolean; /** f
  *  esto es sólo para lo que no puede. Un saco, no un esquema — nadie lo
  *  consulta ni lo filtra, sólo su dueña lo lee y lo escribe. */
 export type Prefs = {
+  /** the UI language this person chose; absent follows the instance */
+  language?: 'en' | 'es' | '';
   /** cómo ve el planeador: por módulos (burbujas) o por tareas (hilos) */
   planner?: 'bubbles' | 'tasks';
   /** Accesos personales a hilos; no alteran calor, prioridad ni secuencia. */
@@ -633,6 +636,8 @@ class Api {
   private async call<T>(path: string, init: RequestInit = {}): Promise<T> {
     const headers = new Headers(init.headers);
     if (this.token) headers.set('Authorization', this.token);
+    // The language the person reads: the server answers in it.
+    headers.set('X-Bubble-Lang', i18n.lang);
     // FormData carries its own multipart boundary in the Content-Type. Setting
     // JSON over it produces a body the server cannot parse and an error that
     // blames the upload.

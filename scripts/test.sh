@@ -74,6 +74,13 @@ list(){ curl -s "$API/api/collections/$1/records" -H "Authorization: $2"; }
 SU=$(curl -s -X POST "$API/api/collections/_superusers/auth-with-password" -H "$JS" \
   -d '{"identity":"root@bubble.test","password":"rootrootroot"}' | j "['token']")
 [ -n "$SU" ] && ok "superuser autentica" || { no "superuser autentica" "sin token"; exit 1; }
+# A fresh instance starts in English. This suite reads its answers in Spanish:
+# switching the instance to Spanish makes every Spanish assertion below a check
+# that its message is still translated, word for word.
+chk "a fresh instance starts in English" \
+  "$(curl -s "$API/api/collections/features/records" -H "Authorization: $SU" | j "['items'][0]['language']")" en
+code -X PATCH "$API/api/collections/features/records/$(curl -s "$API/api/collections/features/records" -H "Authorization: $SU" | j "['items'][0]['id']")" \
+  -H "Authorization: $SU" -H "$JS" -d '{"language":"es"}' >/dev/null
 # El equipo que la migración crea para todo lo que ya existía.
 TI=$(curl -s "$API/api/collections/teams/records" -H "Authorization: $SU" | j "['items'][0]['id']")
 chk ">>> todo nace en un equipo: TI" "$(curl -s "$API/api/collections/teams/records" -H "Authorization: $SU" | j "['items'][0]['name']")" TI
@@ -2355,7 +2362,7 @@ GID=$(echo "$GR" | j "['id']")
 chk ">>> un agente abre un interrogatorio sobre un tema" "$(echo "$GR" | j "['status']")" open
 chk "...y crea la nota del inbox de la que cuelga, a nombre de su persona" \
   "$(curl -s "$API/api/collections/inbox_items/records/$(echo "$GR" | j "['inbox_item']")" -H "Authorization: $A" | j "['captured_by']")" "$AID"
-chk "...y devuelve la dirección donde se contesta" "$(echo "$GR" | j "['url']" | grep -c "/artefacto/$GID")" 1
+chk "...y devuelve la dirección donde se contesta" "$(echo "$GR" | j "['url']" | grep -c "/artifact/$GID")" 1
 chk ">>> un kind que no existe se rechaza" \
   "$(mcptext "$A" artifact_create '{"kind":"brainstorm","topic":"x"}' | grep -c 'no artifact kind')" 1
 

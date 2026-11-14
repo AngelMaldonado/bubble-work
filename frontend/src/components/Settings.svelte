@@ -57,19 +57,19 @@
   const tabs = $derived([
     ...(isLead
       ? [
-          { id: 'flotabilidad', label: 'Flotabilidad', face: '🫧' },
-          { id: 'usuarios', label: 'Usuarios', face: '🚪' },
-          { id: 'funciones', label: 'Funciones', face: '🛠' },
-          { id: 'integraciones', label: 'Integraciones', face: '🔗' },
+          { id: 'buoyancy', label: 'Flotabilidad', face: '🫧' },
+          { id: 'people', label: 'Usuarios', face: '🚪' },
+          { id: 'features', label: 'Funciones', face: '🛠' },
+          { id: 'integrations', label: 'Integraciones', face: '🔗' },
           // La IA de la instancia, la que usa Grill Me: una clave para todos.
-          { id: 'ia', label: 'IA', face: '🧠' },
+          { id: 'ai', label: 'IA', face: '🧠' },
         ]
       : []),
-    { id: 'equipos', label: 'Equipos', face: '👥' },
+    { id: 'teams', label: 'Equipos', face: '👥' },
     // Todos la leen: es por qué algo está furioso. La edita el lead global.
-    { id: 'furia', label: 'Furia', face: '😡' },
-    ...(isLead || leadsATeam ? [{ id: 'canales', label: 'Canales', face: '💬' }] : []),
-    { id: 'mi-usuario', label: 'Mi usuario', face: '' },
+    { id: 'fury', label: 'Furia', face: '😡' },
+    ...(isLead || leadsATeam ? [{ id: 'channels', label: 'Canales', face: '💬' }] : []),
+    { id: 'me', label: 'Mi usuario', face: '' },
     // La dirección sigue siendo `tokens` (la enlaza «Conectar tu IA»); lo que se
     // lee es lo que conecta: tu agente.
     { id: 'tokens', label: 'Agente', face: '🤖' },
@@ -86,7 +86,7 @@
   // Una tab que no te corresponde —un enlace a `/ajustes/flotabilidad` pegado
   // a un member— cae en la primera que sí.
   const current = $derived(
-    tabs.some((t) => t.id === tab) ? tab : isLead ? 'flotabilidad' : 'mi-usuario',
+    tabs.some((t) => t.id === tab) ? tab : isLead ? 'buoyancy' : 'me',
   );
 </script>
 
@@ -143,7 +143,7 @@
         <!-- El título de la sección, como el de cualquier pantalla: en display. -->
         <header class="sec-head">
           <h1 class="display sec-title">{tabs.find((t) => t.id === current)?.label}</h1>
-          {#if current === 'equipos'}
+          {#if current === 'teams'}
             <!-- Qué es un equipo, a un clic: quien ya lo leyó no lo vuelve a
                  cargar encima de la lista cada vez que entra. -->
             <Tooltip positioning={{ placement: 'bottom-start' }} openDelay={80} closeDelay={80} interactive>
@@ -169,15 +169,15 @@
             </Tooltip>
           {/if}
         </header>
-        {#if current === 'flotabilidad'}<SettingsBuoyancy canEdit />
-        {:else if current === 'usuarios'}<SettingsPeople {me} />
-        {:else if current === 'funciones'}<SettingsFeatures {features} {onfeatures} />
-        {:else if current === 'integraciones'}<SettingsIntegrations />
-        {:else if current === 'ia'}<SettingsAI />
-        {:else if current === 'equipos'}<SettingsTeams {me} {features} />
-        {:else if current === 'furia'}<SettingsFury {me} />
-        {:else if current === 'canales'}<SettingsChannels />
-        {:else if current === 'mi-usuario'}<SettingsMe {me} {onme} />
+        {#if current === 'buoyancy'}<SettingsBuoyancy canEdit />
+        {:else if current === 'people'}<SettingsPeople {me} />
+        {:else if current === 'features'}<SettingsFeatures {features} {onfeatures} />
+        {:else if current === 'integrations'}<SettingsIntegrations />
+        {:else if current === 'ai'}<SettingsAI />
+        {:else if current === 'teams'}<SettingsTeams {me} {features} />
+        {:else if current === 'fury'}<SettingsFury {me} />
+        {:else if current === 'channels'}<SettingsChannels />
+        {:else if current === 'me'}<SettingsMe {me} {onme} />
         {:else}<SettingsTokens {me} />{/if}
       </div>
     </main>

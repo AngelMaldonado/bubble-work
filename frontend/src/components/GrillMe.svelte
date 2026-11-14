@@ -940,7 +940,7 @@
             {#if !configured}
               <div class="card preset-tonal-warning p-3 warn">
                 La IA no está configurada.
-                {#if lead}<a href={settingsUrl('ia')} onclick={(e) => goto(e, settingsUrl('ia'))}>Configúrala en Ajustes → IA</a>.
+                {#if lead}<a href={settingsUrl('ai')} onclick={(e) => goto(e, settingsUrl('ai'))}>Configúrala en Ajustes → IA</a>.
                 {:else}Pídele al lead global que la ponga en Ajustes → IA.{/if}
               </div>
             {/if}

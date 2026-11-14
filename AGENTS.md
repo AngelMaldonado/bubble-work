@@ -59,9 +59,15 @@ grepping.
 
 ## Writing
 
-- English for code, comments, docs and commit messages. UI strings and server
-  messages stay Spanish until the language work lands. Translate the comments
+- English for code, comments, docs and commit messages. Translate the comments
   of a file you edit; do not sweep unrelated files.
+- **Text a person or agent reads is English in the code, with a Spanish
+  catalogue.** UI: `t('English text', { var })` from `lib/i18n.ts`, Spanish in
+  `frontend/src/lib/i18n/es/<area>.ts`. Server: `i18n.Errorf("English %q", x)`
+  (rendered in the caller's language at the edge) and `i18n.Sprintf(lang, …)`,
+  Spanish in `internal/i18n/es_<area>.go`. MCP descriptions are English in
+  code and rendered in the instance's language. Prompts live in `prompts/en/`
+  and `prompts/es/`.
 - Docs are short and current. No decision log, no changelog, no long rationale
   documents: code and docs speak. A doc never describes an intention as if it
   shipped; plans go in [docs/roadmap.md](docs/roadmap.md).

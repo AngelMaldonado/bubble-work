@@ -8,6 +8,7 @@
   import { Switch } from '@skeletonlabs/skeleton-svelte';
   import { api, type Features } from '../lib/api';
   import { TEAM_FEATURES } from '../lib/features';
+  import { i18n, t } from '../lib/i18n';
 
   let { features, onfeatures }: { features: Features; onfeatures?: (f: Features) => void } = $props();
 
@@ -40,6 +41,23 @@
   </p>
 
   {#if error}<p class="set-err" role="alert">{error}</p>{/if}
+  <div class="set-card">
+    <label class="lang">
+      <b>{t('Instance language')}</b>
+      <select value={features.language ?? 'en'} disabled={saving || !features.id}
+        onchange={async (e) => {
+          const language = e.currentTarget.value as 'en' | 'es';
+          await set({ language });
+          i18n.set(language, i18n.person);
+        }}>
+        <option value="en">{t('English')}</option>
+        <option value="es">{t('Spanish')}</option>
+      </select>
+    </label>
+    <p class="help">
+      {t('The default for everyone who has not chosen their own, and the language agents are addressed in: the guide, the tool descriptions and the server messages they read.')}
+    </p>
+  </div>
   {#if !features.id}
     <p class="set-err">No hay fila de funciones en el servidor: falta aplicar la migración.</p>
   {/if}
@@ -123,6 +141,8 @@
 </section>
 
 <style>
+  .lang { display: flex; align-items: center; gap: 0.6rem; }
+  .lang select { padding: 0.2rem 0.4rem; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
   .feature { display: flex; flex-direction: column; gap: 0.4rem; }
   .feature + .feature { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--line); }
   .help { margin: 0; color: var(--faint); font-size: 0.8rem; line-height: 1.45; }

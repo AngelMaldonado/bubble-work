@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { i18n, t } from '../lib/i18n';
   import Loading from './Loading.svelte';
   // Mi usuario: el nombre con el que se firma lo que escribo, mi cara y mi
   // contraseña. El correo se ve y no se cambia: hacerlo bien pide verificar el
@@ -195,6 +196,22 @@
   </div>
 
   <div class="set-card">
+    <h3>{t('Language')}</h3>
+    <div class="set-row">
+      <select class="lang" value={i18n.person}
+        onchange={async (e) => {
+          const language = e.currentTarget.value as '' | 'en' | 'es';
+          i18n.set(undefined, language);
+          await api.setPrefs({ language });
+        }}>
+        <option value="">{t('Same as the instance')}</option>
+        <option value="en">{t('English')}</option>
+        <option value="es">{t('Spanish')}</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="set-card">
     <h3>Calendario</h3>
     <div class="fields">
       <div class="field">
@@ -258,6 +275,7 @@
 </section>
 
 <style>
+  select.lang { padding: 0.2rem 0.4rem; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
   .profile { display: flex; flex-wrap: wrap; gap: 1.5rem; }
   .avatar-col { display: flex; flex-direction: column; align-items: center; gap: 0.4rem; }
   .avatar {

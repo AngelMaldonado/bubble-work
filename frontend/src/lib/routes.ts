@@ -8,15 +8,16 @@
  *
  * The shape reads as what it is:
  *
- *     /todos                       every workspace's bubbles on one board
+ *     /all                         every workspace's bubbles on one board
  *     /w/alpha                     the board of a workspace
  *     /w/alpha/t/14                thread #14 of that workspace
  *     /w/alpha/wiki/docs/adr.md    a page in its wiki
- *     /planeador                   the department's planner — no workspace
- *     /secuencia                   the execution sequence, as the viewer sees it
+ *     /planner                     the department's planner — no workspace
+ *     /sequence                    the execution sequence, as the viewer sees it
+ *     /flow                        a team's iterations and flow metrics
  *     /prompts/agents/operators    what the AI is told: AGENTS.md, the system prompts, the tools
- *     /ajustes/tokens              settings, one tab per address
- *     /artefacto/<id>              an ephemeral artifact (a grill), where it is answered
+ *     /settings/tokens             settings, one tab per address
+ *     /artifact/<id>               an ephemeral artifact (a grill), where it is answered
  *
  * The slug and the seq, not ids: both are what people already say out loud
  * ("alpha, catorce"), both are stable, and an id in an address is a string
@@ -39,32 +40,27 @@ export type Route =
 
 export function parse(pathname: string): Route {
   const p = pathname.replace(/\/+$/, '') || '/';
-  if (p === '/planeador') return { kind: 'planner' };
-  if (p === '/planeador/inbox') return { kind: 'planner', inboxOnly: true };
-  if (p === '/inventario') return { kind: 'inventory' };
-  if (p === '/secuencia') return { kind: 'sequence' };
+  if (p === '/planner') return { kind: 'planner' };
+  if (p === '/planner/inbox') return { kind: 'planner', inboxOnly: true };
+  if (p === '/inventory') return { kind: 'inventory' };
+  if (p === '/sequence') return { kind: 'sequence' };
   if (p === '/roadmap') return { kind: 'roadmap' };
   if (p === '/flow') return { kind: 'flow' };
-  if (p === '/mi-espacio') return { kind: 'space' };
-  // Un artefacto efímero por su id: no tiene número ni nombre estable, y es el
-  // enlace que el agente le da a la persona para contestar.
-  const art = p.match(/^\/artefacto\/([a-z0-9]+)$/);
+  if (p === '/space') return { kind: 'space' };
+  // An ephemeral artifact by its id: it has no number or stable name, and it
+  // is the link an agent gives the person to answer.
+  const art = p.match(/^\/artifact\/([a-z0-9]+)$/);
   if (art) return { kind: 'artifact', id: art[1] };
-  // Los dos AGENTS.md del departamento, uno por rol.
-  // Todo lo que se le dice a la IA. `/agentes/<rol>` era la pantalla de un
-  // AGENTS.md; sigue abriendo el mismo documento, ahora dentro de Prompts.
-  const agents = p.match(/^\/agentes\/(planner|operators)$/);
-  if (agents) return { kind: 'prompts', key: `agents/${agents[1]}` };
+  // Everything the AI is told, including the two AGENTS.md (one per role).
   const pr = p.match(/^\/prompts(?:\/(.+))?$/);
   if (pr) return { kind: 'prompts', key: pr[1] ? decodeURIComponent(pr[1]) : '' };
-  // La tab va en la dirección: «mira tus tokens» es un enlace, no unas
-  // instrucciones. Vacía, la pantalla elige la primera que te corresponde.
-  const set = p.match(/^\/ajustes(?:\/([a-z-]+))?$/);
+  // The tab is in the address: "look at your tokens" is a link, not
+  // instructions. Empty, the screen picks the first one you may see.
+  const set = p.match(/^\/settings(?:\/([a-z-]+))?$/);
   if (set) return { kind: 'settings', tab: set[1] ?? '' };
-  // Todos es una DIRECCIÓN y no un filtro guardado: mirar todos los proyectos a
-  // la vez es una pantalla, y una pantalla que no se puede enlazar es una
-  // pantalla que no se puede mandar a nadie.
-  if (p === '/todos') return { kind: 'all' };
+  // All is an ADDRESS, not a saved filter: a screen that cannot be linked to
+  // cannot be sent to anybody.
+  if (p === '/all') return { kind: 'all' };
 
   const m = p.match(/^\/w\/([^/]+)(?:\/(t|wiki)(?:\/(.*))?)?$/);
   if (!m) return { kind: 'board' };
@@ -77,18 +73,18 @@ export function parse(pathname: string): Route {
 }
 
 export const boardUrl = (slug: string) => `/w/${slug}`;
-export const allUrl = '/todos';
+export const allUrl = '/all';
 export const threadUrl = (slug: string, seq: number) => `/w/${slug}/t/${seq}`;
 export const wikiUrl = (slug: string, page = '') =>
   `/w/${slug}/wiki${page ? '/' + page.split('/').map(encodeURIComponent).join('/') : ''}`;
-export const plannerUrl = '/planeador';
-export const readonlyInboxUrl = '/planeador/inbox';
-export const inventoryUrl = '/inventario';
-export const sequenceUrl = '/secuencia';
+export const plannerUrl = '/planner';
+export const readonlyInboxUrl = '/planner/inbox';
+export const inventoryUrl = '/inventory';
+export const sequenceUrl = '/sequence';
 /** El calendario como un camino: el pasado arriba, el futuro abajo. */
 export const roadmapUrl = '/roadmap';
 export const flowUrl = '/flow';
-export const spaceUrl = '/mi-espacio';
-export const artifactUrl = (id: string) => `/artefacto/${id}`;
+export const spaceUrl = '/space';
+export const artifactUrl = (id: string) => `/artifact/${id}`;
 export const promptsUrl = (key = '') => (key ? `/prompts/${key}` : '/prompts');
-export const settingsUrl = (tab = '') => (tab ? `/ajustes/${tab}` : '/ajustes');
+export const settingsUrl = (tab = '') => (tab ? `/settings/${tab}` : '/settings');

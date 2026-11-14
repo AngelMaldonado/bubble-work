@@ -887,11 +887,11 @@ func (r *runner) system(auth *core.Record, s *core.Record) string {
 	var text string
 	switch s.GetString("mode") {
 	case "chat":
-		text = bubble.Prompt(r.app, "grill_me_chat", prompts.GrillMeChat)
+		text = bubble.Prompt(r.app, "grill_me_chat", prompts.GrillMeChat())
 	case "spec":
-		text = bubble.Prompt(r.app, "grill_me_spec", prompts.GrillMeSpec)
+		text = bubble.Prompt(r.app, "grill_me_spec", prompts.GrillMeSpec())
 	default:
-		text = bubble.Prompt(r.app, "grill_me", prompts.GrillMe)
+		text = bubble.Prompt(r.app, "grill_me", prompts.GrillMe())
 	}
 	for k, v := range map[string]string{
 		"{{person}}": name, "{{team}}": tname + " (id " + team + ")",

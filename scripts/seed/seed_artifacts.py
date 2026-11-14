@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Artefactos temporales de ejemplo: un interrogatorio y un markdown efímero.
+"""Sample ephemeral artifacts: a grill and an ephemeral markdown.
 
     just dev seed artifacts
 
-Los crea por MCP, como un agente, a nombre de la persona lead de .env: un
-interrogatorio «Demo: …» con preguntas en dos rondas (una contestada, otra en
-la frontera) y un markdown «Demo: …» con un documento. Idempotente: si ya hay
-uno con ese título abierto, no crea otro. Caducan solos como cualquier
-artefacto (30 días por omisión). Sólo contra localhost.
+Creates them over MCP, like an agent, as the lead person from .env: a grill
+«Demo: …» with questions in two rounds (one answered, one at the frontier) and
+a markdown «Demo: …» with a document. Idempotent: if one with that title is
+already open, it does not create another. They expire on their own like any
+artifact (30 days by default). Localhost only.
 """
 import json
 import os
@@ -22,9 +22,9 @@ API = "http://" + HTTP.replace("0.0.0.0", "127.0.0.1")
 EMAIL = os.environ.get("BUBBLE_DEV_SUPERUSER_EMAIL", "")
 PASSWORD = os.environ.get("BUBBLE_DEV_SUPERUSER_PASSWORD", "")
 if urllib.parse.urlparse(API).hostname not in ("127.0.0.1", "localhost", "::1"):
-    sys.exit(f"seed: sólo contra el servidor local, no {API}")
+    sys.exit(f"seed: local server only, not {API}")
 if not EMAIL or not PASSWORD:
-    sys.exit("seed: faltan BUBBLE_DEV_SUPERUSER_EMAIL / _PASSWORD en .env")
+    sys.exit("seed: BUBBLE_DEV_SUPERUSER_EMAIL / _PASSWORD missing from .env")
 
 GRILL = "Demo: ¿qué hacemos con el onboarding?"
 MD = "Demo: propuesta de checkout en un paso"
@@ -42,7 +42,7 @@ def post(path, body, token=""):
     except urllib.error.HTTPError as e:
         raise RuntimeError(f"POST {path} -> {e.code}: {e.read().decode(errors='replace')[:300]}") from None
     except urllib.error.URLError as e:
-        sys.exit(f"seed: no responde {API} ({e.reason}). ¿Está corriendo `just dev`?")
+        sys.exit(f"seed: {API} does not answer ({e.reason}). Is `just dev` running?")
 
 
 TOKEN = json.loads(post("/api/collections/users/auth-with-password", {"identity": EMAIL, "password": PASSWORD}))["token"]
@@ -59,7 +59,7 @@ def tool(name, args):
     try:
         return json.loads(text)
     except json.JSONDecodeError:
-        # artifact_create trae el protocolo en un segundo bloque: el primero es el JSON
+        # artifact_create returns the protocol in a second block: the first is the JSON
         return json.loads(text.split("\n#", 1)[0]) if text.startswith("{") else text
 
 
@@ -84,7 +84,7 @@ if GRILL not in have:
     ]})
     made += 1
 
-# Un markdown sin documento (un intento que se quedó a medias) se completa.
+# A markdown without a document (an attempt left halfway) gets completed.
 md_id = have.get(MD)
 if md_id and (tool("artifact_read", {"id": md_id}) or {}).get("document"):
     md_id = "done"
@@ -100,4 +100,4 @@ if md_id != "done":
     }}]})
     made += 1
 
-print(f"seed artifacts: {made} creados ({2 - made} ya estaban) · ábrelos en el cerebro o en el inbox")
+print(f"seed artifacts: {made} created ({2 - made} already there) · open them in the brain or the inbox")

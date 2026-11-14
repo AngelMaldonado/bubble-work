@@ -1,28 +1,28 @@
 #!/usr/bin/env python3
-"""Hilos y burbujas en cada nivel de furia de IA, para ver cómo se ve.
+"""Threads and bubbles at every AI fury level, to see how it looks.
 
     just dev seed fury
 
-Un proyecto «Demo Furia» en el equipo «Demo Producto», y ENCIENDE la furia en
-el dev (`features.fury`). Con las reglas de serie deja:
+A project «Demo Furia» in the team «Demo Producto», and it TURNS ON fury in
+dev (`features.fury`). With the default rules it leaves:
 
-  🔥 Desatada  «Pago a proveedores»      P1, vencido hace 14 días
-  😡 Furiosa   «Conciliación bancaria»   P2, vencido hace 2 días
-  😤 Irritada  «Alta de clientes»        P1 sin asignados
-  😌 Zen       «Reporte mensual»         P3 vencido: no es prioridad alta
-  burbuja «Lanzamiento» (impacto y urgencia altos, vencida hace 3 días): 😡
-      y además toma el 🔥 de su hilo
-  burbuja «Sin responsable» (impacto y urgencia altos, nadie a cargo, sin
-      hilos): 😡 — vacía y sin responsable, el calor la pone en la tumba, así
-      que dispara «sin responsables» y también «olvidada»
+  🔥 Unleashed  «Pago a proveedores»      P1, overdue by 14 days
+  😡 Furious    «Conciliación bancaria»   P2, overdue by 2 days
+  😤 Irritated  «Alta de clientes»        P1 with no assignees
+  😌 Zen        «Reporte mensual»         P3 overdue: not high priority
+  bubble «Lanzamiento» (high impact and urgency, overdue by 3 days): 😡
+      and it also takes the 🔥 of its thread
+  bubble «Sin responsable» (high impact and urgency, nobody in charge, no
+      threads): 😡 — empty and ownerless, heat puts it in the grave, so it
+      triggers both "no owners" and "forgotten"
 
-Sólo las reglas que dependen de datos (prioridad, plazo, asignados): «olvidada»
-y «burbuja inflada» necesitan que pase el tiempo, y como los demás seeds éste no
-falsea fechas para no mentirle al tablero.
+Only the rules that depend on data (priority, due date, assignees):
+"forgotten" and "inflated bubble" need time to pass, and like the other seeds
+this one does not fake dates, so as not to lie to the board.
 
-Los plazos se ponen relativos a HOY cada vez que corre: es idempotente y deja
-los niveles como dice arriba. Escribe por la API del dev como la persona lead
-de .env; se niega a correr contra algo que no sea localhost.
+Due dates are set relative to TODAY on every run: it is idempotent and leaves
+the levels as described above. Writes through the dev API as the lead person
+from .env; refuses to run against anything but localhost.
 """
 import json
 import os
@@ -37,9 +37,9 @@ API = "http://" + HTTP.replace("0.0.0.0", "127.0.0.1")
 EMAIL = os.environ.get("BUBBLE_DEV_SUPERUSER_EMAIL", "")
 PASSWORD = os.environ.get("BUBBLE_DEV_SUPERUSER_PASSWORD", "")
 if urllib.parse.urlparse(API).hostname not in ("127.0.0.1", "localhost", "::1"):
-    sys.exit(f"seed: sólo contra el servidor local, no {API}")
+    sys.exit(f"seed: local server only, not {API}")
 if not EMAIL or not PASSWORD:
-    sys.exit("seed: faltan BUBBLE_DEV_SUPERUSER_EMAIL / _PASSWORD en .env")
+    sys.exit("seed: BUBBLE_DEV_SUPERUSER_EMAIL / _PASSWORD missing from .env")
 
 TOKEN = ""
 
@@ -57,7 +57,7 @@ def call(method, path, body=None):
     except urllib.error.HTTPError as e:
         raise RuntimeError(f"{method} {path} -> {e.code}: {e.read().decode(errors='replace')[:300]}") from None
     except urllib.error.URLError as e:
-        sys.exit(f"seed: no responde {API} ({e.reason}). ¿Está corriendo `just dev`?")
+        sys.exit(f"seed: {API} does not answer ({e.reason}). Is `just dev` running?")
 
 
 def find(collection, filt):
@@ -76,7 +76,7 @@ def day(offset):
 
 
 def upsert(collection, filt, create, update):
-    """Crea si falta; si existe, deja `update` como debe ser."""
+    """Create if missing; if it exists, bring `update` to what it should be."""
     got = find(collection, filt)
     if not got:
         return call("POST", f"/api/collections/{collection}/records", {**create, **update}), True
@@ -92,7 +92,7 @@ def main():
     TOKEN = auth["token"]
     me = auth["record"]
     if me.get("role") != "lead":
-        sys.exit("seed: la persona de .env tiene que ser lead global")
+        sys.exit("seed: the person in .env must be a global lead")
 
     teams = {t["name"]: t["id"] for t in call("GET", "/api/teams")["teams"]}
     team = teams.get("Demo Producto") or call("POST", "/api/teams", {"name": "Demo Producto"})["id"]
@@ -126,7 +126,7 @@ def main():
     names = {0: "😌", 1: "😤", 2: "😡", 3: "🔥"}
     rows = [(x.get("fury") or {}).get("level", 0) for x in board["bubbles"] + board["threads"]]
     print("seed fury: «Demo Furia» con", ", ".join(f"{rows.count(n)} {names[n]}" for n in (3, 2, 1, 0)),
-          "· furia encendida en el dev")
+          "· fury turned on in dev")
 
 
 main()

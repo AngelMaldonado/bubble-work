@@ -26,22 +26,22 @@ function mock(initial: any = { planner: 'tasks' }, failRead = false) {
   return { row: () => row, counts: () => ({ created, written }) };
 }
 
-test('cambiar el modo no borra pins ni otras preferencias', async () => {
+test('changing the mode does not erase pins or other preferences', async () => {
   const server = mock({ planner: 'tasks', thread_pins: ['abcdefghijklmno'], view: 'pool' });
   await api.setPrefs({ planner: 'bubbles' });
   expect(server.row().value).toEqual({ planner: 'bubbles', thread_pins: ['abcdefghijklmno'], view: 'pool' });
 });
-test('modo y pin simultáneos se fusionan sin pisarse', async () => {
+test('concurrent mode and pin merge without overwriting each other', async () => {
   const server = mock({ planner: 'tasks' });
   await Promise.all([api.setPrefs({ thread_pins: ['abcdefghijklmno'] }), api.setPrefs({ planner: 'bubbles' })]);
   expect(server.row().value).toEqual({ planner: 'bubbles', thread_pins: ['abcdefghijklmno'] });
 });
-test('un fallo de lectura aborta: no sustituye el saco por uno vacío', async () => {
+test('a read failure aborts: it does not replace the bag with an empty one', async () => {
   const server = mock({ thread_pins: ['abcdefghijklmno'] }, true);
   await expect(api.setPrefs({ planner: 'bubbles' })).rejects.toThrow('read failed');
   expect(server.counts()).toEqual({ created: 0, written: 0 });
 });
-test('dos primeros cambios concurrentes crean una única fila personal', async () => {
+test('two concurrent first changes create a single personal row', async () => {
   const server = mock(null);
   await Promise.all([api.setPrefs({ planner: 'tasks' }), api.setPrefs({ thread_pins: ['abcdefghijklmno'] })]);
   expect(server.counts()).toEqual({ created: 1, written: 1 });

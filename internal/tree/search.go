@@ -15,9 +15,9 @@ type Hit struct {
 	Area  Area   `json:"area"`
 	Line  int    `json:"line"`
 	Text  string `json:"text"`
-	// Around son las líneas de alrededor, cuando se piden: el ciclo real de
-	// quien busca para editar es buscar → mirar el trozo → citar el contexto, y
-	// sin esto el paso del medio es una lectura entera del documento.
+	// Around is the surrounding lines, when asked for: the real loop of someone
+	// searching to edit is search → look at the slice → quote the context, and
+	// without this the middle step is a full read of the document.
 	Around string `json:"around,omitempty"`
 }
 
@@ -32,8 +32,8 @@ type Hit struct {
 // place that says X" is what actually gets asked. Not an index either — at this
 // size the walk is cheaper than anything that would have to be kept in step with
 // the files, and an index that can be stale is another source of truth.
-// `around` pide N líneas de contexto a cada lado de cada acierto. Cero es lo de
-// siempre: sólo la línea, recortada.
+// `around` asks for N lines of context on each side of each hit. Zero is the
+// default: just the line, clipped.
 func (t *Tree) Search(repo, needle string, limit, around int) ([]Hit, error) {
 	dir, err := t.repoDir(repo)
 	if err != nil {
@@ -86,9 +86,9 @@ func (t *Tree) Search(repo, needle string, limit, around int) ([]Hit, error) {
 				Line: i + 1, Text: clip(strings.TrimSpace(line)),
 			}
 			if around > 0 {
-				// Sin recortar cada línea: lo que se va a citar en un `edit`
-				// tiene que ser el texto EXACTO, y un «…» al final lo convierte
-				// en una cita que no encuentra nada.
+				// Lines are not clipped: what gets quoted in an `edit` must be
+				// the EXACT text, and a trailing "…" turns it into a quote
+				// that matches nothing.
 				lo := max(0, i-around)
 				hi := min(len(all), i+around+1)
 				h.Around = strings.Join(all[lo:hi], "\n")

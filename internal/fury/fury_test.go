@@ -12,14 +12,14 @@ func rules(t *testing.T, f Facts, want int, wantRules ...string) Verdict {
 	t.Helper()
 	v := Evaluate(f, Defaults(), now)
 	if v.Level.Level != want {
-		t.Fatalf("nivel %d, esperaba %d (%+v)", v.Level.Level, want, v.Reasons)
+		t.Fatalf("level %d, want %d (%+v)", v.Level.Level, want, v.Reasons)
 	}
 	if len(v.Reasons) != len(wantRules) {
-		t.Fatalf("razones %+v, esperaba %v", v.Reasons, wantRules)
+		t.Fatalf("reasons %+v, want %v", v.Reasons, wantRules)
 	}
 	for i, r := range wantRules {
 		if v.Reasons[i].Rule != r {
-			t.Fatalf("razón %d = %s, esperaba %s", i, v.Reasons[i].Rule, r)
+			t.Fatalf("reason %d = %s, want %s", i, v.Reasons[i].Rule, r)
 		}
 	}
 	return v
@@ -57,7 +57,7 @@ func TestOverdue(t *testing.T) {
 	rules(t, thread(func(f *Facts) { f.Due = "2026-10-15" }), Furiosa, "overdue") // 7 days: not yet
 	v = rules(t, thread(func(f *Facts) { f.Due = "2026-10-14" }), Desatada, "overdue")
 	if !v.Blink || v.Color != "red" {
-		t.Fatalf("desatada parpadea en rojo: %+v", v.Level)
+		t.Fatalf("unleashed blinks red: %+v", v.Level)
 	}
 	// A date with a time, as the database stores it, reads the same.
 	rules(t, thread(func(f *Facts) { f.Due = "2026-10-21 00:00:00.000Z" }), Furiosa, "overdue")
@@ -119,7 +119,7 @@ func TestRulesCanBeOff(t *testing.T) {
 	r := Defaults()
 	r.Overdue.On = false
 	if v := Evaluate(thread(func(f *Facts) { f.Due = "2026-01-01" }), r, now); v.Level.Level != Zen {
-		t.Fatalf("una regla apagada no dispara: %+v", v)
+		t.Fatalf("a disabled rule does not fire: %+v", v)
 	}
 }
 

@@ -10,24 +10,24 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-// Frontmatter: el bloque YAML entre `---` al principio de un documento.
+// Frontmatter: the YAML block between `---` at the start of a document.
 //
-// Lo que Bubble lee de él son los TAGS (`tags: [pagos, cliente/acme]` o
-// `tags: pagos, móvil`): la fuente de la clasificación de un documento, que
-// escriben la persona y su IA (diseño del hilo #3, §6). El resto del bloque se
-// conserva tal cual y no tiene autoridad: no cambia permisos, asignación ni
-// fechas, y nada de él se ejecuta.
+// What Bubble reads from it are the TAGS (`tags: [pagos, cliente/acme]` or
+// `tags: pagos, móvil`): the source of a document's classification, written by
+// the person and their AI (design of thread #3, §6). The rest of the block is
+// kept as is and has no authority: it changes no permissions, assignment or
+// dates, and nothing in it is executed.
 //
-// El YAML lo lee un parser mantenido, no uno casero. Un bloque que no es YAML
-// válido no rompe la escritura: simplemente no da tags.
+// The YAML is read by a maintained parser, not a homemade one. A block that is
+// not valid YAML does not break the write: it simply yields no tags.
 
 const (
 	maxTags   = 20
 	maxTagLen = 60
 )
 
-// SplitFrontmatter separa el bloque del cuerpo. `ok` es falso si el documento
-// no empieza con `---`; entonces `body` es el documento entero.
+// SplitFrontmatter separates the block from the body. `ok` is false if the
+// document does not start with `---`; then `body` is the whole document.
 func SplitFrontmatter(content string) (front, body string, ok bool) {
 	s := strings.TrimPrefix(content, "\ufeff")
 	first, rest, found := strings.Cut(s, "\n")
@@ -48,10 +48,10 @@ func SplitFrontmatter(content string) (front, body string, ok bool) {
 		}
 		pos += len(line) + 1
 	}
-	return "", content, false // sin cierre: no es frontmatter
+	return "", content, false // unclosed: not frontmatter
 }
 
-// StripFrontmatter devuelve el cuerpo, para dibujarlo sin el bloque YAML.
+// StripFrontmatter returns the body, to render it without the YAML block.
 func StripFrontmatter(content string) string {
 	_, body, _ := SplitFrontmatter(content)
 	return body
@@ -72,10 +72,10 @@ func frontMap(content string) (map[string]any, bool) {
 	return m, true
 }
 
-// Tags son los tags del frontmatter, normalizados: sin `#`, sin distinguir
-// mayúsculas, Unicode NFC, espacios colapsados, jerarquías con `/`
-// (`cliente/acme`). Sin repetir, en el orden escrito: el primero es el que la
-// persona puso primero, y la vista de blobs lo usa para ubicar el punto.
+// Tags are the frontmatter's tags, normalized: no `#`, case-insensitive,
+// Unicode NFC, collapsed spaces, hierarchies with `/` (`cliente/acme`). No
+// repeats, in written order: the first is the one the person put first, and
+// the blobs view uses it to place the dot.
 func Tags(content string) []string {
 	m, ok := frontMap(content)
 	if !ok {
@@ -121,7 +121,7 @@ func yamlScalar(v any) string {
 
 var fold = cases.Fold()
 
-// NormalizeTag: la forma única de un tag. Vacío si no queda nada.
+// NormalizeTag: the canonical form of a tag. Empty if nothing is left.
 func NormalizeTag(t string) string {
 	t = norm.NFC.String(strings.TrimSpace(t))
 	t = strings.TrimLeft(t, "#")
@@ -140,10 +140,10 @@ func NormalizeTag(t string) string {
 	return t
 }
 
-// OnlyTagsChanged: ¿la diferencia entre dos versiones es SÓLO la clave `tags`
-// del frontmatter? Entonces es clasificar, no producir: no calienta. El cuerpo
-// tiene que ser idéntico y el resto del frontmatter, el mismo dato. Un
-// frontmatter ilegible cuenta como cambio de contenido, por si acaso.
+// OnlyTagsChanged: is the difference between two versions ONLY the
+// frontmatter's `tags` key? Then it is classifying, not producing: it does not
+// warm. The body must be identical and the rest of the frontmatter the same
+// data. Unreadable frontmatter counts as a content change, to be safe.
 func OnlyTagsChanged(prev, next string) bool {
 	if prev == next {
 		return false

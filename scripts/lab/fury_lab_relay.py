@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Puente SÓLO del lab: localhost → curl del sistema → HTTPS en reko-3.
+"""LAB-ONLY bridge: localhost → system curl → HTTPS on reko-3.
 
-Python/Go en este Mac no alcanzan la LAN (errno 65), aunque curl sí. No toca
-permisos, no cambia el contrato ni firma en nombre de Bubble: pasa los mismos
-bytes y la misma firma al gateway, que la verifica. No es un proxy genérico.
-El gateway real de la oficina no necesita este puente.
+Python/Go on this Mac cannot reach the LAN (errno 65), though curl can. It
+touches no permissions, changes no contract and never signs on Bubble's behalf:
+it passes the same bytes and the same signature to the gateway, which verifies
+it. It is not a generic proxy. The real office gateway does not need it.
 """
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import subprocess
@@ -27,7 +27,7 @@ class Relay(BaseHTTPRequestHandler):
             return
         self.connection.settimeout(5)
         body = self.rfile.read(length)
-        # No secretos por argv: la firma es la del aviso (no la clave HMAC).
+        # No secrets in argv: the signature is the notification's, not the HMAC key.
         command = ["curl", "--silent", "--show-error", "--connect-timeout", "2", "--max-time", "4",
                    "--output", "/dev/null", "--write-out", "%{http_code}", "--request", "POST",
                    "--header", "Content-Type: application/json", "--header",
@@ -49,5 +49,5 @@ class Relay(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    print("Puente temporal del lab: 127.0.0.1:18787 → gateway HTTPS (misma firma)", flush=True)
+    print("Temporary lab bridge: 127.0.0.1:18787 → HTTPS gateway (same signature)", flush=True)
     HTTPServer(("127.0.0.1", 18787), Relay).serve_forever()

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pruebas del receptor simulado, sin Docker ni Bubble."""
+"""Tests for the simulated receiver, without Docker or Bubble."""
 import hashlib
 import hmac
 import json
@@ -36,7 +36,7 @@ class ReceiverTest(unittest.TestCase):
                     return
                 except urllib.error.URLError:
                     time.sleep(0.05)
-            raise RuntimeError("el receptor no arrancó")
+            raise RuntimeError("the receiver did not start")
         except Exception:
             cls.process.terminate()
             cls.process.wait(timeout=5)

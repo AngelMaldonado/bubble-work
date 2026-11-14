@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
-"""Receptor SIMULADO del webhook de furia; no controla hardware.
+"""SIMULATED receiver for the fury webhook; it controls no hardware.
 
-    BUBBLE_FURY_SECRET=bfs_… just dev fury listen [puerto]  # 8787 por omisión
+    BUBBLE_FURY_SECRET=bfs_… just dev fury listen [port]  # 8787 by default
 
-POST /fury verifica X-Bubble-Signature: sha256=<hex> (HMAC-SHA256 del cuerpo
-crudo). GET /health no revela datos. GET /state requiere un Bearer token
-separado, BUBBLE_FURY_VIEW_TOKEN: nunca publica nombres/correos sin él.
+POST /fury verifies X-Bubble-Signature: sha256=<hex> (HMAC-SHA256 of the raw
+body). GET /health reveals no data. GET /state requires a separate Bearer
+token, BUBBLE_FURY_VIEW_TOKEN: it never publishes names/emails without it.
 
-Por omisión escucha sólo en loopback. El contenedor usa BUBBLE_FURY_HOST=
-0.0.0.0 y BUBBLE_FURY_HEADLESS=1 para escribir eventos a stdout sin limpiar la
-terminal. `--log <archivo>` escribe el registro JSONL que usa la suite live.
+By default it listens on loopback only. The container sets BUBBLE_FURY_HOST=
+0.0.0.0 and BUBBLE_FURY_HEADLESS=1 to write events to stdout without clearing
+the terminal. `--log <file>` writes the JSONL record the live suite reads.
 
-Este ejemplo NO implementa el radio, los ACKs de los nodos ni el watchdog:
-el firmware real debe apagar la luz a los 15 minutos sin información fresca.
+This example does NOT implement the radio, node ACKs or the watchdog: the
+real firmware must turn the light off after 15 minutes without fresh data.
 """
 import argparse
 import hashlib
@@ -30,11 +30,11 @@ HEADLESS = os.environ.get("BUBBLE_FURY_HEADLESS") == "1"
 MAX_BODY = 65536
 LOG = ""
 PORT = 8787
-lights = {}  # person -> último aviso; sólo memoria, se pierde al reiniciar
+lights = {}  # person -> last notification; memory only, lost on restart
 
 
 def valid(body: bytes, signature: str) -> bool:
-    """La firma que manda Bubble: HMAC del cuerpo CRUDO, no del JSON reescrito."""
+    """The signature Bubble sends: HMAC of the RAW body, not of re-encoded JSON."""
     want = "sha256=" + hmac.new(SECRET.encode(), body, hashlib.sha256).hexdigest()
     return bool(SECRET) and hmac.compare_digest(want.encode(), signature.encode())
 
@@ -46,7 +46,7 @@ def draw():
     if LOG or HEADLESS:
         return
     print("\033[2J\033[H", end="")
-    print(f"Semáforos simulados · escuchando en {HOST}:{PORT} · {time.strftime('%H:%M:%S')}\n")
+    print(f"Simulated traffic lights · listening on {HOST}:{PORT} · {time.strftime('%H:%M:%S')}\n")
     for light in sorted(lights.values(), key=lambda x: (-x["level"], x["name"])):
         lamp = LAMP.get(light["color"], "  ")
         if light["blink"] and int(time.time()) % 2:
@@ -54,11 +54,11 @@ def draw():
         why = f"  · {light['reasons'][0]}" if light["reasons"] else ""
         print(f"  {lamp}  {light['mood']:<9} {light['name']:<24}{why}")
     if not lights:
-        print("  (todavía nada: en Bubble, Ajustes → Furia → «Enviar latido ahora»)")
+        print("  (nothing yet: in Bubble, Settings → Fury → «Send heartbeat now»)")
 
 
 def valid_light(light):
-    """Validación mínima para que un POST mal formado no tumbe el simulador."""
+    """Minimal validation so a malformed POST cannot bring the simulator down."""
     if not isinstance(light, dict):
         return False
     if any(not isinstance(light.get(key), str) for key in ("person", "name", "mood", "at")):
@@ -137,7 +137,7 @@ def main():
     args = parser.parse_args()
     PORT, LOG = args.port, args.log
     if not SECRET:
-        sys.exit("fury listen: falta BUBBLE_FURY_SECRET (el secreto que enseña Ajustes → Furia una vez)")
+        sys.exit("fury listen: BUBBLE_FURY_SECRET is missing (the secret Settings → Fury shows once)")
     draw()
     HTTPServer((HOST, PORT), Handler).serve_forever()
 

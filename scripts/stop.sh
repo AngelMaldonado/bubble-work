@@ -10,5 +10,5 @@ if tmux kill-session -t "$BUBBLE_TMUX" 2>/dev/null; then
 else
   echo "$BUBBLE_TMUX is not running"
 fi
-# Las personas de `just dev seed agents` no sobreviven al dev que las tenía.
+# The people from `just dev seed agents` do not outlive the dev server that had them.
 purge_simulated

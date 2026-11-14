@@ -1,55 +1,57 @@
-# Pruebas de navegador con fixtures
+# Browser tests with fixtures
 
-## Regresión de personas sin nombre
+These scripts drive the Spanish UI, so the labels they look for (and the ones quoted below) are the Spanish catalogue's.
 
-`people.mjs` corre contra la app real, pero intercepta **todas** las peticiones `/api/` con datos inventados. No requiere cuentas, no consulta usuarios del dev y ninguna asignación llega al servidor. Sólo acepta una URL local.
+## Regression: people without a name
 
-Usa Playwright/Chromium del entorno de pruebas; no añade una dependencia al producto. Con Playwright disponible para Node:
+`people.mjs` runs against the real app but intercepts **every** `/api/` request with made-up data. It needs no accounts, reads no dev users, and no assignment reaches the server. It only accepts a local URL.
+
+It uses the Playwright/Chromium of the test environment; it adds no dependency to the product. With Playwright available to Node:
 
 ```sh
 node frontend/tests/browser/people.mjs http://localhost:5173
 ```
 
-También acepta el módulo de Playwright y el ejecutable ya instalados, como argumentos (no son credenciales):
+It also accepts an already installed Playwright module and executable as arguments (they are not credentials):
 
 ```sh
 node frontend/tests/browser/people.mjs \
   http://localhost:5173 \
-  /ruta/al/entorno/node_modules/playwright/index.mjs \
-  /ruta/a/chromium \
+  /path/to/env/node_modules/playwright/index.mjs \
+  /path/to/chromium \
   --source
 ```
 
-- Sin `--source`: Todos, abrir cajón, pasar a proyecto, buscar el respaldo «sin nombre», seleccionar la persona por su id y cambiar de equipo. Sirve también contra un binario recién construido en un puerto de fixture.
-- Con `--source` (Vite): además monta `BubbleDrawer` directamente con una opción cuyo `name` falta. Primero demuestra el crash al sustituir **sólo en ese navegador** el filtro por la expresión anterior; después demuestra que el componente actual permite buscar/seleccionar esa opción. Los archivos del repositorio y el servidor no se revierten.
-- Esta prueba no afirma haber reproducido la sesión/registro de la captura original. La apertura simple de Todos no hizo caer el bundle anterior: su selector no editable puede no evaluar ese derivado.
+- Without `--source`: Todos, open the drawer, switch to a project, search for the «sin nombre» fallback, select the person by id, and switch teams. Also works against a freshly built binary on a fixture port.
+- With `--source` (Vite): it also mounts `BubbleDrawer` directly with an option whose `name` is missing. First it proves the crash by swapping the filter for the previous expression **in that browser only**; then it proves the current component can search for and select that option. Repository files and the server are not reverted.
+- This test does not claim to reproduce the session/log of the original screenshot. Simply opening Todos did not crash the previous bundle: its non-editable picker may not evaluate that derived value.
 
-La normalización, búsquedas, identidades repetidas y la expresión que fallaba también están cubiertas por `bun test tests/people.test.ts`, dentro de `just test`. El recorrido de navegador es manual: no forma parte de `just test` ni exige instalar un navegador para trabajar sólo en Go.
+Normalisation, search, repeated identities and the failing expression are also covered by `bun test tests/people.test.ts`, inside `just test`. The browser run is manual: it is not part of `just test` and does not require installing a browser to work on Go only.
 
-## Crear un equipo en Ajustes
+## Creating a team in Settings
 
-`teams.mjs` monta el `SettingsTeams.svelte` real en Vite con la API simulada: crea un equipo y le agrega a una persona. Reproduce el `props_invalid_value` reportado al crear un equipo: el selector «Agregar a alguien…» enlazaba `adding[t.id]`, que para un equipo recién creado es `undefined`, a un prop con valor por defecto. El cuarto argumento opcional monta otra ruta del componente; así se comparó contra la versión anterior (copia temporal desde `git show HEAD:…`, borrada después), que falla, frente a la actual, que pasa.
-
-```sh
-node frontend/tests/browser/teams.mjs http://localhost:5173 /ruta/playwright/index.mjs /ruta/a/chromium
-```
-
-## Todos los equipos
-
-`allteams.mjs` corre contra la app real en Vite con **toda** `/api/` interceptada: un lead global con dos equipos compartidos y uno personal. Comprueba que el selector ofrece la vista, que el tablero se pide con `scope=shared` y no enseña lo personal (ni en la columna), que «Todos» no se escribe en `prefs.team`, que el menú sólo ofrece «Nuevo proyecto en <equipo>», que `/secuencia` es un solo lienzo cuyo título elige el equipo sin tocar la preferencia (y lo recuerda tras recargar), que «Entrar a» sí la cambia, que la vista sobrevive una recarga y que el planeador pide entrar a un equipo.
+`teams.mjs` mounts the real `SettingsTeams.svelte` in Vite with a mocked API: it creates a team and adds a person to it. It reproduces the `props_invalid_value` reported when creating a team: the «Agregar a alguien…» picker bound `adding[t.id]`, which is `undefined` for a newly created team, to a prop with a default value. The optional fourth argument mounts a different component path; that is how the previous version (a temporary copy from `git show HEAD:…`, deleted afterwards), which fails, was compared with the current one, which passes.
 
 ```sh
-node frontend/tests/browser/allteams.mjs http://localhost:5173 /ruta/playwright/index.mjs /ruta/a/chromium
+node frontend/tests/browser/teams.mjs http://localhost:5173 /path/playwright/index.mjs /path/to/chromium
 ```
 
-El recorte del servidor y su 403/400 se prueban aparte, en el live suite (`just test`).
+## All teams
 
-## Vista de blobs
-
-`blobs.mjs` corre contra la app real en Vite con **toda** `/api/` interceptada (cualquier ruta no prevista, o pedir `contexts`, falla la prueba): un lead global con dos equipos compartidos, uno personal e hilos con tags ya indexados. Comprueba la barra de abajo (Burbujas/Hilos × Blobs/Flotabilidad e «Incluir cerradas»): que cada hilo cae en el blob de su primer tag y cada burbuja en el más común de sus hilos, que el mismo tag de dos equipos es un solo blob y nada personal aparece en Todos, aristas, sin aro de furia, cursores de lienzo, cajón desde el grafo sin selector de contexto, cerradas sin mover nodos, abrir un hilo suelto, preferencias tras recarga, Ajustes sin Contextos y móvil sin scroll horizontal.
+`allteams.mjs` runs against the real app in Vite with **all** of `/api/` intercepted: a global lead with two shared teams and a personal one. It checks that the picker offers the view, that the board is requested with `scope=shared` and shows nothing personal (not even in the sidebar), that «Todos» is not written to `prefs.team`, that the menu only offers «Nuevo proyecto en <team>», that `/secuencia` is a single canvas whose title picks the team without touching the preference (and remembers it after a reload), that «Entrar a» does change it, that the view survives a reload, and that the planner asks you to enter a team.
 
 ```sh
-node frontend/tests/browser/blobs.mjs http://localhost:5173 /ruta/playwright/index.mjs /ruta/a/chromium
+node frontend/tests/browser/allteams.mjs http://localhost:5173 /path/playwright/index.mjs /path/to/chromium
 ```
 
-No prueba el índice ni los permisos: la API es simulada. Leer el frontmatter, clasificar sin calor ni pulso y que un cliente no escriba el índice están en el live suite. Si falla, deja `/tmp/bw-blobs-failure.png`.
+The server-side trimming and its 403/400 are tested separately, in the live suite (`just test`).
+
+## Blobs view
+
+`blobs.mjs` runs against the real app in Vite with **all** of `/api/` intercepted (any unexpected route, or a request for `contexts`, fails the test): a global lead with two shared teams, a personal one, and threads with already indexed tags. It checks the bottom bar (Burbujas/Hilos × Blobs/Flotabilidad and «Incluir cerradas»): that each thread lands in the blob of its first tag and each bubble in its threads' most common one, that the same tag in two teams is a single blob and nothing personal shows in Todos, edges, no fury ring, canvas cursors, the drawer opened from the graph without a context picker, closed ones not moving nodes, opening a loose thread, preferences after a reload, Settings without Contexts, and mobile without horizontal scroll.
+
+```sh
+node frontend/tests/browser/blobs.mjs http://localhost:5173 /path/playwright/index.mjs /path/to/chromium
+```
+
+It does not test the index or permissions: the API is mocked. Reading the frontmatter, classifying without heat or pulse, and a client not writing the index are in the live suite. On failure it leaves `/tmp/bw-blobs-failure.png`.

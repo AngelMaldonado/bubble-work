@@ -1,23 +1,23 @@
 #!/usr/bin/env python3
-"""Un volumen grande y realista de documentos con frontmatter, para la vista Blobs.
+"""A large, realistic volume of documents with frontmatter, for the Blobs view.
 
     just dev seed docs
 
-Como `just dev seed tags`, pero en grande: tres equipos «Demo», once proyectos,
-~80 burbujas y ~450 hilos. Cada hilo lleva un documento de verdad (para qué
-existe, hecho cuando con casillas, notas) y un frontmatter con uno a tres tags
-de un vocabulario compartido, con jerarquías (`cliente/acme`). Hay hilos sin
-tags, hilos cuyo primer tag no es el de su burbuja, hilos completados, burbujas
-cerradas y sin responsable, y relaciones dentro de cada equipo.
+Like `just dev seed tags`, but big: three «Demo» teams, eleven projects, ~80
+bubbles and ~450 threads. Each thread carries a real document (why it exists,
+done-when with checkboxes, notes) and a frontmatter with one to three tags
+from a shared vocabulary, with hierarchies (`cliente/acme`). There are threads
+without tags, threads whose first tag is not their bubble's, completed
+threads, closed and ownerless bubbles, and relations within each team.
 
-Escribe por la API REST del servidor de DESARROLLO (BUBBLE_HTTP) como la
-persona lead de .env, y se niega a correr contra algo que no sea localhost.
-Determinista (semilla fija) e idempotente: correrlo otra vez no crea ni
-reescribe nada que ya esté como debe.
+Writes through the REST API of the DEVELOPMENT server (BUBBLE_HTTP) as the
+lead person from .env, and refuses to run against anything but localhost.
+Deterministic (fixed seed) and idempotent: running it again neither creates
+nor rewrites anything that is already as it should be.
 
-No inventa calor: lo recién escrito está caliente y lo completado, cerrado. Un
-hilo dormido o en tumba necesita que pase el tiempo; falsear fechas sería
-mentirle al tablero.
+It does not invent heat: what was just written is hot and what was completed
+is closed. A dormant or dead thread needs time to pass; faking dates would be
+lying to the board.
 """
 import json
 import os
@@ -37,9 +37,9 @@ API = "http://" + HTTP.replace("0.0.0.0", "127.0.0.1")
 EMAIL = os.environ.get("BUBBLE_DEV_SUPERUSER_EMAIL", "")
 PASSWORD = os.environ.get("BUBBLE_DEV_SUPERUSER_PASSWORD", "")
 if urllib.parse.urlparse(API).hostname not in ("127.0.0.1", "localhost", "::1"):
-    sys.exit(f"seed: sólo contra el servidor local, no {API}")
+    sys.exit(f"seed: local server only, not {API}")
 if not EMAIL or not PASSWORD:
-    sys.exit("seed: faltan BUBBLE_DEV_SUPERUSER_EMAIL / _PASSWORD en .env (la persona lead del dev)")
+    sys.exit("seed: BUBBLE_DEV_SUPERUSER_EMAIL / _PASSWORD missing from .env (the dev lead person)")
 
 TOKEN = ""
 
@@ -57,7 +57,7 @@ def call(method, path, body=None):
     except urllib.error.HTTPError as e:
         raise RuntimeError(f"{method} {path} -> {e.code}: {e.read().decode(errors='replace')}") from None
     except urllib.error.URLError as e:
-        sys.exit(f"seed: no responde {API} ({e.reason}). ¿Está corriendo `just dev`?")
+        sys.exit(f"seed: {API} does not answer ({e.reason}). Is `just dev` running?")
 
 
 def esc(s):
@@ -75,9 +75,9 @@ def list_all(collection, filt):
         page += 1
 
 
-# ---- el mundo inventado -----------------------------------------------------
+# ---- the invented world -----------------------------------------------------
 
-# Por tema: de qué tratan sus hilos. El tema es el primer tag más común.
+# Per topic: what its threads are about. The topic is the most common first tag.
 ASPECTS = {
     "pagos": ["tarjetas guardadas", "reintentos de cobro", "conciliación diaria", "reembolsos parciales", "pagos recurrentes", "3-D Secure", "comisiones por pasarela", "cobro en efectivo"],
     "facturación": ["timbrado CFDI 4.0", "notas de crédito", "complemento de pago", "cancelación de facturas", "series y folios", "facturas globales"],
@@ -157,13 +157,13 @@ NOTES = [
 
 
 def world():
-    """El plan entero, determinista: lo mismo cada vez que se corre."""
+    """The whole plan, deterministic: the same on every run."""
     rng = random.Random(20261020)
     plan = []
     for team, projects in TEAMS.items():
         for slug, (ws_name, area, topics) in projects.items():
             bubbles = []
-            used = set()  # un nombre de hilo no se repite en el proyecto
+            used = set()  # a thread name is not repeated within the project
             for topic in topics:
                 for k in range(rng.choice([1, 1, 2])):
                     aspects = ASPECTS[topic][:]
@@ -178,19 +178,19 @@ def world():
                         used.add(name)
                         roll = rng.random()
                         if roll < 0.1:
-                            tags = []  # sin frontmatter: va a «Sin tags»
+                            tags = []  # no frontmatter: lands in «No tags»
                         elif roll < 0.25:
                             other = rng.choice([t for t in ASPECTS if t != topic])
-                            tags = [other, topic]  # su primer tag no es el de la burbuja
+                            tags = [other, topic]  # its first tag is not the bubble's
                         else:
                             tags = [topic, area]
                         if tags and rng.random() < 0.3:
                             tags.append(rng.choice(CLIENTS))
                         if tags and rng.random() < 0.15:
                             tags.append(rng.choice(EXTRA))
-                        # Lo escrito de más (párrafos, páginas, imágenes) sale de su
-                        # propio generador: no altera el resto del plan, así que lo
-                        # ya sembrado con versiones anteriores sigue coincidiendo.
+                        # The extra writing (paragraphs, pages, images) comes from its
+                        # own generator: it does not disturb the rest of the plan, so
+                        # what earlier versions seeded still matches.
                         xr = random.Random(f"{slug}/{name}")
                         threads.append({
                             "extra": xr.sample(MORE, xr.choice([0, 0, 1, 2, 3, 5, 8])),
@@ -224,7 +224,7 @@ def page(t, i):
 
 
 def png(rgb):
-    """Una imagen de 48×32 de un solo color, sin dependencias."""
+    """A 48×32 single-colour image, with no dependencies."""
     w, h = 48, 32
     raw = b"".join(b"\x00" + bytes(rgb) * w for _ in range(h))
     chunk = lambda tag, data: struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
@@ -250,8 +250,8 @@ def main():
     TOKEN = auth["token"]
     me = auth["record"]
     if me.get("role") != "lead":
-        sys.exit("seed: la persona de .env tiene que ser lead global (crea equipos)")
-    made = {"equipos": 0, "proyectos": 0, "burbujas": 0, "hilos": 0, "documentos": 0, "páginas": 0, "imágenes": 0, "completados": 0, "relaciones": 0}
+        sys.exit("seed: the person in .env must be a global lead (it creates teams)")
+    made = {"teams": 0, "projects": 0, "bubbles": 0, "threads": 0, "documents": 0, "pages": 0, "images": 0, "completed": 0, "relations": 0}
     teams = {t["name"]: t["id"] for t in call("GET", "/api/teams")["teams"]}
     rng = random.Random(7)
     by_team = {}
@@ -259,17 +259,17 @@ def main():
     for team_name, slug, ws_name, bubbles in world():
         if team_name not in teams:
             teams[team_name] = call("POST", "/api/teams", {"name": team_name})["id"]
-            made["equipos"] += 1
+            made["teams"] += 1
         found = list_all("workspaces", f'slug = "{slug}"')
         ws = found[0] if found else call("POST", "/api/collections/workspaces/records", {"name": ws_name, "slug": slug, "team": teams[team_name]})
-        made["proyectos"] += not found
-        # Tres imágenes por proyecto, para que los hilos las citen.
+        made["projects"] += not found
+        # Three images per project, for the threads to reference.
         have_assets = {e["path"] for e in call("GET", f"/api/workspaces/{ws['id']}/tree").get("entries", [])}
         for i, rgb in enumerate([(232, 93, 117), (96, 165, 250), (52, 211, 153)]):
             name = f"{slug}-diagrama-{i + 1}.png"
             if f"assets/{name}" not in have_assets:
                 upload(ws["id"], name, png(rgb))
-                made["imágenes"] += 1
+                made["images"] += 1
         done_state = next((s["id"] for s in list_all("states", f'workspace = "{ws["id"]}" && group = "completed"')), "")
         have_b = {b["name"]: b for b in list_all("bubbles", f'workspace = "{ws["id"]}"')}
         have_t = {t["name"]: t for t in list_all("threads", f'workspace = "{ws["id"]}"')}
@@ -281,18 +281,18 @@ def main():
                     "outcome": f"{b['name']}: en producción y medido.",
                     "owners": [me["id"]] if b["owned"] else [],
                 })
-                made["burbujas"] += 1
+                made["bubbles"] += 1
             for t in b["threads"]:
                 th = have_t.get(t["name"])
                 if not th:
                     th = call("POST", "/api/collections/threads/records", {"workspace": ws["id"], "bubble": rec["id"], "name": t["name"]})
-                    made["hilos"] += 1
+                    made["threads"] += 1
                 by_team.setdefault(team_name, []).append((th["id"], slug, b["name"]))
                 content = document(t, slug)
                 doc = call("GET", f"/api/threads/{th['id']}/document")
                 if doc.get("content") != content:
                     call("PATCH", f"/api/threads/{th['id']}/document", {"base": doc["hash"], "content": content})
-                    made["documentos"] += 1
+                    made["documents"] += 1
                 folder = (th.get("doc_path") or call("GET", f"/api/collections/threads/records/{th['id']}")["doc_path"]).removesuffix(".md")
                 for i in range(len(t["pages"])):
                     p = f"{folder}/notas-{i + 1}.md"
@@ -300,19 +300,19 @@ def main():
                     cur = call("GET", f"/api/workspaces/{ws['id']}/document?path={q}")
                     if cur.get("content") != page(t, i):
                         call("PATCH", f"/api/workspaces/{ws['id']}/document", {"path": p, "base": cur.get("hash") or EMPTY, "content": page(t, i)})
-                        made["páginas"] += 1
+                        made["pages"] += 1
                 if t["done"] and done_state and th.get("state") != done_state:
                     call("PATCH", f"/api/collections/threads/records/{th['id']}", {"state": done_state})
-                    made["completados"] += 1
+                    made["completed"] += 1
             if b["closed"] and not rec.get("closed_at"):
                 call("PATCH", f"/api/collections/bubbles/records/{rec['id']}", {
                     "closed_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S.000Z"),
                     "closure": "Se cerró: el resultado ya no justificaba el trabajo este trimestre."})
 
-    # Relaciones como las de verdad: casi todas cercanas. Cadenas de
-    # dependencia dentro de una burbuja (un paso espera al anterior), algunas
-    # entre burbujas del mismo proyecto y pocas entre proyectos del equipo.
-    # Nunca entre equipos: esas no son aristas.
+    # Relations like real ones: nearly all close by. Dependency chains within
+    # a bubble (a step waits for the previous one), some between bubbles of the
+    # same project and a few between projects of the team. Never across teams:
+    # those are not edges.
     planned = set()
     for team_name, rows in by_team.items():
         rows = sorted(set(rows))
@@ -334,14 +334,14 @@ def main():
         for _ in range(len(team_ids) // 30):
             a, b = rng.sample(team_ids, 2)
             planned.add((a, b, "relates_to"))
-    # Lo que se dice una sola vez, en un sentido.
+    # Each relation stated once, in one direction.
     want = {}
     for a, b, kind in sorted(planned):
         if (b, a) not in want and (a, b) not in want:
             want[(a, b)] = kind
 
-    # Limpieza: relaciones entre hilos de este seed que ya no están en el plan
-    # (corridas anteriores con otra regla). Lo que no es del seed no se toca.
+    # Cleanup: relations between this seed's threads that are no longer in the
+    # plan (earlier runs with another rule). Nothing outside the seed is touched.
     ours = {r[0] for rows in by_team.values() for r in rows}
     seen = set()
     for rel in list_all("thread_relations", 'thread.workspace.slug ~ "demo-"'):
@@ -351,18 +351,18 @@ def main():
                 seen.add((a, b) if (a, b) in want else (b, a))
             else:
                 call("DELETE", f"/api/collections/thread_relations/records/{rel['id']}")
-                made["relaciones quitadas"] = made.get("relaciones quitadas", 0) + 1
+                made["relations removed"] = made.get("relations removed", 0) + 1
     for (a, b), kind in want.items():
         if (a, b) in seen:
             continue
         try:
             call("POST", "/api/collections/thread_relations/records", {"thread": a, "related": b, "type": kind})
-            made["relaciones"] += 1
+            made["relations"] += 1
         except RuntimeError:
-            pass  # una combinación que el servidor rechaza no detiene la siembra
+            pass  # a combination the server rejects does not stop the seeding
 
-    print("seed docs:", ", ".join(f"{v} {k}" for k, v in made.items()), "nuevos o reescritos")
-    print(f"ábrelo en Todos los equipos → Blobs ({API})")
+    print("seed docs:", ", ".join(f"{v} {k}" for k, v in made.items()), "new or rewritten")
+    print(f"open it in All teams → Blobs ({API})")
 
 
 if __name__ == "__main__":

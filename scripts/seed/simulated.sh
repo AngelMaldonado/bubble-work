@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# Las personas simuladas de `just dev seed agents` (@simulado.test) viven lo que vive
-# el servidor de dev: se borran cuando se baja. Tres puertas, porque el dev se
-# baja por tres lados:
+# The simulated people from `just dev seed agents` (@simulado.test) live as long
+# as the dev server: they are deleted when it goes down. Three doors, because
+# dev goes down three ways:
 #
-#   - `just dev stop` y `just dev` (que reemplaza la sesión) llaman a
-#     `purge_simulated` después de matar la sesión;
-#   - la ventana del servidor corre `bubble simulated purge` cuando `serve`
-#     termina por su cuenta: Ctrl-C en el panel, o una caída.
+#   - `just dev stop` and `just dev` (which replaces the session) call
+#     `purge_simulated` after killing the session;
+#   - the server window runs `bubble simulated purge` when `serve` ends on its
+#     own: Ctrl-C in the pane, or a crash.
 #
-# Se purga SIN servidor, contra el directorio de datos: por eso se espera a que
-# el puerto quede libre. Repetirlo no hace nada.
+# The purge runs WITHOUT a server, against the data directory: that is why it
+# waits for the port to be free. Repeating it does nothing.
 
-# Espera a que nadie escuche en BUBBLE_HTTP (hasta ~5 s) y purga.
+# Waits until nothing listens on BUBBLE_HTTP (up to ~5 s), then purges.
 purge_simulated() {
   local port="${BUBBLE_HTTP##*:}" _
   for _ in $(seq 1 50); do
@@ -19,5 +19,5 @@ purge_simulated() {
     sleep 0.1
   done
   [[ -x "$BUBBLE_BIN" && -d "$BUBBLE_DATA" ]] || return 0
-  "$BUBBLE_BIN" simulated purge --dir "$BUBBLE_DATA" || echo "  (no se pudieron borrar las personas simuladas)" >&2
+  "$BUBBLE_BIN" simulated purge --dir "$BUBBLE_DATA" || echo "  (could not delete the simulated people)" >&2
 }

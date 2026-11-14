@@ -2,15 +2,15 @@ import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-/** Regresión de navegador sin credenciales ni datos reales.
- * Un runner con Playwright llama checkPeople(page, 'http://localhost:5173').
- * Todas las peticiones /api/ se interceptan: jamás se escriben datos del dev. */
+/** Browser regression with no credentials or real data.
+ * A Playwright runner calls checkPeople(page, 'http://localhost:5173').
+ * Every /api/ request is intercepted: dev data is never written. */
 export async function checkPeople(page, baseURL) {
-  assert(['localhost', '127.0.0.1', '[::1]'].includes(new URL(baseURL).hostname), 'sólo un servidor local');
+  assert(['localhost', '127.0.0.1', '[::1]'].includes(new URL(baseURL).hostname), 'local server only');
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const now = new Date().toISOString();
   const me = { id: 'fixturelead0001', display_name: 'Lead fixture', email: 'lead@example.test', role: 'lead' };
-  const hidden = { id: 'fixturehidden01', display_name: '' }; // correo deliberadamente ausente
+  const hidden = { id: 'fixturehidden01', display_name: '' }; // email deliberately missing
   const visible = { id: 'fixturevisible1', display_name: 'Ángela', email: 'visible@example.test' };
   const people = [me, hidden, visible];
   const teams = [
@@ -63,7 +63,7 @@ export async function checkPeople(page, baseURL) {
       if (collection === 'bubbles') {
         const bubble = bubbles.find((b) => b.id === path.split('/')[5]);
         if (req.method() === 'PATCH') {
-          assert(bubble, 'la asignación apunta a una burbuja del fixture');
+          assert(bubble, 'the assignment targets a fixture bubble');
           const patch = req.postDataJSON();
           writes.push(patch);
           Object.assign(bubble, patch);
@@ -73,7 +73,7 @@ export async function checkPeople(page, baseURL) {
       }
       if (!Object.keys(data).length) data = { items, totalItems: items.length, page: 1, perPage: 500, totalPages: 1 };
     } else {
-      errors.push(`API no prevista: ${req.method()} ${path}`);
+      errors.push(`unexpected API: ${req.method()} ${path}`);
       await route.fulfill({ status: 500, json: { message: 'API no prevista en el fixture' } });
       return;
     }
@@ -87,13 +87,13 @@ export async function checkPeople(page, baseURL) {
   const healthy = async () => {
     const crashes = page.locator('.crash');
     const count = await crashes.count();
-    assert.equal(count, 0, count ? await crashes.innerText() : 'sin crash');
+    assert.equal(count, 0, count ? await crashes.innerText() : 'no crash');
     assert.deepEqual(errors, []);
   };
   await page.goto(baseURL + '/todos');
   await stable();
   await healthy();
-  assert(collections.includes('users'), 'Todos leyó el directorio incompleto');
+  assert(collections.includes('users'), 'Todos read the incomplete directory');
   await page.locator('.orb[aria-label="Personas 0"]').click();
   await page.locator('.drawer').waitFor({ state: 'visible' });
   await healthy();
@@ -113,8 +113,8 @@ export async function checkPeople(page, baseURL) {
   await healthy();
   await option.click();
   await page.waitForFunction(() => !!document.querySelector('button[aria-label="quitar a sin nombre"]'));
-  assert.deepEqual(writes.at(-1)?.owners, [hidden.id], 'se conserva la identidad de la persona sin nombre');
-  assert.equal('email' in hidden, false, 'no se amplían datos para resolver el nombre');
+  assert.deepEqual(writes.at(-1)?.owners, [hidden.id], 'the nameless person\'s identity is kept');
+  assert.equal('email' in hidden, false, 'no extra data is fetched to resolve the name');
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
 
@@ -125,20 +125,20 @@ export async function checkPeople(page, baseURL) {
   await page.locator('.orb[aria-label="Personas 1"]').click();
   await page.locator('.drawer').waitFor({ state: 'visible' });
   await healthy();
-  return { ok: 'Todos, cajón, búsqueda/respaldo, asignación por id y cambio de equipo', writes: writes.length };
+  return { ok: 'Todos, drawer, search/fallback, assignment by id, and team switch', writes: writes.length };
 }
 
-/** Inyecta una opción incompleta directamente al componente real: demuestra la
- * defensa del cajón aunque un consumidor omita la normalización del adaptador.
- * Requiere Vite (módulos fuente); no se usa contra un bundle desplegado. */
+/** Injects an incomplete option straight into the real component: proves the
+ * drawer's defence even when a consumer skips the adapter's normalisation.
+ * Needs Vite (source modules); not used against a deployed bundle. */
 export async function checkIncompleteDrawer(page, baseURL) {
-  assert(['localhost', '127.0.0.1', '[::1]'].includes(new URL(baseURL).hostname), 'sólo un servidor local');
+  assert(['localhost', '127.0.0.1', '[::1]'].includes(new URL(baseURL).hostname), 'local server only');
   await page.route('**/__people_drawer_fixture', (route) => route.fulfill({
     contentType: 'text/html', body: '<!doctype html><html><head><meta charset="utf-8"></head><body><main id="target"></main></body></html>',
   }));
   await page.goto(baseURL + '/__people_drawer_fixture');
   await page.evaluate(async () => {
-    // La misma instancia optimizada que usa el componente compilado por Vite.
+    // The same optimised instance the Vite-compiled component uses.
     const { mount } = await import('/node_modules/.vite/deps/svelte.js');
     const { default: Drawer } = await import('/src/components/BubbleDrawer.svelte');
     window.__fixtureOwners = null;
@@ -154,18 +154,18 @@ export async function checkIncompleteDrawer(page, baseURL) {
   await option.waitFor({ state: 'visible' });
   await option.click();
   assert.deepEqual(await page.evaluate(() => window.__fixtureOwners), ['missing']);
-  return { ok: 'el componente real tolera un name omitido y conserva el id al seleccionar' };
+  return { ok: 'the real component tolerates a missing name and keeps the id on select' };
 }
 
-/** Contraste con el predicado anterior, sólo interceptando el módulo en este
- * navegador. No revierte archivos ni altera la sesión de dev de otra persona. */
+/** Contrast with the previous predicate, intercepting the module in this
+ * browser only. Reverts no files and does not touch anyone else's dev session. */
 export async function checkPreviousFilter(page, baseURL) {
   let mutated = false;
   const handler = async (route) => {
     const response = await route.fetch();
     const original = await response.text();
     const body = original.replace(/export function matchingPeople\([\s\S]*?\n\}/, `export function matchingPeople(people, query) {\n  return people.filter((p) => p.name.toLowerCase().includes(query.trim().toLowerCase()));\n}`);
-    assert.notEqual(body, original, 'el fixture debe usar el predicado anterior');
+    assert.notEqual(body, original, 'the fixture must use the previous predicate');
     mutated = true;
     await route.fulfill({ response, body });
   };
@@ -174,18 +174,19 @@ export async function checkPreviousFilter(page, baseURL) {
   const pageError = new Promise((resolve) => page.once('pageerror', resolve));
   try {
     const check = checkIncompleteDrawer(page, baseURL)
-      .then(() => new Error('el filtro anterior no falló')).catch((e) => e);
+      .then(() => new Error('the previous filter did not fail')).catch((e) => e);
     const error = await Promise.race([pageError, check]);
     assert.match(error.message, /Cannot read properties of undefined \(reading 'toLowerCase'\)/);
     assert(mutated);
-    return { ok: 'el componente real reproduce toLowerCase con la expresión anterior y name omitido' };
+    return { ok: 'the real component reproduces the toLowerCase crash with the previous expression and a missing name' };
   } finally {
     await page.unroute('**/src/lib/people.ts*', handler);
   }
 }
 
-// Playwright es una dependencia del runner, no del producto. Se puede usar el
-// ya instalado por el entorno indicando su index.mjs y, si hace falta, Chrome.
+// Playwright is a dependency of the runner, not of the product. The one the
+// environment already installed can be used by passing its index.mjs and, if
+// needed, Chrome.
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const [baseURL = 'http://localhost:5173', modulePath, executablePath] = process.argv.slice(2).filter((arg) => arg !== '--source');
   const { chromium } = await import(modulePath ? pathToFileURL(resolve(modulePath)).href : 'playwright');

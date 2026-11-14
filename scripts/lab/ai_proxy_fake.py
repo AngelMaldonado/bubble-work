@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
-"""Un proxy compatible con OpenAI, de mentiras, para la suite live de Grill Me.
+"""A fake OpenAI-compatible proxy for the Grill Me live suite.
 
-Hace de CLI Proxy API: `GET /v1/models` y `POST /v1/chat/completions` con la
-clave `test-key`. Su «modelo» es un guion fijo, para probar el bucle del
-servidor sin una IA de verdad:
+Stands in for CLI Proxy API: `GET /v1/models` and `POST /v1/chat/completions`
+with the key `test-key`. Its "model" is a fixed script, to test the server's
+loop without a real AI:
 
-  1. a un mensaje de la persona contesta pidiendo `project_list`;
-     si el mensaje dice «pregunta», pide `ask_user` (y el turno termina);
-     si dice «diagrama», contesta con un mermaid y una pregunta que trae otro;
-     si dice «proyecto nuevo», propone un proyecto con su README y una caja en él;
-     si empieza con «especificacion <proyecto>», propone una página de la wiki en ese proyecto;
-  2. con la lista de proyectos, propone una caja en el primero (`plan_propose`);
-  3. con la propuesta guardada, contesta «Vi: <slugs>» — los proyectos que la
-     tool le dejó ver, que es lo que prueba que la IA lee COMO la persona.
+  1. to a message from the person it replies by calling `project_list`;
+     if the message says «pregunta», it calls `ask_user` (and the turn ends);
+     if it says «diagrama», it replies with a mermaid and a question carrying another;
+     if it says «proyecto nuevo», it proposes a project with its README and a box in it;
+     if it starts with «especificacion <project>», it proposes a wiki page in that project;
+  2. given the project list, it proposes a box in the first one (`plan_propose`);
+  3. once the proposal is saved, it replies «Vi: <slugs>» — the projects the
+     tool let it see, which proves the AI reads AS the person.
 
-Cada petición deja una línea JSONL en `--log`: las tools que se le ofrecieron.
+Each request appends a JSONL line to `--log`: the tools it was offered.
 """
 import argparse
 import json
@@ -23,7 +23,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 LOG = ""
 
 
-# Un plan con varias áreas y pasos, para ver el mapa (carriles × pasos).
+# A plan with several areas and steps, to exercise the map (lanes × steps).
 MAP = {"summary": "**Acordado:** un piloto en un restaurante; fuera: cobros e inventario.", "boxes": [
     {"key": "flujo", "title": "Flujo y validación", "project": {"name": "Comandas"}, "impact": "high", "urgency": "high",
      "why": "Sin validar el recorrido no sabemos qué construir.",
@@ -44,7 +44,7 @@ def call(name, args, n):
 
 
 def text_of(msg):
-    """El texto de un mensaje: un string, o las partes de texto de una lista."""
+    """The text of a message: a string, or the text parts of a list."""
     c = msg.get("content") or ""
     if isinstance(c, list):
         return "\n".join(p.get("text", "") for p in c if p.get("type") == "text")

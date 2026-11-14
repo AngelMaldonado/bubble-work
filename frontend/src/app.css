@@ -99,10 +99,10 @@
    of statuses cannot make it. Hot floats to the top and reads bright; what has
    gone cold sinks and desaturates. */
 
-/* Ritmo común de los modales. `space-y-*` no basta cuando una regla local
-   resetea el margin de un párrafo o una lista: gap pertenece al contenedor y
-   no desaparece al renderizar los componentes de Skeleton. La búsqueda es
-   compacta a propósito y conserva su propia distribución. */
+/* Shared rhythm for modals. `space-y-*` is not enough when a local rule
+   resets a paragraph's or a list's margin: gap belongs to the container and
+   does not vanish when Skeleton's components render. Search is compact on
+   purpose and keeps its own layout. */
 [data-scope='dialog'][data-part='content'].card:not(.omni) {
   display: flex;
   flex-direction: column;
@@ -134,14 +134,14 @@
   z-index: var(--z-float);
 }
 
-/* Una opción ELEGIDA bajo el puntero sigue pareciendo elegida.
+/* A SELECTED option under the pointer still looks selected.
  *
- * Skeleton pinta la elegida con `preset-filled` (casi negro) y la resaltada con
- * `preset-tonal` (gris claro), y la resaltada va después: al pasar por encima
- * de una opción ya elegida se volvía gris y parecía que se deseleccionaba. Aquí
- * se queda rellena y sólo se aclara un poco, con un velo encima del fondo —un
- * `box-shadow` interior, que pinta sobre el fondo y bajo el texto— claro en
- * modo claro y oscuro en modo oscuro. */
+ * Skeleton paints the selected one with `preset-filled` (near black) and the
+ * highlighted one with `preset-tonal` (light grey), and highlighted comes
+ * later: hovering an already selected option turned it grey, so it looked
+ * deselected. Here it stays filled and only lightens a little, with a veil
+ * over the background — an inset `box-shadow`, which paints over the
+ * background and under the text — light in light mode, dark in dark mode. */
 [data-scope='combobox'][data-part='item'][data-state='checked'][data-highlighted],
 [data-scope='listbox'][data-part='item'][data-state='checked'][data-highlighted],
 [data-scope='select'][data-part='item'][data-state='checked'][data-highlighted] {
@@ -473,10 +473,10 @@ html:root:has([data-cursor='grabbing']) *::after { cursor: var(--cur-grabbing) !
 }
 .floats .float-btn { position: static; }
 
-/* La esquina de abajo a la izquierda del pane: la caja de repositorios y, a su
-   derecha, lo que se está pensando. Una fila que se empaca, como .floats: si no
-   hay caja, el cerebro ocupa la esquina en vez de dejar su hueco. Contra el
-   PANE, no la ventana (ver Shell: `corner`). */
+/* The pane's bottom-left corner: the repositories box and, to its right, what
+   is being thought. A row that packs, like .floats: with no box, the brain
+   takes the corner instead of leaving its gap. Against the PANE, not the
+   window (see Shell: `corner`). */
 .corner-dock {
   position: absolute;
   left: 1rem;
@@ -508,30 +508,29 @@ html:root:has([data-cursor='grabbing']) *::after { cursor: var(--cur-grabbing) !
   backdrop-filter: blur(2px);
 }
 
-/* El calendario, una sola vez.
+/* The calendar, once.
  *
- * Vivía dentro de la tarjeta del planeador, que es donde nació; la segunda
- * pantalla que pidió una fecha —el inventario, con su renovación— habría
- * necesitado una copia, y dos copias del mismo calendario se ven distinto la
- * semana en que alguien toca una. Las clases se pasan como props a los
- * componentes de Skeleton, así que no hay `:global` que valga: aquí ya es CSS
- * de la aplicación.
+ * It lived inside the planner card, where it was born; the second screen that
+ * asked for a date — the inventory, with its renewal — would have needed a
+ * copy, and two copies of the same calendar look different the week someone
+ * touches one. The classes are passed as props to Skeleton's components, so
+ * no `:global` would help: this is already app-level CSS.
  */
 .dp-control {
-  /* La caja la pone `.input` de Skeleton, que es la misma que llevan los demás
-     campos de la hoja: un calendario que se ve distinto al campo de al lado
-     parece de otro formulario. Esto sólo lo vuelve una FILA, para que el 🗓
-     quepa dentro del borde en vez de quedar como un botón aparte. */
+  /* The box comes from Skeleton's `.input`, the same one the sheet's other
+     fields wear: a calendar that looks different from the field next to it
+     seems to belong to another form. This only makes it a ROW, so the 🗓 fits
+     inside the border instead of sitting as a separate button. */
   display: flex;
   align-items: center;
   gap: 0.35rem;
 }
-/* El campo de dentro NO es otra caja.
+/* The inner field is NOT another box.
  *
- * Skeleton estiliza su `input` por parte, con su propio borde, su radio y su
- * fondo; dentro de un control que ya es la caja, eso se lee como una caja
- * dibujada dentro de otra. Se apunta al `data-part` y no al elemento porque por
- * elemento la regla de Skeleton gana y el borde de dentro se quedaba. */
+ * Skeleton styles its `input` by part, with its own border, radius and
+ * background; inside a control that already is the box, that reads as a box
+ * drawn inside another. It targets the `data-part`, not the element, because
+ * by element Skeleton's rule wins and the inner border stayed. */
 .dp-control input,
 .dp-control [data-part='input'] {
   min-width: 0;
@@ -595,9 +594,9 @@ html:root:has([data-cursor='grabbing']) *::after { cursor: var(--cur-grabbing) !
   }
   .dp-content [data-part='table-cell-trigger'][data-outside-range] { opacity: 0.35; }
 
-/* El aviso de tope de un campo (lib/limits). Global porque vive en la capa
-   superior, fuera de cualquier componente. `popover` trae márgenes y un
-   `inset: 0` que lo centraría en la pantalla; aquí se coloca bajo su campo. */
+/* A field's limit hint (lib/limits). Global because it lives in the top
+   layer, outside any component. `popover` brings margins and an `inset: 0`
+   that would centre it on screen; here it sits under its field. */
 .limit-hint {
   position: fixed;
   inset: auto;
@@ -633,7 +632,7 @@ textarea[aria-invalid='true'] {
   .limit-hint.nudge { animation: none; }
 }
 
-/* ---- Icon: barro en reposo, color bajo el cursor (components/Icon.svelte) ---- */
+/* ---- Icon: clay at rest, colour under the cursor (components/Icon.svelte) ---- */
 .icon {
   display: inline-grid;
   width: var(--icon-size, 1.25em);
@@ -664,20 +663,20 @@ textarea[aria-invalid='true'] {
   .icon img { transition: opacity 0.16s ease; }
   :is(button, a, [role='button']):hover > .icon img { transform: none; }
 }
-/* Desatada: las llamas ocupan el recuadro y dejan la cabeza más chica y más
-   abajo que las otras tres. Se agranda al dibujarla (las llamas salen del
-   recuadro) para que las cuatro cabezas midan lo mismo sin contar el fuego.
-   Medido superponiéndola a Furiosa: con 1.24 la carcasa y la pantalla
-   coinciden de oreja a oreja (con 1.18, sacado de la altura, quedaba chica);
-   el -10.8 % la sube a la misma altura. */
+/* Unleashed: the flames fill the frame and leave the head smaller and lower
+   than the other three. It is scaled up when drawn (the flames overflow the
+   frame) so all four heads measure the same, fire aside. Measured by
+   overlaying it on Furious: at 1.24 the shell and the screen match ear to ear
+   (1.18, taken from the height, came out small); the -10.8 % lifts it to the
+   same height. */
 .icon[data-icon='unleashed'], img.fury-unleashed { transform: translateY(-10.8%) scale(1.24); }
 
-/* «Desatada»: fondo de fuego que sube y baja (FuryLevelPick, FuryOrb). Un
-   degradado rojo → naranja → amarillo tres veces más alto que la caja, que va de
-   un extremo al otro y vuelve con suavizado, así que no salta entre ciclos.
-   `border-box` y sin repetir: medido desde el interior, el borde transparente
-   mostraba una repetición del otro extremo, un filo rojo en el pico. Las llamas
-   son FuryFlames, detrás del contenido. */
+/* "Unleashed": a fire background that rises and falls (FuryLevelPick,
+   FuryOrb). A red → orange → yellow gradient three times taller than the box,
+   travelling end to end and back with easing, so it does not jump between
+   cycles. `border-box` and no repeat: measured from the inside, the
+   transparent border showed a repeat of the other end, a red edge at the
+   peak. The flames are FuryFlames, behind the content. */
 .fury-fire {
   position: relative;
   isolation: isolate;
@@ -693,6 +692,6 @@ textarea[aria-invalid='true'] {
   .fury-fire { animation: none; background-position: 0 60%; }
 }
 
-/* Siempre a color (variante natural): bajo el cursor sólo crece un poco. */
+/* Always in colour (natural variant): under the cursor it only grows a little. */
 .icon.tinted img { opacity: 1; }
 :is(button, a, [role='button']):hover .icon.tinted img { transform: scale(1.08); }

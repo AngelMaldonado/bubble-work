@@ -54,14 +54,14 @@ def api(path, method="GET", body=None):
 def login():
     global TOKEN
     if urllib.parse.urlparse(API).hostname not in ("localhost", "127.0.0.1", "::1"):
-        sys.exit("fury lab: sólo se puede conectar al Bubble local de desarrollo")
+        sys.exit("fury lab: it can only connect to the local development Bubble")
     email = os.environ.get("BUBBLE_DEV_SUPERUSER_EMAIL", "")
     password = os.environ.get("BUBBLE_DEV_SUPERUSER_PASSWORD", "")
     if not email or not password:
-        sys.exit("fury lab: faltan las credenciales DEV en .env")
+        sys.exit("fury lab: the DEV credentials are missing from .env")
     auth = api("/api/collections/users/auth-with-password", "POST", {"identity": email, "password": password})
     if auth["record"].get("role") != "lead":
-        sys.exit("fury lab: la persona DEV de .env tiene que ser lead global")
+        sys.exit("fury lab: the DEV person in .env must be a global lead")
     TOKEN = auth["token"]
 
 
@@ -71,7 +71,7 @@ def compose(*args):
 
 def env():
     if not ENV.exists():
-        sys.exit("fury lab: primero ejecuta `just dev fury lab up`")
+        sys.exit("fury lab: run `just dev fury lab up` first")
     return dict(line.split("=", 1) for line in ENV.read_text().splitlines() if "=" in line)
 
 
@@ -91,23 +91,23 @@ def gateway(path, token=""):
 
 def state():
     result = gateway("/state", token=env()["BUBBLE_FURY_VIEW_TOKEN"])
-    print("Gateway SIMULADO · " + URL)
-    print("Sin radio ni watchdog; estas son las últimas luces recibidas, no hardware conectado.")
+    print("SIMULATED gateway · " + URL)
+    print("No radio or watchdog; these are the last lights received, not connected hardware.")
     for light in result["lights"]:
         lamp = {"green": "🟢", "yellow": "🟡", "red": "🔴"}[light["color"]]
-        blink = " (parpadeo)" if light["blink"] else ""
+        blink = " (blink)" if light["blink"] else ""
         print(f"{lamp} {light['mood']:<9} {light['name']}{blink} · {light['type']} · {light['at']}")
-    print(f"{len(result['lights'])} personas")
+    print(f"{len(result['lights'])} people")
 
 
 def heartbeat():
     login()
     if api("/api/fury/hook")["url"] not in (HOOK, RELAY):
-        sys.exit("fury lab: el webhook del dev no apunta al lab; usa `just dev fury lab up`")
+        sys.exit("fury lab: the dev webhook does not point at the lab; use `just dev fury lab up`")
     result = api("/api/fury/hook/test", "POST", {})
     print(result["status"])
     if result["failed"] or not result["sent"]:
-        sys.exit("fury lab: el latido falló o no envió personas")
+        sys.exit("fury lab: the heartbeat failed or sent no people")
 
 
 def main():
@@ -116,7 +116,7 @@ def main():
         login()
         previous = api("/api/fury/hook")
         if previous["url"] not in ("", HOOK, RELAY):
-            sys.exit("fury lab: el dev ya tiene otro receptor; no lo sobrescribo")
+            sys.exit("fury lab: dev already has another receiver; not overwriting it")
         if not ENV.exists():
             fresh = api("/api/fury/hook", "POST", {"rotate": True})["secret"]
             content = f"BUBBLE_FURY_SECRET={fresh}\nBUBBLE_FURY_VIEW_TOKEN={secrets.token_hex(24)}\n"
@@ -133,7 +133,7 @@ def main():
                 pass
             time.sleep(1)
         else:
-            sys.exit("fury lab: no responde por HTTPS; revisa `just dev fury lab logs`")
+            sys.exit("fury lab: no answer over HTTPS; check `just dev fury lab logs`")
         # Keep the optional bridge if it was already chosen for this Mac.
         api("/api/fury/hook", "POST", {"url": previous["url"] or HOOK})
         heartbeat()
@@ -141,17 +141,17 @@ def main():
     elif action == "relay":
         login()
         if api("/api/fury/hook")["url"] not in ("", HOOK, RELAY):
-            sys.exit("fury lab: el dev tiene otro receptor; no lo sobrescribo")
+            sys.exit("fury lab: dev has another receiver; not overwriting it")
         env()  # requires a deployed lab
         exists = subprocess.run(["tmux", "has-session", "-t", SESSION], stderr=subprocess.DEVNULL).returncode == 0
         if not exists:
             command = shlex.join([sys.executable, "-u", str(ROOT / "scripts/lab/fury_lab_relay.py")])
             subprocess.run(["tmux", "new-session", "-d", "-s", SESSION, "-n", "relay", "-c", str(ROOT), command], check=True)
             subprocess.run(["tmux", "set-option", "-t", SESSION, "@owner", "agent"], check=True)
-            subprocess.run(["tmux", "set-option", "-t", SESSION, "@purpose", "Puente temporal del dev hacia el gateway HTTPS de reko-3"], check=True)
+            subprocess.run(["tmux", "set-option", "-t", SESSION, "@purpose", "Temporary bridge from dev to the reko-3 HTTPS gateway"], check=True)
             time.sleep(0.5)
         api("/api/fury/hook", "POST", {"url": RELAY})
-        print("Puente temporal: Bubble DEV → localhost → curl → gateway HTTPS; cuerpo y firma intactos.")
+        print("Temporary bridge: Bubble DEV → localhost → curl → HTTPS gateway; body and signature intact.")
         heartbeat()
         state()
     elif action == "test":
@@ -170,14 +170,14 @@ def main():
             if api("/api/fury/hook")["url"] in (HOOK, RELAY):
                 api("/api/fury/hook", "POST", {"url": ""})
         except urllib.error.URLError:
-            print("Dev no disponible; al volver, desconecta su webhook si todavía apunta al lab.")
+            print("Dev unavailable; when it is back, disconnect its webhook if it still points at the lab.")
         compose("down")
         pane = subprocess.run(["tmux", "display-message", "-p", "-t", SESSION,
                                "#{session_attached} #{@owner}"], capture_output=True, text=True)
         if pane.returncode == 0 and pane.stdout.strip() == "0 agent":
             subprocess.run(["tmux", "kill-session", "-t", SESSION], check=True)
         elif pane.returncode == 0:
-            print("Puente adjunto o ajeno: no se cerró la sesión " + SESSION)
+            print("Bridge attached or not ours: session not closed: " + SESSION)
     else:
         sys.exit("usage: just dev fury lab up|relay|test|state|logs|status|stop")
 

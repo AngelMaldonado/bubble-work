@@ -86,31 +86,31 @@ func TestPurgeSimulated(t *testing.T) {
 		t.Fatal(err)
 	}
 	if people != 2 {
-		t.Fatalf("borró %d personas, esperaba 2", people)
+		t.Fatalf("deleted %d people, want 2", people)
 	}
 	for _, id := range []string{sim.Id, simLead.Id} {
 		if _, err := app.FindRecordById("users", id); err == nil {
-			t.Fatalf("la simulada %s sigue", id)
+			t.Fatalf("simulated %s is still there", id)
 		}
 	}
 	for _, id := range []string{real.Id, lookalike.Id} {
 		if _, err := app.FindRecordById("users", id); err != nil {
-			t.Fatalf("borró a %s, que no es simulada", id)
+			t.Fatalf("deleted %s, who is not simulated", id)
 		}
 	}
 	if n, _ := app.CountRecords("agent_tokens"); n != 1 {
-		t.Fatalf("quedan %d tokens, esperaba sólo el real", n)
+		t.Fatalf("%d tokens left, want only the real one", n)
 	}
 	if _, err := app.FindRecordById("agent_tokens", keep.Id); err != nil {
-		t.Fatal("borró el token de una persona real")
+		t.Fatal("deleted a real person's token")
 	}
 	rows, _ := app.FindAllRecords("agents_md")
 	if len(rows) != 1 || rows[0].GetString("content") != "# real" {
-		t.Fatalf("agents_md: %d filas, esperaba sólo la real", len(rows))
+		t.Fatalf("agents_md: %d rows, want only the real one", len(rows))
 	}
 	th, err := app.FindRecordById("threads", thread.Id)
 	if err != nil {
-		t.Fatal("borró un hilo con asignados reales")
+		t.Fatal("deleted a thread with real assignees")
 	}
 	if got := th.GetStringSlice("assignees"); len(got) != 1 || got[0] != real.Id {
 		t.Fatalf("assignees = %v", got)

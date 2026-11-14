@@ -149,31 +149,31 @@ var ErrTodoMoved = errors.New("that todo is no longer at that position")
 // ErrNoSuchTodo reports an index past the end of a section's checklist.
 var ErrNoSuchTodo = errors.New("no todo at that position")
 
-// Window devuelve un trozo de un documento, por líneas y contando desde 1.
+// Window returns a slice of a document, by lines, counting from 1.
 //
-// Existe porque leer para editar no debería costar el documento entero. El
-// `Read` de un harness sobre disco trae 2000 líneas por defecto y deja pedir el
-// resto; aquí un documento de 38 KB —los hay, y son los importantes— son diez
-// mil tokens cada vez que un agente quiere corregir una línea, y otros diez mil
-// si tiene que releer tras un conflicto.
+// It exists because reading to edit should not cost the whole document. A
+// harness's on-disk `Read` returns 2000 lines by default and lets you ask for
+// the rest; here a 38 KB document (they exist, and they are the important
+// ones) is ten thousand tokens every time an agent wants to fix one line, and
+// another ten thousand if it has to re-read after a conflict.
 //
-// Cuenta las líneas del ORIGINAL, no del trozo: lo que devuelve `total` es lo
-// que hace falta para saber que falta algo, y una cuenta sobre el recorte diría
-// siempre que está completo.
+// It counts the lines of the ORIGINAL, not of the slice: `total` is what tells
+// the caller something is missing, and a count over the slice would always say
+// it is complete.
 //
-// `from` fuera de rango no es un error: se ajusta. Pedir la línea 900 de un
-// documento de 500 es una pregunta razonable de alguien que no sabía cuánto
-// medía, y contestarla con un fallo le obliga a una lectura más para averiguar
-// lo que la respuesta ya podía decirle.
+// An out-of-range `from` is not an error: it is clamped. Asking for line 900
+// of a 500-line document is a reasonable question from someone who did not
+// know its length, and failing would cost one more read to learn what the
+// answer could already have said.
 func Window(markdown string, from, count int) (text string, first, last, total int) {
 	lines := strings.Split(markdown, "\n")
-	// Un archivo que termina en salto no tiene una última línea vacía: la tiene
-	// el `Split`, y contarla haría que todo documento midiera uno de más.
+	// A file ending in a newline has no empty last line: `Split` invents it,
+	// and counting it would make every document one line too long.
 	if n := len(lines); n > 1 && lines[n-1] == "" {
 		lines = lines[:n-1]
 	}
-	// Y un documento vacío no tiene UNA línea vacía: no tiene ninguna. Decir
-	// «1 de 1» sería inventarse una para que la cuenta cuadre.
+	// And an empty document does not have ONE empty line: it has none. Saying
+	// "1 of 1" would invent one to make the count add up.
 	if len(lines) == 1 && lines[0] == "" {
 		lines = nil
 	}

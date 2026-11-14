@@ -1,29 +1,29 @@
 #!/usr/bin/env python3
-"""Datos de ejemplo para ver la vista Blobs con algo parecido a la realidad.
+"""Sample data to see the Blobs view with something resembling reality.
 
     just dev seed tags
 
-Escribe por la API REST del servidor de DESARROLLO (BUBBLE_HTTP, por defecto
-127.0.0.1:8090) como la persona lead de .env (BUBBLE_DEV_SUPERUSER_*). Se niega
-a correr contra otra cosa que no sea localhost.
+Writes through the REST API of the DEVELOPMENT server (BUBBLE_HTTP, default
+127.0.0.1:8090) as the lead person from .env (BUBBLE_DEV_SUPERUSER_*). Refuses
+to run against anything but localhost.
 
-Todo lo que crea lleva «Demo» en el nombre del equipo o del proyecto, para que
-no se confunda con trabajo real. Es idempotente: busca antes de crear y sólo
-reescribe un documento si sus tags no son los esperados.
+Everything it creates has «Demo» in the team or project name, so it is never
+confused with real work. Idempotent: it looks before creating and only
+rewrites a document if its tags are not the expected ones.
 
-Lo que deja:
-  - dos equipos compartidos, «Demo Producto» y «Demo Operaciones», con dos
-    proyectos cada uno;
-  - burbujas con hilos cuyo documento lleva frontmatter `tags: [...]`: el
-    primero decide el blob (pagos, onboarding, infra…), el segundo dice
-    la superficie (móvil, web…); algunos tags se repiten entre equipos («calidad», «pagos») para
-    ver que son el mismo blob;
-  - una burbuja cerrada, hilos sueltos, hilos sin tags, y dependencias y
-    relaciones entre hilos del mismo equipo (nunca entre equipos: esas no son
-    aristas).
+What it leaves:
+  - two shared teams, «Demo Producto» and «Demo Operaciones», with two
+    projects each;
+  - bubbles with threads whose document carries frontmatter `tags: [...]`: the
+    first decides the blob (pagos, onboarding, infra…), the second names the
+    surface (móvil, web…); some tags repeat across teams («calidad», «pagos»)
+    to show they are the same blob;
+  - a closed bubble, loose threads, threads without tags, and dependencies and
+    relations between threads of the same team (never across teams: those are
+    not edges).
 
-No inventa calor: escribir el documento es una escritura real y calienta como
-cualquier otra; las burbujas sin hilos salen dormidas.
+It does not invent heat: writing the document is a real write and warms like
+any other; bubbles without threads come out dormant.
 """
 import json
 import os
@@ -40,9 +40,9 @@ PASSWORD = os.environ.get("BUBBLE_DEV_SUPERUSER_PASSWORD", "")
 
 host = urllib.parse.urlparse(API).hostname
 if host not in ("127.0.0.1", "localhost", "::1"):
-    sys.exit(f"seed: sólo contra el servidor local, no {API}")
+    sys.exit(f"seed: local server only, not {API}")
 if not EMAIL or not PASSWORD:
-    sys.exit("seed: faltan BUBBLE_DEV_SUPERUSER_EMAIL / _PASSWORD en .env (la persona lead del dev)")
+    sys.exit("seed: BUBBLE_DEV_SUPERUSER_EMAIL / _PASSWORD missing from .env (the dev lead person)")
 
 TOKEN = ""
 
@@ -61,7 +61,7 @@ def call(method, path, body=None):
         detail = e.read().decode(errors="replace")
         raise RuntimeError(f"{method} {path} -> {e.code}: {detail}") from None
     except urllib.error.URLError as e:
-        sys.exit(f"seed: no responde {API} ({e.reason}). ¿Está corriendo `just dev`?")
+        sys.exit(f"seed: {API} does not answer ({e.reason}). Is `just dev` running?")
 
 
 def find(collection, filt):
@@ -81,7 +81,7 @@ def ensure(collection, filt, fields):
     return call("POST", f"/api/collections/{collection}/records", fields), True
 
 
-# ---- lo que se siembra --------------------------------------------------------
+# ---- what gets seeded --------------------------------------------------------
 
 TEAMS = {
     "Demo Producto": {
@@ -143,7 +143,7 @@ TEAMS = {
 }
 
 
-# El segundo tag de cada hilo: de qué superficie es.
+# Each thread's second tag: which surface it belongs to.
 AREA = {"demo-app-clientes": "móvil", "demo-portal-web": "web", "demo-plataforma": "plataforma", "demo-soporte": "soporte"}
 
 
@@ -153,7 +153,7 @@ def document(name, tags):
 
 
 def write_tags(thread_id, name, tags):
-    """Reescribe el documento sólo si sus tags no son los esperados."""
+    """Rewrite the document only if its tags are not the expected ones."""
     doc = call("GET", f"/api/threads/{thread_id}/document")
     t = call("GET", f"/api/collections/threads/records/{thread_id}")
     if (t.get("tags") or []) == tags and doc.get("content"):
@@ -168,46 +168,46 @@ def main():
     TOKEN = auth["token"]
     me = auth["record"]
     if me.get("role") != "lead":
-        sys.exit("seed: la persona de .env tiene que ser lead global (crea equipos)")
-    made = {"equipos": 0, "proyectos": 0, "burbujas": 0, "hilos": 0, "documentos": 0, "relaciones": 0}
+        sys.exit("seed: the person in .env must be a global lead (it creates teams)")
+    made = {"teams": 0, "projects": 0, "bubbles": 0, "threads": 0, "documents": 0, "relations": 0}
 
     teams = {t["name"]: t["id"] for t in call("GET", "/api/teams")["teams"]}
     for team_name, spec in TEAMS.items():
         if team_name not in teams:
             teams[team_name] = call("POST", "/api/teams", {"name": team_name})["id"]
-            made["equipos"] += 1
+            made["teams"] += 1
         team = teams[team_name]
         threads = {}
         workspaces = {}
         for slug, (ws_name, bubbles) in spec["projects"].items():
             ws, new = ensure("workspaces", f'slug = "{slug}"', {"name": ws_name, "slug": slug, "team": team})
             workspaces[slug] = ws["id"]
-            made["proyectos"] += new
+            made["projects"] += new
             for b_name, topic, owned, thread_names in bubbles:
                 b, new = ensure("bubbles", f'workspace = "{ws["id"]}" && name = "{esc(b_name)}"', {
                     "workspace": ws["id"], "name": b_name,
                     "outcome": f"{b_name}: listo y en manos de quien lo usa.",
                     "owners": [me["id"]] if owned else [],
                 })
-                made["burbujas"] += new
-                # Sin repetir, como los normaliza el servidor («soporte» en Demo Soporte).
+                made["bubbles"] += new
+                # Deduplicated, the way the server normalizes them («soporte» in Demo Soporte).
                 tags = list(dict.fromkeys([topic.lower(), AREA[slug]])) if topic else []
                 for t_name in thread_names:
                     t, new = ensure("threads", f'workspace = "{ws["id"]}" && name = "{esc(t_name)}"',
                                     {"workspace": ws["id"], "bubble": b["id"], "name": t_name})
                     threads[t_name] = t["id"]
-                    made["hilos"] += new
-                    made["documentos"] += write_tags(t["id"], t_name, tags)
+                    made["threads"] += new
+                    made["documents"] += write_tags(t["id"], t_name, tags)
         for slug, names in spec["loose"].items():
             for t_name in names:
                 t, new = ensure("threads", f'workspace = "{workspaces[slug]}" && name = "{esc(t_name)}"',
                                 {"workspace": workspaces[slug], "name": t_name})
                 threads[t_name] = t["id"]
-                made["hilos"] += new
+                made["threads"] += new
         for a, kind, b in spec["links"]:
             _, new = ensure("thread_relations", f'thread = "{threads[a]}" && related = "{threads[b]}"',
                             {"thread": threads[a], "related": threads[b], "type": kind})
-            made["relaciones"] += new
+            made["relations"] += new
         if spec["closed"]:
             slug, b_name = spec["closed"]
             b = find("bubbles", f'workspace = "{workspaces[slug]}" && name = "{esc(b_name)}"')
@@ -216,8 +216,8 @@ def main():
                      {"closed_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S.000Z"),
                       "closure": "Se decidió no rediseñarlo este trimestre."})
 
-    print("seed tags:", ", ".join(f"{v} {k}" for k, v in made.items()), "nuevos o reescritos")
-    print(f"ábrelo en Todos los equipos → Blobs, o en un proyecto «Demo …» ({API})")
+    print("seed tags:", ", ".join(f"{v} {k}" for k, v in made.items()), "new or rewritten")
+    print(f"open it in All teams → Blobs, or in a «Demo …» project ({API})")
 
 
 if __name__ == "__main__":

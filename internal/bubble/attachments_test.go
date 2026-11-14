@@ -26,21 +26,21 @@ func TestForModelKeepsSmallImages(t *testing.T) {
 	src := pngOf(800, 600)
 	out, mt, ok := ForModel(Attachment{MIME: "image/png", Bytes: src})
 	if !ok || mt != "image/png" || !bytes.Equal(out, src) {
-		t.Fatalf("una imagen chica va tal cual: ok=%v mt=%s same=%v", ok, mt, bytes.Equal(out, src))
+		t.Fatalf("a small image goes as is: ok=%v mt=%s same=%v", ok, mt, bytes.Equal(out, src))
 	}
 }
 
 func TestForModelReducesLargeImages(t *testing.T) {
 	out, mt, ok := ForModel(Attachment{MIME: "image/png", Bytes: pngOf(4000, 1000)})
 	if !ok {
-		t.Fatal("no se pudo reducir")
+		t.Fatal("could not shrink")
 	}
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(out))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if cfg.Width != maxEdge || cfg.Height != 500 {
-		t.Fatalf("se reduce a %d de lado y conserva la proporción: %dx%d (%s)", maxEdge, cfg.Width, cfg.Height, mt)
+		t.Fatalf("shrinks to %d per side and keeps the aspect ratio: %dx%d (%s)", maxEdge, cfg.Width, cfg.Height, mt)
 	}
 }
 
@@ -50,30 +50,30 @@ func TestForModelJPEGStaysJPEG(t *testing.T) {
 	_ = jpeg.Encode(&b, img, nil)
 	_, mt, ok := ForModel(Attachment{MIME: "image/jpeg", Bytes: b.Bytes()})
 	if !ok || mt != "image/jpeg" {
-		t.Fatalf("una foto sigue siendo JPEG: ok=%v mt=%s", ok, mt)
+		t.Fatalf("a photo stays JPEG: ok=%v mt=%s", ok, mt)
 	}
 }
 
 func TestForModelRefusesWhatItCannotDecode(t *testing.T) {
 	if _, _, ok := ForModel(Attachment{MIME: "image/avif", Bytes: []byte("x")}); ok {
-		t.Fatal("AVIF no se decodifica: queda la descarga")
+		t.Fatal("AVIF does not decode: the download remains")
 	}
 	if _, _, ok := ForModel(Attachment{MIME: "application/pdf", Bytes: []byte("%PDF")}); ok {
-		t.Fatal("un PDF no es una imagen")
+		t.Fatal("a PDF is not an image")
 	}
 }
 
 func TestLinksAreSingleUse(t *testing.T) {
 	key := newLink(oneLink{user: "u", expires: nowPlus(), get: &AttachRef{Space: "s"}})
 	if _, ok := takeLink(key); !ok {
-		t.Fatal("el enlace vale la primera vez")
+		t.Fatal("the link works the first time")
 	}
 	if _, ok := takeLink(key); ok {
-		t.Fatal("y no la segunda")
+		t.Fatal("and not the second")
 	}
 	old := newLink(oneLink{user: "u", expires: nowPlus().Add(-2 * linkTTL)})
 	if _, ok := takeLink(old); ok {
-		t.Fatal("uno vencido no vale")
+		t.Fatal("an expired one does not work")
 	}
 }
 

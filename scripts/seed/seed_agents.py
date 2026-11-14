@@ -1,24 +1,24 @@
 #!/usr/bin/env python3
-"""Personas y agentes simulados en el dev, para ver Ajustes → Usuarios y Tokens.
+"""Simulated people and agents in dev, to look at Settings → Users and Tokens.
 
     just dev seed agents
 
-Todas llevan un correo `@simulado.test`, y se borran solas al bajar el dev
-(`just dev stop`, `just dev`, Ctrl-C o una caída: `bubble simulated purge`). Correrlo
-otra vez regenera sus tokens; no duplica personas.
+They all have an `@simulado.test` email and are removed on their own when dev
+goes down (`just dev stop`, `just dev`, Ctrl-C or a crash: `bubble simulated
+purge`). Running it again regenerates their tokens; it does not duplicate people.
 
-Cada agente hace los handshakes MCP de verdad —`initialize` con su
-`clientInfo` y la cabecera `X-Bubble-Connect`, y luego `agents_md`— en el orden
-que deja a cada uno en un estado: al día, release anterior, nunca leyó,
-instalación vieja, sin usar, revocado.
+Each agent performs the real MCP handshakes — `initialize` with its
+`clientInfo` and the `X-Bubble-Connect` header, then `agents_md` — in the order
+that leaves each one in a state: current, previous release, never read, old
+install, unused, revoked.
 
-Para que haya una release «anterior», el lead simulado vuelve a publicar el
-AGENTS.md de operadores con el MISMO texto que ya tenía más un salto de línea:
-los agentes reales del dev siguen leyendo lo mismo, firmado por «Lead simulado»
-hasta que se limpie (la limpieza borra sus versiones y vuelve la tuya).
+For a "previous" release to exist, the simulated lead republishes the
+operators' AGENTS.md with the SAME text it already had plus a newline: the real
+dev agents keep reading the same thing, signed by «Lead simulado», until it is
+cleaned up (the cleanup deletes its versions and yours comes back).
 
-Escribe por la API del dev (BUBBLE_HTTP) con la persona y el superuser de .env.
-Se niega a correr contra algo que no sea localhost.
+Writes through the dev API (BUBBLE_HTTP) with the person and superuser from
+.env. Refuses to run against anything but localhost.
 """
 import json
 import os
@@ -32,13 +32,13 @@ HTTP = os.environ.get("BUBBLE_HTTP", "127.0.0.1:8090")
 API = "http://" + HTTP.replace("0.0.0.0", "127.0.0.1")
 EMAIL = os.environ.get("BUBBLE_DEV_SUPERUSER_EMAIL", "")
 PASSWORD = os.environ.get("BUBBLE_DEV_SUPERUSER_PASSWORD", "")
-DOMAIN = "@simulado.test"  # el mismo que borra `bubble simulated purge`
+DOMAIN = "@simulado.test"  # the same one `bubble simulated purge` deletes
 PW = "simulado1234"
 
 if urllib.parse.urlparse(API).hostname not in ("127.0.0.1", "localhost", "::1"):
-    sys.exit(f"seed: sólo contra el servidor local, no {API}")
+    sys.exit(f"seed: local server only, not {API}")
 if not EMAIL or not PASSWORD:
-    sys.exit("seed: faltan BUBBLE_DEV_SUPERUSER_EMAIL / _PASSWORD en .env")
+    sys.exit("seed: BUBBLE_DEV_SUPERUSER_EMAIL / _PASSWORD missing from .env")
 
 
 def req(method, path, body=None, auth=None, headers=None, raw=False):
@@ -54,7 +54,7 @@ def req(method, path, body=None, auth=None, headers=None, raw=False):
     except urllib.error.HTTPError as e:
         raise RuntimeError(f"{method} {path} -> {e.code}: {e.read().decode(errors='replace')[:300]}") from None
     except urllib.error.URLError as e:
-        sys.exit(f"seed: no responde {API} ({e.reason}). ¿Está corriendo `just dev`?")
+        sys.exit(f"seed: {API} does not answer ({e.reason}). Is `just dev` running?")
 
 
 def login(coll, email, pw):
@@ -66,10 +66,10 @@ ME = login("users", EMAIL, PASSWORD)
 try:
     req("GET", "/api/agents/release", auth=ME)
 except RuntimeError:
-    sys.exit("seed: este servidor no sabe de releases; `just dev` para recompilarlo")
+    sys.exit("seed: this server knows nothing about releases; `just dev` to rebuild it")
 
-# (clave, nombre, rol, agentes). Un agente es (nombre del token, clientInfo,
-# versión, estado). Estados: current, stale, never, oldinstall, unused, revoked.
+# (key, name, role, agents). An agent is (token name, clientInfo, version,
+# state). States: current, stale, never, oldinstall, unused, revoked.
 PEOPLE = [
     ("lead", "Lead simulado", "lead", [("Claude Code", "claude-code", "2.1.304", "current")]),
     ("ana", "Ana Ruiz", "member", [("Claude Code del portátil", "claude-code", "2.1.304", "current"),
@@ -86,11 +86,11 @@ PEOPLE = [
     ("elena", "Elena Castro", "member", [("Zed", "Zed", "0.208.0", "current")]),
     ("raul", "Raúl Ortega", "member", [("pi", "pi", "1.3.0", "current"),
                                        ("Codex viejo", "codex-mcp-client", "0.150.0", "revoked")]),
-    ("carmen", "Carmen Núñez", "member", []),  # sin agentes
-    ("jorge", "Jorge Méndez", "member", [("Claude Code", "claude-code", "2.1.200", "stale")]),  # y la borra el lead
+    ("carmen", "Carmen Núñez", "member", []),  # no agents
+    ("jorge", "Jorge Méndez", "member", [("Claude Code", "claude-code", "2.1.200", "stale")]),  # and the lead deletes her
 ]
 
-# ---- personas ----
+# ---- people ----
 auth, ids = {}, {}
 for key, name, role, _ in PEOPLE:
     email = key + DOMAIN
@@ -104,7 +104,7 @@ for key, name, role, _ in PEOPLE:
         ids[key] = req("POST", "/api/people", {"email": email, "name": name, "password": PW, "role": role}, auth=ME)["id"]
     auth[key] = login("users", email, PW)
 
-# ---- tokens: se regeneran ----
+# ---- tokens: regenerated ----
 q = urllib.parse.urlencode({"filter": f"owner.email~'{DOMAIN}'", "perPage": 500})
 for t in req("GET", f"/api/collections/agent_tokens/records?{q}", auth=SU)["items"]:
     req("DELETE", f"/api/collections/agent_tokens/records/{t['id']}", auth=SU)
@@ -130,20 +130,20 @@ def session(tok, client, version, read=True, connect=CONNECT):
         mcp(tok, "tools/call", {"name": "agents_md", "arguments": {}}, connect, 3)
 
 
-agents = []  # (persona, token, cliente, versión, estado, id)
+agents = []  # (person, token, client, version, state, id)
 for key, _, _, list_ in PEOPLE:
     for tname, client, version, state in list_:
         t = req("POST", "/api/tokens", {"name": tname, "days": 90}, auth=auth[key])
         agents.append((key, t["token"], client, version, state, t["id"]))
 
-# Los «anterior» leen ANTES de que el lead vuelva a publicar.
+# The "stale" ones read BEFORE the lead republishes.
 for key, tok, client, version, state, _ in agents:
     if state == "stale":
         session(tok, client, version)
 
-# El lead simulado publica otra vez el AGENTS.md de operadores: el mismo texto
-# vigente más un salto de línea, así que la release cambia y lo que leen los
-# agentes reales del dev no.
+# The simulated lead republishes the operators' AGENTS.md: the current text
+# plus a newline, so the release changes but what the real dev agents read
+# does not.
 cur = req("GET", "/api/prompt?key=" + urllib.parse.quote("agents/operators"), auth=ME)
 text = (cur.get("content") or "# Forma de trabajar\n").rstrip("\n") + "\n\n"
 req("POST", "/api/prompt", {"key": "agents/operators", "content": text}, auth=auth["lead"])
@@ -159,10 +159,10 @@ for key, tok, client, version, state, tid in agents:
         session(tok, client, version)
         req("POST", f"/api/tokens/{tid}/revoke", {}, auth=auth[key])
 
-# Una persona borrada (borrado lógico, como en la aplicación): sale en «ver las
-# borradas».
+# A deleted person (soft delete, as in the app): shows up under «show the
+# deleted ones».
 req("POST", f"/api/people/{ids['jorge']}/delete", {}, auth=ME)
 
 n = sum(1 for a in agents if a[4] != "unused")
-print(f"simuladas: {len(PEOPLE)} personas{DOMAIN}, {len(agents)} tokens ({n} usados), sección vigente {CONNECT}")
-print("se borran solas al bajar el dev; contraseña de todas: " + PW)
+print(f"simulated: {len(PEOPLE)} people{DOMAIN}, {len(agents)} tokens ({n} used), current section {CONNECT}")
+print("removed automatically when dev goes down; password for all: " + PW)

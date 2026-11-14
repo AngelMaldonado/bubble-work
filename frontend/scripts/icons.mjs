@@ -1,18 +1,18 @@
-// Los iconos PNG del manifiesto, generados del mismo dibujo que el favicon.
+// The manifest's PNG icons, generated from the same drawing as the favicon.
 //
-// Por qué generarlos y no dibujarlos: el favicon es un SVG con dos gradientes
-// radiales, y un PNG hecho a mano al lado se separa del SVG en cuanto alguien
-// toque uno de los dos. Esto calcula los mismos gradientes pixel a pixel, así
-// que el icono instalado y el de la pestaña son literalmente el mismo dibujo.
+// Why generate them instead of drawing them: the favicon is an SVG with two
+// radial gradients, and a hand-made PNG beside it drifts from the SVG as soon as
+// someone touches either one. This computes the same gradients pixel by pixel,
+// so the installed icon and the tab icon are literally the same drawing.
 //
-// Por qué PNG y no el SVG en el manifiesto: Chrome acepta un SVG, pero iOS no —
-// `apple-touch-icon` tiene que ser un bitmap, y sin él el icono de la
-// aplicación instalada en un iPhone es una captura de pantalla.
+// Why PNG and not the SVG in the manifest: Chrome accepts an SVG, but iOS does
+// not — `apple-touch-icon` must be a bitmap, and without it the icon of the app
+// installed on an iPhone is a screenshot.
 //
-// Sin dependencias: `zlib` viene con node y un PNG sin filtros es una cabecera,
-// los datos desinflados y un CRC. Se ejecuta a mano cuando el dibujo cambie
-// (`node scripts/icons.mjs`), no en cada build: son cuatro archivos que no
-// cambian nunca.
+// No dependencies: `zlib` ships with node, and an unfiltered PNG is a header,
+// the deflated data and a CRC. Run it by hand when the drawing changes
+// (`node scripts/icons.mjs`), not on every build: these are four files that
+// never change.
 import { deflateSync } from 'node:zlib';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -20,14 +20,14 @@ import { fileURLToPath } from 'node:url';
 
 const OUT = join(dirname(fileURLToPath(import.meta.url)), '..', 'public', 'icons');
 
-/** Los mismos paradores que `favicon.svg`, en el mismo orden. */
+/** The same stops as `favicon.svg`, in the same order. */
 const BODY = [
   [0.0, [0xff, 0x8a, 0x5c]],
   [0.55, [0xf2, 0x55, 0x1f]],
   [1.0, [0xc9, 0x3c, 0x12]],
 ];
 
-/** Interpola un gradiente de paradores en `t` ∈ [0,1]. */
+/** Interpolates a gradient of stops at `t` ∈ [0,1]. */
 function ramp(stops, t) {
   const x = Math.min(1, Math.max(0, t));
   for (let i = 1; i < stops.length; i++) {
@@ -41,27 +41,27 @@ function ramp(stops, t) {
   return stops.at(-1)[1];
 }
 
-/** Un canal sobre otro, con alfa. */
+/** One channel over another, with alpha. */
 const over = (dst, src, a) => dst.map((v, i) => src[i] * a + v * (1 - a));
 
 /**
- * El dibujo, en `size` píxeles.
+ * The drawing, at `size` pixels.
  *
- * `pad` deja aire alrededor para un icono «maskable»: Android recorta el icono
- * con la forma que quiera el lanzador, y una esfera que toca el borde sale
- * mordida. `bg` pinta el fondo en vez de dejarlo transparente, que es lo que
- * ese mismo recorte necesita.
+ * `pad` leaves room around it for a «maskable» icon: Android crops the icon to
+ * whatever shape the launcher wants, and a sphere touching the edge comes out
+ * bitten. `bg` paints the background instead of leaving it transparent, which
+ * is what that same crop needs.
  */
 function draw(size, { pad = 0, bg = null } = {}) {
   const px = Buffer.alloc(size * size * 4);
-  // El SVG dibuja en un lienzo de 64 con la esfera de radio 28 centrada.
+  // The SVG draws on a 64 canvas with a centred sphere of radius 28.
   const unit = size * (1 - pad * 2);
   const off = size * pad;
   const cx = off + unit * 0.5;
   const cy = off + unit * 0.5;
   const r = (unit * 28) / 64;
-  // Los centros y radios de los dos gradientes, en fracción de la CAJA del
-  // círculo, que es contra lo que los resuelve un `radialGradient` de SVG.
+  // Centres and radii of the two gradients, as fractions of the circle's BOX,
+  // which is what an SVG `radialGradient` resolves them against.
   const box = r * 2;
   const g = [
     { cx: cx - r + box * 0.38, cy: cy - r + box * 0.34, r: box * 0.72 },
@@ -74,8 +74,8 @@ function draw(size, { pad = 0, bg = null } = {}) {
       let rgb = bg ? [...bg] : [0, 0, 0];
       let a = bg ? 1 : 0;
 
-      // Antialias por distancia al borde: un círculo de píxeles duros se ve
-      // dentado justo en el tamaño en que más se mira, que es el pequeño.
+      // Antialias by distance to the edge: a hard-pixel circle looks jagged
+      // precisely at the size people look at most, the small one.
       const d = Math.hypot(x + 0.5 - cx, y + 0.5 - cy);
       const cover = Math.min(1, Math.max(0, r + 0.5 - d));
       if (cover > 0) {
@@ -119,9 +119,9 @@ function png(size, px) {
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(size, 0);
   ihdr.writeUInt32BE(size, 4);
-  ihdr[8] = 8; // 8 bits por canal
+  ihdr[8] = 8; // 8 bits per channel
   ihdr[9] = 6; // RGBA
-  // Cada fila lleva delante su byte de filtro, y el nuestro es 0: sin filtro.
+  // Each row is prefixed by its filter byte, and ours is 0: no filter.
   const raw = Buffer.alloc(size * (size * 4 + 1));
   for (let y = 0; y < size; y++) {
     raw[y * (size * 4 + 1)] = 0;
@@ -139,9 +139,9 @@ mkdirSync(OUT, { recursive: true });
 const made = [
   ['icon-192.png', 192, {}],
   ['icon-512.png', 512, {}],
-  // `maskable` lleva aire y fondo: el lanzador recorta con la forma que quiera.
+  // `maskable` gets padding and background: the launcher crops to any shape it wants.
   ['icon-maskable-512.png', 512, { pad: 0.12, bg: [0xff, 0xff, 0xff] }],
-  // iOS no acepta SVG ni transparencia con gracia: fondo sólido y sin aire.
+  // iOS handles neither SVG nor transparency gracefully: solid background, no padding.
   ['apple-touch-icon.png', 180, { bg: [0xff, 0xff, 0xff] }],
 ];
 for (const [name, size, opts] of made) {

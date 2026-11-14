@@ -53,15 +53,15 @@ func TestInvariant_Tree_LayoutIsEnforced(t *testing.T) {
 		{"README.md", AreaDoc},
 		{"threads/1-uno.md", AreaThread},
 		{"threads/12-con-nombre-largo.md", AreaThread},
-		// Un thread puede escribir más de un archivo: viven en SU carpeta,
-		// beside su documento, y siguen siendo del thread.
+		// A thread can write more than one file: they live in ITS folder,
+		// beside its document, and still belong to the thread.
 		{"threads/1-uno/notas.md", AreaThread},
 		{"threads/1-uno/diagrama.excalidraw", AreaThread},
 		{"docs/onboarding.md", AreaDoc},
-		{"docs/arquitectura/decisiones.md", AreaDoc}, // docs/ anida
+		{"docs/arquitectura/decisiones.md", AreaDoc}, // docs/ nests
 		{"docs/a/b/c/d/hondo.md", AreaDoc},
-		{"docs/diagrama.excalidraw", AreaDoc},    // el JSON del plugin
-		{"docs/diagrama.excalidraw.md", AreaDoc}, // y su forma markdown
+		{"docs/diagrama.excalidraw", AreaDoc},    // the plugin's JSON
+		{"docs/diagrama.excalidraw.md", AreaDoc}, // and its markdown form
 	}
 	for _, c := range ok {
 		got, err := Classify(c.doc)
@@ -75,12 +75,12 @@ func TestInvariant_Tree_LayoutIsEnforced(t *testing.T) {
 	}
 
 	bad := []string{
-		"notes.txt",               // no es una extensión que vivamos
-		"suelto.md",               // en la raíz solo va README
-		"otro/sitio.md",           // un directorio que no es del layout
-		"threads/uno/dos/tres.md", // threads/ anida UN nivel, no dos
-		"docs/foto.png",           // los binarios quieren otra puerta
-		"threads",                 // un directorio no es un documento
+		"notes.txt",               // not an extension we host
+		"suelto.md",               // only README lives at the root
+		"otro/sitio.md",           // a directory outside the layout
+		"threads/uno/dos/tres.md", // threads/ nests ONE level, not two
+		"docs/foto.png",           // binaries go through another door
+		"threads",                 // a directory is not a document
 		"../fuera.md",
 	}
 	for _, doc := range bad {
@@ -378,23 +378,23 @@ func TestTree_Search(t *testing.T) {
 		t.Errorf("limit 1 returned %d hits", len(got))
 	}
 	// git's own files are not documents.
-	// `around` trae el contexto de alrededor SIN recortar: lo que se va a citar
-	// en un `edit` tiene que ser el texto exacto, y un «…» al final lo
-	// convertiría en una cita que no encuentra nada.
+	// `around` brings the surrounding context UNCLIPPED: what gets quoted in an
+	// `edit` must be the exact text, and a trailing "…" would turn it into a
+	// quote that matches nothing.
 	if got, _ := tr.Search("alpha", "presupuesto", 50, 2); len(got) > 0 {
 		if got[0].Around == "" {
-			t.Error("around: 2 no trajo contexto")
+			t.Error("around: 2 brought no context")
 		}
 		if !strings.Contains(got[0].Around, strings.TrimSpace(got[0].Text)) {
-			t.Error("el contexto no contiene la propia línea que casó")
+			t.Error("the context does not contain the matching line itself")
 		}
 		if strings.Count(got[0].Around, "\n") > 4 {
-			t.Errorf("around: 2 debía traer 5 líneas como mucho, y trajo %d",
+			t.Errorf("around: 2 should bring at most 5 lines, brought %d",
 				strings.Count(got[0].Around, "\n")+1)
 		}
 	}
 	if got, _ := tr.Search("alpha", "presupuesto", 50, 0); len(got) > 0 && got[0].Around != "" {
-		t.Error("sin pedirlo, no debería venir contexto")
+		t.Error("context came without being asked for")
 	}
 
 	if got, _ := tr.Search("alpha", "ref:", 50, 0); len(got) != 0 {

@@ -81,7 +81,7 @@ export const plannerUrl = '/planner';
 export const readonlyInboxUrl = '/planner/inbox';
 export const inventoryUrl = '/inventory';
 export const sequenceUrl = '/sequence';
-/** El calendario como un camino: el pasado arriba, el futuro abajo. */
+/** The calendar as a road: the past above, the future below. */
 export const roadmapUrl = '/roadmap';
 export const flowUrl = '/flow';
 export const spaceUrl = '/space';

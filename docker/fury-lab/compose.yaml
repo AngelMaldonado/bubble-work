@@ -1,6 +1,6 @@
-# Receptor SIMULADO, no el Bubble de producción ni hardware real.
-# just dev fury lab up | relay (opcional en Mac) | test | state | logs | status | stop
-# .env lo genera el comando; nunca se versiona. Sin bind mounts remotos.
+# SIMULATED receiver, not production Bubble nor real hardware.
+# just dev fury lab up | relay (optional on Mac) | test | state | logs | status | stop
+# The command generates .env; it is never versioned. No remote bind mounts.
 name: bubble-fury-lab
 services:
   gateway:

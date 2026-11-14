@@ -9,23 +9,23 @@ services:
   bubble:
     image: ghcr.io/angelmaldonado/bubble-work:${BUBBLE_CHANNEL:-stable}
     restart: unless-stopped
-    # El puerto sólo en el loopback: delante va el proxy que ya termina TLS.
-    # Publicarlo en 0.0.0.0 pondría un servidor sin cifrar en internet, y el
-    # token de MCP viaja en una cabecera.
+    # The port on loopback only: in front sits the proxy that already
+    # terminates TLS. Publishing it on 0.0.0.0 would put an unencrypted server
+    # on the internet, and the MCP token travels in a header.
     ports:
       - "127.0.0.1:${BUBBLE_PORT:-8090}:8090"
     volumes:
-      # UN volumen con las dos cosas dentro: la base y los repositorios de
-      # markdown son un solo estado —un commit sin su fila, o al revés, no
-      # significan nada— así que se respaldan y se restauran juntos o no sirve.
+      # ONE volume with both inside: the database and the markdown repositories
+      # are a single state (a commit without its row, or the other way round,
+      # means nothing), so they are backed up and restored together or not at all.
       - bubble-data:/data
     environment:
       BUBBLE_DATA: /data/pb_data
       BUBBLE_REPOS: /data/repos
     healthcheck:
-      # `/api/version` contesta sin base de datos y sin sesión: es lo que hace
-      # que un arranque a medias —migración corriendo, disco lleno— se vea como
-      # lo que es en vez de como un contenedor "arriba".
+      # `/api/version` answers without the database and without a session: that
+      # makes a half-done start (migration running, disk full) show as what it
+      # is instead of as a container that is "up".
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8090/api/version"]
       interval: 30s
       timeout: 5s

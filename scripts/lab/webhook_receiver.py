@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Receptor de webhooks de Bubble Work para la suite live.
+"""Bubble Work webhook receiver for the live suite.
 
-POST cualquier ruta: verifica X-Bubble-Signature (sha256=<hex>, HMAC-SHA256 del
-cuerpo con BUBBLE_WEBHOOK_SECRET), escribe una línea JSONL en `--log` con
-{valid, event, delivery, body} y contesta 204, o 401 si la firma no cuadra.
+POST to any path: verifies X-Bubble-Signature (sha256=<hex>, HMAC-SHA256 of the
+body with BUBBLE_WEBHOOK_SECRET), writes a JSONL line to `--log` with
+{valid, event, delivery, body} and answers 204, or 401 if the signature does
+not match.
 
-También es el ejemplo de lo que tiene que hacer un receptor de verdad (cuby.work):
-recalcular la firma sobre el cuerpo crudo y usar `body.id` como llave de
-idempotencia.
+It is also the example of what a real receiver (cuby.work) must do: recompute
+the signature over the raw body and use `body.id` as the idempotency key.
 """
 import argparse
 import hashlib

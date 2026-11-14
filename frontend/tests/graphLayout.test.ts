@@ -5,8 +5,8 @@ const node = (id: string, group: string, kind: GraphNode['kind'] = 'bubbles'): G
   id, name: id, team: 't', project: 'p', group, life: 'hot', level: 'calm', priority: '', kind,
 });
 
-// Doce blobs de 1 a 12 puntos y «Sin tags» con 15: lo que dejó ver el
-// seed, cuando dos columnas fijas encimaban los grupos grandes.
+// Twelve blobs of 1 to 12 points and «Sin tags» with 15: what the seed
+// exposed, when two fixed columns made the large groups overlap.
 const blobs: GraphGroup[] = [
   ...Array.from({ length: 12 }, (_, i) => ({ id: `c${i}`, name: i % 2 ? `tag número ${i} · largo/de/verdad` : `tag ${i}` })),
   { id: '', name: 'Sin tags' },
@@ -16,7 +16,7 @@ const nodes = [
   ...Array.from({ length: 15 }, (_, j) => node(`none-${j}`, '')),
 ];
 
-test('las constelaciones no se tocan, aunque sean de tamaños muy distintos', () => {
+test('constellations do not touch, even with very different sizes', () => {
   const { groups } = graphLayout(nodes, blobs);
   const list = [...groups.values()];
   expect(list.length).toBe(13);
@@ -28,7 +28,7 @@ test('las constelaciones no se tocan, aunque sean de tamaños muy distintos', ()
   }
 });
 
-test('el conjunto queda apaisado, no una tira', () => {
+test('the whole layout is landscape, not a strip', () => {
   const { groups } = graphLayout(nodes, blobs);
   const list = [...groups.values()];
   const width = Math.max(...list.map((g) => g.x + g.radius)) - Math.min(...list.map((g) => g.x - g.radius));
@@ -37,7 +37,7 @@ test('el conjunto queda apaisado, no una tira', () => {
   expect(width / height).toBeLessThan(3.5);
 });
 
-test('cada punto cae dentro de su blob, y los vecinos guardan distancia', () => {
+test('each point lands inside its blob, and neighbours keep their distance', () => {
   const { groups, positions } = graphLayout(nodes, blobs);
   for (const n of nodes) {
     const g = groups.get(n.group)!, p = positions.get(n.id)!;
@@ -48,7 +48,7 @@ test('cada punto cae dentro de su blob, y los vecinos guardan distancia', () => 
   expect(Math.min(...nearest)).toBeGreaterThan(NODE_SPACING.bubbles * 0.45);
 });
 
-test('el nombre de un blob mide entre 15 y 28 px en pantalla', () => {
+test('a blob name measures between 15 and 28 px on screen', () => {
   for (const scale of [0.2, 0.5, 1, 2, 4]) {
     const px = groupFontSize(scale) * scale;
     expect(px).toBeGreaterThanOrEqual(15);

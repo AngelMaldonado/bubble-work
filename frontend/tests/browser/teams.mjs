@@ -2,21 +2,21 @@ import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-/** Ajustes → Equipos: crear un equipo y agregarle a alguien, con la API simulada.
- * Monta el componente real servido por Vite; ninguna petición llega al servidor.
- * node teams.mjs URL [playwright/index.mjs] [chromium] [ruta-del-componente] */
+/** Settings → Teams: create a team and add someone to it, with a mocked API.
+ * Mounts the real component served by Vite; no request reaches the server.
+ * node teams.mjs URL [playwright/index.mjs] [chromium] [component-path] */
 export async function checkTeams(browser, baseURL, component = '/src/components/SettingsTeams.svelte') {
-  assert(['localhost', '127.0.0.1', '[::1]'].includes(new URL(baseURL).hostname), 'sólo Vite local');
+  assert(['localhost', '127.0.0.1', '[::1]'].includes(new URL(baseURL).hostname), 'local Vite only');
   const me = { id: 'fixturelead0001', display_name: 'Lead fixture', email: 'lead@example.test', role: 'lead' };
   const bea = { id: 'fixturebea00001', display_name: 'Bea', email: 'bea@example.test', role: 'member' };
-  // Equipo A ya tiene a todos: su selector de «agregar» no se dibuja. El equipo
-  // nuevo nace sólo con quien lo crea, así que el suyo sí: es el caso reportado.
+  // Team A already has everyone: its «add» picker is not drawn. A new team
+  // starts with only its creator, so its picker is: that is the reported case.
   const teams = [{ id: 'fixtureteam0001', name: 'Equipo A', role: 'lead', personal: false,
     members: [{ user: me.id, name: me.display_name, role: 'lead', global: true }, { user: bea.id, name: 'Bea', role: 'member' }] }];
   const writes = [];
   const errors = [];
   const context = await browser.newContext({ reducedMotion: 'reduce' });
-  // `api` lee el token al importarse: tiene que estar antes que cualquier módulo.
+  // `api` reads the token on import: it must be set before any module loads.
   await context.addInitScript(() => localStorage.setItem('bubble.token', 'fixture-token'));
   await context.route('**/api/**', async (route) => {
     const req = route.request();
@@ -46,7 +46,7 @@ export async function checkTeams(browser, baseURL, component = '/src/components/
     import { api } from '/src/lib/api.ts';
     import Teams from '${component}';
     const me = await api.refresh();
-    if (!me) throw new Error('fixture: auth-refresh simulado no devolvió persona');
+    if (!me) throw new Error('fixture: the mocked auth-refresh returned no person');
     mount(Teams, { target: document.querySelector('#target'), props: { me } });
     window.__mounted = true;
   </script></body></html>` }));
@@ -59,10 +59,10 @@ export async function checkTeams(browser, baseURL, component = '/src/components/
     await page.getByRole('button', { name: 'Equipo A', exact: true }).waitFor();
     await page.getByPlaceholder('Nombre del equipo (p. ej. Operaciones)').fill('Operaciones');
     await page.getByRole('button', { name: 'Crear equipo', exact: true }).click();
-    // El equipo nuevo se dibuja con su selector de «agregar» vacío.
+    // The new team is drawn with its «add» picker empty.
     await page.getByRole('button', { name: 'Operaciones', exact: true }).waitFor().catch(() => {});
     await page.waitForTimeout(300);
-    assert.deepEqual(errors, [], 'crear un equipo no tumba la pantalla');
+    assert.deepEqual(errors, [], 'creating a team does not crash the screen');
     const picker = page.getByRole('combobox', { name: 'Agregar a Operaciones', exact: true });
     await picker.click();
     await page.locator('[data-scope="combobox"][data-part="item"]:visible', { hasText: 'Bea' }).click();
@@ -70,7 +70,7 @@ export async function checkTeams(browser, baseURL, component = '/src/components/
     await page.waitForFunction(() => document.body.innerText.includes('Bea'));
     assert.deepEqual(writes, ['create:Operaciones', 'member:Operaciones:fixturebea00001']);
     assert.deepEqual(errors, []);
-    return { ok: 'crear equipo y agregarle a alguien sin error de Svelte', writes };
+    return { ok: 'create a team and add someone to it without a Svelte error', writes };
   } finally {
     await context.close();
   }

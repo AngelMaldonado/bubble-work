@@ -263,3 +263,46 @@ func TestFoundingStates(t *testing.T) {
 		}
 	}
 }
+
+// A team with one-week iterations that started yesterday: a thread committed,
+// started and completed today is an interruption, is completed, and has a
+// cycle time.
+func TestTeamFlow(t *testing.T) {
+	w := newWorld(t)
+	teamID := w.ws.GetString("team")
+	team, err := w.app.FindRecordById("teams", teamID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	team.Set("iteration_weeks", 1)
+	team.Set("iteration_start", time.Now().UTC().Add(-24*time.Hour).Format("2006-01-02")+" 00:00:00.000Z")
+	if err := w.app.Save(team); err != nil {
+		t.Fatal(err)
+	}
+
+	th := w.thread(t, "Pulled in")
+	w.move(t, th, "committed")
+	w.move(t, th, "started")
+	time.Sleep(5 * time.Millisecond)
+	if _, err := bubble.CompleteThread(w.app, w.person, th.Id); err != nil {
+		t.Fatal(err)
+	}
+
+	v, err := bubble.TeamFlow(w.app, w.person, teamID, 3, time.Now().UTC().Add(time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(v.Iterations) == 0 {
+		t.Fatal("no iterations")
+	}
+	cur := v.Iterations[0]
+	if len(cur.Interruptions) != 1 || cur.Interruptions[0] != th.Id {
+		t.Errorf("interruptions %v, want the thread", cur.Interruptions)
+	}
+	if len(cur.Completed) != 1 || cur.CycleTime.N != 1 {
+		t.Errorf("completed %v, cycle time %+v; want the thread, measured", cur.Completed, cur.CycleTime)
+	}
+	if v.Threads[th.Id].Name != "Pulled in" || v.Threads[th.Id].Workspace != "alpha" {
+		t.Errorf("thread named %+v", v.Threads[th.Id])
+	}
+}

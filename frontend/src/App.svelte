@@ -4,7 +4,7 @@
   import { effectiveFeatures, teamsWith } from './lib/features';
   import { api, type Board as BoardData, type Features, type Person, type ThreadHeat, type Version, type Workspace } from './lib/api';
   import { isEditable } from './lib/keys';
-  import { promptsUrl, allUrl, artifactUrl, boardUrl, inventoryUrl, parse, plannerUrl, readonlyInboxUrl, roadmapUrl, sequenceUrl, settingsUrl, spaceUrl, threadUrl, wikiUrl } from './lib/routes';
+  import { promptsUrl, allUrl, artifactUrl, boardUrl, inventoryUrl, parse, plannerUrl, readonlyInboxUrl, roadmapUrl, flowUrl, sequenceUrl, settingsUrl, spaceUrl, threadUrl, wikiUrl } from './lib/routes';
   import SignIn from './components/SignIn.svelte';
   import Confirm, { type Doom } from './components/Confirm.svelte';
   import Board from './components/Board.svelte';
@@ -13,6 +13,7 @@
   import Planner from './components/Planner.svelte';
   import ReadPlanner from './components/ReadPlanner.svelte';
   import Roadmap from './components/Roadmap.svelte';
+  import Flow from './components/Flow.svelte';
   import { rememberAttentionReturn, takeAttentionReturn } from './lib/attentionReturn';
   import { workspaceBuoyancy } from './lib/workspaceBuoyancy';
   import Inventory from './components/Inventory.svelte';
@@ -91,7 +92,7 @@
   const isAll = $derived(route.kind === 'all');
   const readPlanning = $derived(route.kind === 'sequence' || (route.kind === 'planner' && (me?.role !== 'lead' || !!route.inboxOnly)));
   /** las pantallas que dibuja el shell, y por eso tienen esquina */
-  const onShell = $derived(route.kind === 'board' || route.kind === 'all' || route.kind === 'sequence' || route.kind === 'roadmap' || route.kind === 'space');
+  const onShell = $derived(route.kind === 'board' || route.kind === 'all' || route.kind === 'sequence' || route.kind === 'roadmap' || route.kind === 'flow' || route.kind === 'space');
   const current = $derived(
     isAll
       ? null
@@ -880,6 +881,7 @@
       ...(spaceOn ? [{ id: 'space', name: 'Mi espacio', face: '📌', href: spaceUrl, top: true }] : []),
       ...(features.sequence ? [{ id: 'sequence', name: 'Secuencia', face: '🧭', href: sequenceUrl, top: true }] : []),
       ...(features.roadmap ? [{ id: 'roadmap', name: 'Roadmap', face: '🗺', href: roadmapUrl, top: true }] : []),
+      { id: 'flow', name: 'Flujo', face: '📈', href: flowUrl, top: true },
       // El planeador escribe en UN equipo: desde «Todos los equipos» no hay
       // cuál, así que se ve pero no se elige.
       { id: 'planner', name: 'Planeador', face: '🗓', href: plannerUrl, off: teams.viewing ? 'entra a un equipo' : undefined },
@@ -899,6 +901,8 @@
         ? 'sequence'
         : route.kind === 'roadmap'
         ? 'roadmap'
+        : route.kind === 'flow'
+        ? 'flow'
         : route.kind === 'inventory'
         ? 'inventory'
         : route.kind === 'prompts'
@@ -914,6 +918,8 @@
             ? sequenceUrl
           : id === 'roadmap'
             ? roadmapUrl
+          : id === 'flow'
+            ? flowUrl
           : id === 'space'
             ? spaceUrl
             : id === 'inventory'
@@ -927,7 +933,7 @@
                 : plannerUrl,
       )}
     onsignout={signOut}
-    current={route.kind === 'sequence' || route.kind === 'roadmap' || route.kind === 'space' ? '' : (current?.id ?? '')}
+    current={route.kind === 'sequence' || route.kind === 'roadmap' || route.kind === 'flow' || route.kind === 'space' ? '' : (current?.id ?? '')}
     label="Proyectos"
     newLabel="Nuevo proyecto"
     version={updating || versionLabel}
@@ -958,6 +964,8 @@
     onmove={me?.role === 'lead' ? moveWorkspace : undefined}>
     {#if route.kind === 'space' && me && spaceOn}
       {#key me.id}<PersonalSpace workspaces={sorted} />{/key}
+    {:else if route.kind === 'flow' && me}
+      <Flow onopen={(slug, seq) => { backTo.set(flowUrl); go(threadUrl(slug, seq)); }} />
     {:else if route.kind === 'roadmap' && me && features.roadmap}
       <Roadmap
         onTeams={teams.viewing ? teamsWith(globalFeatures, teams.sharedTeams, 'roadmap') : undefined}
@@ -1004,7 +1012,7 @@
          enseñar. -->
     {#snippet corner()}
       <div class="corner-dock">
-        {#if current && route.kind !== 'sequence' && route.kind !== 'roadmap' && route.kind !== 'space'}
+        {#if current && route.kind !== 'sequence' && route.kind !== 'roadmap' && route.kind !== 'flow' && route.kind !== 'space'}
           <Repos workspace={current} canWrite={hereLead} />
         {/if}
         <ArtifactOrb docked onopen={(id) => attentionGo(artifactUrl(id))} onmore={() => attentionGo(readonlyInboxUrl)} ondeleted={artifactDeleted} />

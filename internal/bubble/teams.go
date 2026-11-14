@@ -35,6 +35,10 @@ type TeamView struct {
 	// Lo que el equipo decide de cada función: "on", "off" o "" (hereda la
 	// del departamento). features.go
 	Features map[string]string `json:"features"`
+	// The team's iteration: its length in weeks (0 is none) and the day the
+	// first one started. flow.go
+	IterationWeeks int    `json:"iteration_weeks"`
+	IterationStart string `json:"iteration_start,omitempty"`
 }
 
 // TeamMember es una fila de un equipo. `global` dice que es lead global: lo es
@@ -141,6 +145,10 @@ func TeamsOf(app core.App, auth *core.Record) ([]TeamView, error) {
 			continue
 		}
 		v.Features = TeamFeatures(app, t.Id)
+		v.IterationWeeks = t.GetInt("iteration_weeks")
+		if d := t.GetDateTime("iteration_start"); !d.IsZero() {
+			v.IterationStart = d.Time().Format("2006-01-02")
+		}
 		out = append(out, v)
 	}
 	sort.SliceStable(out, func(i, j int) bool { return !out[i].Personal && out[j].Personal })
@@ -435,17 +443,27 @@ func registerTeams(app core.App) {
 			if !LeadsTeam(e.App, e.Auth, id) {
 				return e.NotFoundError("", nil)
 			}
+			// Partial: the name, the iteration, or both.
 			var body struct {
-				Name string `json:"name"`
+				Name *string `json:"name"`
+				IterationSettings
 			}
-			if err := e.BindBody(&body); err != nil || strings.TrimSpace(body.Name) == "" {
-				return e.BadRequestError("un equipo necesita un nombre", err)
+			if err := e.BindBody(&body); err != nil {
+				return e.BadRequestError("no se entendió el cambio", err)
 			}
 			t, err := e.App.FindRecordById("teams", id)
 			if err != nil {
 				return e.NotFoundError("", err)
 			}
-			t.Set("name", strings.TrimSpace(body.Name))
+			if body.Name != nil {
+				if strings.TrimSpace(*body.Name) == "" {
+					return e.BadRequestError("un equipo necesita un nombre", nil)
+				}
+				t.Set("name", strings.TrimSpace(*body.Name))
+			}
+			if err := applyIterationSettings(t, body.IterationSettings); err != nil {
+				return e.BadRequestError(err.Error(), err)
+			}
 			if err := e.App.Save(t); err != nil {
 				return e.BadRequestError(err.Error(), err)
 			}

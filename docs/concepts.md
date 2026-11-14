@@ -24,7 +24,7 @@ Goals:
 Non-goals: time tracking or surveillance · configurable workflows in the Jira
 sense · agents reporting continuously.
 
-Goals 3 and 4 are not built yet; see the [roadmap](roadmap.md).
+Failed deployments arrive with integrations; see the [roadmap](roadmap.md).
 
 ## Vocabulary
 
@@ -120,6 +120,27 @@ one; otherwise it completes directly.
 | **Inbox** | Ideas nobody has decided to do, per team, including messages from the team's WhatsApp. An idea becomes work only when a person triages it into a thread or bubble of the same team. |
 | **Grill Me** | A planning chat with an AI that runs on the server and reads the team's work. It proposes bubbles and threads; nothing is written until the person accepts. |
 | **Roadmap** | A per-team view of bubbles over time. |
+| **Iteration** | Optional, per team: a length in weeks and the day the first one started. Not the heat *cycle*, which stays a rolling window. |
+
+## Flow metrics
+
+With iterations set, **Flujo** (`/flow`) measures each one from the flow log;
+nobody types a number.
+
+- **The plan** is every thread committed, started or in review when the
+  iteration begins. An **interruption** is a thread that becomes committed or
+  started during it without being in the plan (including a reopened one).
+- **Cycle time:** first entering `started` to completing.
+- **Active item age:** how long what is in progress has been.
+- **Review waiting time:** entering `review` to leaving it.
+- **Rework:** moves from `review` back to `started` (changes requested).
+- **Escaped defects and failed deployments:** completed threads reopened, plus
+  failed deployments once integrations report them.
+- **Post-commitment interruptions:** as above, against the size of the plan.
+
+Threads that existed before the flow log got one *baseline* move to where they
+were: they count in the plan, but have no known start, so no age or cycle time.
+Metrics are per team, never per person.
 
 **Ephemeral artifacts** are thinking before the work: a *grill* (structured
 questions a person answers) or a temporary markdown document an agent

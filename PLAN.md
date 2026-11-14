@@ -155,11 +155,11 @@ Done when: a default agent session loads the core tools only.
 - [x] `started` on first evidence (committed: any; backlog: links); commit / ask for review / request changes in the thread menu and via `thread_update state: committed|review|started`; reopen is a logged move out of `completed`.
 - [x] Test: no state change warms anything or counts as pulse (`internal/bubble/flowlog_test.go`, verified to fail if the view counts it); migration seeding and down (`migrations/flow_log_test.go`); REST door in the live suite.
 
-### Phase 7 — Iterations and metrics
+### Phase 7 — Iterations and metrics (built; real-data check pending)
 
-- [ ] Iteration length and start day per team.
-- [ ] Pure functions over the flow log with `now` as a parameter: plan at a boundary, interruptions, and the six metrics.
-- [ ] Metrics view per team, by iteration.
+- [x] Iteration length and start day per team (`teams.iteration_weeks`, `teams.iteration_start`; set in Ajustes → Equipos).
+- [x] Pure functions over the flow log with `now` as a parameter: plan at a boundary, interruptions, and the six metrics (`internal/flow`). Existing threads get a *baseline* move so current work counts in the plan.
+- [x] Metrics view per team, by iteration (`/flow`, `GET /api/teams/{id}/flow`). Not yet looked at in a browser.
 
 Done when: a week of real Cuby work shows cycle time, review wait and interruptions without anyone typing a number.
 

@@ -86,6 +86,19 @@
     run(`feat:${t.id}`, () => api.setTeamFeature(t.id, key, value));
   }
 
+  // Iterations: a length, and the day the first one started (its weekday is
+  // the day each one starts). Choosing a length without a day starts from the
+  // most recent Monday.
+  function lastMonday() {
+    const d = new Date();
+    d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+    return d.toISOString().slice(0, 10);
+  }
+  function setIteration(t: Team, weeks: number, start: string) {
+    const day = weeks ? start || t.iteration_start || lastMonday() : '';
+    run(`iter:${t.id}`, () => api.setTeamIteration(t.id, weeks, day));
+  }
+
   function askDelete(t: Team) {
     doom = {
       title: `¿Borrar el equipo «${t.name}»?`,
@@ -179,6 +192,30 @@
         {/each}
       </div>
 
+      <!-- Sin iteraciones, nada se mide por iteración: el flujo lo dice. -->
+      <div class="iter">
+        <b>Iteraciones</b>
+        {#if lead}
+          <select value={t.iteration_weeks ?? 0} disabled={!!busy} aria-label={`Duración de la iteración de ${t.name}`}
+            onchange={(e) => setIteration(t, Number(e.currentTarget.value), t.iteration_start ?? '')}>
+            <option value={0}>Ninguna</option>
+            {#each [1, 2, 3, 4] as w (w)}
+              <option value={w}>{w} {w === 1 ? 'semana' : 'semanas'}</option>
+            {/each}
+          </select>
+          {#if t.iteration_weeks}
+            <label class="faint text-sm">la primera empezó el
+              <input type="date" value={t.iteration_start ?? ''} disabled={!!busy}
+                onchange={(e) => e.currentTarget.value && setIteration(t, t.iteration_weeks ?? 0, e.currentTarget.value)} />
+            </label>
+          {/if}
+        {:else}
+          <span class="faint text-sm">
+            {t.iteration_weeks ? `${t.iteration_weeks} ${t.iteration_weeks === 1 ? 'semana' : 'semanas'}, desde el ${t.iteration_start}` : 'ninguna'}
+          </span>
+        {/if}
+      </div>
+
       {#if t.personal}
         <p class="faint text-sm">Sólo tú. Para trabajar con alguien aquí, invítalo a un proyecto del equipo.</p>
       {:else}
@@ -244,6 +281,8 @@
   .role-pick { width: 9rem; flex: 0 1 9rem; }
   .role-fixed { padding: 0.2rem 0.6rem; border-radius: 999px; background: var(--hover); color: var(--muted); font-size: 0.8rem; font-weight: 700; }
   .grow { flex: 1; min-width: 0; }
+  .iter { display: flex; align-items: center; flex-wrap: wrap; gap: 0.6rem; margin-top: 0.7rem; }
+  .iter select, .iter input { padding: 0.2rem 0.4rem; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
   .feats { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 0.6rem; }
   .feat { display: flex; align-items: flex-start; gap: 0.7rem; padding: 0.7rem 0.8rem; border-radius: 12px; border: 1px solid var(--line); background: var(--hover); }
   .feat.on { background: color-mix(in oklab, var(--color-success-500) 9%, transparent); }

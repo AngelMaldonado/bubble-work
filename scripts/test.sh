@@ -2769,6 +2769,18 @@ chk "...pero no la línea de TI" \
   "$(mcptext "$GI" sequence_next "$ARG" | python3 -c 'import sys,json;d=json.load(sys.stdin);print(any(t["id"]=="'"$GT"'" for s in (d.get("now"),d.get("then")) if s for t in s["threads"]))')" False
 # Funciones por equipo (features.go): lo que diga el equipo; si no dice nada,
 # el departamento. Aquí la secuencia global está encendida.
+# Iterations and the flow view (flow.go): a team lead sets them, a member reads.
+chk "a lead sets the team's iteration" \
+  "$(code -X PATCH "$API/api/teams/$GP" -H "Authorization: $GI" -H "$JS" -d '{"iteration_weeks":1,"iteration_start":"2026-11-02"}')" 200
+chk "...a length needs the day the first one started" \
+  "$(code -X PATCH "$API/api/teams/$GP" -H "Authorization: $GI" -H "$JS" -d '{"iteration_weeks":2,"iteration_start":""}')" 400
+chk "...and is 0 to 8 weeks" \
+  "$(code -X PATCH "$API/api/teams/$GP" -H "Authorization: $GI" -H "$JS" -d '{"iteration_weeks":9}')" 400
+chk "the flow is measured by those iterations" \
+  "$(curl -s "$API/api/teams/$GP/flow" -H "Authorization: $GI" | j "['iteration_weeks']")" 1
+chk ">>> someone outside the team does not see its flow" \
+  "$(code "$API/api/teams/$GP/flow" -H "Authorization: $C")" 404
+
 feat(){ curl -s -X POST "$API/api/teams/$2/features" -H "Authorization: $1" -H "$JS" -d "$3"; }
 featc(){ code -X POST "$API/api/teams/$2/features" -H "Authorization: $1" -H "$JS" -d "$3"; }
 seqon(){ mcptext "$1" sequence_next "{\"team\":\"$2\"}" | python3 -c 'import sys,json;print(json.load(sys.stdin).get("enabled", True))'; }

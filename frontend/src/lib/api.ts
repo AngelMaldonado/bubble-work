@@ -203,6 +203,37 @@ export type Team = {
   /** lo que el equipo decide de cada función: 'on', 'off' o '' (hereda la del
    *  departamento). Un servidor viejo no lo manda. */
   features?: Partial<Record<TeamFeatureKey, TeamFeatureValue>>;
+  /** length of the team's iteration in weeks; 0 is none */
+  iteration_weeks?: number;
+  /** the day the first iteration started (YYYY-MM-DD) */
+  iteration_start?: string;
+};
+
+/** Durations of one metric, in hours. */
+export type FlowSummary = { n: number; median_hours: number; p85_hours: number; max_hours: number };
+
+/** One iteration, measured from the flow log. */
+export type FlowIteration = {
+  start: string;
+  end: string;
+  plan: string[];
+  interruptions: string[];
+  completed: string[];
+  cycle_time: FlowSummary;
+  active_age: FlowSummary;
+  review_wait: FlowSummary;
+  rework: number;
+  reopened: number;
+  failed_deployments: number;
+};
+
+export type TeamFlow = {
+  team: string;
+  iteration_weeks: number;
+  iteration_start?: string;
+  /** newest first; the first is the current iteration */
+  iterations: FlowIteration[];
+  threads: Record<string, { name: string; seq: number; workspace: string }>;
 };
 
 /** Las funciones que un equipo puede decidir por su cuenta. */
@@ -702,6 +733,15 @@ class Api {
   }
   renameTeam(id: string, name: string) {
     return this.call<{ id: string; name: string }>(`/api/teams/${id}`, { method: 'PATCH', body: JSON.stringify({ name }) });
+  }
+  setTeamIteration(id: string, weeks: number, start: string) {
+    return this.call<{ id: string }>(`/api/teams/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ iteration_weeks: weeks, iteration_start: start }),
+    });
+  }
+  teamFlow(id: string, n = 6) {
+    return this.call<TeamFlow>(`/api/teams/${id}/flow?n=${n}`);
   }
   deleteTeam(id: string) {
     return this.call<unknown>(`/api/teams/${id}`, { method: 'DELETE' });

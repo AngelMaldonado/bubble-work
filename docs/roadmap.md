@@ -16,15 +16,6 @@ the other docs.
 - The MCP tool list follows the team's switches, so a default agent session
   loads the core tools only.
 
-## Iterations and flow metrics
-
-- A lead sets an iteration length and start day per team. Boundaries,
-  the plan and interruptions are computed from the flow log; nobody presses
-  anything.
-- Metrics per team and iteration: cycle time, active item age, review waiting
-  time, rework, escaped defects and failed deployments, post-commitment
-  interruptions.
-
 ## Integrations
 
 - One provider-agnostic contract for facts from outside: commits, changes,

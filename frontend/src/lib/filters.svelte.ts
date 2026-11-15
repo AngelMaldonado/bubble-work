@@ -42,6 +42,54 @@ export const rail = {
 };
 
 /**
+ * How wide the open left column is, in px. Dragged by its edge; a preference
+ * like the rail.
+ */
+const SIDE_W_KEY = 'bw.sidebar-w';
+export const SIDE_W = { min: 220, max: 440, start: 280 };
+export const sidebarWidth = {
+  get(): number {
+    try {
+      const n = Number(localStorage.getItem(SIDE_W_KEY));
+      if (n >= SIDE_W.min && n <= SIDE_W.max) return n;
+    } catch {
+      // the default width
+    }
+    return SIDE_W.start;
+  },
+  set(px: number): void {
+    try {
+      localStorage.setItem(SIDE_W_KEY, String(Math.round(px)));
+    } catch {
+      // without storage, it holds for this session
+    }
+  },
+};
+
+/**
+ * Whether the projects list in the left column is folded. A preference like
+ * the rail, and kept the same way.
+ */
+const PROJECTS_KEY = 'bw.projects-folded';
+
+export const projectsFolded = {
+  get(): boolean {
+    try {
+      return localStorage.getItem(PROJECTS_KEY) === '1';
+    } catch {
+      return false;
+    }
+  },
+  set(on: boolean): void {
+    try {
+      localStorage.setItem(PROJECTS_KEY, on ? '1' : '0');
+    } catch {
+      // without storage, it holds for this session
+    }
+  },
+};
+
+/**
  * Which bubble was open when you went to a thread.
  *
  * In `sessionStorage`, not next to the above: this is NOT a preference, it is

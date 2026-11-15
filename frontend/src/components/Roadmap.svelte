@@ -42,8 +42,8 @@
   import Glyphs from './Glyphs.svelte';
   import { i18n, t } from '../lib/i18n';
 
-  // `onTeams`: in "All teams", the teams with the roadmap switched on
-  // (lib/features.ts); other teams' projects do not enter.
+  // `onTeams`: in "All teams", the teams in view; other teams' projects do
+  // not enter.
   let { onopen, onopenboard, onTeams }: { onopen?: (slug: string, seq: number) => void; onopenboard?: (slug: string) => void; onTeams?: string[] } = $props();
 
   // ---- data -------------------------------------------------------------------

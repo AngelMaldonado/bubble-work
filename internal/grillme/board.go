@@ -317,7 +317,7 @@ func Bubble(app core.App, auth *core.Record, t *tree.Tree, base, team, title str
 	docLang := bubble.InstanceLang(app)
 	base = strings.TrimRight(base, "/")
 
-	seqOn := bubble.SequenceOn(app, team) && bubble.LeadsTeam(app, auth, team)
+	seqOn := bubble.LeadsTeam(app, auth, team)
 	seqBase := 0
 	if seqOn {
 		seqBase = maxSequence(app, team)
@@ -541,11 +541,7 @@ func Bubble(app core.App, auth *core.Record, t *tree.Tree, base, team, title str
 		}
 	}
 	if !seqOn && hasSteps(b) {
-		note := tr("the team does not have the sequence switched on")
-		if bubble.SequenceOn(app, team) {
-			note = tr("only a lead of the team orders its sequence")
-		}
-		log(LogLine{Kind: "sequence", Did: "skipped", Note: note})
+		log(LogLine{Kind: "sequence", Did: "skipped", Note: tr("only a lead of the team orders its sequence")})
 	}
 	return out
 }

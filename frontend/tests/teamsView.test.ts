@@ -1,4 +1,4 @@
-// «All teams»: a global lead's view that merges the shared teams. Personal
+// «All teams»: a view that merges the shared teams one belongs to. Personal
 // teams stay out (their own included), it never goes into `prefs.team`, and
 // entering a team leaves the view.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
@@ -66,12 +66,27 @@ describe('All teams', () => {
     expect(teams.sharedTeams.map((t) => t.id)).toEqual(['ti', 'ops']);
   });
 
-  test('is not offered to a member', async () => {
+  test('is offered to a member in two shared teams, and keeps what they were invited to', async () => {
+    (api as unknown as { me: unknown }).me = { id: 'bob', email: 'b@x', role: 'member' };
+    await teams.load();
+    teams.showAll(true);
+    expect(teams.canAll).toBe(true);
+    expect(teams.viewing).toBe(true);
+    expect(teams.inScope({ team: 'ti' })).toBe(true);
+    // a team missing from a member's list is a project they were invited to
+    expect(teams.inScope({ team: 'elsewhere' })).toBe(true);
+  });
+
+  test('is not offered with only one shared team', async () => {
+    const a = api as unknown as Record<string, unknown>;
+    const before = a.teams;
+    a.teams = async () => ({ teams: [TEAMS[0], TEAMS[2]], default: 'ti' });
     (api as unknown as { me: unknown }).me = { id: 'bob', email: 'b@x', role: 'member' };
     await teams.load();
     teams.showAll(true);
     expect(teams.canAll).toBe(false);
     expect(teams.viewing).toBe(false);
+    a.teams = before;
   });
 
   test('merges the shared teams and leaves personal ones out, their own included', () => {
@@ -104,6 +119,14 @@ describe('All teams', () => {
     expect(store.get('bw.team-view.carol')).toBe('all');
     await teams.load();
     expect(teams.viewing).toBe(true);
+  });
+
+  test('picking where new items go keeps the view open', async () => {
+    teams.showAll(true);
+    await teams.pick('ti');
+    expect(teams.viewing).toBe(true);
+    expect(teams.current).toBe('ti');
+    expect(prefsWrites).toEqual([{ team: 'ti' }]);
   });
 
   test('entering a team leaves the view, even the one that was already current', async () => {

@@ -266,7 +266,7 @@ func TestFoundingStates(t *testing.T) {
 	}
 }
 
-// A team with one-week iterations that started yesterday: a thread committed,
+// A team with one-week cycles that started yesterday: a thread committed,
 // started and completed today is an interruption, is completed, and has a
 // cycle time.
 func TestTeamFlow(t *testing.T) {
@@ -276,8 +276,8 @@ func TestTeamFlow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	team.Set("iteration_weeks", 1)
-	team.Set("iteration_start", time.Now().UTC().Add(-24*time.Hour).Format("2006-01-02")+" 00:00:00.000Z")
+	team.Set("cycle_weeks", 1)
+	team.Set("cycle_start", time.Now().UTC().Add(-24*time.Hour).Format("2006-01-02")+" 00:00:00.000Z")
 	if err := w.app.Save(team); err != nil {
 		t.Fatal(err)
 	}
@@ -294,10 +294,13 @@ func TestTeamFlow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(v.Iterations) == 0 {
-		t.Fatal("no iterations")
+	if len(v.Periods) == 0 {
+		t.Fatal("no periods")
 	}
-	cur := v.Iterations[0]
+	cur := v.Periods[0]
+	if cur.Kind != "cycle" || cur.Number != 1 {
+		t.Errorf("the current period is %s %d, want cycle 1", cur.Kind, cur.Number)
+	}
 	if len(cur.Interruptions) != 1 || cur.Interruptions[0] != th.Id {
 		t.Errorf("interruptions %v, want the thread", cur.Interruptions)
 	}

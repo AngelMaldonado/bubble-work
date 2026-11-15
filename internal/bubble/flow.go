@@ -16,9 +16,11 @@ import (
 	"github.com/AngelMaldonado/bubble-work/internal/i18n"
 )
 
-// A team's iterations and flow metrics, read back from the flow log
+// A team's cycles and flow metrics, read back from the flow log
 // (`state-changed` events) of its workspaces. Nothing here is stored: change
-// the iteration length and every past iteration is measured again.
+// the cycle's length, cooldown or start and every past period is measured
+// again. Every team has a cycle (Shape Up): 1–8 weeks of building, then a 1–2
+// week cooldown, from the day the first one started.
 
 // FlowThread is a thread as the metrics view names it.
 type FlowThread struct {
@@ -27,46 +29,63 @@ type FlowThread struct {
 	Workspace string `json:"workspace"` // slug, for the link
 }
 
-// FlowView is what /api/teams/{id}/flow answers.
+// FlowView is what /api/teams/{id}/flow answers: the team's cadence and its
+// periods, newest first (each cycle, and its cooldown once it has begun).
 type FlowView struct {
-	Team       string                `json:"team"`
-	Weeks      int                   `json:"iteration_weeks"`
-	Start      string                `json:"iteration_start,omitempty"`
-	Iterations []flow.Metrics        `json:"iterations"`
-	Threads    map[string]FlowThread `json:"threads"`
+	Team     string                `json:"team"`
+	Weeks    int                   `json:"cycle_weeks"`
+	Cooldown int                   `json:"cooldown_weeks"`
+	Start    string                `json:"cycle_start,omitempty"`
+	Periods  []flow.Metrics        `json:"periods"`
+	Threads  map[string]FlowThread `json:"threads"`
 }
 
-// IterationSettings is what a lead may set on a team.
-type IterationSettings struct {
-	Weeks *int    `json:"iteration_weeks"`
-	Start *string `json:"iteration_start"`
+// CycleSettings is what a lead may set on a team: any of the three.
+type CycleSettings struct {
+	Weeks    *int    `json:"cycle_weeks"`
+	Cooldown *int    `json:"cooldown_weeks"`
+	Start    *string `json:"cycle_start"`
 }
 
-func applyIterationSettings(t *core.Record, in IterationSettings) error {
+func applyCycleSettings(t *core.Record, in CycleSettings) error {
 	if in.Weeks != nil {
-		if *in.Weeks < 0 || *in.Weeks > 8 {
-			return i18n.Errorf("an iteration lasts 1 to 8 weeks (0 is none)")
+		if *in.Weeks < flow.MinCycleWeeks || *in.Weeks > flow.MaxCycleWeeks {
+			return i18n.Errorf("a cycle lasts %d to %d weeks", flow.MinCycleWeeks, flow.MaxCycleWeeks)
 		}
-		t.Set("iteration_weeks", *in.Weeks)
+		t.Set("cycle_weeks", *in.Weeks)
+	}
+	if in.Cooldown != nil {
+		if *in.Cooldown < flow.MinCooldownWeeks || *in.Cooldown > flow.MaxCooldownWeeks {
+			return i18n.Errorf("a cooldown lasts %d to %d weeks", flow.MinCooldownWeeks, flow.MaxCooldownWeeks)
+		}
+		t.Set("cooldown_weeks", *in.Cooldown)
 	}
 	if in.Start != nil {
 		d := strings.TrimSpace(*in.Start)
-		if d == "" {
-			t.Set("iteration_start", "")
-		} else {
-			if _, err := time.Parse("2006-01-02", d); err != nil {
-				return i18n.Errorf("the start is a day: 2026-11-02, not %q", d)
-			}
-			t.Set("iteration_start", d+" 00:00:00.000Z")
+		if _, err := time.Parse("2006-01-02", d); err != nil {
+			return i18n.Errorf("the start is a day: 2026-11-02, not %q", d)
 		}
-	}
-	if t.GetInt("iteration_weeks") > 0 && t.GetDateTime("iteration_start").IsZero() {
-		return i18n.Errorf("an iteration needs the day the first one started")
+		t.Set("cycle_start", d+" 00:00:00.000Z")
 	}
 	return nil
 }
 
-// TeamFlow measures the last n iterations of a team, up to now.
+// cycleDefaults gives a new team its cycle: six weeks, two of cooldown, from
+// the Monday of this week. Whatever created the team (the app, a migration, a
+// test), it is born with one.
+func cycleDefaults(t *core.Record, now time.Time) {
+	if t.GetInt("cycle_weeks") <= 0 {
+		t.Set("cycle_weeks", flow.DefaultCycleWeeks)
+	}
+	if t.GetInt("cooldown_weeks") <= 0 {
+		t.Set("cooldown_weeks", flow.DefaultCooldownWeeks)
+	}
+	if t.GetDateTime("cycle_start").IsZero() {
+		t.Set("cycle_start", flow.MondayOf(now).Format("2006-01-02")+" 00:00:00.000Z")
+	}
+}
+
+// TeamFlow measures the periods of a team's last n cycles, up to now.
 func TeamFlow(app core.App, auth *core.Record, teamID string, n int, now time.Time) (FlowView, error) {
 	if !InTeam(app, auth, teamID) {
 		return FlowView{}, ErrDenied
@@ -76,18 +95,25 @@ func TeamFlow(app core.App, auth *core.Record, teamID string, n int, now time.Ti
 		return FlowView{}, ErrDenied
 	}
 	out := FlowView{
-		Team: teamID, Weeks: team.GetInt("iteration_weeks"),
-		Iterations: []flow.Metrics{}, Threads: map[string]FlowThread{},
+		Team: teamID, Weeks: team.GetInt("cycle_weeks"), Cooldown: team.GetInt("cooldown_weeks"),
+		Periods: []flow.Metrics{}, Threads: map[string]FlowThread{},
 	}
-	anchor := team.GetDateTime("iteration_start")
+	anchor := team.GetDateTime("cycle_start")
 	if out.Weeks == 0 || anchor.IsZero() {
 		return out, nil
 	}
 	out.Start = anchor.Time().Format("2006-01-02")
 
 	workspaces, err := app.FindRecordsByFilter("workspaces", "team = {:t}", "", 0, 0, dbx.Params{"t": teamID})
-	if err != nil || len(workspaces) == 0 {
+	if err != nil {
 		return out, err
+	}
+	// A team without projects still has its cycle: its periods come out empty.
+	if len(workspaces) == 0 {
+		for _, p := range flow.Cycles(anchor.Time(), out.Weeks, out.Cooldown, now, n) {
+			out.Periods = append(out.Periods, flow.Measure(nil, p, now, nil))
+		}
+		return out, nil
 	}
 	slug := map[string]string{}
 	ids := make([]any, 0, len(workspaces))
@@ -132,9 +158,9 @@ func TeamFlow(app core.App, auth *core.Record, teamID string, n int, now time.Ti
 	}
 
 	named := map[string]bool{}
-	for _, it := range flow.Iterations(anchor.Time(), out.Weeks, now, n) {
-		m := flow.Measure(moves, it, now, failures)
-		out.Iterations = append(out.Iterations, m)
+	for _, p := range flow.Cycles(anchor.Time(), out.Weeks, out.Cooldown, now, n) {
+		m := flow.Measure(moves, p, now, failures)
+		out.Periods = append(out.Periods, m)
 		for _, list := range [][]string{m.Plan, m.Interruptions, m.Completed} {
 			for _, id := range list {
 				named[id] = true
@@ -154,6 +180,10 @@ func TeamFlow(app core.App, auth *core.Record, teamID string, n int, now time.Ti
 }
 
 func registerFlow(app core.App) {
+	app.OnRecordCreate("teams").BindFunc(func(e *core.RecordEvent) error {
+		cycleDefaults(e.Record, time.Now().UTC())
+		return e.Next()
+	})
 	app.OnServe().BindFunc(func(se *core.ServeEvent) error {
 		person := apis.RequireAuth("users")
 

@@ -61,8 +61,9 @@
     onsearch,
     onopenthread,
     onopenboard,
-    sequenceEnabled = false,
     grillme = false,
+    inboxOnly = false,
+    onopenartifact,
   }: {
     onback?: () => void;
     onsearch?: () => void;
@@ -71,10 +72,12 @@
     /** go to a project's board; the bubble left open is the one
      *  `lastOpenBubble` says, as the agenda does */
     onopenboard?: (slug: string) => void;
-    /** the department has the sequence turned on (Settings → Features) */
-    sequenceEnabled?: boolean;
     /** Grill Me, an experimental per-team switch */
     grillme?: boolean;
+    /** only the inbox, with triage: the /inbox page */
+    inboxOnly?: boolean;
+    /** open an ephemeral artifact linked from an idea */
+    onopenartifact?: (id: string) => void;
   } = $props();
 
   // The planner has NO workspace. Not a default one, not the one you came from:
@@ -133,9 +136,6 @@
     })
     .catch(() => {});
 
-  /** The sequence is one more view in the selector below, if the department
-   *  turned it on; which one is shown is PlannerView's decision. */
-  const seqView = $derived(sequenceEnabled);
 
   let threads = $state<ThreadRecord[]>([]);
   let objectiveRows = $state<ObjectiveRecord[]>([]);
@@ -201,8 +201,10 @@
   // it. See `Confirm.svelte`.
   let doom = $state<Doom>(null);
 
-  // The planner belongs to ONE team: the chosen one. Its projects, objectives,
-  // calendar, inbox and sequence; another context's work does not come in.
+  // The planner shows the chosen team —its projects, objectives, calendar,
+  // inbox and sequence— or, in "All teams", every shared team at once. What
+  // is created here goes to the chosen team (in "All teams", the one picked as
+  // "new items go to").
   async function load() {
     try {
       const T = teams.current;
@@ -216,13 +218,15 @@
         api.workspaces(),
       ]);
       // Without teams (an old database) everything is shown, as before.
-      const ws = T ? ws0.filter((w) => !w.team || w.team === T) : ws0;
+      // `inScope` keeps out what was shared with you from another team: the
+      // planner is the team's, not yours.
+      const ws = T ? ws0.filter((w) => !w.team || (teams.mine(w.team) && teams.inScope(w))) : ws0;
       const inT = new Set(ws.map((w) => w.id));
       const bu = bu0.filter((b) => inT.has(b.workspace));
       const th = th0.filter((t) => inT.has(t.workspace));
-      const ce = T ? ce0.filter((e) => !e.team || e.team === T) : ce0;
-      const ob = T ? ob0.filter((o) => !o.team || o.team === T) : ob0;
-      const inb = T ? inb0.filter((n) => !n.team || n.team === T) : inb0;
+      const ce = T ? ce0.filter((e) => !e.team || teams.inView(e.team)) : ce0;
+      const ob = T ? ob0.filter((o) => !o.team || teams.inView(o.team)) : ob0;
+      const inb = T ? inb0.filter((n) => !n.team || teams.inView(n.team)) : inb0;
       bubbles = bu;
       dates = ce;
       threads = th;
@@ -392,9 +396,11 @@
         kind: tasksMode ? 'threads' : 'bubbles',
         state,
         page: side.page + 1,
-        team: teams.current,
+        // In "All teams", every line: the server gives what the person
+        // reaches, and the planner keeps the projects in view.
+        team: teams.viewing ? '' : teams.current,
       });
-      side.items = [...side.items, ...out.items];
+      side.items = [...side.items, ...out.items.filter((c) => c.workspace in places || !Object.keys(places).length)];
       side.page = out.page;
       side.more = out.more;
     } catch (e) {
@@ -414,22 +420,22 @@
   function refillSides() {
     queueOpen = emptySide();
     queueDone = emptySide();
-    if (!seqView) return;
     pull(queueOpen, 'open');
     pull(queueDone, 'done');
   }
-  // Another team is another planner: everything is reloaded.
-  let shownTeam = untrack(() => teams.current);
+  // Another team, or "All teams", is another planner: everything is reloaded.
+  // In "All teams", picking where new items go changes nothing on screen.
+  const scopeKey = () => (teams.viewing ? '*all' : teams.current);
+  let shownTeam = untrack(scopeKey);
   $effect(() => {
-    const team = teams.current;
+    const team = scopeKey();
     if (team === shownTeam) return;
     shownTeam = team;
     untrack(() => { load(); refillSides(); });
   });
   $effect(() => {
-    // Depends on the mode and on whether the line is in view; nothing else.
+    // Depends on the mode; nothing else.
     void mode;
-    void seqView;
     // `untrack`, and not as a detail: `refillSides` writes `queueOpen` and
     // `queueDone`, and `pull` READS them to know whether it is already asking
     // and whether another page is left. Without it the effect depends on what
@@ -1388,6 +1394,9 @@
 
 <PlannerView
   {grillme}
+  {inboxOnly}
+  title={inboxOnly ? t('Inbox') : t('Planner')}
+  {onopenartifact}
   {cards}
   {inbox}
   {peek}
@@ -1431,7 +1440,7 @@
   ondeleteobjective={deleteObjective}
   cardsAreTasks={tasksMode}
   onopendates={isLead ? () => (datesOpen = true) : undefined}
-  boardPane={seqView ? seqPane : undefined}>
+  boardPane={seqPane}>
 </PlannerView>
 
 <style>

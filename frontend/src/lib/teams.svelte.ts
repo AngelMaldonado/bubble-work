@@ -5,8 +5,8 @@
 // `prefs.team`, which is exactly what the server uses as the default team —
 // also for the AI —: what is shown here is where anything without a team goes.
 //
-// "All teams" is something else: a VIEW for the global lead that gathers the
-// shared teams to read them at once. It is not a team, so it never goes to
+// "All teams" is something else: a VIEW that gathers the shared teams one
+// belongs to, to read them at once — anyone in two or more has it. It is not a team, so it never goes to
 // `prefs.team` (the server would keep sending team-less things to the last
 // real team) and is never a creation target: creating asks for a concrete
 // team. Personal teams — yours too — are left out. It is remembered per person
@@ -38,9 +38,9 @@ class Teams {
     return this.list.filter((t) => !t.personal);
   }
 
-  /** Is the view offered? Global lead and at least two teams to gather. */
+  /** Is the view offered? To anyone with at least two shared teams to gather. */
   get canAll() {
-    return this.global && this.sharedTeams.length > 1;
+    return this.sharedTeams.length > 1;
   }
 
   /** Is "All teams" being viewed? */
@@ -68,6 +68,15 @@ class Teams {
   /** Entering a team: leaves "All teams" and makes it the current one. */
   async set(id: string) {
     this.showAll(false);
+    if (id === this.current) return;
+    this.current = id;
+    await api.setPrefs({ team: id }).catch(() => {});
+  }
+
+  /** Pick the team new things go to, WITHOUT leaving "All teams": the
+   *  planner offers it while the view is open. It is the same preference as
+   *  entering a team (the server's and the AI's default team). */
+  async pick(id: string) {
     if (id === this.current) return;
     this.current = id;
     await api.setPrefs({ team: id }).catch(() => {});
@@ -104,13 +113,14 @@ class Teams {
   }
 
   /** Is this project in the view? One without a team always is. In "All
-   *  teams", those of shared teams and nothing else: a team not in your list,
-   *  as global lead, is someone else's personal one. Outside that view, those
-   *  of the chosen team, and those of a team that is not yours (you were
-   *  invited to THAT project) always, apart. */
+   *  teams", those of shared teams; a team not in your list is, for a global
+   *  lead, someone else's personal one (left out), and for anyone else a
+   *  project you were invited to (kept). Outside that view, those of the
+   *  chosen team, and those of a team that is not yours (you were invited to
+   *  THAT project) always, apart. */
   inScope(w: Pick<Workspace, 'team'>) {
     if (!w.team) return true;
-    if (this.viewing) return this.inView(w.team);
+    if (this.viewing) return this.mine(w.team) ? this.inView(w.team) : !this.global;
     return !this.mine(w.team) || w.team === this.current;
   }
 

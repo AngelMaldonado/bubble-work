@@ -235,8 +235,9 @@
     height: var(--topbar-h);
     padding: 0 0.9rem;
     border-bottom: 1px solid var(--line);
-    background: color-mix(in oklab, var(--bg) 82%, transparent);
-    backdrop-filter: blur(8px);
+    background: var(--header-bg);
+    -webkit-backdrop-filter: var(--header-blur);
+    backdrop-filter: var(--header-blur);
   }
   .back {
     display: flex;

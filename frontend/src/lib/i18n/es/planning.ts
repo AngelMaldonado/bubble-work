@@ -184,11 +184,7 @@ export default {
   flow: 'flujo',
   'Enter a team to see its flow.': 'Entra a un equipo para ver su flujo.',
   'Measuring…': 'Midiendo…',
-  'This team has no iterations. A lead of the team sets their length and the day the first one started in Settings → Teams; with that, the plan, the interruptions and the metrics come out of the history on their own.':
-    'Este equipo no tiene iteraciones. Un lead del equipo define su duración y el día en que empezó la primera en Ajustes → Equipos; con eso, el plan, las interrupciones y las métricas salen solos del historial.',
   Flow: 'Flujo',
-  'iterations of {n} week': 'iteraciones de {n} semana',
-  'iterations of {n} weeks': 'iteraciones de {n} semanas',
   current: 'actual',
   Plan: 'Plan',
   Finished: 'Terminados',
@@ -623,10 +619,8 @@ export default {
   ' · ring: fury': ' · aro: furia',
   'Drag to move · wheel to zoom': 'Arrastra para mover · rueda para acercar',
   'Priority {code}': 'Prioridad {code}',
-  '1 thread in progress: produced evidence this cycle':
-    '1 hilo en curso: produjo evidencia este ciclo',
-  '{n} threads in progress: produced evidence this cycle':
-    '{n} hilos en curso: produjeron evidencia este ciclo',
+  '1 thread in progress: produced evidence in this heat window': '1 hilo en curso: produjo evidencia en esta ventana de calor',
+  '{n} threads in progress: produced evidence in this heat window': '{n} hilos en curso: produjeron evidencia en esta ventana de calor',
   '+ thread': '+ hilo',
   Rename: 'Renombrar',
   'Close the bubble': 'Cerrar la burbuja',

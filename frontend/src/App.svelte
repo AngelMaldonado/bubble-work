@@ -1,11 +1,11 @@
 <script lang="ts">
   import Loading from './components/Loading.svelte';
   import Icon from './components/Icon.svelte';
-  import { effectiveFeatures, teamsWith } from './lib/features';
+  import { effectiveFeatures } from './lib/features';
   import { api, type Board as BoardData, type Features, type Person, type Prefs, type ThreadHeat, type ThreadTemplate, type Version, type Workspace } from './lib/api';
   import { i18n, t } from './lib/i18n';
   import { isEditable } from './lib/keys';
-  import { promptsUrl, allUrl, artifactUrl, boardUrl, inventoryUrl, parse, plannerUrl, readonlyInboxUrl, roadmapUrl, flowUrl, sequenceUrl, settingsUrl, spaceUrl, threadUrl, wikiUrl } from './lib/routes';
+  import { promptsUrl, allUrl, artifactUrl, boardUrl, inventoryUrl, parse, plannerUrl, inboxUrl, roadmapUrl, flowUrl, sequenceUrl, settingsUrl, spaceUrl, threadUrl, wikiUrl } from './lib/routes';
   import SignIn from './components/SignIn.svelte';
   import Confirm, { type Doom } from './components/Confirm.svelte';
   import Board from './components/Board.svelte';
@@ -35,6 +35,9 @@
   import Onboarding from './components/Onboarding.svelte';
   import { onboarding } from './lib/onboarding.svelte';
   import { teams, ALL_TEAMS } from './lib/teams.svelte';
+  import { focusBoard } from './lib/focus';
+  import { sidebar, type OptionalPlace, type SidebarEntry } from './lib/sidebar.svelte';
+  import { backdrops, applyBackdrop } from './lib/backdrop.svelte';
   import People from './components/People.svelte';
   import Presence from './components/Presence.svelte';
   import { presence } from './lib/presence.svelte';
@@ -74,13 +77,10 @@
   // The department's, as the server stores them (Settings → Features edits
   // them). What is seen is `features`: refined by the team in view, or by those
   // of "All teams" (lib/features.ts).
-  let globalFeatures = $state<Features>({ id: '', sequence: false });
+  let globalFeatures = $state<Features>({ id: '' });
   const features = $derived(
     effectiveFeatures(globalFeatures, teams.viewing ? teams.sharedTeams : teams.team ? [teams.team] : []),
   );
-  // Nobody is sent away from a route until the team's answer is known: global
-  // off and team on is a valid case.
-  const featuresKnown = $derived(!!features.id && !!teams.owner);
   let workspaces = $state<Workspace[]>([]);
 
   // Which workspace is on screen is a question the address answers. Landing on
@@ -91,7 +91,7 @@
   // and filling it with the first one would make the verbs —create, rename, the
   // wiki— write into a project nobody chose.
   const isAll = $derived(route.kind === 'all');
-  const readPlanning = $derived(route.kind === 'sequence' || (route.kind === 'planner' && (me?.role !== 'lead' || !!route.inboxOnly)));
+  const readPlanning = $derived(route.kind === 'sequence' || ((route.kind === 'planner' || route.kind === 'inbox') && me?.role !== 'lead'));
   /** the screens the shell draws, and so have a corner */
   const onShell = $derived(route.kind === 'board' || route.kind === 'all' || route.kind === 'sequence' || route.kind === 'roadmap' || route.kind === 'flow' || route.kind === 'space');
   const current = $derived(
@@ -110,21 +110,37 @@
       go(boardUrl(current.slug), true);
     }
   });
-  // `/secuencia` with the feature off is not a screen: it goes to All.
+  // A lead here is the global lead or whoever leads at least one team. The
+  // planner and the flow metrics are for them; a member sees neither.
+  const leadsSomewhere = $derived(me?.role === 'lead' || teams.list.some((tm) => tm.role === 'lead'));
+
+  // The opt-in places of the left column that exist for this person. Views
+  // have no switch: only their role (planner, flow) and a lead's invitation
+  // (inventory) decide. Which of these show is the person's choice (`sidebar`,
+  // Settings → Me).
+  const optionalPlaces = $derived<SidebarEntry[]>([
+    ...(leadsSomewhere ? [{ id: 'planner' as const, name: t('Planner'), face: '🗓' }] : []),
+    { id: 'space', name: t('My space'), face: '📌' },
+    { id: 'sequence', name: t('Sequence'), face: '🧭' },
+    { id: 'roadmap', name: 'Roadmap', face: '🗺' },
+    ...(leadsSomewhere ? [{ id: 'flow' as const, name: t('Flow'), face: '📈' }] : []),
+    ...(seesInv ? [{ id: 'inventory' as const, name: t('Inventory'), face: '🗄' }] : []),
+  ]);
   $effect(() => {
-    if (ready && route.kind === 'sequence' && featuresKnown && !features.sequence) go(allUrl, true);
+    sidebar.available = optionalPlaces;
   });
-  // My space: on unless the department turns it off. Before the features are
-  // read (or with a server without the column) it counts as on, so the entry
-  // does not flicker.
-  const spaceOn = $derived(features.space !== false);
+  // The backdrop follows the team in view ("All teams" has its own).
   $effect(() => {
-    if (ready && route.kind === 'space' && features.id && !spaceOn) go(allUrl, true);
+    applyBackdrop(backdrops.of(teams.viewing ? ALL_TEAMS : teams.current));
   });
-  // The same with the roadmap.
-  $effect(() => {
-    if (ready && route.kind === 'roadmap' && featuresKnown && !features.roadmap) go(allUrl, true);
-  });
+  const placeUrl: Record<OptionalPlace, string> = {
+    planner: plannerUrl,
+    space: spaceUrl,
+    sequence: sequenceUrl,
+    roadmap: roadmapUrl,
+    flow: flowUrl,
+    inventory: inventoryUrl,
+  };
   // The box that scrolls. The minimap needs it: the shell holds still and the
   // pane moves, so a spy listening to the window sees a page that never scrolls.
   let paneEl = $state<HTMLElement | null>(null);
@@ -147,6 +163,9 @@
       Promise.all([api.features(), api.prefs().catch(() => ({}) as Prefs)]).then(([f, p]) => {
         globalFeatures = f;
         i18n.set(f.language, p.language);
+        focus = !!p.focus;
+        sidebar.take(me?.id ?? '', p.sidebar);
+        backdrops.take(p.team_themes);
       });
       api.version().then((v) => (serverVersion = devLatest(v)));
       loadHeat();
@@ -248,6 +267,15 @@
    *  were invited to (those always go, apart). */
   const sorted = $derived(sortedAll.filter((w) => teams.inScope(w)));
   /** The ALL board, of the chosen team: another context's work is not mixed in. */
+  // Focus: Everything and the boards narrowed to what I am doing now (my
+  // committed, in progress and in review threads). Saved in the person's
+  // prefs, so it follows them to another device.
+  let focus = $state(false);
+  function toggleFocus() {
+    focus = !focus;
+    api.setPrefs({ focus }).catch(() => {});
+  }
+
   const scopedBoard = $derived.by(() => {
     if (!board || !isAll || teams.list.length < 2) return board;
     const ids = new Set(sorted.map((w) => w.id));
@@ -258,6 +286,7 @@
       threads: board.threads.filter((t) => ids.has(t.workspace)),
     } as typeof board;
   });
+  const shownBoard = $derived(focus && me && scopedBoard ? focusBoard(scopedBoard, me.id) : scopedBoard);
 
   // The thread being read, resolved from the seq in the address. Null while the
   // board is still on its way — which is what makes a pasted link work.
@@ -625,8 +654,10 @@
       : []),
         ]
       : []),
-    { id: 'all', icon: '∗', title: t('All projects'), hint: t('one board · Shift+Tab'), run: () => go(allUrl) },
-    { id: 'planner', icon: '🗓', title: t('Open the planner'), hint: isLead ? t('inbox · calendar · sequence') : t('read only · my work'), run: openPlanner },
+    { id: 'all', icon: '∗', title: t('Everything'), hint: t('one board · Shift+Tab'), run: () => go(allUrl) },
+    ...(leadsSomewhere
+      ? [{ id: 'planner', icon: '🗓', title: t('Open the planner'), hint: isLead ? t('inbox · calendar · sequence') : t('read only · my work'), run: openPlanner }]
+      : []),
     { id: 'board', icon: '🫧', title: t('Back to the board'), run: back },
     // The same three states the floating control cycles, named so they can be
     // reached directly: from the keyboard, picking is faster than cycling.
@@ -634,12 +665,8 @@
     { id: 'dark', icon: '🌙', title: t('Dark theme'), run: () => theme.set('dark') },
     { id: 'system', icon: '🌗', title: t('Automatic theme'), hint: t('like the system'), run: () => theme.set('system') },
     { id: 'connect', icon: '🤖', title: t('Connect your AI'), hint: t('MCP · generates a token'), run: connectAgent },
-    ...(features.sequence
-      ? [{ id: 'sequence', icon: '🧭', title: t('Sequence'), hint: t('what goes now and what comes next'), run: () => go(sequenceUrl) }]
-      : []),
-    ...(features.roadmap
-      ? [{ id: 'roadmap', icon: '🗺', title: 'Roadmap', hint: t('the calendar as a road: who goes where'), run: () => go(roadmapUrl) }]
-      : []),
+    { id: 'sequence', icon: '🧭', title: t('Sequence'), hint: t('what goes now and what comes next'), run: () => go(sequenceUrl) },
+    { id: 'roadmap', icon: '🗺', title: 'Roadmap', hint: t('the calendar as a road: who goes where'), run: () => go(roadmapUrl) },
     { id: 'settings', icon: '⚙', title: t('Settings'), hint: isLead ? t('buoyancy · users · my user · tokens') : t('my user · tokens'), run: () => go(settingsUrl()) },
     { id: 'signout', icon: '🚪', title: t('Sign out of the session'), run: signOut },
   ]);
@@ -767,52 +794,36 @@
      nothing. An error that freezes the interface without a word costs an
      afternoon; said on screen, it costs a minute. -->
 <svelte:boundary onerror={(e: unknown) => (crash = e)}>
-{#if route.kind === 'planner' && isLead && !route.inboxOnly && teams.viewing}
-  <!-- The planner belongs to ONE team: its objectives, its calendar, its inbox
-       and its sequence, and everything written there goes to that team. From
-       "All teams" it would write into one nobody chose, so one is asked for. -->
-  <div class="mx-auto max-w-md p-6 sm:pt-16">
-    <button class="btn btn-sm preset-tonal-surface mb-4" onclick={back}>{t('← back')}</button>
-    <div class="card glass p-4">
-      <h1 class="display mb-2 text-xl">{t('The planner belongs to a team')}</h1>
-      <p class="muted mb-4 text-sm">
-        {t('You are in')} <b>{t('All teams')}</b>{t(', which is a view for reading. To plan, enter one: what you write there stays in that team.')}
-      </p>
-      <div class="flex flex-wrap gap-2">
-        {#each teams.sharedTeams as tm (tm.id)}
-          <button class="btn btn-sm preset-tonal-primary" onclick={() => teams.set(tm.id)}>{t('Enter {team}', { team: tm.name })}</button>
-        {/each}
-      </div>
-    </div>
-  </div>
-{:else if route.kind === 'planner' && isLead && !route.inboxOnly}
+{#if (route.kind === 'planner' || route.kind === 'inbox') && isLead}
   <!-- The strategic layer gets a screen, not a tab inside the operative one —
-       and no workspace: the plan is the department's, not this project's. -->
+       and no workspace: the plan is the department's, not this project's.
+       The inbox is the same planner showing only its inbox, where a lead
+       triages. -->
   <Planner
-    sequenceEnabled={features.sequence}
+    inboxOnly={route.kind === 'inbox'}
+    onopenartifact={(id) => attentionGo(artifactUrl(id))}
     grillme={!!features.grillme}
     onback={back}
     onsearch={() => (omni = true)}
     onopenthread={(slug, seq) => {
       // Coming back from that thread returns to the planner, not the board.
-      backTo.set(plannerUrl);
+      backTo.set(route.kind === 'inbox' ? inboxUrl : plannerUrl);
       go(threadUrl(slug, seq));
     }}
     onopenboard={(slug) => {
-      backTo.set(plannerUrl);
+      backTo.set(route.kind === 'inbox' ? inboxUrl : plannerUrl);
       go(boardUrl(slug));
     }} />
-{:else if route.kind === 'planner' && signedIn}
+{:else if (route.kind === 'planner' || route.kind === 'inbox') && signedIn}
   <!-- Participation and personal Inbox are projected by /api/planner/read. -->
   <ReadPlanner
-    inboxOnly={route.inboxOnly}
-    sequenceEnabled={features.sequence}
+    inboxOnly={route.kind === 'inbox'}
     grillme={!!features.grillme}
     onback={back}
     onsearch={() => (omni = true)}
     onopenartifact={(id) => attentionGo(artifactUrl(id))}
-    onopenthread={(slug, seq) => { backTo.set(route.kind === 'planner' && route.inboxOnly ? readonlyInboxUrl : plannerUrl); go(threadUrl(slug, seq)); }}
-    onopenboard={(slug) => { backTo.set(route.kind === 'planner' && route.inboxOnly ? readonlyInboxUrl : plannerUrl); go(boardUrl(slug)); }} />
+    onopenthread={(slug, seq) => { backTo.set(route.kind === 'inbox' ? inboxUrl : plannerUrl); go(threadUrl(slug, seq)); }}
+    onopenboard={(slug) => { backTo.set(route.kind === 'inbox' ? inboxUrl : plannerUrl); go(boardUrl(slug)); }} />
 {:else if route.kind === 'settings' && signedIn && me}
   <!-- Like the planner: its own bar and its way back. The tab goes in the
        address, and changing it REPLACES the entry: the back button returns to
@@ -881,34 +892,32 @@
   <Shell
     items={sorted.map((w) => ({ id: w.id, name: w.name, hint: w.slug, hot: burning[w.id] ?? 0, life: projectBuoyancy[w.id]?.life ?? 'dormant', warmAt: projectBuoyancy[w.id]?.at ?? '', team: w.team, shared: teams.shared(w) }))}
     pins={[
-      // All ABOVE THE LIST: it is the whole board, and the workspaces that
-      // follow are its parts — reading it as the first of them says that
-      // relation, and at the foot it said it was another kind of thing. The
-      // planner and the inventory are, and they stay below.
-      { id: 'all', name: t('All'), face: '∗', href: allUrl, top: true },
-      // Next to All: also a view of EVERYTHING, only in the order it is
-      // executed. Each person sees it with their own scope.
-      // Your personal canvas: on top, with what is looked at daily, and before
-      // the department's sequence because it is yours.
-      ...(spaceOn ? [{ id: 'space', name: t('My space'), face: '📌', href: spaceUrl, top: true }] : []),
-      ...(features.sequence ? [{ id: 'sequence', name: t('Sequence'), face: '🧭', href: sequenceUrl, top: true }] : []),
-      ...(features.roadmap ? [{ id: 'roadmap', name: 'Roadmap', face: '🗺', href: roadmapUrl, top: true }] : []),
-      { id: 'flow', name: t('Flow'), face: '📈', href: flowUrl, top: true },
-      // The planner writes into ONE team: from "All teams" there is no which,
-      // so it is shown but cannot be chosen.
-      { id: 'planner', name: t('Planner'), face: '🗓', href: plannerUrl, off: teams.viewing ? t('enter a team') : undefined },
-      ...(seesInv && features.inventory ? [{ id: 'inventory', name: t('Inventory'), face: '🗄', href: inventoryUrl }] : []),
+      // The places that are not a project, in their own group above the
+      // projects (`top`). Everything first: the whole board, in the team or
+      // in "All teams", each person with their own scope.
+      { id: 'all', name: t('Everything'), face: '∗', href: allUrl, top: true },
+      // The inbox works in "All teams" too: it shows every shared team's, and
+      // what is captured there goes to the team picked for new items.
+      { id: 'inbox', name: t('Inbox'), face: '📥', href: inboxUrl, top: true },
+      // The rest are opt-in, per person (Settings → Me): only those they
+      // turned on, and only while they exist for them.
+      ...optionalPlaces
+        .filter((p) => sidebar.shows(p.id))
+        .map((p) => ({ ...p, href: placeUrl[p.id], top: true })),
       // The way of working agents read: the lead edits each role's.
       // Whoever operates sees only their own, to read it.
       // Everything said to the AI, in one entry.
       { id: 'prompts', name: 'Prompts', face: '📜', href: promptsUrl() },
       { id: 'connect', name: t('Connect your AI'), face: '🤖', href: settingsUrl('tokens') },
+      { id: 'customize', name: t('Customize sidebar'), face: '✏', href: settingsUrl('me') },
       { id: 'settings', name: t('Settings'), face: '⚙', href: settingsUrl() },
     ]}
     pinned={route.kind === 'space'
       ? 'space'
       : route.kind === 'planner'
       ? 'planner'
+      : route.kind === 'inbox'
+      ? 'inbox'
       : route.kind === 'sequence'
         ? 'sequence'
         : route.kind === 'roadmap'
@@ -940,11 +949,18 @@
               ? promptsUrl()
               : id === 'connect'
                 ? settingsUrl('tokens')
+              : id === 'customize'
+                ? settingsUrl('me')
               : id === 'settings'
                 ? settingsUrl()
+              : id === 'inbox'
+                ? inboxUrl
                 : plannerUrl,
       )}
     onsignout={signOut}
+    onsearch={() => (omni = true)}
+    {focus}
+    onfocus={toggleFocus}
     current={route.kind === 'sequence' || route.kind === 'roadmap' || route.kind === 'flow' || route.kind === 'space' ? '' : (current?.id ?? '')}
     label={t('Projects')}
     newLabel={t('New project')}
@@ -974,19 +990,19 @@
       if (current && 'slug' in route && route.slug && !teams.inScope(current)) go(allUrl);
     }}
     onmove={me?.role === 'lead' ? moveWorkspace : undefined}>
-    {#if route.kind === 'space' && me && spaceOn}
+    {#if route.kind === 'space' && me}
       {#key me.id}<PersonalSpace workspaces={sorted} />{/key}
     {:else if route.kind === 'flow' && me}
       <Flow onopen={(slug, seq) => { backTo.set(flowUrl); go(threadUrl(slug, seq)); }} />
-    {:else if route.kind === 'roadmap' && me && features.roadmap}
+    {:else if route.kind === 'roadmap' && me}
       <Roadmap
-        onTeams={teams.viewing ? teamsWith(globalFeatures, teams.sharedTeams, 'roadmap') : undefined}
+        onTeams={teams.viewing ? teams.sharedTeams.map((tm) => tm.id) : undefined}
         onopenboard={(slug) => { backTo.set(roadmapUrl); go(boardUrl(slug)); }}
         onopen={(slug, seq) => { backTo.set(roadmapUrl); go(threadUrl(slug, seq)); }} />
-    {:else if route.kind === 'sequence' && me && features.sequence}
+    {:else if route.kind === 'sequence' && me}
       <SequenceView
         {me}
-        onTeams={teams.viewing ? teamsWith(globalFeatures, teams.sharedTeams, 'sequence') : undefined}
+        onTeams={teams.viewing ? teams.sharedTeams.map((tm) => tm.id) : undefined}
         onopenboard={(slug) => { backTo.set(sequenceUrl); go(boardUrl(slug)); }}
         onopen={(slug, seq) => {
           backTo.set(sequenceUrl);
@@ -995,7 +1011,7 @@
     {:else if current || isAll}
       <Board
         workspace={current}
-        board={scopedBoard}
+        board={shownBoard}
         onOpen={openThread}
         onreload={loadBoard}
         onnew={(what) => (naming = what)}
@@ -1024,7 +1040,7 @@
         {#if current && route.kind !== 'sequence' && route.kind !== 'roadmap' && route.kind !== 'flow' && route.kind !== 'space'}
           {#if features.code}<Repos workspace={current} canWrite={hereLead} />{/if}
         {/if}
-        {#if features.artifacts}<ArtifactOrb docked onopen={(id) => attentionGo(artifactUrl(id))} onmore={() => attentionGo(readonlyInboxUrl)} ondeleted={artifactDeleted} />{/if}
+        <ArtifactOrb docked onopen={(id) => attentionGo(artifactUrl(id))} onmore={() => attentionGo(inboxUrl)} ondeleted={artifactDeleted} />
         <FuryOrb onopen={openFury} />
         <ThreadPins left onopen={attentionGo} />
       </div>
@@ -1088,12 +1104,13 @@
 <!-- On the shell's screens it lives in its corner, next to the cube; on those
      without a corner (planner, thread, artifact, settings) it floats over the
      theme button. -->
-<!-- The planner does not carry it (its corner belongs to the HUD and Grill Me),
-     nor do the screens that are a document —thread, wiki, prompts, artifact—:
-     there one reads, and the brain, the fury and the pins ate the corner. -->
-{#if signedIn && ready && !onShell && !['planner', 'thread', 'wiki', 'prompts', 'artifact'].includes(route.kind)}
+<!-- The planner and the inbox do not carry it (their corner belongs to the HUD
+     and Grill Me), nor do settings or the screens that are a document
+     —thread, wiki, prompts, artifact—: there one reads or configures, and the
+     brain, the fury and the pins ate the corner. -->
+{#if signedIn && ready && !onShell && !['planner', 'inbox', 'settings', 'thread', 'wiki', 'prompts', 'artifact'].includes(route.kind)}
   <div class="attention-dock">
-    {#if features.artifacts}<ArtifactOrb docked onopen={(id) => attentionGo(artifactUrl(id))} onmore={() => attentionGo(readonlyInboxUrl)} ondeleted={artifactDeleted} />{/if}
+    <ArtifactOrb docked onopen={(id) => attentionGo(artifactUrl(id))} onmore={() => attentionGo(inboxUrl)} ondeleted={artifactDeleted} />
     <FuryOrb onopen={openFury} />
     <ThreadPins thread={route.kind === 'thread' && open ? { id: open.id, name: open.name } : undefined} onopen={attentionGo} />
   </div>

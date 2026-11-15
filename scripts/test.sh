@@ -12,7 +12,7 @@
 #
 # These want to be Go tests eventually — PocketBase ships a `tests` package for
 # exactly this. Some have moved: the checks for the reshape (flow log, forge
-# webhooks, iterations and flow, thread templates, feature tiers, the instance
+# webhooks, cycles and flow, thread templates, feature tiers, the instance
 # language) now live in internal/apitest as Go tests through the real router.
 # The rest are curl until somebody moves them.
 set -uo pipefail
@@ -475,7 +475,7 @@ chk ">>> but not a thread's document through that door" \
 # commit, so git already has the answer.
 echo
 CH=$(curl -s "$API/api/workspaces/$ALPHA/changes" -H "Authorization: $A")
-chk ">>> the cycle says how much was written in each file" \
+chk ">>> the heat window says how much was written in each file" \
   "$(echo "$CH" | python3 -c 'import sys,json
 d=json.load(sys.stdin)["changes"]
 c=next((x for x in d if x["path"].startswith("threads/")), None)
@@ -483,7 +483,7 @@ print("si" if c and c["added"] > 0 else d)')" si
 chk ">>> ...and a document's diff comes from git itself" \
   "$(curl -s "$API/api/workspaces/$ALPHA/diff?path=docs/onboarding.md" -H "Authorization: $A" | python3 -c 'import sys,json
 print("si" if "+# Onboarding" in json.load(sys.stdin)["diff"] else "no")')" si
-chk ">>> ...and \"last change\" answers even when the cycle is empty" \
+chk ">>> ...and \"last change\" answers even when the heat window is empty" \
   "$(curl -s "$API/api/workspaces/$ALPHA/diff?path=docs/onboarding.md&since=last" -H "Authorization: $A" | python3 -c 'import sys,json
 print("si" if json.load(sys.stdin)["diff"] else "no")')" si
 chk ">>> ...and it carries BOTH sides, which is what a diff view needs" \
@@ -936,10 +936,10 @@ chk ">>> ...and says which version it is" \
   "$(curl -s "$API/api/version" | python3 -c 'import sys,json;print(bool(json.load(sys.stdin).get("version")))')" True
 
 # Feature tiers (which tools are listed, what the guide explains): internal/apitest.
-# Switch on the features later checks use (repos, artifacts, inventory).
-# Sequence stays off for now: its own checks switch it on further down.
+# Switch on Code, which later checks use (repos); the views and artifacts have
+# no switch.
 code -X PATCH "$API/api/collections/features/records/$(curl -s "$API/api/collections/features/records" -H "Authorization: $SU" | j "['items'][0]['id']")" \
-  -H "Authorization: $SU" -H "$JS" -d '{"code":true,"artifacts":true,"inventory":true}' >/dev/null
+  -H "Authorization: $SU" -H "$JS" -d '{"code":true}' >/dev/null
 chk ">>> each tool says whether it only reads (MCP annotations)" \
   "$(mcp "$A" "tools/list" "{}" | python3 -c 'import sys,json
 t={x["name"]:x.get("annotations",{}) for x in json.load(sys.stdin)["result"]["tools"]}
@@ -999,7 +999,7 @@ chk ">>> agents_md carries the Bubble guide" \
 chk ">>> ...the entities, with wiki, artifacts and pins" \
   "$(mcptext "$A" agents_md '{}' | grep -cE '^- \*\*(Proyecto|Módulo|Hilo|Artefactos temporales|Pines)\*\*')" 5
 chk ">>> ...and the tools table, generated from the registry" \
-  "$(mcptext "$A" agents_md '{}' | grep -cE '^\| `[a-z_]+` \|')" 66
+  "$(mcptext "$A" agents_md '{}' | grep -cE '^\| `[a-z_]+` \|')" 68
 chk ">>> ...by category" \
   "$(mcptext "$A" agents_md '{}' | grep -c '^### Módulos (burbujas)$')" 1
 chk ">>> ...and the grilling protocol does NOT: it arrives when the artifact is created" \
@@ -1385,16 +1385,12 @@ chk ">>> erin doesn't see alpha's changes" "$(mcptext "$ER" change_list '{"proje
 chk "...nor in the total" "$(mcptext "$ER" change_list '{}')" "[]"
 chk ">>> a malformed since is rejected" "$(mcptext "$A" change_list '{"since":"ayer"}' | grep -c 'RFC 3339')" 1
 
-# Sequence is off here; its tools are listed only while it is on (feature tiers).
-SUFEAT=$(curl -s "$API/api/collections/features/records" -H "Authorization: $SU" | j "['items'][0]['id']")
-code -X PATCH "$API/api/collections/features/records/$SUFEAT" -H "Authorization: $SU" -H "$JS" -d '{"sequence":true}' >/dev/null
 ARG="{\"thread\":\"$T2\",\"sequence\":30}"
 chk ">>> only a team lead orders the sequence" \
   "$(mcptext "$A" sequence_set "$ARG" | grep -c 'lead del equipo')" 1
 ARG="{\"thread\":\"$T2\",\"sequence\":30}"
 chk "...the lead does" "$(mcptext "$C" sequence_set "$ARG" | j "['sequence']")" 30
 mcptext "$C" sequence_set "{\"thread\":\"$T2\",\"sequence\":0}" >/dev/null
-code -X PATCH "$API/api/collections/features/records/$SUFEAT" -H "Authorization: $SU" -H "$JS" -d '{"sequence":false}' >/dev/null
 T2SEQ=$(curl -s "$API/api/collections/threads/records/$T2" -H "Authorization: $SU" | j "['seq']")
 curl -s -X DELETE "$API/api/collections/threads/records/$T2" -H "Authorization: $A" >/dev/null
 
@@ -1962,21 +1958,10 @@ SQ2=$(post threads "$A" "{\"workspace\":\"$ALPHA\",\"name\":\"Paso uno bis\"}" |
 SQ3=$(post threads "$A" "{\"workspace\":\"$ALPHA\",\"name\":\"Paso dos\",\"assignees\":[\"$AID\"]}" | j "['id']")
 tpatch(){ code -X PATCH "$API/api/collections/threads/records/$2" -H "Authorization: $1" -H "$JS" -d "$3"; }
 FEAT=$(list features "$A" | j "['items'][0]['id']")
-chk ">>> the sequence starts off" "$(list features "$A" | j "['items'][0]['sequence']")" False
-chk ">>> a member does not turn it on" \
-  "$(code -X PATCH "$API/api/collections/features/records/$FEAT" -H "Authorization: $A" -H "$JS" -d '{"sequence":true}')" 404
-chk ">>> the global lead does" \
-  "$(code -X PATCH "$API/api/collections/features/records/$FEAT" -H "Authorization: $C" -H "$JS" -d '{"sequence":true}')" 200
-chk ">>> My space starts on" "$(list features "$A" | j "['items'][0]['space']")" True
-chk ">>> a member does not turn it off" \
-  "$(code -X PATCH "$API/api/collections/features/records/$FEAT" -H "Authorization: $A" -H "$JS" -d '{"space":false}')" 404
-chk ">>> the global lead does, and turns it back on" \
-  "$(code -X PATCH "$API/api/collections/features/records/$FEAT" -H "Authorization: $C" -H "$JS" -d '{"space":false}')$(code -X PATCH "$API/api/collections/features/records/$FEAT" -H "Authorization: $C" -H "$JS" -d '{"space":true}')" 200200
-chk ">>> the roadmap starts off" "$(list features "$A" | j "['items'][0]['roadmap']")" False
-chk ">>> a member does not turn it on" \
-  "$(code -X PATCH "$API/api/collections/features/records/$FEAT" -H "Authorization: $A" -H "$JS" -d '{"roadmap":true}')" 404
-chk ">>> the global lead does, and turning it off deletes nothing" \
-  "$(code -X PATCH "$API/api/collections/features/records/$FEAT" -H "Authorization: $C" -H "$JS" -d '{"roadmap":true}')" 200
+chk ">>> a member does not switch a department feature" \
+  "$(code -X PATCH "$API/api/collections/features/records/$FEAT" -H "Authorization: $A" -H "$JS" -d '{"grillme":true}')" 404
+chk ">>> the global lead does, and back" \
+  "$(code -X PATCH "$API/api/collections/features/records/$FEAT" -H "Authorization: $C" -H "$JS" -d '{"grillme":true}')$(code -X PATCH "$API/api/collections/features/records/$FEAT" -H "Authorization: $C" -H "$JS" -d '{"grillme":false}')" 200200
 chk ">>> a member does not set a thread's priority" "$(tpatch "$A" "$SQ1" '{"priority":"P1"}')" 404
 chk ">>> nor puts it in the sequence" "$(tpatch "$A" "$SQ1" '{"sequence":10}')" 404
 chk "...but can still rename it" "$(tpatch "$A" "$SQ1" '{"name":"Paso uno"}')" 200
@@ -2705,8 +2690,8 @@ chk "...nor its threads" "$(code "$API/api/collections/threads/records/$GT" -H "
 chk "...nor the document" "$(code "$API/api/threads/$GT/document" -H "Authorization: $C")" 404
 chk "...nor on the everything board" \
   "$(curl -s "$API/api/board" -H "Authorization: $C" | python3 -c 'import sys,json;print(any(w["id"]=="'"$GWS"'" for w in json.load(sys.stdin)["workspaces"]))')" False
-# «All teams»: the global lead's view gathers the shared ones and leaves
-# out the personal ones, their own too. Without scope, their board stays the same.
+# «All teams» gathers the shared teams and leaves out the personal ones,
+# their own too. Without scope, their board stays the same.
 chk ">>> gina sees her personal project on her everything board" \
   "$(curl -s "$API/api/board" -H "Authorization: $GI" | python3 -c 'import sys,json;print(any(w["id"]=="'"$GWS"'" for w in json.load(sys.stdin)["workspaces"]))')" True
 chk "...but not in All teams: neither the project nor its threads" \
@@ -2715,7 +2700,9 @@ chk "...and she does see TI, with carol's stuff" \
   "$(curl -s "$API/api/board?scope=shared" -H "Authorization: $GI" | python3 -c 'import sys,json;print(any(w["id"]=="'"$ALPHA"'" for w in json.load(sys.stdin)["workspaces"]))')" True
 chk "...without a single project from a personal team" \
   "$(curl -s "$API/api/board?scope=shared" -H "Authorization: $GI" | python3 -c 'import sys,json;print(sum(1 for w in json.load(sys.stdin)["workspaces"] if w.get("team")=="'"$GP"'"))')" 0
-chk ">>> All teams isn't for a member" "$(code "$API/api/board?scope=shared" -H "Authorization: $A")" 403
+chk ">>> a member gets All teams too, with only their own projects" \
+  "$(curl -s "$API/api/board" -H "Authorization: $A" | python3 -c 'import sys,json;print(sorted(w["id"] for w in json.load(sys.stdin)["workspaces"]))')" \
+  "$(curl -s "$API/api/board?scope=shared" -H "Authorization: $A" | python3 -c 'import sys,json;print(sorted(w["id"] for w in json.load(sys.stdin)["workspaces"]))')"
 chk ">>> an unknown scope is rejected" "$(code "$API/api/board?scope=todo" -H "Authorization: $GI")" 400
 ARG="{\"thread\":\"$GT\"}"
 chk "...nor through MCP" "$(mcptext "$C" thread_get "$ARG" | grep -c 'not found')" 1
@@ -2778,36 +2765,33 @@ chk "...but not TI's line" \
 # Iterations, the flow view and thread templates: internal/apitest.
 
 # Per-team features (features.go): whatever the team says; if it says nothing,
-# the department. Here the global sequence is on.
+# the department. Only Code and the experimental ones are switched; Code is on
+# in the department here. Whether gina's sessions list Code's tools follows it.
 feat(){ curl -s -X POST "$API/api/teams/$2/features" -H "Authorization: $1" -H "$JS" -d "$3"; }
 featc(){ code -X POST "$API/api/teams/$2/features" -H "Authorization: $1" -H "$JS" -d "$3"; }
-seqon(){ mcptext "$1" sequence_next "{\"team\":\"$2\"}" | python3 -c 'import sys,json;print(json.load(sys.stdin).get("enabled", True))'; }
+hasrepo(){ mcp "$1" "tools/list" "{}" | grep -c '"repo_list"'; }
 chk ">>> a team is born inheriting the department's features" \
   "$(curl -s "$API/api/teams" -H "Authorization: $GI" | python3 -c 'import sys,json;t=[x for x in json.load(sys.stdin)["teams"] if x["id"]=="'"$GP"'"][0];print(sorted(t["features"].items()))')" \
-  "[('artifacts', ''), ('code', ''), ('fury', ''), ('grillme', ''), ('inventory', ''), ('roadmap', ''), ('sequence', '')]"
-chk ">>> a member doesn't decide their team's features" "$(featc "$A" "$TI" '{"key":"sequence","value":"off"}')" 403
-chk "...nor does a global lead decide those of someone else's personal team" "$(featc "$C" "$GP" '{"key":"sequence","value":"off"}')" 403
-chk ">>> My space isn't a team's" "$(featc "$GI" "$GP" '{"key":"space","value":"off"}')" 400
-chk ">>> an odd value is rejected" "$(featc "$GI" "$GP" '{"key":"sequence","value":"maybe"}')" 400
-chk ">>> gina turns off her team's sequence" \
-  "$(feat "$GI" "$GP" '{"key":"sequence","value":"off"}' | j "['features']['sequence']")" off
-chk "...and her team's sequence_next says it's off" "$(seqon "$GI" "$GP")" False
-chk "...without touching TI's, which inherits the department's" "$(seqon "$GI" "$TI")" True
+  "[('code', ''), ('fury', ''), ('grillme', '')]"
+chk ">>> a member doesn't decide their team's features" "$(featc "$A" "$TI" '{"key":"code","value":"off"}')" 403
+chk "...nor does a global lead decide those of someone else's personal team" "$(featc "$C" "$GP" '{"key":"code","value":"off"}')" 403
+chk ">>> a view is not a team's switch" "$(featc "$GI" "$GP" '{"key":"sequence","value":"off"}')" 400
+chk ">>> an odd value is rejected" "$(featc "$GI" "$GP" '{"key":"code","value":"maybe"}')" 400
+chk ">>> gina turns off her team's Code" \
+  "$(feat "$GI" "$GP" '{"key":"code","value":"off"}' | j "['features']['code']")" off
 chk "...and GET /api/teams reports it" \
-  "$(curl -s "$API/api/teams" -H "Authorization: $GI" | python3 -c 'import sys,json;print([x for x in json.load(sys.stdin)["teams"] if x["id"]=="'"$GP"'"][0]["features"]["sequence"])')" off
+  "$(curl -s "$API/api/teams" -H "Authorization: $GI" | python3 -c 'import sys,json;print([x for x in json.load(sys.stdin)["teams"] if x["id"]=="'"$GP"'"][0]["features"]["code"])')" off
 chk ">>> empty goes back to inheriting" \
-  "$(feat "$GI" "$GP" '{"key":"sequence","value":""}' | j "['features']['sequence']")$(seqon "$GI" "$GP")" True
+  "$(feat "$GI" "$GP" '{"key":"code","value":""}' | j "['features']['code']")" ""
 # The other way around: the department turns it off and a team wants it.
-code -X PATCH "$API/api/collections/features/records/$FEAT" -H "Authorization: $C" -H "$JS" -d '{"sequence":false}' >/dev/null
-feat "$GI" "$GP" '{"key":"sequence","value":"on"}' >/dev/null
-chk ">>> with the department off, a team turns it on for itself" "$(seqon "$GI" "$GP")" True
-chk "...and the others stay off" "$(seqon "$GI" "$TI")" False
-chk "...and its line is still there, as it was left" \
-  "$(mcptext "$GI" sequence_next "{\"team\":\"$GP\"}" | python3 -c 'import sys,json;print(json.load(sys.stdin)["now"]["threads"][0]["id"]=="'"$GT"'")')" True
-feat "$GI" "$GP" '{"key":"sequence","value":""}' >/dev/null
-code -X PATCH "$API/api/collections/features/records/$FEAT" -H "Authorization: $C" -H "$JS" -d '{"sequence":true}' >/dev/null
+code -X PATCH "$API/api/collections/features/records/$FEAT" -H "Authorization: $C" -H "$JS" -d '{"code":false}' >/dev/null
+chk ">>> with the department off, gina's sessions do not list Code's tools" "$(hasrepo "$GI")" 0
+feat "$GI" "$GP" '{"key":"code","value":"on"}' >/dev/null
+chk "...until her team turns it on for itself" "$(hasrepo "$GI")" 1
+feat "$GI" "$GP" '{"key":"code","value":""}' >/dev/null
+code -X PATCH "$API/api/collections/features/records/$FEAT" -H "Authorization: $C" -H "$JS" -d '{"code":true}' >/dev/null
 chk ">>> nobody writes team_features through the records API" \
-  "$(pcode team_features "$GI" "{\"team\":\"$GP\",\"roadmap\":\"on\"}")" 403
+  "$(pcode team_features "$GI" "{\"team\":\"$GP\",\"code\":\"on\"}")" 403
 chk ">>> a team's queue only brings its projects" \
   "$(curl -s "$API/api/queue?kind=threads&state=open&team=$TI" -H "Authorization: $GI" | python3 -c 'import sys,json;print(all(c["workspace"]!="'"$GWS"'" for c in json.load(sys.stdin)["items"]))')" True
 

@@ -344,7 +344,9 @@ var guideMark = regexp.MustCompile(`^\s*<!--\s*(?:if:([a-z,]+)|end)\s*-->\s*$`)
 
 // CutGuide fits the agent guide to what a caller can use: a block marked for
 // features keeps its lines only when one of them is on. `on` nil keeps every
-// block. The marks themselves never reach the agent.
+// block. A mark naming something that is not a switch (any more: a guide a
+// lead edited may still mark the sequence or My space, which are always on
+// now) counts as on. The marks themselves never reach the agent.
 func CutGuide(text string, on map[string]bool) string {
 	var out []string
 	var stack []bool
@@ -366,7 +368,7 @@ func CutGuide(text string, on map[string]bool) string {
 			}
 			any := on == nil
 			for _, f := range strings.Split(m[1], ",") {
-				any = any || on[f]
+				any = any || on[f] || !isTeamFeature(f)
 			}
 			stack = append(stack, any)
 			continue

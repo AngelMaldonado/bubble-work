@@ -64,7 +64,7 @@ func addPeopleTools(tb *toolbox) {
 	})
 
 	type changesArg struct {
-		Since   string `json:"since,omitempty" jsonschema:"since when: a day (2026-10-12), an RFC 3339 date or cycle; empty = last 24 h"`
+		Since   string `json:"since,omitempty" jsonschema:"since when: a day (2026-10-12), an RFC 3339 date or window (the heat window); empty = last 24 h"`
 		Project string `json:"project,omitempty" jsonschema:"only this project (id or slug); empty = every one you see"`
 		Limit   int    `json:"limit,omitempty" jsonschema:"how many, newest to oldest (200 if you omit it, at most 500)"`
 	}

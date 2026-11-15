@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""The 2.0 features with data in them: states, iterations, templates and the rest.
+"""The 2.0 features with data in them: states, cycles, templates and the rest.
 
     just dev seed flow
 
-A team «Demo Flow» with two-week iterations, every team switch on (sequence,
-roadmap, code, artifacts, inventory) and three thread templates (Feature is the
-default, Bug, Spike). In it, a project «Demo Flow: Checkout» with:
+A team «Demo Flow» with two-week cycles (one week of cooldown), Code switched
+on and three thread
+templates (Feature is the default, Bug, Spike). The person from .env gets
+every view in their sidebar, unless they already chose. In it, a project «Demo Flow: Checkout» with:
 
   - two objectives on the roadmap, and bubbles filed under them (one closed);
   - threads started from the templates in every state group: to do,
@@ -16,7 +17,7 @@ default, Bug, Spike). In it, a project «Demo Flow: Checkout» with:
   - ideas in the inbox (one already triaged into a thread), an inventory with
     two groups, and notes in My space.
 
-The moves all happen now: earlier iterations stay empty, because faking dates
+The moves all happen now: earlier cycles stay empty, because faking dates
 would lie to the board. Writes like an agent, over MCP and REST, as the lead
 person from .env. Localhost only. If the project already exists it stops
 there: `just reset dummy` is the way to get it fresh.
@@ -118,13 +119,18 @@ def main():
 
     teams = {t["name"]: t["id"] for t in rest("GET", "/api/teams")["teams"]}
     team = teams.get(TEAM) or rest("POST", "/api/teams", {"name": TEAM})["id"]
-    for key in ("sequence", "roadmap", "code", "artifacts", "inventory"):
-        rest("POST", f"/api/teams/{team}/features", {"key": key, "value": "on"})
+    rest("POST", f"/api/teams/{team}/features", {"key": "code", "value": "on"})
     monday = date.today() - timedelta(days=date.today().weekday())
-    rest("PATCH", f"/api/teams/{team}", {"iteration_weeks": 2, "iteration_start": (monday - timedelta(weeks=4)).isoformat()})
-    feats = rest("GET", "/api/collections/features/records?perPage=1")["items"][0]
-    if not feats.get("space"):
-        rest("PATCH", f"/api/collections/features/records/{feats['id']}", {"space": True})
+    rest("PATCH", f"/api/teams/{team}", {"cycle_weeks": 2, "cooldown_weeks": 1, "cycle_start": (monday - timedelta(weeks=6)).isoformat()})
+    # Views are opt-in per person: show them all to the demo's person, once.
+    prefs = rest("GET", "/api/collections/prefs/records?perPage=1")["items"]
+    value = (prefs[0].get("value") or {}) if prefs else {}
+    if "sidebar" not in value:
+        value["sidebar"] = ["planner", "space", "sequence", "roadmap", "flow", "inventory"]
+        if prefs:
+            rest("PATCH", f"/api/collections/prefs/records/{prefs[0]['id']}", {"value": value})
+        else:
+            rest("POST", "/api/collections/prefs/records", {"user": me, "value": value})
 
     have = {t["name"] for t in rest("GET", f"/api/teams/{team}/templates")["templates"]}
     for name, default, body in TEMPLATES:

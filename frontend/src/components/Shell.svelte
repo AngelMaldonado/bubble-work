@@ -20,9 +20,12 @@
   import MenuIcon from '@lucide/svelte/icons/menu';
   import MoreVerticalIcon from '@lucide/svelte/icons/more-vertical';
   import ChevronsUpDownIcon from '@lucide/svelte/icons/chevrons-up-down';
+  import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
   import CheckIcon from '@lucide/svelte/icons/check';
+  import SearchIcon from '@lucide/svelte/icons/search';
+  import { Dialog } from '@skeletonlabs/skeleton-svelte';
   import BrandOrb from './BrandOrb.svelte';
-  import { rail } from '../lib/filters.svelte';
+  import { rail, projectsFolded, sidebarWidth, SIDE_W } from '../lib/filters.svelte';
   import { rowSquare } from '../lib/rowSquare';
   import { narrow } from '../lib/viewport.svelte';
   import { edgeFade } from '../lib/fade.svelte';
@@ -56,9 +59,8 @@
     name: string;
     face: string;
     href?: string;
-    /** above the list instead of at the foot. "All" is the WHOLE board and the
-     *  projects below are its parts, so it reads as the first of them and not
-     *  as a separate place. */
+    /** in the group above the projects instead of in the foot's menu: the
+     *  places looked at every day (Everything, Inbox, Planner…). */
     top?: boolean;
     /** Not available here, and why (e.g. the planner from "All teams"): shown
      *  disabled, with the reason, instead of disappearing. */
@@ -80,6 +82,9 @@
     onselect,
     onpin,
     onsignout,
+    focus = false,
+    onfocus,
+    onsearch,
     onrename,
     ondelete,
     /** create one and say which it is, so it can be named straight away */
@@ -117,6 +122,12 @@
      *  but VISIBLE: hidden in the omnibar, only those who already knew it was
      *  there found it. */
     onsignout?: () => void;
+    /** focus view: Everything and the boards show only what I am doing now */
+    focus?: boolean;
+    /** switch the focus view; without it, there is no switch */
+    onfocus?: () => void;
+    /** open the omnibar (search and commands) */
+    onsearch?: () => void;
     onrename?: (id: string, name: string) => void;
     ondelete?: (id: string) => void;
     /** `team` arrives when chosen in "New project in…" (see `createIn`) */
@@ -125,7 +136,7 @@
     teamList?: ShellTeam[];
     /** the team being worked in */
     team?: string;
-    /** offer "All teams" in the picker (global lead only) */
+    /** offer "All teams" in the picker (anyone in two or more shared teams) */
     allTeams?: boolean;
     /** "All teams" is being viewed */
     viewingAll?: boolean;
@@ -178,6 +189,48 @@
 
   // Both scrolling boxes fade at the edge that still has content behind it.
   const listFade = edgeFade();
+
+  // The projects list folds under its heading, as it was left last time. Only
+  // in the wide column: the rail has no heading to fold it with, so there it
+  // always shows.
+  let folded = $state(projectsFolded.get());
+
+  // The open column's width, dragged by its edge (or the arrow keys on the
+  // grip), remembered in this browser. Double-click puts it back.
+  let sideW = $state(sidebarWidth.get());
+  const clampW = (px: number) => Math.min(SIDE_W.max, Math.max(SIDE_W.min, px));
+  function resize(e: PointerEvent) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const grip = e.currentTarget as HTMLElement;
+    grip.setPointerCapture(e.pointerId);
+    const x0 = e.clientX;
+    const w0 = sideW;
+    document.body.classList.add('resizing-cols');
+    const move = (m: PointerEvent) => (sideW = clampW(w0 + m.clientX - x0));
+    const up = () => {
+      grip.removeEventListener('pointermove', move);
+      grip.removeEventListener('pointerup', up);
+      grip.removeEventListener('pointercancel', up);
+      document.body.classList.remove('resizing-cols');
+      sidebarWidth.set(sideW);
+    };
+    grip.addEventListener('pointermove', move);
+    grip.addEventListener('pointerup', up);
+    grip.addEventListener('pointercancel', up);
+  }
+  function resizeKey(e: KeyboardEvent) {
+    const step = e.shiftKey ? 40 : 12;
+    if (e.key === 'ArrowLeft') sideW = clampW(sideW - step);
+    else if (e.key === 'ArrowRight') sideW = clampW(sideW + step);
+    else return;
+    e.preventDefault();
+    sidebarWidth.set(sideW);
+  }
+  function toggleFolded() {
+    folded = !folded;
+    projectsFolded.set(folded);
+  }
   const paneFade = edgeFade();
 
   function startRename(id: string, name: string) {
@@ -189,6 +242,9 @@
     if (editing && draft.trim()) onrename?.(editing, draft.trim());
     editing = null;
   }
+  // Asking which team a new project goes to ("All teams" is a view, not a
+  // destination).
+  let picking = $state(false);
   async function create(team?: string) {
     const id = await oncreate?.(team);
     if (typeof id === 'string' && id) startRename(id, '');
@@ -198,6 +254,18 @@
 <!-- A pinned row: same height, same highlight and same anatomy as a project's,
      above the list or at the foot depending on what it answers. -->
 {#snippet pinRow(p: ShellPin)}
+  {#if p.off}
+    <!-- Not available here: shown, dimmed, with the reason, instead of
+         disappearing (a row that comes and goes is a row nobody trusts). -->
+    <div class="proj off">
+      <span class="pin-row" data-scope="navigation" data-part="trigger" data-layout={shutByWidth ? 'rail' : 'sidebar'}
+        role="link" aria-disabled="true" title={`${p.name} · ${p.off}`}>
+        <span class="pin"><Icon of={p.face} tint /></span>
+        <span data-scope="navigation" data-part="trigger-text" data-layout={shutByWidth ? 'rail' : 'sidebar'}>{p.name}</span>
+        {#if !shutByWidth}<span class="off-why">{p.off}</span>{/if}
+      </span>
+    </div>
+  {:else}
   <div class="proj" class:on={pinned === p.id}>
     <!-- Our own anchor, not a `Navigation.Trigger`: it is a PLACE and has an
          address — it opens in another tab, it is copied, and if the app's
@@ -230,6 +298,7 @@
       </span>
     </a>
   </div>
+  {/if}
 {/snippet}
 
 {#snippet versionBadge()}
@@ -257,7 +326,7 @@
   <!-- The workspaces live here. A workspace is the boundary for a body of work
        and the thing you switch between all day, so it gets the persistent
        column; the views get the floating buttons at the bottom right. -->
-  <Navigation layout={shutByWidth ? 'rail' : 'sidebar'} class="shell-nav">
+  <Navigation layout={shutByWidth ? 'rail' : 'sidebar'} class="shell-nav" style={`--side-w: ${sideW}px`}>
     <Navigation.Content>
       <Navigation.Header>
         <!-- The mark reads alone, which is exactly what the rail needs; the
@@ -278,10 +347,39 @@
         </div>
       </Navigation.Header>
 
+      <!-- Search: looks like a field, opens the omnibar, where searching and
+           every command live. In the rail, the magnifier alone. -->
+      {#if onsearch}
+        <button type="button" class="side-search" class:railed={shutByWidth} onclick={onsearch}
+          aria-label={t('Search and commands')} title={t('Search and commands · ⌘K')}>
+          <SearchIcon class="size-4 shrink-0" />
+          {#if !shutByWidth}
+            <span class="ph">{t('Search…')}</span>
+            <kbd>⌘K</kbd>
+          {/if}
+        </button>
+      {/if}
+
+      <!-- Everything between the brand and the foot's menu scrolls as ONE box:
+           the team, the places and the projects. The brand and the menu stay. -->
+      <div class="side-scroll" style={listFade.style} {@attach listFade.attach}>
       <!-- The team is the CONTEXT: its projects, its planner, its inbox, its
            channel. With more than one it is chosen here, and the choice is
            also the default team of the server and of the AI. -->
-      {#if teamList.length > 1}
+      {#if teamList.length === 1 && !allTeams}
+        <!-- One team and nothing to choose: the tile says where you are, without
+             a menu that would offer only what is already chosen. -->
+        <div class="proj team-row">
+          <div class="pin-row team-trigger static" data-scope="navigation" data-part="trigger"
+            data-layout={shutByWidth ? 'rail' : 'sidebar'} title={t('Team: {name}', { name: teamNow?.name ?? '' })}>
+            <Icon of={teamNow?.personal ? 'key' : 'people'} size="26px" tint />
+            <span class="team-text" data-scope="navigation" data-part="trigger-text" data-layout={shutByWidth ? 'rail' : 'sidebar'}>
+              {#if !shutByWidth}<small>{t('Team')}</small>{/if}
+              <b>{teamNow?.name ?? ''}</b>
+            </span>
+          </div>
+        </div>
+      {:else if teamList.length > 1}
         <!-- A themed menu, like the foot's, and not a native <select>: the row
              looks like the rest of the column, and the list marks the team
              you are in. In the rail, only the team's face. -->
@@ -332,18 +430,59 @@
         </Menu>
       {/if}
 
-      <!-- The label sits OUTSIDE the scrolling list: a heading that scrolls
-           away is a heading that stops labelling anything. -->
-      {#if !shutByWidth}<Navigation.Label>{label}</Navigation.Label>{/if}
+      <!-- The places that are not a project, above the projects and apart
+           from them: they do not scroll away with a long list. -->
+      {#if head.length || onfocus}
+        <Navigation.Group class="views">
+          <Navigation.Menu>
+            {#each head as p (p.id)}
+              {@render pinRow(p)}
+            {/each}
+            {#if onfocus}
+              <!-- A switch, not a place: it narrows what the boards show to what
+                   I am doing now, and stays as it was left. -->
+              <div class="proj">
+                <Tooltip positioning={{ placement: 'right' }} openDelay={250} closeDelay={60}>
+                  <Tooltip.Trigger>
+                    {#snippet element(attributes: Record<string, unknown>)}
+                      <button {...attributes} type="button" class="pin-row focus-row" class:lit={focus} data-scope="navigation" data-part="trigger"
+                        data-layout={shutByWidth ? 'rail' : 'sidebar'} aria-pressed={focus} aria-describedby="focus-help" onclick={onfocus}>
+                        <span class="pin"><Icon of="🎯" tint /></span>
+                        <span data-scope="navigation" data-part="trigger-text" data-layout={shutByWidth ? 'rail' : 'sidebar'}>{t('Focus view')}</span>
+                        {#if !shutByWidth}<span class="switch" class:on={focus} aria-hidden="true"></span>{/if}
+                      </button>
+                    {/snippet}
+                  </Tooltip.Trigger>
+                  <Portal>
+                    <Tooltip.Positioner>
+                      <Tooltip.Content class="focus-tip">
+                        <b>{focus ? t('Focus view is on') : t('Focus view')}</b>
+                        <span>{t('Everything and the project boards show only what you are doing now: your threads that are committed, in progress or in review, the bubbles that hold them and the open bubbles you own.')}</span>
+                        <span class="faint">{focus ? t('Click to see everything again.') : t('Click to turn it on; it stays as you leave it.')}</span>
+                      </Tooltip.Content>
+                    </Tooltip.Positioner>
+                  </Portal>
+                </Tooltip>
+                <span id="focus-help" class="sr-only">{t('Shows only your committed, in progress and in review threads.')}</span>
+              </div>
+            {/if}
+          </Navigation.Menu>
+        </Navigation.Group>
+      {/if}
 
-      <Navigation.Group class="projects" style={listFade.style} {@attach listFade.attach}>
+      <!-- The heading folds the list. It says how many there are, so a folded
+           list still tells how much is inside it. -->
+      {#if !shutByWidth}
+        <button type="button" class="section-toggle" aria-expanded={!folded} aria-controls="side-projects" onclick={toggleFolded}>
+          <span class="fold-box"><ChevronRightIcon class={`size-4 chev-fold${folded ? '' : ' open'}`} /></span>
+          <span>{label}</span>
+          <span class="section-count">{items.length}</span>
+        </button>
+      {/if}
+
+      {#if shutByWidth || !folded}
+      <Navigation.Group class="projects" id="side-projects">
         <Navigation.Menu>
-          <!-- The top ones, before any project. "All" is the whole board and
-               what is below are its parts: reading it as the first of the list
-               says that relation; at the foot it said it was something else. -->
-          {#each head as p (p.id)}
-            {@render pinRow(p)}
-          {/each}
           {#each [...own, ...shared] as p, i (p.id)}
             {#if p.shared && (i === 0 || !([...own, ...shared][i - 1].shared)) && !shutByWidth}
               <p class="shared-label">{t('Shared with you')}</p>
@@ -421,19 +560,23 @@
           {/each}
         </Navigation.Menu>
       </Navigation.Group>
+      {/if}
+      </div>
 
       <!-- Pinned to the bottom in both layouts. Creating a project, the places
-           that are not a project (planner, inventory) and signing out go
-           together in ONE menu: four loose rows stole from the project list
-           the height that is its own, and none of them is clicked every day. -->
+           not visited every day (inventory, prompts, settings) and signing out
+           go together in ONE menu: loose rows would steal from the project list
+           the height that is its own. -->
       {#if oncreate || foot.length || onsignout}
         <Navigation.Footer class="new-foot">
           <Navigation.Menu>
             <Menu
               positioning={{ placement: shutByWidth ? 'right-end' : 'top-start' }}
               onSelect={(e: { value: string }) => {
-                if (e.value === 'create') create();
-                else if (e.value.startsWith('create:')) create(e.value.slice('create:'.length));
+                if (e.value === 'create') {
+                  if (createIn.length > 1) picking = true;
+                  else create(createIn[0]?.id);
+                }
                 else if (e.value === 'signout') onsignout?.();
                 else onpin?.(e.value);
               }}>
@@ -462,16 +605,9 @@
               <Portal>
                 <Menu.Positioner>
                   <Menu.Content class="shell-menu">
-                    {#if oncreate && createIn.length}
-                      <!-- With no team in view, creating asks for one: a
-                           project is born in a team and not in "All". -->
-                      {#each createIn as tm (tm.id)}
-                        <Menu.Item value={`create:${tm.id}`}>
-                          <PlusIcon class="size-4" />
-                          <Menu.ItemText>{t('{label} in {team}', { label: newLabel, team: tm.name })}</Menu.ItemText>
-                        </Menu.Item>
-                      {/each}
-                    {:else if oncreate}
+                    <!-- One entry always. With no team in view ("All teams"),
+                         it asks which team: a project is born in a team. -->
+                    {#if oncreate}
                       <Menu.Item value="create">
                         <PlusIcon class="size-4" />
                         <Menu.ItemText>{newLabel}</Menu.ItemText>
@@ -502,7 +638,47 @@
     </Navigation.Content>
   </Navigation>
 
+  {#if picking}
+    <Dialog open onOpenChange={(e: { open: boolean }) => { if (!e.open) picking = false; }}>
+      <Portal>
+        <Dialog.Backdrop class="scrim" style="z-index: var(--z-drawer-scrim)" />
+        <Dialog.Positioner class="fixed inset-0 flex items-center justify-center p-4" style="z-index: var(--z-drawer)">
+          <Dialog.Content class="card bg-surface-100-900 w-full max-w-sm space-y-4 p-5 shadow-xl">
+            <div>
+              <Dialog.Title class="text-lg font-bold">{newLabel}</Dialog.Title>
+              <Dialog.Description class="muted text-sm">{t('Which team is it for? It is born there, with that team\'s people and features.')}</Dialog.Description>
+            </div>
+            <div class="team-choices">
+              {#each createIn as tm, i (tm.id)}
+                <button type="button" class="team-choice"
+                  {@attach (el: HTMLButtonElement) => { if (i === 0) el.focus(); }}
+                  onclick={() => { picking = false; create(tm.id); }}>
+                  <Icon of={tm.personal ? 'key' : 'people'} size="26px" tint />
+                  <span>{tm.name}</span>
+                </button>
+              {/each}
+            </div>
+            <div class="flex justify-end">
+              <button class="btn btn-sm preset-tonal-surface" onclick={() => (picking = false)}>{t('Cancel')}</button>
+            </div>
+          </Dialog.Content>
+        </Dialog.Positioner>
+      </Portal>
+    </Dialog>
+  {/if}
+
   <div class="col">
+    {#if !shutByWidth}
+      <!-- The column's edge: drag it to widen or narrow the sidebar. A
+           focusable separator with a value is the ARIA window-splitter
+           pattern, which the linter does not know. -->
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+      <div class="side-grip" role="separator" aria-orientation="vertical" tabindex="0"
+        aria-label={t('Resize the sidebar')} aria-valuenow={sideW} aria-valuemin={SIDE_W.min} aria-valuemax={SIDE_W.max}
+        title={t('Drag to resize · double-click to reset')}
+        onpointerdown={resize} onkeydown={resizeKey}
+        ondblclick={() => { sideW = SIDE_W.start; sidebarWidth.set(sideW); }}></div>
+    {/if}
     <main class="pane" bind:this={pane} style={paneFade.style} {@attach paneFade.attach}>
       {@render children?.()}
     </main>
@@ -527,6 +703,32 @@
     border-right: 1px solid var(--line);
     background: transparent;
   }
+  /* Skeleton fixes the open column at 17.5rem; ours is dragged (`--side-w`). */
+  .shell :global(.shell-nav[data-layout='sidebar']) { width: var(--side-w, 17.5rem); }
+  /* The grip straddles the column's border: wide enough to catch, invisible
+     until hovered, then a line in the accent. */
+  .side-grip {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: -4px;
+    z-index: 5;
+    width: 8px;
+    touch-action: none;
+  }
+  .side-grip::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 3px;
+    width: 2px;
+    background: var(--accent);
+    opacity: 0;
+    transition: opacity 0.15s ease;
+  }
+  .side-grip:hover::after, .side-grip:focus-visible::after, :global(body.resizing-cols) .side-grip::after { opacity: 0.7; }
+  .side-grip:focus-visible { outline: none; }
   /* Header, projects and footer hang off `content`, not off the root, so the
      root's rows never reached them — the button pinned in the rail (a flex
      column) and floated mid-way in the sidebar. Make `content` the full-height
@@ -554,31 +756,77 @@
     flex-direction: column;
     gap: 1rem;
   }
-  /* The LIST scrolls, not the column. With the overflow on the root, a long
-     list pushed the footer past the bottom edge and the button went with it —
-     the point of pinning it was that it never moves. */
-  .shell :global(.shell-nav .projects) {
+  /* Same in the rail for the group above the projects, with a rule under it:
+     the label that separates them in the sidebar does not fit the rail. */
+  .shell :global(.shell-nav[data-layout='rail'] .views) {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    padding-bottom: 1rem;
+    border-bottom: 1px solid var(--line);
+  }
+  /* The middle of the column scrolls as one box —team, places, projects— and
+     not the column: with the overflow on the root, a long list pushed the
+     footer past the bottom edge and the menu went with it; the point of
+     pinning it was that it never moves. */
+  .side-scroll {
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
-    /* The scrolling box spans the whole column, so its bar rides the sidebar's
-       own edge instead of floating in the middle of the padding. The padding
-       comes back inside, which leaves the rows exactly where they were. */
-    /* `width: auto` matters: Skeleton sets `width: 100%` on the group, and a
-       fixed width plus negative margins SHIFTS the box instead of widening it —
-       the bar ended up further from the edge, not nearer. */
-    width: auto;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.75rem;
+    /* The box spans the whole column, so the thumb (lib/scrollbars.ts) rides
+       the sidebar's own edge instead of floating in the middle of the padding.
+       The left padding comes back inside; on the right, just the thumb's strip
+       (6px plus its 2px margin) and a breath, so the rows reach up to it
+       without running under it. */
     margin-inline: -1rem;
-    /* More on the right than the left: the scrollbar lives there. */
-    padding-inline: 1rem 1.5rem;
-    scrollbar-width: thin;
-    scrollbar-color: color-mix(in oklab, var(--muted) 35%, transparent) transparent;
+    padding-inline: 1rem 0.75rem;
   }
-  /* Collapsed, the thumb is a second vertical line in a column 100px wide, next
-     to the one that already separates the rail from the board. It still
-     scrolls; it just stops drawing. */
-  .shell :global(.shell-nav[data-layout='rail'] .projects) { scrollbar-width: none; }
-  .shell :global(.shell-nav[data-layout='rail'] .projects::-webkit-scrollbar) { display: none; }
+  /* Collapsed, the thumb would be a second vertical line in a column 100px
+     wide, next to the one that already separates the rail from the board, so
+     the overlay draws none in a rail. It still scrolls, and the squares sit
+     centred. */
+  :global(.shell-nav[data-layout='rail']) .side-scroll { gap: 1rem; padding-inline: 1rem; }
+
+  /* The projects heading, as a button that folds the list. A row the size of
+     the tiles around it —same padding, the arrow in the icons' 22px column—
+     so it reads as part of the column and is as easy to hit. */
+  .section-toggle {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    width: 100%;
+    min-height: 2.5rem;
+    padding: 0.35rem 0.5rem;
+    border: none;
+    border-radius: var(--radius-base, 8px);
+    background: transparent;
+    color: var(--muted);
+    font-size: var(--text-sm);
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    text-align: left;
+    cursor: pointer;
+    transition: background 0.12s ease, color 0.12s ease;
+  }
+  .section-toggle:hover { color: var(--text); background: var(--hover); }
+  .section-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .fold-box { flex: none; display: grid; place-content: center; width: 22px; height: 22px; }
+  .section-toggle :global(.chev-fold) { transition: transform 0.15s ease; }
+  .section-toggle :global(.chev-fold.open) { transform: rotate(90deg); }
+  .section-count {
+    margin-left: auto;
+    min-width: 1.6rem;
+    padding: 0.05rem 0.45rem;
+    border-radius: 999px;
+    background: var(--hover);
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+  }
 
   .project-buoyancy { display: inline-grid; place-items: center; flex: none; width: 28px; height: 28px; }
   .menu-row { border: none; background: transparent; text-align: left; cursor: pointer; }
@@ -704,6 +952,26 @@
     background: var(--hover); color: var(--muted);
     font-size: 0.72rem; font-weight: 700;
   }
+  /* Dimmed and inert: here but not available, the reason beside it. */
+  .proj.off { opacity: 0.5; cursor: not-allowed; }
+  .off-why { margin-left: auto; padding-left: 0.5rem; color: var(--muted); font-size: 0.7rem; white-space: nowrap; }
+  /* The switch row: a button that looks like the others, plus a pill that
+     says on or off. In the rail there is no pill: the icon dims when off. */
+  .focus-row { border: none; background: transparent; text-align: left; cursor: pointer; }
+  :global(.shell-nav[data-layout='rail']) .focus-row:not(.lit) .pin { opacity: 0.45; }
+  .switch {
+    position: relative; flex: none; margin-left: auto;
+    width: 26px; height: 15px; border-radius: 999px;
+    background: color-mix(in oklab, var(--muted) 35%, transparent);
+    transition: background 0.15s ease;
+  }
+  .switch::after {
+    content: ''; position: absolute; top: 2px; left: 2px;
+    width: 11px; height: 11px; border-radius: 50%; background: var(--surface, white);
+    transition: transform 0.15s ease;
+  }
+  .switch.on { background: var(--accent); }
+  .switch.on::after { transform: translateX(11px); }
   .rename {
     width: 100%; padding: 0.35rem 0.5rem;
     border: 1px solid var(--accent, var(--line)); border-radius: 8px;
@@ -810,6 +1078,64 @@
   .team-text b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
   .shell :global(.shell-nav[data-layout='rail'] .proj.team-row .team-text) { align-items: center; }
   .team-trigger :global(.chev) { flex: none; color: var(--muted); }
+  /* One team: the same tile, but a label, not a control. */
+  .team-trigger.static { cursor: default; }
+  .team-trigger.static:hover { background: transparent; filter: none; }
+
+  /* The search field: a button dressed as an input, a quiet surface with the
+     shortcut at its edge. */
+  .side-search {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    width: 100%;
+    min-height: 2.3rem;
+    padding: 0.4rem 0.6rem;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: color-mix(in oklab, var(--text) 4%, transparent);
+    color: var(--muted);
+    font-size: 0.85rem;
+    text-align: left;
+    cursor: var(--cur-pointer, pointer);
+    transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease, box-shadow 0.12s ease;
+  }
+  .side-search:hover { color: var(--text); border-color: color-mix(in oklab, var(--accent) 45%, var(--line)); background: color-mix(in oklab, var(--text) 7%, transparent); }
+  .side-search:focus-visible { outline: none; box-shadow: 0 0 0 2px color-mix(in oklab, var(--accent) 55%, transparent); }
+  .side-search .ph { flex: 1; min-width: 0; }
+  .side-search kbd {
+    flex: none;
+    padding: 0.05rem 0.4rem;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--surface);
+    font-family: inherit;
+    font-size: 0.7rem;
+    font-weight: 600;
+    color: var(--faint);
+  }
+  .side-search.railed { justify-content: center; width: 2.6rem; height: 2.6rem; padding: 0; margin-inline: auto; }
+
+  /* The focus view's explanation. Portalled: styled by its class. */
+  :global([data-scope='tooltip'][data-part='content'].focus-tip) { display: grid; gap: 0.3rem; width: 17rem; max-width: 80vw; white-space: normal; line-height: 1.4; text-align: left; }
+  :global(.focus-tip .faint) { color: var(--faint); font-size: 0.8em; }
+
+  /* "New project" from "All teams": one row per team, the size of a tile. */
+  .team-choices { display: grid; gap: 0.4rem; }
+  .team-choice {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    width: 100%;
+    padding: 0.55rem 0.7rem;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: transparent;
+    font-weight: 600;
+    text-align: left;
+    cursor: var(--cur-pointer, pointer);
+  }
+  .team-choice:hover, .team-choice:focus-visible { background: var(--hover); border-color: color-mix(in oklab, var(--accent) 40%, var(--line)); outline: none; }
   :global(.team-menu .tag) { margin-left: auto; padding: 0 0.4rem; border-radius: 999px; background: var(--hover); color: var(--muted); font-size: 0.68rem; font-weight: 700; }
   :global(.team-menu .check) { margin-left: auto; color: var(--accent); }
   :global(.team-menu .tag + .check) { margin-left: 0.3rem; }

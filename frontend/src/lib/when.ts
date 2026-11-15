@@ -47,7 +47,7 @@ export function cycleLeft(
   const spentHours = (now - then) / 3600000;
   const leftHours = cycleHours - spentHours;
   const pct = Math.max(0, Math.min(100, Math.round((leftHours / cycleHours) * 100)));
-  if (leftHours <= 0) return { pct: 0, words: t('the cycle ran out') };
+  if (leftHours <= 0) return { pct: 0, words: t('the heat window ran out') };
   if (leftHours < 48) return { pct, words: t('{n} h left', { n: Math.max(1, Math.round(leftHours)) }) };
   return { pct, words: t('{n} d left', { n: Math.round(leftHours / 24) }) };
 }

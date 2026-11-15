@@ -10,6 +10,11 @@
   import { weekStart } from '../lib/weekStart.svelte';
   import { WEEKDAYS } from '../lib/week';
   import { onboarding } from '../lib/onboarding.svelte';
+  import { Switch } from '@skeletonlabs/skeleton-svelte';
+  import Icon from './Icon.svelte';
+  import { sidebar } from '../lib/sidebar.svelte';
+  import { teams, ALL_TEAMS } from '../lib/teams.svelte';
+  import { backdrops, backdropVars, PALETTE, type Backdrop } from '../lib/backdrop.svelte';
 
   let { me, onme }: { me: Person; onme?: (p: Person) => void } = $props();
 
@@ -20,6 +25,33 @@
   const dayItems = WEEKDAYS.map((d, i) => ({ value: String(i), label: d[0].toUpperCase() + d.slice(1) }));
   // Monday first, as a week is read here; Sunday last.
   const weekItems = [...dayItems.slice(1), dayItems[0]];
+  let sideErr = $state('');
+
+  // ---- appearance ----
+  // The backdrop per team: whichever is picked here is edited, and the page
+  // shows it live while it is the one in view.
+  const themeTeams = $derived([
+    ...(teams.canAll ? [{ id: ALL_TEAMS, name: t('All teams') }] : []),
+    ...teams.list.map((tm) => ({ id: tm.id, name: tm.name })),
+  ]);
+  // Picked here, or else the one in view. Resolved late on purpose: opened by
+  // its address, this screen draws before the teams are read.
+  let picked = $state('');
+  const themeTeam = $derived(picked || (teams.viewing ? ALL_TEAMS : teams.current));
+  const bd = $derived(backdrops.of(themeTeam));
+  const toStyle = (v: Record<string, string>) => Object.entries(v).map(([k, x]) => `${k}: ${x}`).join('; ');
+  let themeErr = $state('');
+  function setBd(patch: Partial<Backdrop>, save = true) {
+    themeErr = '';
+    const next = { ...bd, ...patch };
+    if (save) backdrops.set(themeTeam, next).catch((e) => (themeErr = (e as Error).message));
+    else backdrops.preview(themeTeam, next);
+  }
+  // The person's own language, read from their preferences: `i18n.person` is
+  // plain state, set when the app's boot reads them, which can land after
+  // this screen draws and would leave the choice showing as the instance's.
+  let myLang = $state<'' | 'en' | 'es'>(i18n.person);
+  api.prefs().then((p) => (myLang = p.language === 'en' || p.language === 'es' ? p.language : ''));
   let weekMsg = $state('');
   let weekErr = $state('');
   async function saveWeek(v: string) {
@@ -198,16 +230,95 @@
   <div class="set-card">
     <h3>{t('Language')}</h3>
     <div class="set-row">
-      <select class="lang" value={i18n.person}
-        onchange={async (e) => {
-          const language = e.currentTarget.value as '' | 'en' | 'es';
-          i18n.set(undefined, language);
-          await api.setPrefs({ language });
-        }}>
-        <option value="">{t('Same as the instance')}</option>
-        <option value="en">{t('English')}</option>
-        <option value="es">{t('Spanish')}</option>
-      </select>
+      {#key myLang}
+        <span class="lang-pick"><FilterPick items={[{ value: '-', label: t('Same as the instance') }, { value: 'en', label: t('English') }, { value: 'es', label: t('Spanish') }]}
+          value={myLang || '-'} label={t('Language')} allowEmpty={false}
+          onchange={async (v) => {
+            const language = (v === 'en' || v === 'es' ? v : '') as '' | 'en' | 'es';
+            if (language === myLang) return;
+            myLang = language;
+            // Saved FIRST: switching the language reloads the page, and a
+            // reload before the write left the preference empty, so it came back.
+            await api.setPrefs({ language });
+            i18n.set(undefined, language);
+          }} /></span>
+      {/key}
+    </div>
+  </div>
+
+  <!-- Which places show in the left column. Only those that exist for this
+       person (by role, and the inventory by a lead's invitation) are listed. -->
+  <div class="set-card">
+    <h3>{t('Sidebar')}</h3>
+    <div class="fields">
+      <p class="help">{t('Everything, Inbox and Focus view are always there. Turn on the other places you want in the column; a hidden one still opens from its link and from search.')}</p>
+      {#each sidebar.available as p (p.id)}
+        <Switch checked={sidebar.shows(p.id)}
+          onCheckedChange={(e: { checked: boolean }) => {
+            sideErr = '';
+            sidebar.set(p.id, e.checked).catch((err) => (sideErr = (err as Error).message));
+          }}>
+          <Switch.Control><Switch.Thumb /></Switch.Control>
+          <Switch.Label><Icon of={p.face} tint /> {p.name}</Switch.Label>
+          <Switch.HiddenInput />
+        </Switch>
+      {/each}
+      {#if sideErr}<p class="set-err" role="alert">{sideErr}</p>{/if}
+    </div>
+  </div>
+
+  <!-- The backdrop: a colour with grain, per team. Mixed into the theme's own
+       background, so one pick works by day and by night (the two previews). -->
+  <div class="set-card">
+    <h3>{t('Appearance')}</h3>
+    <div class="fields">
+      <p class="help">{t('The background of the app, with its own colour and grain for each team. It follows the team you are in; only you see it.')}</p>
+      {#if themeTeams.length > 1}
+        <div class="bd-teams" role="tablist" aria-label={t('Team')}>
+          {#each themeTeams as tm (tm.id)}
+            <button type="button" role="tab" class="bd-team" class:on={themeTeam === tm.id} aria-selected={themeTeam === tm.id}
+              onclick={() => (picked = tm.id)}>
+              <span class="bd-dot" style={`background: ${backdrops.of(tm.id).color}`}></span>{tm.name}
+            </button>
+          {/each}
+        </div>
+      {/if}
+      <div class="bd-previews" aria-hidden="true">
+        {#each ['light', 'dark'] as m (m)}
+          <div class="bd-prev {m}" style={toStyle(backdropVars(bd))}>
+            <b>{m === 'light' ? t('Light') : t('Dark')}</b>
+            <span class="t-muted">{t('Secondary text')}</span>
+            <span class="t-faint">{t('A hint, the faintest')}</span>
+          </div>
+        {/each}
+      </div>
+      <div class="bd-swatches" role="radiogroup" aria-label={t('Colour')}>
+        {#each PALETTE as c (c)}
+          <button type="button" role="radio" class="bd-swatch" class:on={bd.color.toLowerCase() === c} aria-checked={bd.color.toLowerCase() === c}
+            aria-label={c} style={`--c: ${c}`} onclick={() => setBd({ color: c })}></button>
+        {/each}
+        <label class="bd-custom" title={t('Any colour')}>
+          <input type="color" value={bd.color} aria-label={t('Any colour')}
+            oninput={(e) => setBd({ color: e.currentTarget.value }, false)}
+            onchange={(e) => setBd({ color: e.currentTarget.value })} />
+        </label>
+      </div>
+      <label class="bd-range">
+        <span class="name">{t('Intensity')}</span>
+        <input type="range" min="0" max="100" value={bd.intensity}
+          oninput={(e) => setBd({ intensity: Number(e.currentTarget.value) }, false)}
+          onchange={(e) => setBd({ intensity: Number(e.currentTarget.value) })} />
+      </label>
+      <label class="bd-range">
+        <span class="name">{t('Grain')}</span>
+        <input type="range" min="0" max="100" value={bd.grain}
+          oninput={(e) => setBd({ grain: Number(e.currentTarget.value) }, false)}
+          onchange={(e) => setBd({ grain: Number(e.currentTarget.value) })} />
+      </label>
+      <div class="set-row">
+        <button class="btn btn-sm preset-tonal-surface" onclick={() => backdrops.reset(themeTeam).catch((e) => (themeErr = (e as Error).message))}>{t('Reset to default')}</button>
+      </div>
+      {#if themeErr}<p class="set-err" role="alert">{themeErr}</p>{/if}
     </div>
   </div>
 
@@ -272,7 +383,69 @@
 </section>
 
 <style>
-  select.lang { padding: 0.2rem 0.4rem; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+  .lang-pick { display: block; width: min(20rem, 100%); }
+  /* ---- appearance ---- */
+  .bd-teams { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+  .bd-team {
+    display: inline-flex; align-items: center; gap: 0.45rem;
+    padding: 0.3rem 0.7rem; border: 1px solid var(--line); border-radius: 999px;
+    background: transparent; font-size: 0.9rem; font-weight: 600; color: var(--muted);
+  }
+  .bd-team:hover { color: var(--text); background: var(--hover); }
+  .bd-team.on { color: var(--text); background: var(--hover); border-color: color-mix(in oklab, var(--accent) 50%, var(--line)); }
+  .bd-dot { width: 0.7rem; height: 0.7rem; border-radius: 50%; box-shadow: inset 0 0 0 1px color-mix(in oklab, black 15%, transparent); }
+
+  /* The previews draw the backdrop exactly as app.css does, over each mode's
+     own background. */
+  .bd-previews { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
+  .bd-prev {
+    position: relative; isolation: isolate; overflow: hidden;
+    height: 5.5rem; border-radius: 12px; border: 1px solid var(--line);
+    background:
+      radial-gradient(18rem 10rem at 8% -20%, color-mix(in oklab, var(--tint) calc(var(--pmix) * 1.4), transparent), transparent 62%),
+      radial-gradient(16rem 9rem at 100% 120%, color-mix(in oklab, var(--tint) calc(var(--pmix) * 1.1), transparent), transparent 60%),
+      color-mix(in oklab, var(--tint) var(--pmix), var(--pbg));
+  }
+  .bd-prev::before {
+    content: ''; position: absolute; inset: 0; z-index: -1;
+    background-image: var(--noise-light); background-size: 240px 240px;
+    opacity: var(--pgrain); mix-blend-mode: multiply;
+  }
+  /* Each tile shows its own mode's mix, grain and text tones, whatever mode
+     the app is in. */
+  .bd-prev.light { --pbg: var(--color-surface-100); --pmix: var(--tint-mix-l); --pgrain: var(--grain-l); --pt: var(--ink-l); --pm: var(--ink-muted-l); --pf: var(--ink-faint-l); }
+  .bd-prev.light::after {
+    content: ''; position: absolute; inset: 0; z-index: -1;
+    background-image: var(--noise-specks); background-size: 240px 240px; background-position: 120px 60px;
+    opacity: var(--pgrain); mix-blend-mode: screen;
+  }
+  .bd-prev.dark::before { background-image: var(--noise); mix-blend-mode: soft-light; }
+  .bd-prev.dark { --pbg: var(--color-surface-950); --pmix: var(--tint-mix-d); --pgrain: var(--grain-d); --pt: var(--ink-d); --pm: var(--ink-muted-d); --pf: var(--ink-faint-d); }
+  .bd-prev { display: flex; flex-direction: column; justify-content: flex-end; gap: 0.1rem; padding: 0.6rem 0.75rem; color: var(--pt); }
+  .bd-prev b { font-size: 0.9rem; }
+  .bd-prev .t-muted { font-size: 0.8rem; color: var(--pm); }
+  .bd-prev .t-faint { font-size: 0.78rem; color: var(--pf); }
+
+  .bd-swatches { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; }
+  .bd-swatch {
+    width: 1.7rem; height: 1.7rem; border-radius: 50%;
+    border: 2px solid transparent; background: var(--c);
+    box-shadow: inset 0 0 0 1px color-mix(in oklab, black 18%, transparent);
+    transition: transform 0.12s ease;
+  }
+  .bd-swatch:hover { transform: scale(1.08); }
+  .bd-swatch.on { border-color: var(--surface-solid, white); box-shadow: 0 0 0 2px var(--c); }
+  /* Any colour: the browser's picker inside a round, rainbow-ringed well. */
+  .bd-custom {
+    position: relative; display: grid; place-items: center;
+    width: 1.7rem; height: 1.7rem; border-radius: 50%;
+    background: conic-gradient(#ef4444, #eab308, #10b981, #06b6d4, #6d6af0, #ec4899, #ef4444);
+    cursor: var(--cur-pointer) !important;
+  }
+  .bd-custom input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; border: 0; padding: 0; }
+
+  .bd-range { display: grid; grid-template-columns: 6rem 1fr; align-items: center; gap: 0.8rem; }
+  .bd-range input { width: 100%; accent-color: var(--accent); }
   .profile { display: flex; flex-wrap: wrap; gap: 1.5rem; }
   .avatar-col { display: flex; flex-direction: column; align-items: center; gap: 0.4rem; }
   .avatar {
@@ -291,12 +464,12 @@
   }
   .avatar img { width: 100%; height: 100%; object-fit: cover; }
   .avatar:hover { outline: 2px solid var(--line); }
-  .link { color: var(--muted); font-size: 0.8rem; }
+  .link { color: var(--muted); font-size: 0.88rem; }
   .link:hover { color: var(--text); text-decoration: underline; }
   .fields { display: flex; flex: 1; flex-direction: column; gap: 0.85rem; min-width: 16rem; }
   .field { display: flex; flex-direction: column; gap: 0.3rem; }
-  .name { font-size: 0.85rem; font-weight: 600; }
-  .help { margin: 0; color: var(--faint); font-size: 0.8rem; line-height: 1.45; }
+  .name { font-size: 1rem; font-weight: 600; }
+  .help { margin: 0; color: var(--faint); font-size: 0.88rem; line-height: 1.45; }
   .grow { flex: 1; min-width: 10rem; }
   input[readonly] { opacity: 0.75; }
 </style>

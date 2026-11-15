@@ -294,13 +294,13 @@
   .rules { display: grid; gap: 0; }
   .rule { display: grid; gap: 0.45rem; }
   .rule + .rule { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--line); }
-  .help { margin: 0; color: var(--faint); font-size: 0.8rem; line-height: 1.45; }
-  .knobs { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem 0.6rem; font-size: 0.85rem; color: var(--muted); }
+  .help { margin: 0; color: var(--faint); font-size: 0.88rem; line-height: 1.45; }
+  .knobs { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem 0.6rem; font-size: 0.92rem; color: var(--muted); }
   .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: 0.5rem 1rem; margin: 0.25rem 0 0.5rem; padding: 0; list-style: none; }
   .lvface { display: grid; justify-items: center; gap: 0.15rem; text-align: center; }
   .lvface .big { width: 128px; height: 128px; }
   .lvname { font-size: 1.6rem; line-height: 1.1; }
-  .light { display: inline-flex; align-items: center; gap: 0.4rem; color: var(--muted); font-size: 0.78rem; white-space: nowrap; }
+  .light { display: inline-flex; align-items: center; gap: 0.4rem; color: var(--muted); font-size: 0.84rem; white-space: nowrap; }
   /* The traffic light's LED: a light, with its halo. */
   .led { width: 0.75rem; height: 0.75rem; border-radius: 999px; box-shadow: 0 0 0 2px color-mix(in oklab, currentColor 18%, transparent), 0 0 10px 1px currentColor; }
   .led.green { color: #22c55e; background: #22c55e; }
@@ -316,12 +316,12 @@
   .num input { width: 6rem; }
   .actions { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--line); }
   .items { margin: 0.6rem 0 0; padding: 0; list-style: none; }
-  .items li { display: flex; align-items: flex-start; gap: 0.6rem; padding: 0.45rem 0; border-top: 1px solid var(--line); font-size: 0.85rem; }
+  .items li { display: flex; align-items: flex-start; gap: 0.6rem; padding: 0.45rem 0; border-top: 1px solid var(--line); font-size: 0.92rem; }
   .what { display: grid; min-width: 0; }
-  .why { color: var(--muted); font-size: 0.78rem; }
+  .why { color: var(--muted); font-size: 0.84rem; }
   .hook { display: grid; gap: 0.6rem; }
   .hook .grow { flex: 1; min-width: 14rem; }
   .secret-box { display: grid; gap: 0.4rem; padding: 0.75rem; border-radius: 10px; background: color-mix(in oklab, var(--accent) 10%, transparent); }
-  .secret { display: block; padding: 0.45rem 0.65rem; border-radius: 8px; background: var(--hover); font-size: 0.8rem; overflow-x: auto; white-space: nowrap; user-select: all; }
-  .set-note { margin: 0; padding: 0.5rem 0.75rem; border-radius: 8px; background: var(--hover); font-size: 0.85rem; }
+  .secret { display: block; padding: 0.45rem 0.65rem; border-radius: 8px; background: var(--hover); font-size: 0.88rem; overflow-x: auto; white-space: nowrap; user-select: all; }
+  .set-note { margin: 0; padding: 0.5rem 0.75rem; border-radius: 8px; background: var(--hover); font-size: 0.92rem; }
 </style>

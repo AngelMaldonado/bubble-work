@@ -208,17 +208,22 @@ export type Team = {
   /** what the team decides for each feature: 'on', 'off' or '' (inherits the
    *  department's). An old server does not send it. */
   features?: Partial<Record<TeamFeatureKey, TeamFeatureValue>>;
-  /** length of the team's iteration in weeks; 0 is none */
-  iteration_weeks?: number;
-  /** the day the first iteration started (YYYY-MM-DD) */
-  iteration_start?: string;
+  /** the team's cycle: weeks of building (1–8), then weeks of cooldown (1–2),
+   *  from the day the first one started (YYYY-MM-DD). Every team has one. */
+  cycle_weeks?: number;
+  cooldown_weeks?: number;
+  cycle_start?: string;
 };
 
 /** Durations of one metric, in hours. */
 export type FlowSummary = { n: number; median_hours: number; p85_hours: number; max_hours: number };
 
-/** One iteration, measured from the flow log. */
-export type FlowIteration = {
+/** One period of a team's cadence —a cycle, or the cooldown after it—,
+ *  measured from the flow log. `number` counts cycles from 1; a cooldown
+ *  carries its cycle's. */
+export type FlowPeriod = {
+  kind: 'cycle' | 'cooldown';
+  number: number;
   start: string;
   end: string;
   plan: string[];
@@ -234,15 +239,16 @@ export type FlowIteration = {
 
 export type TeamFlow = {
   team: string;
-  iteration_weeks: number;
-  iteration_start?: string;
-  /** newest first; the first is the current iteration */
-  iterations: FlowIteration[];
+  cycle_weeks: number;
+  cooldown_weeks: number;
+  cycle_start?: string;
+  /** newest first; the first is the current period */
+  periods: FlowPeriod[];
   threads: Record<string, { name: string; seq: number; workspace: string }>;
 };
 
 /** The features a team can decide on its own. */
-export type TeamFeatureKey = 'sequence' | 'roadmap' | 'code' | 'artifacts' | 'inventory' | 'fury' | 'grillme';
+export type TeamFeatureKey = 'code' | 'fury' | 'grillme';
 export type TeamFeatureValue = 'on' | 'off' | '';
 
 
@@ -348,7 +354,7 @@ export type Person = {
 };
 
 /** Which parts of the product the department has switched on. One row. */
-export type Features = { id: string; sequence: boolean; roadmap?: boolean; /** AI fury */ fury?: boolean; /** My space; without the column (old server) it counts as on */ space?: boolean; /** linked repos, GitHub, BW-n */ code?: boolean; /** grills and ephemeral markdown */ artifacts?: boolean; inventory?: boolean; /** server-side AI planning */ grillme?: boolean; /** the instance's language */ language?: 'en' | 'es'; updated?: string };
+export type Features = { id: string; /** AI fury */ fury?: boolean; /** linked repos, GitHub, BW-n */ code?: boolean; /** server-side AI planning */ grillme?: boolean; /** the instance's language */ language?: 'en' | 'es'; updated?: string };
 
 /** What a person chose and has to follow them across devices.
  *
@@ -374,6 +380,12 @@ export type Prefs = {
   week_start?: number;
   /** when they saw (or skipped) the welcome; without it, it opens on sign-in */
   onboarded_at?: string;
+  /** focus view: Everything and the boards show only what they are doing now */
+  focus?: boolean;
+  /** the optional places shown in the left column (lib/sidebar.svelte.ts) */
+  sidebar?: string[];
+  /** the backdrop per team: colour, intensity, grain (lib/backdrop.svelte.ts) */
+  team_themes?: Record<string, { color?: string; intensity?: number; grain?: number }>;
 };
 
 /** Whose an AGENTS.md is: the planner's (the lead) or the operator's. */
@@ -743,11 +755,8 @@ class Api {
   renameTeam(id: string, name: string) {
     return this.call<{ id: string; name: string }>(`/api/teams/${id}`, { method: 'PATCH', body: JSON.stringify({ name }) });
   }
-  setTeamIteration(id: string, weeks: number, start: string) {
-    return this.call<{ id: string }>(`/api/teams/${id}`, {
-      method: 'PATCH',
-      body: JSON.stringify({ iteration_weeks: weeks, iteration_start: start }),
-    });
+  setTeamCycle(id: string, cycle: { cycle_weeks?: number; cooldown_weeks?: number; cycle_start?: string }) {
+    return this.call<{ id: string }>(`/api/teams/${id}`, { method: 'PATCH', body: JSON.stringify(cycle) });
   }
   async teamTemplates(team: string) {
     return (await this.call<{ templates: ThreadTemplate[] }>(`/api/teams/${team}/templates`)).templates;
@@ -967,9 +976,9 @@ class Api {
   async features(): Promise<Features> {
     try {
       const out = await this.call<{ items: Features[] }>('/api/collections/features/records?perPage=1');
-      return out.items[0] ?? { id: '', sequence: false };
+      return out.items[0] ?? { id: '' };
     } catch {
-      return { id: '', sequence: false };
+      return { id: '' };
     }
   }
 
@@ -1856,7 +1865,7 @@ export type GrillDetail = {
   session: GrillSession; messages: GrillMessage[]; board: GrillBoard; bubbled: GrillBubbled; spec: GrillSpec | null;
   summary_html: string; readme_html?: Record<string, string>; project_links?: Record<string, string>;
   doc_html?: Record<string, string>; doc_links?: Record<string, string>;
-  names: Record<string, string>; links: Record<string, string>; sequence: boolean; lead: boolean; running: boolean;
+  names: Record<string, string>; links: Record<string, string>; lead: boolean; running: boolean;
 };
 
 export const api = new Api();

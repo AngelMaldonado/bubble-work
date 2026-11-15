@@ -16,8 +16,8 @@
   import { projectColors } from '../lib/projectColors.svelte';
   import { t } from '../lib/i18n';
 
-  let { inboxOnly = false, sequenceEnabled = false, grillme = false, onback, onsearch, onopenthread, onopenboard, onopenartifact }: {
-    inboxOnly?: boolean; sequenceEnabled?: boolean; grillme?: boolean;
+  let { inboxOnly = false, grillme = false, onback, onsearch, onopenthread, onopenboard, onopenartifact }: {
+    inboxOnly?: boolean; grillme?: boolean;
     onback?: () => void; onsearch?: () => void;
     onopenthread?: (workspace: string, seq: number) => void;
     onopenboard?: (workspace: string) => void;
@@ -103,8 +103,8 @@
 {/snippet}
 {#if failure}<p class="failure" role="alert">{failure} <button onclick={load}>{t('Retry')}</button></p>{/if}
 {#if !board && !failure}<Loading viewport label={t('Loading planner')} />{:else}
-<PlannerView {inbox} {events} readonly {inboxOnly} {grillme} title={t('Planner · read-only')} {onback} {onsearch} {onopenartifact}
-  render={(md) => api.renderMarkdown(md)} boardPane={sequenceEnabled ? line : undefined} ondeletenote={deleteNote}
+<PlannerView {inbox} {events} readonly {inboxOnly} {grillme} title={inboxOnly ? t('Inbox') : t('Planner · read-only')} {onback} {onsearch} {onopenartifact}
+  render={(md) => api.renderMarkdown(md)} boardPane={line} ondeletenote={deleteNote}
   oncalrange={(from, to) => { if (from !== window.from || to !== window.to) window={from,to}; }}
   onpickevent={(id) => {
     const t = threads.find((t) => id === 't:'+t.id);

@@ -75,7 +75,7 @@
   };
 
   const threadsOf = (bubble: string) => (board?.threads ?? []).filter((t) => t.bubble === bubble);
-  const boardTitle = $derived(workspace?.name ?? (teams.viewing ? t('All teams') : t('All projects')));
+  const boardTitle = $derived(workspace?.name ?? (teams.viewing ? t('All teams') : t('Everything')));
 
   // ---- level and layout ------------------------------------------------------
   //

@@ -46,7 +46,7 @@
 <style>
   .harness { display: grid; gap: 1rem; margin: 0; padding: 0; list-style: none; }
   .hhead { display: flex; align-items: center; gap: 0.6rem; }
-  .hname { font-size: 0.88rem; font-weight: 700; }
-  .how { margin: 0.2rem 0 0.4rem; color: var(--faint); font-size: 0.78rem; line-height: 1.45; }
-  .code { margin: 0; padding: 0.55rem 0.75rem; overflow-x: auto; border-radius: 8px; background: var(--hover); font-size: 0.76rem; line-height: 1.5; }
+  .hname { font-size: 0.96rem; font-weight: 700; }
+  .how { margin: 0.2rem 0 0.4rem; color: var(--faint); font-size: 0.84rem; line-height: 1.45; }
+  .code { margin: 0; padding: 0.55rem 0.75rem; overflow-x: auto; border-radius: 8px; background: var(--hover); font-size: 0.82rem; line-height: 1.5; }
 </style>

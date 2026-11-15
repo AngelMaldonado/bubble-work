@@ -79,7 +79,7 @@
   // variant of the second (you look, you don't touch), so it lives in the same
   // switch and not inside the editor.
   let mode = $state<'read' | 'write' | 'diff'>('read');
-  let since = $state('cycle');
+  let since = $state('window');
   let patch = $state<{ before: string; after: string; diff: string } | null>(null);
   let loadingDiff = $state(false);
 
@@ -482,7 +482,7 @@
          else is measured against; "last change" is for when the cycle is empty
          and what you wanted was the last thing somebody did. -->
     <div class="seg since" role="group" aria-label={t('diff window')}>
-      <button class:on={since === 'cycle'} onclick={() => (since = 'cycle')}>{t('this cycle')}</button>
+      <button class:on={since === 'window'} onclick={() => (since = 'window')}>{t('this heat window')}</button>
       <button class:on={since === 'last'} onclick={() => (since = 'last')}>{t('last change')}</button>
     </div>
   {/if}
@@ -519,8 +519,8 @@
       <p class="faint p-4 text-sm">
         {!diffWindow
           ? t('No changes.')
-          : since === 'cycle'
-            ? t('Nothing changed in this cycle. Try "last change".')
+          : since === 'window'
+            ? t('Nothing changed in this heat window. Try "last change".')
             : t('This document has no history yet.')}
       </p>
     {/if}

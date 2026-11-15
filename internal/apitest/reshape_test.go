@@ -9,61 +9,64 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The checks the reshape added (feature tiers, the flow log, forges,
-// iterations, templates), moved here from scripts/test.sh. Each test boots one
+// cycles, templates), moved here from scripts/test.sh. Each test boots one
 // instance and runs its checks in order against it, as the suite did: a boot
 // costs a couple of seconds, most of it the debounce wait on teardown.
 
-// coreTools is what a fresh instance lists: the core tools, plus My space, a
-// department switch that starts on.
-var coreTools = strings.Split("agents_md,attachment_list,attachment_read,attachment_upload,bubble_close,bubble_create,bubble_reopen,bubble_update,change_list,checkbox_toggle,comment_create,comment_list,document_delete,document_edit,document_list,document_read,document_replace,document_search,evidence_add,inbox_capture,inbox_delete,inbox_list,inbox_read,inbox_triage,inbox_update,objective_create,objective_list,objective_update,people_list,pin_add,pin_list,pin_remove,project_board,project_create,project_list,space_note_arrange,space_note_create,space_note_delete,space_note_list,space_note_update,team_list,thread_complete,thread_create,thread_get,thread_history,thread_relate,thread_unrelate,thread_update", ",")
+// coreTools is what a fresh instance lists: everything but Code's tools. The
+// views (sequence, inventory, My space) and thinking artifacts are core.
+var coreTools = strings.Split("agents_md,artifact_append,artifact_create,artifact_delete,artifact_handoff,artifact_list,artifact_pin,artifact_read,artifact_wait,attachment_list,attachment_read,attachment_upload,bubble_close,bubble_create,bubble_reopen,bubble_update,change_list,checkbox_toggle,comment_create,comment_list,document_delete,document_edit,document_list,document_read,document_replace,document_search,evidence_add,inbox_capture,inbox_delete,inbox_list,inbox_read,inbox_triage,inbox_update,inventory_group_create,inventory_group_delete,inventory_group_update,inventory_item_create,inventory_item_delete,inventory_item_update,inventory_list,objective_create,objective_list,objective_update,people_list,pin_add,pin_list,pin_remove,project_board,project_create,project_list,sequence_next,sequence_set,space_note_arrange,space_note_create,space_note_delete,space_note_list,space_note_update,team_list,thread_complete,thread_create,thread_get,thread_history,thread_relate,thread_unrelate,thread_update", ",")
 
-// surfaceTools is the list with code, artifacts and inventory switched on, and
-// sequence still off.
-var surfaceTools = strings.Split("agents_md,artifact_append,artifact_create,artifact_delete,artifact_handoff,artifact_list,artifact_pin,artifact_read,artifact_wait,attachment_list,attachment_read,attachment_upload,bubble_close,bubble_create,bubble_reopen,bubble_update,change_list,checkbox_toggle,comment_create,comment_list,document_delete,document_edit,document_list,document_read,document_replace,document_search,evidence_add,inbox_capture,inbox_delete,inbox_list,inbox_read,inbox_triage,inbox_update,inventory_group_create,inventory_group_delete,inventory_group_update,inventory_item_create,inventory_item_delete,inventory_item_update,inventory_list,objective_create,objective_list,objective_update,people_list,pin_add,pin_list,pin_remove,project_board,project_create,project_list,repo_link,repo_list,repo_unlink,space_note_arrange,space_note_create,space_note_delete,space_note_list,space_note_update,team_list,thread_complete,thread_create,thread_get,thread_history,thread_relate,thread_unrelate,thread_update", ",")
+// codeTools are the ones Code adds.
+var codeTools = []string{"repo_link", "repo_list", "repo_unlink"}
 
 // A fresh instance: its language, and feature tiers — what tools/list offers
-// and what the guide explains follow the switches.
+// and what the guide explains follow the switches, and only Code (of the ones
+// with tools) has one.
 func TestFreshInstance(t *testing.T) {
 	s := boot(t)
 	_, alice := s.person("alice@bubble.test", "Alice", "member")
 	sorted := func() []string { n := s.tools(alice); slices.Sort(n); return n }
-	// The guide's section and its row in the tool table.
-	const artifacts = "Temporary artifacts"
+	// The guide's line that only applies with Code on.
+	const code = "Name the thread in commits, branches and PRs"
 
 	t.Run("starts in English", func(t *testing.T) {
 		if got := s.features()["language"]; got != "en" {
 			t.Errorf("language %v, want en", got)
 		}
 	})
-	t.Run("lists the core tools only", func(t *testing.T) {
+	t.Run("lists every tool but Code's", func(t *testing.T) {
 		if got := sorted(); !slices.Equal(got, coreTools) {
 			t.Errorf("tools/list is %v,\nwant %v", got, coreTools)
 		}
 	})
-	t.Run("its guide does not explain the features that are off", func(t *testing.T) {
-		if strings.Contains(s.toolText(alice, "agents_md", map[string]any{}), artifacts) {
-			t.Error("the guide explains artifacts while they are off")
+	t.Run("its guide does not explain Code while it is off", func(t *testing.T) {
+		if strings.Contains(s.toolText(alice, "agents_md", map[string]any{}), code) {
+			t.Error("the guide explains Code while it is off")
+		}
+	})
+	t.Run("the views and artifacts have no switch any more", func(t *testing.T) {
+		for _, k := range []string{"sequence", "roadmap", "space", "artifacts", "inventory"} {
+			if _, ok := s.features()[k]; ok {
+				t.Errorf("features still has %q", k)
+			}
 		}
 	})
 
-	// Switching features on lists their tools. Sequence stays off.
-	s.switchOn(map[string]any{"code": true, "artifacts": true, "inventory": true})
-	t.Run("switching features on lists their tools", func(t *testing.T) {
-		if got := sorted(); !slices.Equal(got, surfaceTools) {
-			t.Errorf("tools/list is %v,\nwant %v", got, surfaceTools)
+	s.switchOn(map[string]any{"code": true})
+	t.Run("switching Code on lists its tools", func(t *testing.T) {
+		want := slices.Sorted(slices.Values(append(slices.Clone(coreTools), codeTools...)))
+		if got := sorted(); !slices.Equal(got, want) {
+			t.Errorf("tools/list is %v,\nwant %v", got, want)
 		}
 	})
-	t.Run("an agent is not even offered sequence_next while it is off", func(t *testing.T) {
-		if slices.Contains(s.tools(alice), "sequence_next") {
-			t.Error("sequence is off and tools/list offers sequence_next")
-		}
-	})
-	t.Run("...and the guide explains what is on", func(t *testing.T) {
-		if !strings.Contains(s.toolText(alice, "agents_md", map[string]any{}), artifacts) {
-			t.Error("artifacts are on and the guide does not explain them")
+	t.Run("...and the guide explains it", func(t *testing.T) {
+		if !strings.Contains(s.toolText(alice, "agents_md", map[string]any{}), code) {
+			t.Error("Code is on and the guide does not explain it")
 		}
 	})
 }
@@ -157,7 +160,7 @@ func TestProjectFlowLogAndForge(t *testing.T) {
 
 // Gina is a global lead, with her personal team; carol is another global lead,
 // outside it.
-func TestTeamIterationsAndTemplates(t *testing.T) {
+func TestTeamCyclesAndTemplates(t *testing.T) {
 	s := boot(t)
 	_, gina := s.person("gina@bubble.test", "Gina", "lead")
 	_, carol := s.person("carol@bubble.test", "Carol", "lead")
@@ -171,25 +174,49 @@ func TestTeamIterationsAndTemplates(t *testing.T) {
 		t.Fatal("a new global lead has no personal team")
 	}
 
-	// Iterations and the flow view (flow.go): a team lead sets them, a member reads.
-	t.Run("a lead sets the team's iteration", func(t *testing.T) {
-		if c := s.code("PATCH", team, gina, map[string]any{"iteration_weeks": 1, "iteration_start": "2026-11-02"}); c != 200 {
+	// Cycles and the flow view (flow.go): every team has one, a lead tunes it.
+	t.Run("a new team is born with a cycle: 6 weeks, 2 of cooldown, from a Monday", func(t *testing.T) {
+		f := s.obj(200, "GET", team+"/flow", gina, nil)
+		start, _ := time.Parse("2006-01-02", fmt.Sprint(f["cycle_start"]))
+		if f["cycle_weeks"] != float64(6) || f["cooldown_weeks"] != float64(2) || start.Weekday() != time.Monday {
+			t.Errorf("born with %v weeks, %v of cooldown, from %v", f["cycle_weeks"], f["cooldown_weeks"], f["cycle_start"])
+		}
+	})
+	t.Run("a lead sets the team's cycle", func(t *testing.T) {
+		if c := s.code("PATCH", team, gina, map[string]any{"cycle_weeks": 1, "cooldown_weeks": 1, "cycle_start": "2026-11-02"}); c != 200 {
 			t.Errorf("status %d, want 200", c)
 		}
 	})
-	t.Run("...a length needs the day the first one started", func(t *testing.T) {
-		if c := s.code("PATCH", team, gina, map[string]any{"iteration_weeks": 2, "iteration_start": ""}); c != 400 {
+	t.Run("...the start is a day, never empty", func(t *testing.T) {
+		if c := s.code("PATCH", team, gina, map[string]any{"cycle_start": ""}); c != 400 {
 			t.Errorf("status %d, want 400", c)
 		}
 	})
-	t.Run("...and is 0 to 8 weeks", func(t *testing.T) {
-		if c := s.code("PATCH", team, gina, map[string]any{"iteration_weeks": 9}); c != 400 {
-			t.Errorf("status %d, want 400", c)
+	t.Run("...a cycle is 1 to 8 weeks, never none", func(t *testing.T) {
+		for _, w := range []int{0, 9} {
+			if c := s.code("PATCH", team, gina, map[string]any{"cycle_weeks": w}); c != 400 {
+				t.Errorf("%d weeks: status %d, want 400", w, c)
+			}
 		}
 	})
-	t.Run("the flow is measured by those iterations", func(t *testing.T) {
-		if w := s.obj(200, "GET", team+"/flow", gina, nil)["iteration_weeks"]; w != float64(1) {
-			t.Errorf("iteration_weeks %v, want 1", w)
+	t.Run("...and a cooldown 1 or 2", func(t *testing.T) {
+		for _, w := range []int{0, 3} {
+			if c := s.code("PATCH", team, gina, map[string]any{"cooldown_weeks": w}); c != 400 {
+				t.Errorf("%d weeks: status %d, want 400", w, c)
+			}
+		}
+	})
+	t.Run("the flow is measured by those cycles, cooldowns included", func(t *testing.T) {
+		f := s.obj(200, "GET", team+"/flow", gina, nil)
+		if f["cycle_weeks"] != float64(1) || f["cooldown_weeks"] != float64(1) {
+			t.Errorf("cycle %v, cooldown %v; want 1 and 1", f["cycle_weeks"], f["cooldown_weeks"])
+		}
+		kinds := map[string]bool{}
+		for _, p := range f["periods"].([]any) {
+			kinds[p.(map[string]any)["kind"].(string)] = true
+		}
+		if !kinds["cycle"] || !kinds["cooldown"] {
+			t.Errorf("periods of kinds %v, want cycles and cooldowns", kinds)
 		}
 	})
 	t.Run("someone outside the team does not see its flow", func(t *testing.T) {

@@ -59,9 +59,9 @@
   // said before saving.
   const invalid = $derived(
     !(hours >= 1)
-      ? t('the cycle has to last at least one hour')
+      ? t('the heat window has to last at least one hour')
       : !(dormant >= 1)
-        ? t('it takes at least one cycle to fall asleep')
+        ? t('it takes at least one heat window to fall asleep')
         : !(decay > 0)
           ? t('the cooling has to be greater than zero')
           : !(grace >= 0)
@@ -102,9 +102,9 @@
   }
 </script>
 
-{#snippet cycleHelp()}{t('The window everything is measured against: what produced evidence within the cycle is')} <Icon of="fire" tint />.{/snippet}
+{#snippet cycleHelp()}{t('The window everything is measured against: what produced evidence within it is')} <Icon of="fire" tint />.{/snippet}
 {#snippet dormantHelp()}{t('How much silence it takes to go from')} <Icon of="fire" tint /> {t('to')} <Icon of="dormant" tint />.{/snippet}
-{#snippet decayHelp()}{t('Sorts within each band: the higher, the longer something that no longer produces stays on top. Today it floats at {one}% after one cycle and at {two}% after two.', { one: afterOne, two: afterTwo })}{/snippet}
+{#snippet decayHelp()}{t('Sorts within each band: the higher, the longer something that no longer produces stays on top. Today it floats at {one}% after one heat window and at {two}% after two.', { one: afterOne, two: afterTwo })}{/snippet}
 {#snippet artHelp()}{artDays === 1 ? t('A grill or a draft nobody touches or pins deletes itself 1 day after its last movement: writing or answering in it, handing it off or unpinning it restarts the count, and pinned does not expire. Lowering it deletes, within the next hour, the ones already past the new limit.') : t('A grill or a draft nobody touches or pins deletes itself {n} days after its last movement: writing or answering in it, handing it off or unpinning it restarts the count, and pinned does not expire. Lowering it deletes, within the next hour, the ones already past the new limit.', { n: artDays })}{/snippet}
 {#snippet graceHelp()}{t('A newly created thread without evidence reads as new, not as abandoned, during this time.')}{/snippet}
 
@@ -144,10 +144,10 @@
          dragging and watching what it produces, not by typing figures. The
          ranges cover what is sensible; what the server refuses is said below anyway. -->
     <fieldset class="grid" disabled={!canEdit || saving}>
-      {@render tune(t('Length of a cycle'), cycleDays, 1, 30, [1, 7, 14, 21, 30], (v) => (cycleDays = v), cycleDays === 1 ? t('1 day') : t('{n} days', { n: cycleDays }), t('= {n} hours', { n: hours }), cycleHelp)}
-      {@render tune(t('Falls asleep after'), dormant, 1, 12, [1, 2, 3, 4, 6, 8, 10, 12], (v) => (dormant = v), dormant === 1 ? t('1 cycle without evidence') : t('{n} cycles without evidence', { n: dormant }), `= ${days(dormant)}`, dormantHelp)}
-      {@render tune(t('Cooling'), decay, 1, 10, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], (v) => (decay = v), decay === 1 ? t('1 cycle') : t('{n} cycles', { n: decay }), '', decayHelp)}
-      {@render tune(t('Grace at birth'), grace, 0, 6, [0, 1, 2, 3, 4, 5, 6], (v) => (grace = v), grace === 1 ? t('1 cycle') : t('{n} cycles', { n: grace }), `= ${days(grace)}`, graceHelp)}
+      {@render tune(t('Heat window'), cycleDays, 1, 30, [1, 7, 14, 21, 30], (v) => (cycleDays = v), cycleDays === 1 ? t('1 day') : t('{n} days', { n: cycleDays }), t('= {n} hours', { n: hours }), cycleHelp)}
+      {@render tune(t('Falls asleep after'), dormant, 1, 12, [1, 2, 3, 4, 6, 8, 10, 12], (v) => (dormant = v), dormant === 1 ? t('1 heat window without evidence') : t('{n} heat windows without evidence', { n: dormant }), `= ${days(dormant)}`, dormantHelp)}
+      {@render tune(t('Cooling'), decay, 1, 10, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], (v) => (decay = v), decay === 1 ? t('1 heat window') : t('{n} heat windows', { n: decay }), '', decayHelp)}
+      {@render tune(t('Grace at birth'), grace, 0, 6, [0, 1, 2, 3, 4, 5, 6], (v) => (grace = v), grace === 1 ? t('1 heat window') : t('{n} heat windows', { n: grace }), `= ${days(grace)}`, graceHelp)}
 
       <div class="field">
         <Switch
@@ -186,14 +186,15 @@
 
 <style>
   .grid { display: flex; flex-direction: column; gap: 1.6rem; margin: 0; padding: 0; border: 0; min-width: 0; }
-  .field { display: flex; flex-direction: column; gap: 0.45rem; max-width: 36rem; }
+  /* As wide as the section: a longer track is a finer control. */
+  .field { display: flex; flex-direction: column; gap: 0.45rem; width: 100%; }
   /* Zag's marks are absolutely positioned and their group takes no height: it
      gets one line's worth, so they do not fall on the help. */
   .field :global([data-scope='slider'][data-part='marker-group']) { position: relative; height: 1.1rem; margin-top: 0.15rem; }
   .head { display: flex; align-items: baseline; gap: 0.75rem; margin-bottom: 0.35rem; }
-  .field :global(.name) { font-size: 0.88rem; font-weight: 600; }
-  .said { margin-left: auto; font-size: 0.85rem; font-weight: 700; font-variant-numeric: tabular-nums; }
-  .aside { margin-left: 0.4rem; color: var(--faint); font-size: 0.75rem; font-weight: 500; }
-  .sub { margin: 0.4rem 0 -0.6rem; padding-top: 1.2rem; border-top: 1px solid var(--line); font-size: 0.95rem; font-weight: 700; }
-  .help { color: var(--faint); font-size: 0.8rem; line-height: 1.45; }
+  .field :global(.name) { font-size: 1.02rem; font-weight: 600; }
+  .said { margin-left: auto; font-size: 0.92rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .aside { margin-left: 0.4rem; color: var(--faint); font-size: 0.8rem; font-weight: 500; }
+  .sub { margin: 0.4rem 0 -0.6rem; padding-top: 1.2rem; border-top: 1px solid var(--line); font-size: 1.15rem; font-weight: 700; }
+  .help { color: var(--faint); font-size: 0.88rem; line-height: 1.45; }
 </style>

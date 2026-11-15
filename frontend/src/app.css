@@ -24,15 +24,17 @@
 :root {
   --bg: var(--color-surface-100);
   --bg-2: var(--color-surface-200);
-  --glow-1: oklch(0.85 0.09 275 / 0.5);
-  --glow-2: oklch(0.88 0.08 210 / 0.45);
   /* The card's glassiness is a mix of the scale, not a colour of its own. */
   --surface: color-mix(in oklab, var(--color-surface-50) 68%, transparent);
   --surface-solid: var(--color-surface-50);
   --line: color-mix(in oklab, var(--color-surface-950) 12%, transparent);
-  --text: var(--color-surface-900);
-  --muted: var(--color-surface-600);
-  --faint: var(--color-surface-500);
+  /* Text takes the backdrop colour's hue, at tones that keep 4.5:1 on it
+     (lib/contrast.ts sets --ink-*); the scale is the fallback. */
+  --text: var(--ink-l, var(--color-surface-900));
+  --muted: var(--ink-muted-l, var(--color-surface-600));
+  --faint: var(--ink-faint-l, var(--color-surface-500));
+  --tint-mix: var(--tint-mix-l, 20%);
+  --grain: var(--grain-l, 0.8);
   --shadow: oklch(0.55 0.05 265 / 0.18);
   --shadow-strong: oklch(0.4 0.05 265 / 0.25);
   --hover: color-mix(in oklab, var(--color-surface-950) 7%, transparent);
@@ -74,14 +76,14 @@
 [data-mode='dark'] {
   --bg: var(--color-surface-950);
   --bg-2: oklch(0.14 0.02 265);
-  --glow-1: oklch(0.4 0.09 275 / 0.35);
-  --glow-2: oklch(0.38 0.08 210 / 0.3);
   --surface: color-mix(in oklab, var(--color-surface-900) 72%, transparent);
   --surface-solid: var(--color-surface-900);
   --line: color-mix(in oklab, var(--color-surface-50) 12%, transparent);
-  --text: var(--color-surface-100);
-  --muted: var(--color-surface-300);
-  --faint: var(--color-surface-400);
+  --text: var(--ink-d, var(--color-surface-100));
+  --muted: var(--ink-muted-d, var(--color-surface-300));
+  --faint: var(--ink-faint-d, var(--color-surface-400));
+  --tint-mix: var(--tint-mix-d, 24%);
+  --grain: var(--grain-d, 0.95);
   --shadow: oklch(0.08 0.03 265 / 0.45);
   --shadow-strong: oklch(0.06 0.03 265 / 0.6);
   --hover: color-mix(in oklab, var(--color-surface-50) 12%, transparent);
@@ -180,15 +182,68 @@
   z-index: var(--z-toast);
 }
 
-/* Paint the fixed backdrop on the root canvas, not a body's first viewport.
-   Long standalone documents must never fall onto a different html background. */
+/* The backdrop: a colour with grain, chosen per person and per team
+   (lib/backdrop.svelte.ts sets the three variables). The colour is MIXED into
+   the theme's own background, never painted as is: the same pick is a pastel by
+   day and a deep tint by night, and text keeps its contrast in both. Two soft
+   pools of it give the page depth; the grain is a tiled noise over everything,
+   blended so it reads as texture, not dirt.
+   Painted on the root canvas, fixed, so a long document never falls onto a
+   different background. */
+:root {
+  --tint: #6d6af0;
+  /* Two grains. Dark: centred noise, blended soft-light, which shows both
+     light and dark specks. Light: soft-light barely acts on a pale page, so it
+     is two layers: dark specks multiplied (`--noise-light`, ::before) and
+     light specks screened (`--noise-specks`, ::after, another seed). One
+     darkens, the other lightens: the texture is as visible as in dark, and the
+     average brightness hardly moves (lib/contrast.ts counts what is left). */
+  --noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3CfeComponentTransfer%3E%3CfeFuncR type='linear' slope='2.2' intercept='-0.6'/%3E%3CfeFuncG type='linear' slope='2.2' intercept='-0.6'/%3E%3CfeFuncB type='linear' slope='2.2' intercept='-0.6'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --noise-light: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3CfeComponentTransfer%3E%3CfeFuncR type='linear' slope='2.2' intercept='-0.25'/%3E%3CfeFuncG type='linear' slope='2.2' intercept='-0.25'/%3E%3CfeFuncB type='linear' slope='2.2' intercept='-0.25'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  /* The light grain's bright half: white specks on black, screened. */
+  --noise-specks: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' seed='7' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3CfeComponentTransfer%3E%3CfeFuncR type='linear' slope='2.2' intercept='-0.95'/%3E%3CfeFuncG type='linear' slope='2.2' intercept='-0.95'/%3E%3CfeFuncB type='linear' slope='2.2' intercept='-0.95'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
 html {
   background:
-    radial-gradient(60rem 40rem at 15% -10%, var(--glow-1), transparent 60%),
-    radial-gradient(50rem 35rem at 85% 0%, var(--glow-2), transparent 55%),
-    linear-gradient(var(--bg), var(--bg-2));
+    radial-gradient(70rem 46rem at 10% -14%, color-mix(in oklab, var(--tint) calc(var(--tint-mix) * 1.4), transparent), transparent 62%),
+    radial-gradient(62rem 42rem at 100% 112%, color-mix(in oklab, var(--tint) calc(var(--tint-mix) * 1.1), transparent), transparent 60%),
+    linear-gradient(color-mix(in oklab, var(--tint) var(--tint-mix), var(--bg)), color-mix(in oklab, var(--tint) calc(var(--tint-mix) * 0.8), var(--bg-2)));
   background-attachment: fixed;
+  transition: background-color 0.3s ease;
 }
+/* The grain, behind everything the page draws (a negative layer of the root). */
+/* Screen headers: frosted glass. Translucent enough that the backdrop's colour
+   and grain show through, blurred and saturated so what scrolls beneath reads
+   as depth, not noise. Every screen's `.topbar` uses these two. */
+:root {
+  --header-bg: color-mix(in oklab, var(--bg) 42%, transparent);
+  --header-blur: blur(18px) saturate(1.5);
+}
+html::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-size: 240px 240px;
+  opacity: var(--grain);
+  background-image: var(--noise-light);
+  mix-blend-mode: multiply;
+}
+html[data-mode='dark']::before { background-image: var(--noise); mix-blend-mode: soft-light; }
+html::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image: var(--noise-specks);
+  background-size: 240px 240px;
+  background-position: 120px 60px;
+  mix-blend-mode: screen;
+  opacity: var(--grain);
+}
+html[data-mode='dark']::after { display: none; }
 body {
   margin: 0;
   /* A board is read at arm's length on a big screen. 15px was the browser
@@ -200,30 +255,6 @@ body {
 }
 
 #app { min-height: 100dvh; }
-
-/* Fine film-grain over the gradient — a fixed SVG turbulence layer, ported from
-   v0. It is what stops a big flat gradient from reading as a screenshot of a
-   gradient: the grain gives the surface a material. Turned up from v0's 0.09 /
-   0.14; the two numbers are the whole control. */
-:root { --grain: 0.16; }
-:root[data-mode='dark'] { --grain: 0.25; }
-
-body::before {
-  content: '';
-  position: fixed;
-  inset: 0;
-  /* BEHIND the content, not in front of it under a raised #app. Lifting #app to
-     `z-index: 1` to clear the grain also lifted it over everything portalled to
-     <body> — which is every menu, tooltip and popover Skeleton draws. A negative
-     z-index paints the grain above the body's background and below the content,
-     which is what it was for, and leaves the portal layer alone. */
-  z-index: -1;
-  pointer-events: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-  background-size: 160px 160px;
-  mix-blend-mode: overlay;
-  opacity: var(--grain);
-}
 
 /* The pointer, everywhere.
  *
@@ -314,11 +345,31 @@ html:root:has([data-cursor-lock='nwse-resize']) * { cursor: var(--cur-corner) !i
 html:root:has([data-cursor='grabbing']) *, html:root:has([data-cursor='grabbing']) *::before,
 html:root:has([data-cursor='grabbing']) *::after { cursor: var(--cur-grabbing) !important; }
 :disabled, [aria-disabled='true'] { cursor: var(--cur-arrow) !important; }
-/* Styled WebKit/Blink scrollbars avoid switching back to the native arrow.
-   OS-owned overlay scrollbars may still ignore CSS cursor declarations. */
-*::-webkit-scrollbar { width: 10px; height: 10px; cursor: var(--cur-arrow) !important; }
-*::-webkit-scrollbar-track { background: transparent; cursor: var(--cur-arrow) !important; }
-*::-webkit-scrollbar-thumb { background: color-mix(in oklab, var(--text) 28%, transparent); border: 2px solid transparent; border-radius: 10px; background-clip: padding-box; cursor: var(--cur-pointer) !important; }
+/* Scrollbars are ours (lib/scrollbars.ts). The browser paints native ones
+   itself and ignores CSS cursors over them, so hovering a thumb showed the
+   system arrow. They are hidden everywhere, and one overlay draws the thumb of
+   whatever box is scrolled or hovered, with the app's hand. Scrolling itself is
+   untouched: wheel, keys, touch and the thumb all still work. */
+* { scrollbar-width: none !important; }
+*::-webkit-scrollbar { display: none; width: 0; height: 0; }
+#bw-thumbs { position: fixed; inset: 0; z-index: 2147483000; pointer-events: none; }
+.bw-thumb {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: none;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--text) 30%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.25s ease, background 0.15s ease;
+  cursor: var(--cur-grab) !important;
+}
+.bw-thumb.on { display: block; }
+.bw-thumb-y { width: 6px; }
+.bw-thumb-x { height: 6px; }
+#bw-thumbs.awake .bw-thumb.on { opacity: 1; pointer-events: auto; }
+.bw-thumb:hover, #bw-thumbs.dragging .bw-thumb { background: color-mix(in oklab, var(--text) 52%, transparent); }
 
  /* Skeleton owns `.card` — shape and an interactive hover, composed with a
     preset for colour. Ours is the SURFACE, so it is named for what it is and the
@@ -695,3 +746,76 @@ textarea[aria-invalid='true'] {
 /* Always in colour (natural variant): under the cursor it only grows a little. */
 .icon.tinted img { opacity: 1; }
 :is(button, a, [role='button']):hover .icon.tinted img { transform: scale(1.08); }
+
+/* ── Buttons ──────────────────────────────────────────────────────────────
+   A touch bigger than Skeleton's and drawn with a slight border, so a tonal
+   button still reads as a button on a glass surface, and a filled one gets a
+   crisp edge. Outside any layer on purpose: Skeleton's `btn` is a utility, and
+   only an unlayered rule outranks it. No button sets its own padding, so
+   nothing is overridden by accident. Icon buttons (`btn-icon`) stay square. */
+.btn {
+  padding-block: calc(var(--btn-size) * 0.55);
+  padding-inline: calc(var(--btn-size) * 1.1);
+  border: 1px solid color-mix(in oklab, currentColor 22%, transparent);
+}
+
+/* ── Sliders ──────────────────────────────────────────────────────────────
+   Skeleton draws the filled part and the thumb's ring in the surface's ink;
+   ours take the controls' colour (`--accent`, the primary 500 the backdrop
+   generates), so a slider belongs to the same family as the buttons. */
+[data-scope='slider'][data-part='range'] { background: var(--accent); }
+[data-scope='slider'][data-part='thumb'] { box-shadow: inset 0 0 0 2px var(--accent); }
+input[type='range'] { accent-color: var(--accent); }
+
+/* ── Danger ───────────────────────────────────────────────────────────────
+   Skeleton's tonal error is 20% red over whatever is behind it: over a tinted
+   backdrop that turned brown in dark and pink in light. Ours mixes the red into
+   a NEUTRAL base of the mode, so it reads red over any backdrop, with a crisp
+   red edge and text that keeps 4.5:1. */
+.preset-tonal-error {
+  background-color: color-mix(in oklab, var(--color-error-500) 14%, var(--color-surface-50)) !important;
+  border-color: color-mix(in oklab, var(--color-error-500) 45%, transparent) !important;
+  color: var(--color-error-700) !important;
+}
+[data-mode='dark'] .preset-tonal-error {
+  background-color: color-mix(in oklab, var(--color-error-500) 24%, var(--color-surface-950)) !important;
+  border-color: color-mix(in oklab, var(--color-error-400) 55%, transparent) !important;
+  color: var(--color-error-200) !important;
+}
+.preset-tonal-error:hover:not(:disabled) { filter: none !important; background-color: color-mix(in oklab, var(--color-error-500) 22%, var(--color-surface-50)) !important; }
+[data-mode='dark'] .preset-tonal-error:hover:not(:disabled) { background-color: color-mix(in oklab, var(--color-error-500) 34%, var(--color-surface-950)) !important; }
+
+/* ── Checkboxes ───────────────────────────────────────────────────────────
+   A themed box everywhere, the same one the documents' task lists draw: the
+   browser's own is a grey square from another product. Not Zag's hidden
+   inputs (`data-part`), which must stay invisible. */
+input[type='checkbox']:not([data-part]) {
+  display: inline-grid;
+  place-content: center;
+  flex: none;
+  width: 1.1rem;
+  height: 1.1rem;
+  margin: 0;
+  appearance: none;
+  vertical-align: -0.2em;
+  border: 1.5px solid color-mix(in oklab, var(--faint) 82%, var(--text));
+  border-radius: 0.3rem;
+  background: color-mix(in oklab, var(--text) 6%, transparent);
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+input[type='checkbox']:not([data-part]):hover:not(:disabled) { border-color: var(--accent); }
+input[type='checkbox']:not([data-part]):checked {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+input[type='checkbox']:not([data-part]):checked::before {
+  width: 0.52rem;
+  height: 0.29rem;
+  border-bottom: 0.14rem solid white;
+  border-left: 0.14rem solid white;
+  content: '';
+  transform: translate(0, -0.06rem) rotate(-45deg);
+}
+input[type='checkbox']:not([data-part]):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+input[type='checkbox']:not([data-part]):disabled { opacity: 0.5; }
+label:has(> input[type='checkbox']:not([data-part])) { display: inline-flex; align-items: center; gap: 0.45rem; }

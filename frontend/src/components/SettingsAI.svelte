@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FilterPick from './FilterPick.svelte';
   // Settings → AI: the OpenAI-compatible proxy Grill Me uses (CLI Proxy API,
   // the first). One per instance, set by the global lead.
   //
@@ -133,14 +134,10 @@
       <label class="field">
         <span>{t('Model')}</span>
         {#if groups.length}
-          <select class="select" bind:value={model}>
-            {#if !model}<option value="" disabled>{t('Pick a model')}</option>{/if}
-            {#each groups as [who, ids] (who)}
-              <optgroup label={who}>
-                {#each ids as m (m)}<option value={m}>{m}</option>{/each}
-              </optgroup>
-            {/each}
-          </select>
+          <!-- Searchable: a proxy can offer dozens of models. -->
+          <FilterPick items={groups.flatMap(([who, ids]) => ids.map((m) => ({ value: m, label: `${m} · ${who}` })))}
+            value={model} label={t('Model')} any={t('Pick a model')} allowEmpty={!model}
+            onchange={(v) => (model = v)} />
         {:else}
           <input class="input" placeholder={t('Test the connection to see which there are')} bind:value={model}
             autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" />
@@ -174,10 +171,10 @@
 </section>
 
 <style>
-  .help { margin: 0; color: var(--faint); font-size: 0.8rem; line-height: 1.45; }
+  .help { margin: 0; color: var(--faint); font-size: 0.88rem; line-height: 1.45; }
   .grow { flex: 1; }
-  .field { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.85rem; color: var(--muted); }
-  .state { font-size: 0.78rem; padding: 0.15rem 0.55rem; border-radius: 999px; background: var(--hover); color: var(--faint); }
+  .field { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.92rem; color: var(--muted); }
+  .state { font-size: 0.84rem; padding: 0.15rem 0.55rem; border-radius: 999px; background: var(--hover); color: var(--faint); }
   .state.on { color: var(--color-success-500); }
-  .ok { font-size: 0.8rem; color: var(--color-success-500); }
+  .ok { font-size: 0.88rem; color: var(--color-success-500); }
 </style>

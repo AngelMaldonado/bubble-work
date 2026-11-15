@@ -1,4 +1,4 @@
-// Package flow derives iterations and flow metrics from the flow log.
+// Package flow derives a team's cycles and flow metrics from the flow log.
 //
 // Like heat, everything here is a PURE function of the logged moves and `now`.
 // Nothing is stored: the plan at a boundary, the interruptions and the six
@@ -35,25 +35,60 @@ type Move struct {
 	Baseline bool
 }
 
-// Iteration is a half-open window [Start, End).
-type Iteration struct {
-	Start time.Time `json:"start"`
-	End   time.Time `json:"end"`
+// Period kinds: a team works in cycles (Shape Up's build period), each
+// followed by a cooldown before the next one starts.
+const (
+	KindCycle    = "cycle"
+	KindCooldown = "cooldown"
+)
+
+// Period is a half-open window [Start, End): one cycle or one cooldown. Number
+// counts cycles from 1; a cooldown carries the number of the cycle it follows.
+type Period struct {
+	Kind   string    `json:"kind"`
+	Number int       `json:"number"`
+	Start  time.Time `json:"start"`
+	End    time.Time `json:"end"`
 }
 
-// Iterations returns the last n iterations up to `now`, newest first; the
-// first one is the current iteration. Iterations are `weeks` long and the first
-// one ever starts at `anchor`. Nothing before the anchor is an iteration.
-func Iterations(anchor time.Time, weeks int, now time.Time, n int) []Iteration {
-	if weeks <= 0 || n <= 0 || now.Before(anchor) {
+// The defaults a team's cycle starts with (Shape Up's): six weeks of building,
+// two of cooldown. The bounds a lead may choose within.
+const (
+	DefaultCycleWeeks    = 6
+	DefaultCooldownWeeks = 2
+	MinCycleWeeks        = 1
+	MaxCycleWeeks        = 8
+	MinCooldownWeeks     = 1
+	MaxCooldownWeeks     = 2
+)
+
+// MondayOf is the Monday (00:00 UTC) of the week holding t: where a team's
+// first cycle starts unless a lead says otherwise.
+func MondayOf(t time.Time) time.Time {
+	d := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
+	return d.AddDate(0, 0, -((int(d.Weekday()) + 6) % 7))
+}
+
+// Cycles returns the periods of the last n cycles up to `now`, newest first:
+// each cycle and, after it, its cooldown, as far as they have started. Cycles
+// are `weeks` long, cooldowns `cooldown` weeks, and the first cycle ever starts
+// at `anchor`. Nothing before the anchor is a period.
+func Cycles(anchor time.Time, weeks, cooldown int, now time.Time, n int) []Period {
+	if weeks <= 0 || cooldown < 0 || n <= 0 || now.Before(anchor) {
 		return nil
 	}
-	length := time.Duration(weeks) * 7 * 24 * time.Hour
-	k := int(now.Sub(anchor) / length)
-	out := []Iteration{}
-	for i := k; i >= 0 && len(out) < n; i-- {
-		start := anchor.Add(time.Duration(i) * length)
-		out = append(out, Iteration{Start: start, End: start.Add(length)})
+	week := 7 * 24 * time.Hour
+	build := time.Duration(weeks) * week
+	period := build + time.Duration(cooldown)*week
+	k := int(now.Sub(anchor) / period)
+	out := []Period{}
+	for i := k; i >= 0 && n > 0; i, n = i-1, n-1 {
+		start := anchor.Add(time.Duration(i) * period)
+		end := start.Add(build)
+		if cooldown > 0 && !now.Before(end) {
+			out = append(out, Period{Kind: KindCooldown, Number: i + 1, Start: end, End: start.Add(period)})
+		}
+		out = append(out, Period{Kind: KindCycle, Number: i + 1, Start: start, End: end})
 	}
 	return out
 }
@@ -92,9 +127,9 @@ func summarise(ds []time.Duration) Summary {
 	return Summary{N: len(hs), Median: at(0.5), P85: at(0.85), Max: hs[len(hs)-1]}
 }
 
-// Metrics are the flow of one iteration.
+// Metrics are the flow of one period (a cycle or a cooldown).
 type Metrics struct {
-	Iteration
+	Period
 	// Plan: threads committed or in progress at the start.
 	Plan []string `json:"plan"`
 	// Interruptions: threads that became committed or started during the
@@ -118,9 +153,9 @@ type Metrics struct {
 	FailedDeployments int `json:"failed_deployments"`
 }
 
-// Measure computes one iteration's metrics. `moves` may be in any order and
+// Measure computes one period's metrics. `moves` may be in any order and
 // cover any span; `failures` are the instants of failed deployments.
-func Measure(moves []Move, it Iteration, now time.Time, failures []time.Time) Metrics {
+func Measure(moves []Move, it Period, now time.Time, failures []time.Time) Metrics {
 	end := it.End
 	if now.Before(end) {
 		end = now
@@ -141,7 +176,7 @@ func Measure(moves []Move, it Iteration, now time.Time, failures []time.Time) Me
 	}
 	sort.Strings(ids)
 
-	out := Metrics{Iteration: it, Plan: []string{}, Interruptions: []string{}, Completed: []string{}}
+	out := Metrics{Period: it, Plan: []string{}, Interruptions: []string{}, Completed: []string{}}
 	var cycle, age, wait []time.Duration
 	for _, id := range ids {
 		ms := by[id]

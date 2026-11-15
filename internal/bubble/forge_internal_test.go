@@ -60,12 +60,17 @@ func TestGithubFacts(t *testing.T) {
 }
 
 // The guide drops a feature's blocks when it is off and never shows the marks.
+// A mark for something that is no longer a switch (a lead's edited guide may
+// still mark the sequence) always keeps its block.
 func TestCutGuide(t *testing.T) {
-	text := "a\n<!-- if:code,inventory -->\nrepos\n<!-- end -->\n<!-- if:fury -->\nfury\n<!-- end -->\nb"
-	if got := CutGuide(text, map[string]bool{"inventory": true}); got != "a\nrepos\nb" {
+	text := "a\n<!-- if:code -->\nrepos\n<!-- end -->\n<!-- if:fury -->\nfury\n<!-- end -->\n<!-- if:sequence -->\nseq\n<!-- end -->\nb"
+	if got := CutGuide(text, map[string]bool{"code": true}); got != "a\nrepos\nseq\nb" {
 		t.Errorf("got %q", got)
 	}
-	if got := CutGuide(text, nil); got != "a\nrepos\nfury\nb" {
+	if got := CutGuide(text, map[string]bool{}); got != "a\nseq\nb" {
+		t.Errorf("all switches off, got %q", got)
+	}
+	if got := CutGuide(text, nil); got != "a\nrepos\nfury\nseq\nb" {
 		t.Errorf("nil keeps every block, got %q", got)
 	}
 }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CopyIcon from '@lucide/svelte/icons/copy';
   import FilterPick from './FilterPick.svelte';
   import Loading from './Loading.svelte';
   import Icon from './Icon.svelte';
@@ -122,7 +123,7 @@
         : genericNote() + (await setupPrompt(mcpUrl, ANY_TOKEN));
       await navigator.clipboard.writeText(text);
       anyCopied = true;
-      setTimeout(() => (anyCopied = false), 1800);
+      setTimeout(() => (anyCopied = false), 2200);
     } catch {
       error = t('The browser did not allow copying to the clipboard.');
     }
@@ -193,9 +194,16 @@
         {t('Paste it into your assistant and it sets itself up.')}{fresh?.token ? ' ' + t('It carries the token you just generated.') : ''}
       </p>
     </div>
-    <button class="btn btn-sm preset-filled-primary-500" onclick={copyAny}>
-      {anyCopied ? t('✓ copied') : t('Copy connection prompt')}
+    <!-- Both faces share one cell, so the button keeps its width while one
+         slides out and the other in; the tick draws itself and a ring pulses. -->
+    <button class="btn btn-sm preset-filled-primary-500 copy-btn" class:done={anyCopied} onclick={copyAny}>
+      <span class="copy-face idle" aria-hidden={anyCopied}><CopyIcon class="size-4" />{t('Copy connection prompt')}</span>
+      <span class="copy-face ok" aria-hidden={!anyCopied}>
+        <svg class="tick" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+        {t('Copied to the clipboard')}
+      </span>
     </button>
+    <span class="sr-only" aria-live="polite">{anyCopied ? t('Copied to the clipboard') : ''}</span>
   </div>
 
   <form class="set-card" onsubmit={create}>
@@ -374,11 +382,43 @@
 <Confirm bind:ask={doom} />
 
 <style>
+  /* ---- the copy button's confirmation ---- */
+  .copy-btn { position: relative; display: inline-grid; overflow: hidden; isolation: isolate; transition: background-color 0.3s ease, transform 0.15s ease; }
+  .copy-btn:active { transform: scale(0.97); }
+  .copy-face {
+    grid-area: 1 / 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    transition: transform 0.38s cubic-bezier(0.2, 0.9, 0.25, 1.2), opacity 0.25s ease;
+  }
+  .copy-face.ok { transform: translateY(120%); opacity: 0; }
+  .copy-btn.done { background-color: var(--color-success-500) !important; }
+  .copy-btn.done .idle { transform: translateY(-120%); opacity: 0; }
+  .copy-btn.done .ok { transform: none; opacity: 1; }
+  .tick { width: 1.05em; height: 1.05em; }
+  .tick path { stroke-dasharray: 24; stroke-dashoffset: 24; }
+  .copy-btn.done .tick path { animation: tick-draw 0.42s 0.12s ease-out forwards; }
+  /* The ring is the button's own shadow: an overlay inside it would be cut
+     by the `overflow` that clips the sliding faces. */
+  .copy-btn.done { animation: copy-ring 0.75s ease-out; }
+  @keyframes tick-draw { to { stroke-dashoffset: 0; } }
+  @keyframes copy-ring {
+    0% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--color-success-500) 65%, transparent); }
+    100% { box-shadow: 0 0 0 14px color-mix(in oklab, var(--color-success-500) 0%, transparent); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .copy-face, .copy-btn { transition: opacity 0.2s ease, background-color 0.2s ease; }
+    .copy-face.ok, .copy-btn.done .idle { transform: none; }
+    .copy-btn.done .tick path { animation: none; stroke-dashoffset: 0; }
+    .copy-btn.done { animation: none; }
+  }
   .grow { flex: 1; min-width: 14rem; }
   .connect { display: flex; flex-wrap: wrap; align-items: center; gap: 0.9rem; }
   .connect h3 { margin: 0 0 0.2rem; }
   .connect .help { margin: 0; }
-  .help { margin: 0 0 0.6rem; color: var(--faint); font-size: 0.8rem; line-height: 1.45; }
+  .help { margin: 0 0 0.6rem; color: var(--faint); font-size: 0.88rem; line-height: 1.45; }
   /* The freshly generated token is highlighted (it is shown once): a soft background. */
   .fresh { padding: 1rem !important; border-radius: 12px; background: color-mix(in oklab, var(--accent) 10%, transparent) !important; }
   .secret {
@@ -388,7 +428,7 @@
     overflow-x: auto;
     border-radius: 8px;
     background: var(--hover);
-    font-size: 0.8rem;
+    font-size: 0.88rem;
     white-space: nowrap;
     user-select: all;
   }
@@ -403,11 +443,11 @@
   }
   .tok.dead { opacity: 0.55; }
   .nokey { display: inline-grid; flex: none; place-content: center; width: 32px; height: 32px; border-radius: 9px; border: 1px dashed var(--line); color: var(--muted); }
-  .tname { margin: 0; font-size: 0.9rem; font-weight: 600; }
-  .meta { margin: 0.1rem 0 0; color: var(--faint); font-size: 0.76rem; }
+  .tname { margin: 0; font-size: 0.98rem; font-weight: 600; }
+  .meta { margin: 0.1rem 0 0; color: var(--faint); font-size: 0.82rem; }
   .meta.when { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; margin-top: 0.3rem; }
   /* The token: the prefix and dots, monospaced and without a box. */
-  .secret-mask { font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace); font-size: 0.74rem; color: var(--muted); }
+  .secret-mask { font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace); font-size: 0.8rem; color: var(--muted); }
   .secret-mask .dots { margin-left: 0.1em; letter-spacing: -0.12em; opacity: 0.7; }
   /* `pill`, not `badge`: Skeleton has a `badge` utility forcing ~0.6rem and
      bold, which won over this. Same measures as AgentsMdBadge. */
@@ -419,7 +459,7 @@
     border-radius: 999px;
     background: var(--hover);
     color: var(--muted);
-    font-size: 0.74rem;
+    font-size: 0.8rem;
     line-height: 1.35;
     white-space: nowrap;
   }
@@ -438,6 +478,6 @@
   .expiry { width: 10rem; flex: none; }
   .copy-prompt { flex: none; }
   .manual { margin-top: 0.9rem; }
-  .manual summary { cursor: pointer; font-size: 0.82rem; font-weight: 600; color: var(--muted); }
+  .manual summary { cursor: pointer; font-size: 0.9rem; font-weight: 600; color: var(--muted); }
   .manual[open] summary { margin-bottom: 0.75rem; }
 </style>

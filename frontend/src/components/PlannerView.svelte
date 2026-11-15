@@ -184,7 +184,7 @@
           }
         })(),
   );
-  // The sequence only exists if the department switched it on.
+  // The sequence shows only where the caller gives its pane.
   const shownView = $derived<View>(
     inboxOnly || (view === 'sequence' && !boardPane) || (view === 'grill' && !grillme) ? 'inbox' : view,
   );
@@ -351,9 +351,18 @@
     <h2 class="ttl">{title}</h2>
 
     {#if workspace}<span class="ws">{workspace}</span>{/if}
-    <!-- The planner belongs to ONE team. There is no sidebar here, so the team
-         is shown —and changed— in the top bar. -->
-    {#if teams.list.length > 1}
+    <!-- There is no sidebar here, so the team is shown —and changed— in the
+         top bar. In "All teams" the planner shows every shared team, and the
+         pick says where what is created here goes. -->
+    {#if teams.viewing}
+      <span class="team all-teams">
+        <b>{t('All teams')}</b>
+        {#if !readonly}
+          <span class="muted">{t('new items go to')}</span>
+          <TeamPick teams={teams.sharedTeams} value={teams.current} label={t('Team for new items')} onchange={(id) => teams.pick(id)} />
+        {/if}
+      </span>
+    {:else if teams.list.length > 1}
       <span class="team"><TeamPick teams={teams.list} value={teams.current} label={t('Planner team')} onchange={(id) => teams.set(id)} /></span>
     {/if}
   </div>
@@ -601,8 +610,9 @@
     height: var(--topbar-h);
     padding: 0 0.9rem;
     border-bottom: 1px solid var(--line);
-    background: color-mix(in oklab, var(--bg) 82%, transparent);
-    backdrop-filter: blur(8px);
+    background: var(--header-bg);
+    -webkit-backdrop-filter: var(--header-blur);
+    backdrop-filter: var(--header-blur);
   }
   /* The main header stays. Only the body is the canvas: the controls overlay
      inside it and take no extra strip. */
@@ -781,4 +791,6 @@
   tbody th { text-align: right; }
   td { padding: 0.25rem; }
   .team { margin-left: auto; flex: none; }
+  .all-teams { display: flex; align-items: center; gap: 0.5rem; font-size: 0.85rem; }
+  .all-teams .muted { color: var(--muted); }
 </style>

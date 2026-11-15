@@ -63,6 +63,18 @@
   const liveLeads = $derived(people.filter((p) => p.role === 'lead' && !p.deleted_at).length);
   const deletedCount = $derived(people.filter((p) => p.deleted_at).length);
   const shown = $derived(showDeleted ? people : people.filter((p) => !p.deleted_at));
+
+  // Ten per page: a department grows, and a list past the fold is a list
+  // nobody reads to the end.
+  const PER_PAGE = 10;
+  let page = $state(0);
+  const pages = $derived(Math.max(1, Math.ceil(shown.length / PER_PAGE)));
+  // Showing the deleted ones, or deleting the last of a page, can leave the
+  // page past the end.
+  $effect(() => {
+    if (page > pages - 1) page = pages - 1;
+  });
+  const pageItems = $derived(shown.slice(page * PER_PAGE, page * PER_PAGE + PER_PAGE));
   const seen = (id: string) => beats[id] ?? '';
 
   async function run(p: Promise<unknown>) {
@@ -172,8 +184,12 @@
     {#if !loaded}
       <Loading label={t('Reading people')} />
     {:else}
+      <div class="cols" aria-hidden="true">
+        <span>{t('Person')}</span>
+        <span class="c-right">{t('Agents · role')}</span>
+      </div>
       <ul class="list">
-        {#each shown as p (p.id)}
+        {#each pageItems as p (p.id)}
           {@const self = p.id === me.id}
           {@const lastLead = p.role === 'lead' && liveLeads <= 1}
           <PersonTile person={p} name={nameOf(p)} you={self} dead={!!p.deleted_at}>
@@ -232,6 +248,18 @@
           </PersonTile>
         {/each}
       </ul>
+      {#if pages > 1}
+        <nav class="pager" aria-label={t('Pages')}>
+          <span class="faint text-xs">{t('{from}–{to} of {n}', { from: page * PER_PAGE + 1, to: Math.min(shown.length, (page + 1) * PER_PAGE), n: shown.length })}</span>
+          <span class="grow"></span>
+          <button class="btn btn-sm preset-tonal-surface" disabled={page === 0} onclick={() => (page -= 1)} aria-label={t('Previous page')}>‹</button>
+          {#each Array.from({ length: pages }, (_, i) => i) as i (i)}
+            <button class="btn btn-sm pg" class:preset-filled-primary-500={i === page} class:preset-tonal-surface={i !== page}
+              aria-current={i === page ? 'page' : undefined} onclick={() => (page = i)}>{i + 1}</button>
+          {/each}
+          <button class="btn btn-sm preset-tonal-surface" disabled={page === pages - 1} onclick={() => (page += 1)} aria-label={t('Next page')}>›</button>
+        </nav>
+      {/if}
     {/if}
   </div>
 </section>
@@ -286,24 +314,30 @@
 {/if}
 
 <style>
+  /* The list's column titles. */
+  .cols { display: flex; align-items: center; gap: 0.75rem; margin-top: 0.8rem; padding: 0 0 0.4rem 44px; font-size: 0.78rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint); }
+  .cols .c-right { margin-left: auto; }
+  .pager { display: flex; align-items: center; gap: 0.35rem; margin-top: 0.8rem; padding-top: 0.7rem; border-top: 1px solid var(--line); }
+  .pager .grow { flex: 1; }
+  .pager .pg { min-width: 2.2rem; justify-content: center; }
   .form { display: flex; flex-direction: column; gap: 0.6rem; }
   .grow { flex: 1; min-width: 0; }
   /* The dialog is drawn in a portal, outside Settings' `.body`, so its
      `.set-row` and `.set-err` do not reach it: its own, here. */
   .pw { display: flex; align-items: center; gap: 0.6rem; }
-  .dlg-err { margin: 0; padding: 0.45rem 0.7rem; border-radius: 8px; background: color-mix(in oklab, var(--color-error-500) 12%, transparent); font-size: 0.82rem; }
+  .dlg-err { margin: 0; padding: 0.45rem 0.7rem; border-radius: 8px; background: color-mix(in oklab, var(--color-error-500) 12%, transparent); font-size: 0.9rem; }
   .secret {
     display: block;
     margin: 0 0 0.75rem;
     padding: 0.5rem 0.7rem;
     border-radius: 8px;
     background: var(--hover);
-    font-size: 0.85rem;
+    font-size: 0.92rem;
     user-select: all;
   }
   .list { margin: 0.6rem 0 0; padding: 0; list-style: none; }
   .role-pick { width: 10rem; flex: 0 1 10rem; }
   /* Their agents: one ClientLogo per client (logo or initial). */
   .clients { display: inline-flex; align-items: center; gap: 0.3rem; }
-  .role-fixed { padding: 0.2rem 0.6rem; border-radius: 999px; background: var(--hover); color: var(--muted); font-size: 0.8rem; font-weight: 700; }
+  .role-fixed { padding: 0.2rem 0.6rem; border-radius: 999px; background: var(--hover); color: var(--muted); font-size: 0.88rem; font-weight: 700; }
 </style>

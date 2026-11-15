@@ -34,7 +34,7 @@ Reshape
 │   ├── ✅ integrations behind one provider-agnostic contract; GitHub first
 │   │   └── ✅ T4  GitHub adds evidence and moves review; it never completes a thread
 │   └── ✅ thread templates per team, offered, never enforced
-├── Features ....... ✅ three tiers; MCP tools follow the switches
+├── Features ....... ✅ tiers; views opt-in per person; MCP tools follow the switches
 └── Last ........... ✅ one migration baseline at v2.0
 ```
 
@@ -62,7 +62,7 @@ Reshape
 | Iterations | Called **iterations**; the heat *cycle* keeps its name and behaviour. A lead sets a length and a start weekday per team. A thread is **committed** when it enters the new *Committed* state (group `unstarted`), which every workspace gets, new and existing. **The plan at a boundary** is every thread committed or started at that instant, read back from the flow log, never stored. **An interruption** is a thread that becomes committed or started during the iteration and was not in the plan; "who asked" is an optional note. The sequence is not part of the definition. AYE Tec sets none. |
 | Integrations | One provider-agnostic contract; GitHub is the first provider, connected by one webhook and secret per linked repo. Facts: commit pushed, change opened, review asked, review answered, change merged, deploy succeeded, deploy failed. For a thread named `BW-n`: a commit or PR adds evidence and sets `started`; a review request moves it to `review`; changes requested move it back to `started` (rework); a merge adds evidence and **never** completes it; a failed deploy or rollback is a failed-deployment event on the workspace. Nothing is written back to GitHub. |
 | Templates | A lead writes named templates per team. They are offered when a thread is created, to people and agents; nothing is enforced afterwards. |
-| Features | Three tiers; MCP tools follow the switches; MCP is shared by every kind of team. **Core** (always): teams, projects, bubbles, threads, documents, comments, evidence, inbox, people, objectives, personal pins, iterations/flow. **Per-team switch** (off hides the screen and its MCP tools): sequence (on by default), roadmap, code (repos, GitHub, `BW-n`), thinking artifacts (grill, ephemeral markdown), inventory (access rules unchanged). **Experimental** (per-team switch, labelled, off on new instances): AI fury, Grill Me. **Per person**: My space. Existing instances keep what is on today. |
+| Features | MCP tools follow the switches; MCP is shared by every kind of team. **Core** (always): teams, projects, bubbles, threads, documents, comments, evidence, inbox, people, objectives, personal pins, iterations/flow, thinking artifacts. **Views**, no switch, opt-in per person in their sidebar: planner and flow (leads), sequence, roadmap, inventory (with access), My space; Everything, Inbox and Focus view always show. **Per-team switch** (off hides the screen and its MCP tools): code (repos, GitHub, `BW-n`). **Experimental** (per-team switch, labelled, off on new instances): AI fury, Grill Me. |
 | Migrations | One baseline at v2.0, last. |
 | Version | The reshape ships as **v2.0.0**, in one release when Angel says it is done. Until then: commit on `wip` as each piece finishes, never push, never release. The release needs a `BREAKING CHANGE:` footer (the migration baseline is one) so `version.sh` jumps to 2.0.0. |
 

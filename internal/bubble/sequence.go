@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"sort"
 
-	"github.com/AngelMaldonado/bubble-work/internal/i18n"
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
@@ -34,12 +33,6 @@ func registerSequence(app core.App) {
 	})
 }
 
-// SequenceOn says whether a team has the execution sequence on: whatever the
-// team decides (`team_features`) or, if it says nothing, the department
-// (`features.sequence`). Without the global row —a half-migrated database— it
-// is off.
-func SequenceOn(app core.App, team string) bool { return FeatureOn(app, team, "sequence") }
-
 // NextStep is a step of the sequence: the threads that share it.
 type NextStep struct {
 	Sequence int              `json:"sequence"`
@@ -68,12 +61,6 @@ func Next(app core.App, auth *core.Record, team string) (map[string]any, error) 
 				teamName = t.Name
 			}
 		}
-	}
-	if !SequenceOn(app, teamID) {
-		return map[string]any{
-			"enabled": false,
-			"note":    i18n.Sprintf(InstanceLang(app), "The execution sequence is off in this team: a team lead turns it on in Settings → Teams (or the global lead, for everyone, in Settings → Features)."),
-		}, nil
 	}
 	rows, err := app.FindRecordsByFilter("threads", "sequence > 0", "sequence,seq", 0, 0, dbx.Params{})
 	if err != nil {

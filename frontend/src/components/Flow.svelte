@@ -1,10 +1,11 @@
 <script lang="ts">
   /**
-   * A team's flow, by iteration: what was planned, what interrupted it, and the
-   * six metrics. Everything comes from the flow log on the server; nobody types
-   * a number. The current iteration is measured up to now.
+   * A team's flow, by cycle: what was planned, what interrupted it, and the
+   * six metrics; and each cooldown after its cycle. Everything comes from the
+   * flow log on the server; nobody types a number. The current period is
+   * measured up to now. Every team has a cycle, so there is always one.
    */
-  import { api, type FlowIteration, type FlowSummary, type TeamFlow } from '../lib/api';
+  import { api, type FlowPeriod, type FlowSummary, type TeamFlow } from '../lib/api';
   import { teams } from '../lib/teams.svelte';
   import { i18n, t } from '../lib/i18n';
 
@@ -41,7 +42,7 @@
   }
   const med = (s: FlowSummary) => (s.n ? dur(s.median_hours) : '—');
 
-  function tiles(it: FlowIteration) {
+  function tiles(it: FlowPeriod) {
     return [
       {
         k: 'cycle', label: t('Cycle time'), value: med(it.cycle_time),
@@ -60,10 +61,10 @@
         k: 'escaped', label: t('Escapes and failed deployments'), value: String(it.reopened + it.failed_deployments),
         hint: t('{reopened} reopened · {failed} failed deployments', { reopened: it.reopened, failed: it.failed_deployments }),
       },
-      {
-        k: 'interrupt', label: t('Interruptions'), value: String(it.interruptions.length),
-        hint: t('out of a plan of {n}', { n: it.plan.length }),
-      },
+      // A cooldown has no plan, so nothing interrupts it.
+      ...(it.kind === 'cycle'
+        ? [{ k: 'interrupt', label: t('Interruptions'), value: String(it.interruptions.length), hint: t('out of a plan of {n}', { n: it.plan.length }) }]
+        : []),
     ];
   }
 
@@ -80,19 +81,21 @@
     <p class="failed" role="alert">{error}</p>
   {:else if loading && !data}
     <p class="faint">{t('Measuring…')}</p>
-  {:else if data && !data.iteration_weeks}
-    <p class="faint">
-      {t('This team has no iterations. A lead of the team sets their length and the day the first one started in Settings → Teams; with that, the plan, the interruptions and the metrics come out of the history on their own.')}
-    </p>
   {:else if data}
     <header>
       <h2>{t('Flow')}</h2>
-      <span class="faint">{data.iteration_weeks === 1 ? t('iterations of {n} week', { n: data.iteration_weeks }) : t('iterations of {n} weeks', { n: data.iteration_weeks })}</span>
+      <span class="faint">
+        {data.cycle_weeks === 1 ? t('1-week cycles') : t('{n}-week cycles', { n: data.cycle_weeks })} + {data.cooldown_weeks === 1 ? t('1 week of cooldown') : t('{n} weeks of cooldown', { n: data.cooldown_weeks })}
+      </span>
     </header>
-    {#each data.iterations as it, i (it.start)}
-      <section class="iteration">
+    {#if !data.periods.length}
+      <p class="faint">{t('The first cycle has not started yet: it starts on {day}.', { day: data.cycle_start ?? '' })}</p>
+    {/if}
+    {#each data.periods as it, i (it.kind + it.start)}
+      <section class="period" class:cooldown={it.kind === 'cooldown'}>
         <h3>
-          {day(it.start)} – {lastDay(it.end)}
+          {it.kind === 'cycle' ? t('Cycle {n}', { n: it.number }) : t('Cooldown after cycle {n}', { n: it.number })}
+          <span class="dates">{day(it.start)} – {lastDay(it.end)}</span>
           {#if i === 0}<span class="now">{t('current')}</span>{/if}
         </h3>
         <ul class="tiles">
@@ -104,7 +107,7 @@
             </li>
           {/each}
         </ul>
-        {#each [{ k: 'Plan', label: t('Plan'), ids: it.plan }, { k: 'Interrupciones', label: t('Interruptions'), ids: it.interruptions }, { k: 'Terminados', label: t('Finished'), ids: it.completed }] as list (list.k)}
+        {#each [...(it.kind === 'cycle' ? [{ k: 'plan', label: t('Plan'), ids: it.plan }, { k: 'interruptions', label: t('Interruptions'), ids: it.interruptions }] : []), { k: 'finished', label: t('Finished'), ids: it.completed }] as list (list.k)}
           {#if list.ids.length}
             <details>
               <summary>{list.label} ({list.ids.length})</summary>
@@ -139,20 +142,33 @@
     font-size: 1.2rem;
     font-weight: 600;
   }
-  .iteration {
+  .period {
     border: 1px solid var(--line);
     border-radius: 12px;
     background: var(--surface);
     padding: 0.9rem 1rem;
     margin-bottom: 1rem;
   }
+  /* A cooldown is the gap between cycles: quieter, dashed. */
+  .period.cooldown {
+    border-style: dashed;
+    background: color-mix(in oklab, var(--surface) 50%, transparent);
+  }
   h3 {
-    font-size: 0.95rem;
-    font-weight: 600;
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    font-size: 1.05rem;
+    font-weight: 700;
     margin-bottom: 0.7rem;
   }
+  .dates {
+    font-size: 0.85rem;
+    font-weight: 500;
+    color: var(--muted);
+  }
   .now {
-    margin-left: 0.5rem;
     font-size: 0.72rem;
     padding: 0.1rem 0.5rem;
     border-radius: 999px;

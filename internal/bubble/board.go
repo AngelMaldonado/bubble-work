@@ -51,8 +51,9 @@ func registerBoard(app core.App) {
 		// global lead sees exactly the workspaces they are a member of, and an
 		// empty board is the right answer for someone who belongs to none.
 		//
-		// `?scope=shared` is «All teams»: the global lead's view that gathers
-		// the SHARED teams. It leaves out every project of a personal team —
+		// `?scope=shared` is «All teams»: the view that gathers the SHARED
+		// teams, for anyone (a member gets their own projects, as on any
+		// board). It leaves out every project of a personal team —
 		// theirs too, and another's they were invited to—, because that view is
 		// shown on a shared screen and personal things don't mix there. The
 		// client already filters; this is so that filtering wrongly in the
@@ -274,11 +275,6 @@ type BoardWorkspace struct {
 // line of ONE team (each team has its own). Only numbers: it does not say
 // which threads, so it shows nothing of a project the viewer cannot reach.
 func liveSteps(app core.App, team string) map[int]int {
-	// Off, no thread is on any step: the data stays, the line is not
-	// shown.
-	if !SequenceOn(app, team) {
-		return map[int]int{}
-	}
 	var seqs []int
 	_ = app.DB().NewQuery(
 		"SELECT DISTINCT t.sequence FROM threads t LEFT JOIN states s ON s.id = t.state " +
@@ -559,10 +555,6 @@ func allBoards(e *core.RequestEvent, rules *fury.Rules, gated bool) (Board, erro
 // person who leads all the shared ones, so for nobody else is it a view that
 // exists.
 func SharedBoards(e *core.RequestEvent) (Board, error) {
-	if !isGlobalLead(e.Auth) && !IsSuperuser(e.Auth) {
-		err := i18n.Errorf("«All teams» is a view for the global lead")
-		return Board{}, e.ForbiddenError(err.Error(), err)
-	}
 	b, err := AllBoards(e)
 	if err != nil {
 		return Board{}, err

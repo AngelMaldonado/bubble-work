@@ -120,7 +120,7 @@
           <span class="node-name" class:mono={node.mono}>{node.name}</span>
           {#if node.dot}<span class="dot" class:warn={node.dot === 'warn'}></span>{/if}
           {#if node.churn && (node.churn.added || node.churn.removed)}
-            <span class="churn" title={t('in this cycle')}>
+            <span class="churn" title={t('in this heat window')}>
               {#if node.churn.added}<span class="plus">+{node.churn.added}</span>{/if}
               {#if node.churn.removed}<span class="minus">−{node.churn.removed}</span>{/if}
             </span>

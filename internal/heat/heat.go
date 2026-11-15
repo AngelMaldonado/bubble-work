@@ -137,7 +137,7 @@ func Classify(ev Evidence, tun Tuning, now time.Time) Result {
 	// is what DormantCycles configures, so the boundary stays tunable — it just
 	// no longer has a band sitting on top of it.
 	case ev.LastWarmAt.After(w.PrevStart):
-		return Result{Hot, score, "meaningful output within the cycle window", ReasonHotCurrent, nil}
+		return Result{Hot, score, "meaningful output within the heat window", ReasonHotCurrent, nil}
 
 	// A thread born a moment ago with nothing on it is NEW, not abandoned. It
 	// still reads quiet — it IS quiet — but the reason is what keeps grace from
@@ -215,6 +215,6 @@ func dormantReason(latest time.Time, tun Tuning) (string, string, map[string]str
 	if n < 1 {
 		n = 2
 	}
-	return fmt.Sprintf("silent for %g cycles or more", n), ReasonDormantSilent,
+	return fmt.Sprintf("silent for %g heat windows or more", n), ReasonDormantSilent,
 		map[string]string{"cycles": fmt.Sprintf("%g", n)}
 }

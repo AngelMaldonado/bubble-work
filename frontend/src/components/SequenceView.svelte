@@ -8,8 +8,7 @@
   import { teams } from '../lib/teams.svelte';
   import { t } from '../lib/i18n';
 
-  // `onTeams`: in "All teams", the teams with the sequence switched on
-  // (lib/features.ts); the others are not offered.
+  // `onTeams`: in "All teams", the teams in view; the others are not offered.
   let { me, onopen, onopenboard, onTeams }: { me: Person; onopen?: (slug: string, seq: number) => void; onopenboard?: (slug: string) => void; onTeams?: string[] } = $props();
   const seqTeams = $derived(onTeams ? teams.sharedTeams.filter((t) => onTeams.includes(t.id)) : teams.sharedTeams);
   const isLead = $derived(me.role === 'lead');

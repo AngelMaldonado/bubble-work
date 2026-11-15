@@ -614,12 +614,13 @@ func atoiOr(s string, def int) int {
 
 // sinceOf turns the window a caller asked for into an instant git understands.
 //
-// Empty or "cycle" means the calibration's own window — the one the bands are
+// Empty, "window" or "cycle" (its old name, still accepted) means the heat
+// window — the one the bands are
 // computed against — read from `tuning` rather than hard-coded, so recalibrating
 // moves this number with everything else. Anything else is passed through: a
 // caller that knows the instant it wants should get it.
 func sinceOf(app core.App, since string) string {
-	if since != "" && since != "cycle" {
+	if since != "" && since != "window" && since != "cycle" {
 		return since
 	}
 	tun, err := tuningOf(app)

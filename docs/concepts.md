@@ -18,8 +18,8 @@ Goals:
    plan.
 5. **Work-agnostic core:** tech extras (repos, commits, CI) are a module. MCP is
    shared by every kind of team.
-6. **Each team sets its rhythm:** short iterations and experiments, or a
-   sequence and a contract.
+6. **Each team sets its rhythm:** every team works in cycles, as in Shape Up
+   (a few weeks of building, then a cooldown), short or long as it needs.
 
 Non-goals: time tracking or surveillance · configurable workflows in the Jira
 sense · agents reporting continuously.
@@ -35,7 +35,7 @@ What is still to come is in the [roadmap](roadmap.md).
 | **Bubble** | A durable grouping of related threads: the unit of *attention*. It has an outcome, owners, impact, urgency and a due date, and it can be closed. The UI calls it *módulo*. |
 | **Thread** | One executable unit of work, from hours to a few days, with one markdown document. |
 | **Heat** | Evidence that reality changed, counted inside the heat window. |
-| **Cycle** | The rolling heat window (`cycle_hours`, a week by default) that heat is measured against. Not a calendar interval. |
+| **Heat window** | The rolling window (`cycle_hours` in the tuning, a week by default) that heat is measured against. Always "the last N days up to now", never a calendar interval. Set in Settings → Buoyancy. |
 | **Evidence** | A link on a thread to something outside the tool: a commit, a PR, a published deliverable. |
 | **Wiki** | A workspace's `docs/` folder: reference material that outlives any thread. |
 
@@ -125,15 +125,17 @@ one; otherwise it completes directly.
 | **Inbox** | Ideas nobody has decided to do, per team, including messages from the team's WhatsApp. An idea becomes work only when a person triages it into a thread or bubble of the same team. |
 | **Grill Me** | A planning chat with an AI that runs on the server and reads the team's work. It proposes bubbles and threads; nothing is written until the person accepts. |
 | **Roadmap** | A per-team view of bubbles over time. |
-| **Iteration** | Optional, per team: a length in weeks and the day the first one started. Not the heat *cycle*, which stays a rolling window. |
+| **Everything** | Every bubble and thread of the projects you can see, in the team you are in. Anyone in two or more shared teams can also open it over **All teams**. |
+| **Focus view** | A per-person switch: Everything and the boards show only your threads that are committed, in progress or in review, the bubbles that hold them and the open bubbles you own. It hides; it changes nothing. |
+| **Cycle** | Every team has one, as in Shape Up: 1–8 weeks of building (6 by default), then a **cooldown** of 1–2 weeks (2 by default), repeating from the day the first one started (a Monday by default). Set per team in Settings → Teams. It measures delivery; it does not touch heat, which keeps its own heat window. |
 
 ## Flow metrics
 
-With iterations set, **Flujo** (`/flow`) measures each one from the flow log;
-nobody types a number.
+**Flow** (`/flow`) measures each cycle, and each cooldown after it, from the
+flow log; nobody types a number.
 
 - **The plan** is every thread committed, started or in review when the
-  iteration begins. An **interruption** is a thread that becomes committed or
+  cycle begins (a cooldown has no plan). An **interruption** is a thread that becomes committed or
   started during it without being in the plan (including a reopened one).
 - **Cycle time:** first entering `started` to completing.
 - **Active item age:** how long what is in progress has been.
@@ -178,15 +180,17 @@ instance must be reachable from GitHub for the webhook to arrive.
 
 | Tier | Features |
 |---|---|
-| **Core**, always on | teams, projects, bubbles, threads, documents, comments, evidence, inbox, people, objectives, personal pins, iterations and flow |
-| **Per-team switch** | sequence, roadmap, code (repos, GitHub, `BW-n`), thinking artifacts (grills, ephemeral markdown), inventory |
+| **Core**, always on | teams, projects, bubbles, threads, documents, comments, evidence, inbox, people, objectives, personal pins, cycles, flow, thinking artifacts (grills, ephemeral markdown) |
+| **Views**, opt-in per person | planner and flow (leads only), sequence, roadmap, inventory (with a lead's invitation), My space |
+| **Per-team switch** | code (repos, GitHub, `BW-n`) |
 | **Experimental**, per team, labelled | AI fury, Grill Me |
-| **Per person** | My space (a department switch) |
 
-A global lead sets each switch's default in **Ajustes → Funciones**; a team lead
-overrides it for the team in **Ajustes → Equipos**. A switch that is off hides
-the screen **and** its MCP tools: an agent is only offered what its person's
-teams use. A fresh instance starts with the optional features off.
+Views have no switch: each person turns on the ones they want in their sidebar
+(**Settings → My user**); Everything, Inbox and Focus view are always there.
+For the switched ones, a global lead sets the default in **Settings →
+Features** and a team lead overrides it for the team in **Settings → Teams**. A
+switch that is off hides the screen **and** its MCP tools: an agent is only
+offered what its person's teams use. A fresh instance starts with them off.
 
 **AI fury** flags important work that is going wrong (overdue at high priority,
 an inflated bubble, forgotten, no owner) at levels 1–3. Rules are set by a

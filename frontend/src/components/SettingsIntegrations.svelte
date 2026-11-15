@@ -161,11 +161,11 @@
 </section>
 
 <style>
-  .help { margin: 0; color: var(--faint); font-size: 0.8rem; line-height: 1.45; }
+  .help { margin: 0; color: var(--faint); font-size: 0.88rem; line-height: 1.45; }
   .mono { font-family: ui-monospace, monospace; word-break: break-all; }
   .grow { flex: 1; }
   .fields { display: flex; flex-direction: column; gap: 0.6rem; }
-  .toggle { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.85rem; color: var(--muted); }
+  .toggle { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.92rem; color: var(--muted); }
   .events { flex-wrap: wrap; }
-  .secret { display: block; padding: 0.5rem 0.7rem; border-radius: 8px; background: var(--hover); word-break: break-all; font-size: 0.8rem; }
+  .secret { display: block; padding: 0.5rem 0.7rem; border-radius: 8px; background: var(--hover); word-break: break-all; font-size: 0.88rem; }
 </style>

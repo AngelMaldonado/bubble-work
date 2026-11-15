@@ -13,13 +13,15 @@ import { t as tr } from './i18n';
 export type ClientBrand = { key: string; name: string; slug?: string; hex?: string; mono?: string };
 
 // In order: the first match wins ("claude-code" before "code").
-// Codex (OpenAI) and Antigravity have no simple-icons logo: they get an initial.
+// Codex (OpenAI) and Antigravity have no simple-icons logo: theirs come from
+// LobeHub's icons (`@lobehub/icons-static-svg`, MIT), kept in
+// scripts/logos-extra and copied into /logos with the rest (scripts/logos.mjs).
 const BRANDS: [RegExp, ClientBrand][] = [
   // Claude's logo and not Claude Code's (`claudecode`, the pixel mascot): it is
   // recognised at a glance, and Claude Code is always Claude.
   [/claude/i, { key: 'claude', name: 'Claude Code', slug: 'claude', hex: 'D97757' }],
-  [/codex|openai/i, { key: 'codex', name: 'Codex', mono: 'Cx' }],
-  [/antigravity/i, { key: 'antigravity', name: 'Antigravity', mono: 'Ag' }],
+  [/codex|openai/i, { key: 'codex', name: 'Codex', slug: 'codex' }],
+  [/antigravity/i, { key: 'antigravity', name: 'Antigravity', slug: 'antigravity', hex: '3186FF' }],
   [/gemini/i, { key: 'gemini', name: 'Gemini CLI', slug: 'googlegemini', hex: '8E75B2' }],
   [/cursor/i, { key: 'cursor', name: 'Cursor', slug: 'cursor' }],
   [/copilot|visual studio code|vscode/i, { key: 'copilot', name: 'GitHub Copilot', slug: 'githubcopilot' }],

@@ -188,8 +188,8 @@ func Changes(app core.App, auth *core.Record, since, project string, limit int) 
 	from := time.Now().UTC().Add(-24 * time.Hour)
 	switch s := strings.TrimSpace(since); {
 	case s == "":
-	case s == "cycle":
-		if t, err := time.Parse(time.RFC3339, sinceOf(app, "cycle")); err == nil {
+	case s == "window" || s == "cycle": // the heat window; "cycle" is its old name
+		if t, err := time.Parse(time.RFC3339, sinceOf(app, "window")); err == nil {
 			from = t
 		}
 	case dayOnly.MatchString(s):
@@ -198,7 +198,7 @@ func Changes(app core.App, auth *core.Record, since, project string, limit int) 
 	default:
 		t, err := time.Parse(time.RFC3339, s)
 		if err != nil {
-			return nil, i18n.Errorf("`since` is a day (2026-10-12), an RFC 3339 date or «cycle», not %q", s)
+			return nil, i18n.Errorf("`since` is a day (2026-10-12), an RFC 3339 date or «window» (the heat window), not %q", s)
 		}
 		from = t.UTC()
 	}

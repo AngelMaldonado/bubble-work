@@ -40,12 +40,12 @@
   .person.dead { opacity: 0.6; }
   .av {
     display: grid; flex: none; place-content: center; width: 32px; height: 32px; overflow: hidden;
-    border-radius: 999px; background: var(--hover); color: var(--muted); font-size: 0.85rem; font-weight: 700;
+    border-radius: 999px; background: var(--hover); color: var(--muted); font-size: 0.92rem; font-weight: 700;
   }
   .av img { width: 100%; height: 100%; object-fit: cover; }
   .who { flex: 1; min-width: 0; }
-  .pname { margin: 0; font-size: 0.9rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .meta { margin: 0.1rem 0 0; color: var(--faint); font-size: 0.76rem; }
+  .pname { margin: 0; font-size: 0.98rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .meta { margin: 0.1rem 0 0; color: var(--faint); font-size: 0.82rem; }
   .acts { display: flex; flex: none; align-items: center; gap: 0.5rem; }
   /* On a narrow screen (with the column as a rail) the actions drop to their
      own row, under the name. */

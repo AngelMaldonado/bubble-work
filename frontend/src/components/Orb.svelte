@@ -210,7 +210,7 @@
       {@render tip(
         'badge',
         String(burning),
-        burning === 1 ? t('1 thread in progress: produced evidence this cycle') : t('{n} threads in progress: produced evidence this cycle', { n: burning }),
+        burning === 1 ? t('1 thread in progress: produced evidence in this heat window') : t('{n} threads in progress: produced evidence in this heat window', { n: burning }),
       )}
     {/if}
     <!-- The priority, in the corner opposite to what burns: the band says

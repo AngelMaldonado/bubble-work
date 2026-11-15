@@ -177,7 +177,7 @@
       </p>
     {/each}
     {#if artifacts.length > 8}
-      <button class="more" onclick={() => { open = false; onmore(); }} aria-label={t('See {n} more artifacts in the read-only Inbox', { n: artifacts.length - 8 })}>+{artifacts.length - 8}</button>
+      <button class="more" onclick={() => { open = false; onmore(); }} aria-label={t('See {n} more artifacts in the Inbox', { n: artifacts.length - 8 })}>+{artifacts.length - 8}</button>
     {/if}
   </div>
 

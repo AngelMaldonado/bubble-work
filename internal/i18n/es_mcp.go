@@ -90,9 +90,9 @@ func init() {
 		// tool change_list
 		"What changed": "Qué cambió",
 		"What happened in the projects you see since a date: threads created and completed, documents written, evidence and comments, with who and when. `warms` says whether it warmed. It serves for summaries and reviews: whatever is not here did not happen in Bubble.": "Lo que pasó en los proyectos que ves desde una fecha: hilos creados y completados, documentos escritos, evidencia y comentarios, con quién y cuándo. `warms` dice si calentó. Sirve para resúmenes y revisiones: lo que no está aquí no pasó en Bubble.",
-		"how many, newest to oldest (200 if you omit it, at most 500)":                 "cuántos, del más nuevo al más viejo (200 si lo omites, máximo 500)",
-		"only this project (id or slug); empty = every one you see":                    "sólo este proyecto (id o slug); vacío = todos los que ves",
-		"since when: a day (2026-10-12), an RFC 3339 date or cycle; empty = last 24 h": "desde cuándo: un día (2026-10-12), una fecha RFC 3339 o cycle; vacío = últimas 24 h",
+		"how many, newest to oldest (200 if you omit it, at most 500)":                                    "cuántos, del más nuevo al más viejo (200 si lo omites, máximo 500)",
+		"only this project (id or slug); empty = every one you see":                                       "sólo este proyecto (id o slug); vacío = todos los que ves",
+		"since when: a day (2026-10-12), an RFC 3339 date or window (the heat window); empty = last 24 h": "desde cuándo: un día (2026-10-12), una fecha RFC 3339 o window (la ventana de calor); vacío = últimas 24 h",
 		// tool checkbox_toggle
 		"Tick checkbox": "Marcar casilla",
 		"Ticks or unticks a `- [ ]` checkbox in a document, by its index. It is the smallest evidence a thread can give: tick it when the step was really done.": "Marca o desmarca una casilla `- [ ]` de un documento, por su índice. Es la evidencia más pequeña que puede dar un hilo: márcala cuando el paso se cumplió de verdad.",

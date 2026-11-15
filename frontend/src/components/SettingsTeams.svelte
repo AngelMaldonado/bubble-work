@@ -16,6 +16,9 @@
   import Loading from './Loading.svelte';
   import Icon from './Icon.svelte';
   import PersonTile from './PersonTile.svelte';
+  import DueDate from './DueDate.svelte';
+  import InfoIcon from '@lucide/svelte/icons/info';
+  import { Portal, Slider, Tooltip } from '@skeletonlabs/skeleton-svelte';
 
   // `features`: the department's, to say what a team inherits.
   let { me, features }: { me: Person; features: Features } = $props();
@@ -88,17 +91,15 @@
     run(`feat:${tm.id}`, () => api.setTeamFeature(tm.id, key, value));
   }
 
-  // Iterations: a length, and the day the first one started (its weekday is
-  // the day each one starts). Choosing a length without a day starts from the
-  // most recent Monday.
-  function lastMonday() {
-    const d = new Date();
-    d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
-    return d.toISOString().slice(0, 10);
-  }
-  function setIteration(tm: Team, weeks: number, start: string) {
-    const day = weeks ? start || tm.iteration_start || lastMonday() : '';
-    run(`iter:${tm.id}`, () => api.setTeamIteration(tm.id, weeks, day));
+  // A team's people, five per page (each team pages on its own).
+  const MEMBERS_PER_PAGE = 5;
+  let memberPage = $state<Record<string, number>>({});
+
+  // The cycle: every team has one. While the slider is dragged its value is a
+  // draft; it is saved when it is let go.
+  let draftWeeks = $state<Record<string, number>>({});
+  function setCycle(tm: Team, patch: { cycle_weeks?: number; cooldown_weeks?: number; cycle_start?: string }) {
+    run(`cycle:${tm.id}`, () => api.setTeamCycle(tm.id, patch));
   }
 
   function askDelete(tm: Team) {
@@ -139,35 +140,49 @@
 
   {#each teams.list as tm (tm.id)}
     {@const lead = tm.role === 'lead'}
+    {@const weeks = draftWeeks[tm.id] ?? tm.cycle_weeks ?? 6}
+    {@const cool = tm.cooldown_weeks ?? 2}
+    {@const members = tm.members ?? []}
+    {@const mPages = Math.max(1, Math.ceil(members.length / MEMBERS_PER_PAGE))}
+    {@const mPage = Math.min(memberPage[tm.id] ?? 0, mPages - 1)}
     <div class="set-card team">
+      <!-- The name, with what the team is right under it; the actions on the
+           right: where you work, and deleting last. -->
       <header class="head">
-        {#if lead && renaming[tm.id] !== undefined}
-          <input class="input name-edit" bind:value={renaming[tm.id]} aria-label={t('Team name')}
-            {@attach (el: HTMLInputElement) => { el.focus(); el.select(); }}
-            onblur={() => commitRename(tm)}
-            onkeydown={(e) => { if (e.key === 'Enter') commitRename(tm); if (e.key === 'Escape') delete renaming[tm.id]; }}
-            autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" />
-        {:else if lead}
-          <!-- The name is edited by clicking it, like a project's in the column. -->
-          <button class="name editable" title={t('Rename')} onclick={() => (renaming[tm.id] = tm.name)}>
-            {tm.personal ? '🔒 ' : ''}{tm.name}
-          </button>
-        {:else}
-          <h3 class="name">{tm.personal ? '🔒 ' : ''}{tm.name}</h3>
-        {/if}
-        <span class="badge">{tm.personal ? t('personal') : t('shared')}</span>
-        <span class="badge">{tm.implicit ? 'lead (global)' : tm.role}</span>
-        {#if tm.id === teams.current && !teams.viewing}<span class="badge here">{t('working here')}</span>{:else}
-          <button class="btn btn-sm preset-tonal-surface" onclick={() => teams.set(tm.id)}>{t('Work here')}</button>{/if}
-        {#if lead && (tm.personal || isAdmin)}
-          <button class="btn btn-sm preset-tonal-error ml-auto" aria-label={t('Delete the team {name}', { name: tm.name })} onclick={() => askDelete(tm)}>
-            <Icon of="trash" danger /> {t('Delete')}
-          </button>
-        {/if}
+        <div class="title">
+          {#if lead && renaming[tm.id] !== undefined}
+            <input class="input name-edit" bind:value={renaming[tm.id]} aria-label={t('Team name')}
+              {@attach (el: HTMLInputElement) => { el.focus(); el.select(); }}
+              onblur={() => commitRename(tm)}
+              onkeydown={(e) => { if (e.key === 'Enter') commitRename(tm); if (e.key === 'Escape') delete renaming[tm.id]; }}
+              autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" />
+          {:else if lead}
+            <!-- The name is edited by clicking it, like a project's in the column. -->
+            <button class="name editable" title={t('Rename')} onclick={() => (renaming[tm.id] = tm.name)}>
+              {tm.personal ? '🔒 ' : ''}{tm.name}
+            </button>
+          {:else}
+            <h3 class="name">{tm.personal ? '🔒 ' : ''}{tm.name}</h3>
+          {/if}
+          <div class="badges">
+            <span class="badge">{tm.personal ? t('personal') : t('shared')}</span>
+            <span class="badge">{tm.implicit ? 'lead (global)' : tm.role}</span>
+          </div>
+        </div>
+        <div class="head-acts">
+          {#if tm.id === teams.current && !teams.viewing}<span class="badge here">{t('working here')}</span>{:else}
+            <button class="btn btn-sm preset-tonal-surface" onclick={() => teams.set(tm.id)}>{t('Work here')}</button>{/if}
+          {#if lead && (tm.personal || isAdmin)}
+            <button class="btn btn-sm preset-tonal-error" aria-label={t('Delete the team {name}', { name: tm.name })} onclick={() => askDelete(tm)}>
+              <Icon of="trash" danger /> {t('Delete')}
+            </button>
+          {/if}
+        </div>
       </header>
 
       <!-- Which parts of the product this team has. Undecided, the department's
            (Settings → Features). -->
+      <h4 class="block-title">{t('Features')}</h4>
       <div class="feats">
         {#each TEAM_FEATURES as f (f.key)}
           {@const own = tm.features?.[f.key] ?? ''}
@@ -177,7 +192,7 @@
           <div class="feat" class:on>
             <Icon of={f.icon} tint={on} clay={!on} size="2.4rem" />
             <div class="feat-body">
-              <b class="feat-name">{f.label}{#if f.experimental} <span class="exp">experimental</span>{/if}</b>
+              <b class="feat-name">{f.label}{#if f.experimental}<span class="exp">{t('experimental')}</span>{/if}</b>
               <span class="feat-state">
                 {on ? (own ? t('On by the team') : t('On, inherited')) : own ? t('Off by the team') : t('Off, inherited')}
               </span>
@@ -194,37 +209,76 @@
         {/each}
       </div>
 
-      <!-- Without iterations, nothing is measured per iteration: the flow says so. -->
-      <div class="iter">
-        <b>{t('Iterations')}</b>
-        {#if lead}
-          <select value={tm.iteration_weeks ?? 0} disabled={!!busy} aria-label={t('Iteration length of {team}', { team: tm.name })}
-            onchange={(e) => setIteration(tm, Number(e.currentTarget.value), tm.iteration_start ?? '')}>
-            <option value={0}>{t('None')}</option>
-            {#each [1, 2, 3, 4] as w (w)}
-              <option value={w}>{w === 1 ? t('1 week') : t('{n} weeks', { n: w })}</option>
-            {/each}
-          </select>
-          {#if tm.iteration_weeks}
-            <label class="faint text-sm">{t('the first one started on')}
-              <input type="date" value={tm.iteration_start ?? ''} disabled={!!busy}
-                onchange={(e) => e.currentTarget.value && setIteration(tm, tm.iteration_weeks ?? 0, e.currentTarget.value)} />
-            </label>
-          {/if}
-        {:else}
+      <!-- The cycle, as in Shape Up: every team has one. Weeks of building, then
+           a cooldown, from the day the first one started. Flow measures each. -->
+      <div class="cycle">
+        <div class="cycle-head">
+          <h4 class="block-title iter-title">{t('Cycle')}
+            <Tooltip positioning={{ placement: 'top' }} openDelay={120} closeDelay={60}>
+              <Tooltip.Trigger class="info" aria-label={t('What a cycle is')}>
+                <InfoIcon class="size-4" />
+              </Tooltip.Trigger>
+              <Portal>
+                <Tooltip.Positioner>
+                  <Tooltip.Content class="iter-help">
+                    <p>{t('Every team works in cycles, as in Shape Up: some weeks to build (1 to 8), then a cooldown (1 or 2 weeks) to fix, explore and decide what comes next.')}</p>
+                    <p>{t('Flow measures each cycle and each cooldown: what was committed when it started, what got done, what slipped and how long reviews waited. Cycles change nothing about buoyancy: heat keeps its own heat window.')}</p>
+                  </Tooltip.Content>
+                </Tooltip.Positioner>
+              </Portal>
+            </Tooltip>
+          </h4>
           <span class="faint text-sm">
-            {tm.iteration_weeks ? (tm.iteration_weeks === 1 ? t('1 week, since {start}', { start: tm.iteration_start ?? '' }) : t('{n} weeks, since {start}', { n: tm.iteration_weeks, start: tm.iteration_start ?? '' })) : t('none')}
+            {weeks === 1 ? t('1 week') : t('{n} weeks', { n: weeks })} + {cool === 1 ? t('1 week of cooldown') : t('{n} weeks of cooldown', { n: cool })}{#if tm.cycle_start} · {t('since {start}', { start: tm.cycle_start })}{/if}
           </span>
+        </div>
+        {#if lead}
+          <div class="cycle-edit" class:off={!!busy}>
+            <Slider value={[weeks]} min={1} max={8} step={1}
+              onValueChange={(e: { value: number[] }) => (draftWeeks[tm.id] = e.value[0])}
+              onValueChangeEnd={(e: { value: number[] }) => {
+                const w = e.value[0];
+                delete draftWeeks[tm.id];
+                if (w !== tm.cycle_weeks) setCycle(tm, { cycle_weeks: w });
+              }}>
+              <div class="slider-head">
+                <Slider.Label class="name">{t('Building')}</Slider.Label>
+                <span class="said">{weeks === 1 ? t('1 week') : t('{n} weeks', { n: weeks })}</span>
+              </div>
+              <Slider.Control>
+                <Slider.Track><Slider.Range /></Slider.Track>
+                <Slider.Thumb index={0} aria-label={t('Weeks of building in {team}', { team: tm.name })}><Slider.HiddenInput /></Slider.Thumb>
+              </Slider.Control>
+              <Slider.MarkerGroup>
+                {#each [1, 2, 3, 4, 5, 6, 7, 8] as m (m)}<Slider.Marker value={m}>{m}</Slider.Marker>{/each}
+              </Slider.MarkerGroup>
+            </Slider>
+            <div class="cycle-row">
+              <span class="name">{t('Cooldown')}</span>
+              <span class="seg" role="radiogroup" aria-label={t('Cooldown in {team}', { team: tm.name })}>
+                {#each [1, 2] as c (c)}
+                  <button type="button" role="radio" aria-checked={cool === c} class:sel={cool === c}
+                    onclick={() => cool !== c && setCycle(tm, { cooldown_weeks: c })}>{c === 1 ? t('1 week') : t('{n} weeks', { n: c })}</button>
+                {/each}
+              </span>
+              <span class="faint text-sm iter-start">{t('the first one started on')}
+                <DueDate quiet value={tm.cycle_start ?? ''} label={t('the first one started on')}
+                  onchange={(d) => d && d !== tm.cycle_start && setCycle(tm, { cycle_start: d })} />
+              </span>
+            </div>
+          </div>
         {/if}
       </div>
 
       <TeamTemplates team={tm.id} {lead} />
 
+      <!-- Who is in the team, five at a time. -->
+      <h4 class="block-title users-title">{t('Users')}{#if !tm.personal && members.length}<span class="count">{members.length}</span>{/if}</h4>
       {#if tm.personal}
         <p class="faint text-sm">{t('Only you. To work with someone here, invite them to a project of the team.')}</p>
       {:else}
         <ul class="members">
-          {#each tm.members ?? [] as m (m.user)}
+          {#each members.slice(mPage * MEMBERS_PER_PAGE, (mPage + 1) * MEMBERS_PER_PAGE) as m (m.user)}
             {@const p = byId.get(m.user)}
             <PersonTile person={p} name={m.name || t('Person')} you={m.user === me.id}>
               {#snippet meta()}{p?.display_name ? p.email : ''}{/snippet}
@@ -249,6 +303,18 @@
             <li class="faint text-sm">{t('Nobody yet.')}</li>
           {/each}
         </ul>
+        {#if mPages > 1}
+          <nav class="pager" aria-label={t('Pages')}>
+            <span class="faint text-xs">{t('{from}–{to} of {n}', { from: mPage * MEMBERS_PER_PAGE + 1, to: Math.min(members.length, (mPage + 1) * MEMBERS_PER_PAGE), n: members.length })}</span>
+            <span class="grow"></span>
+            <button type="button" class="btn btn-sm preset-tonal-surface" disabled={mPage === 0} onclick={() => (memberPage[tm.id] = mPage - 1)} aria-label={t('Previous page')}>‹</button>
+            {#each Array.from({ length: mPages }, (_, i) => i) as i (i)}
+              <button type="button" class="btn btn-sm pg" class:preset-filled-primary-500={i === mPage} class:preset-tonal-surface={i !== mPage}
+                aria-current={i === mPage ? 'page' : undefined} onclick={() => (memberPage[tm.id] = i)}>{i + 1}</button>
+            {/each}
+            <button type="button" class="btn btn-sm preset-tonal-surface" disabled={mPage === mPages - 1} onclick={() => (memberPage[tm.id] = mPage + 1)} aria-label={t('Next page')}>›</button>
+          </nav>
+        {/if}
         {#if lead && outside(tm).length}
           <form class="set-row add" onsubmit={(e) => { e.preventDefault(); const u = adding[tm.id]; if (u) run(`add:${tm.id}`, () => api.setTeamMember(tm.id, u, 'member')); adding[tm.id] = ''; }}>
             <span class="grow">
@@ -273,29 +339,59 @@
   .create { display: grid; gap: 0.6rem; }
   .personal { justify-content: space-between; flex-wrap: wrap; gap: 0.5rem; }
   .team { display: grid; gap: 0.6rem; }
-  .head { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; }
-  .name { margin: 0; font-size: 1.1rem; font-weight: 700; }
-  .name.editable { padding: 0.1rem 0.35rem; margin-left: -0.35rem; border-radius: 8px; cursor: text; }
+  .head { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 0.75rem; }
+  .title { display: flex; flex-direction: column; align-items: flex-start; gap: 0.4rem; min-width: 0; }
+  .badges { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+  .head-acts { display: flex; align-items: center; gap: 0.5rem; margin-left: auto; }
+  /* Every section of a team —features, cycle, templates, users— opens the same
+     way: the same room above its title, the same below it. */
+  .team { --section-gap: 1.75rem; --title-gap: 0.6rem; }
+  .block-title { margin: var(--section-gap) 0 var(--title-gap); font-size: 1.05rem; font-weight: 700; }
+  /* The team's name in the display face, large: it is the heading of its
+     card. Editing keeps the same face and size, so the name does not jump
+     when clicked. One weight only (see `.display` in app.css). */
+  .name, .name-edit { font-family: var(--font-display); font-size: 1.65rem; font-weight: 400; line-height: 1.15; letter-spacing: 0.01em; }
+  .name { margin: 0; }
+  .name.editable { padding: 0.1rem 0.4rem; margin-left: -0.4rem; border-radius: 8px; cursor: text; }
   .name.editable:hover { background: var(--hover); box-shadow: inset 0 0 0 1px var(--line); }
-  .name-edit { width: min(18rem, 100%); font-size: 1rem; font-weight: 700; }
+  .name-edit { width: min(22rem, 100%); padding: 0.1rem 0.4rem; margin-left: -0.4rem; }
   /* Bigger than before: they say what the team is and what you are in it. */
-  .badge { padding: 0.2rem 0.65rem; border-radius: 999px; font-size: 0.8rem; font-weight: 700; background: var(--hover); color: var(--muted); }
+  .badge { padding: 0.2rem 0.65rem; border-radius: 999px; font-size: 0.88rem; font-weight: 700; background: var(--hover); color: var(--muted); }
   .badge.here { background: color-mix(in oklab, var(--accent) 18%, transparent); color: var(--text); }
   .members { margin: 0; padding: 0; list-style: none; }
+  /* Apart from the templates above: a rule and room, then the title. */
+  .users-title { display: flex; align-items: center; gap: 0.5rem; }
+  .users-title .count { padding: 0.05rem 0.5rem; border-radius: 999px; background: var(--hover); color: var(--muted); font-size: 0.8rem; font-weight: 700; }
+  .pager { display: flex; align-items: center; gap: 0.35rem; margin-top: 0.7rem; }
+  .pager .grow { flex: 1; }
+  .pager .pg { min-width: 2.2rem; justify-content: center; }
   .role-pick { width: 9rem; flex: 0 1 9rem; }
-  .role-fixed { padding: 0.2rem 0.6rem; border-radius: 999px; background: var(--hover); color: var(--muted); font-size: 0.8rem; font-weight: 700; }
+  .role-fixed { padding: 0.2rem 0.6rem; border-radius: 999px; background: var(--hover); color: var(--muted); font-size: 0.88rem; font-weight: 700; }
   .grow { flex: 1; min-width: 0; }
-  .iter { display: flex; align-items: center; flex-wrap: wrap; gap: 0.6rem; margin-top: 0.7rem; }
-  .iter select, .iter input { padding: 0.2rem 0.4rem; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
-  .exp { font-size: 0.68rem; font-weight: 500; padding: 0.05rem 0.4rem; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+  .iter-title { display: inline-flex; align-items: center; gap: 0.35rem; }
+  .cycle { display: grid; gap: var(--title-gap); margin-top: var(--section-gap); }
+  .cycle-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0.4rem 0.8rem; }
+  .cycle-head .block-title { margin: 0; }
+  .cycle-edit { display: grid; gap: 0.9rem; max-width: 40rem; }
+  .cycle-edit.off { opacity: 0.55; pointer-events: none; }
+  .cycle-edit :global([data-scope='slider'][data-part='marker-group']) { position: relative; height: 1.1rem; margin-top: 0.15rem; }
+  .slider-head { display: flex; align-items: baseline; margin-bottom: 0.35rem; }
+  .cycle-edit :global(.name), .cycle-row .name { font-size: 1rem; font-weight: 600; }
+  .said { margin-left: auto; font-size: 0.92rem; font-weight: 700; }
+  .cycle-row { display: flex; align-items: center; flex-wrap: wrap; gap: 0.6rem 1rem; }
+  .cycle :global(.info) { display: grid; place-content: center; width: 24px; height: 24px; border-radius: 999px; color: var(--muted); }
+  .cycle :global(.info:hover), .cycle :global(.info[data-state='open']) { background: var(--hover); color: var(--text); }
+  :global([data-scope='tooltip'][data-part='content'].iter-help) { display: grid; gap: 0.4rem; width: 20rem; max-width: 85vw; white-space: normal; font-weight: 500; line-height: 1.45; text-align: left; }
+  .iter-start { display: inline-flex; align-items: center; gap: 0.5rem; }
+  .exp { font-size: 0.75rem; font-weight: 500; padding: 0.05rem 0.4rem; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
   .feats { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 0.6rem; }
   .feat { display: flex; align-items: flex-start; gap: 0.7rem; padding: 0.7rem 0.8rem; border-radius: 12px; border: 1px solid var(--line); background: var(--hover); }
   .feat.on { background: color-mix(in oklab, var(--color-success-500) 9%, transparent); }
   .feat-body { display: grid; gap: 0.2rem; min-width: 0; }
-  .feat-name { font-size: 0.92rem; }
-  .feat-state { color: var(--muted); font-size: 0.76rem; }
+  .feat-name { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 0.45rem; font-size: 1rem; }
+  .feat-state { color: var(--muted); font-size: 0.82rem; }
   .seg { display: inline-flex; margin-top: 0.25rem; padding: 2px; border-radius: 999px; background: var(--line); justify-self: start; }
-  .seg button { padding: 0.15rem 0.7rem; border-radius: 999px; color: var(--muted); font-size: 0.78rem; }
+  .seg button { padding: 0.15rem 0.7rem; border-radius: 999px; color: var(--muted); font-size: 0.84rem; }
   .seg button.sel { background: var(--surface, #fff); color: var(--text); font-weight: 700; box-shadow: 0 1px 2px rgb(0 0 0 / 0.12); }
   .seg button:not(.sel):hover { color: var(--text); }
 </style>

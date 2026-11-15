@@ -185,33 +185,25 @@ type toolbox struct {
 }
 
 // toolFeature is the switch a tool belongs to; empty is core, always listed.
+// Only Code has tools behind a switch: the views (sequence, inventory, My
+// space) and thinking artifacts are core.
 func toolFeature(name string) string {
-	switch {
-	case name == "sequence_next" || name == "sequence_set":
-		return "sequence"
-	case strings.HasPrefix(name, "repo_"):
+	if strings.HasPrefix(name, "repo_") {
 		return "code"
-	case strings.HasPrefix(name, "artifact_"):
-		return "artifacts"
-	case strings.HasPrefix(name, "inventory_"):
-		return "inventory"
-	case strings.HasPrefix(name, "space_note_"):
-		return "space"
 	}
 	return ""
 }
 
 // switchesFor is what a person's sessions list: a team switch counts when it
-// is on in any of their teams (or, with no team, in the department); My space
-// is a department switch.
+// is on in any of their teams (or, with no team, in the department).
 func switchesFor(app core.App, auth *core.Record) map[string]bool {
 	teams, err := bubble.TeamsOf(app, auth)
 	if err != nil {
 		return nil // not a person: a superuser sees every tool
 	}
-	on := map[string]bool{"space": bubble.FeatureOn(app, "", "space")}
+	on := map[string]bool{}
 	// fury and grillme list no tools; they only fit the guide (CutGuide).
-	for _, k := range []string{"sequence", "code", "artifacts", "inventory", "fury", "grillme"} {
+	for _, k := range bubble.TeamFeatureKeys {
 		if len(teams) == 0 {
 			on[k] = bubble.FeatureOn(app, "", k)
 		}

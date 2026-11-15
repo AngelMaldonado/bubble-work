@@ -20,12 +20,15 @@
   let {
     value = '',
     label = '',
+    quiet = false,
     placeholder = t('no date'),
     onchange,
   }: {
     /** `2026-12-24`, or empty */
     value?: string;
     label?: string;
+    /** no visible label (the caller writes it inline); it still names the field */
+    quiet?: boolean;
     placeholder?: string;
     onchange?: (day: string) => void;
   } = $props();
@@ -61,7 +64,7 @@
     onchange?.(isoDate(e.value?.[0]))}
   locale={i18n.lang === 'es' ? 'es-MX' : 'en-US'}
   startOfWeek={weekStart.day}>
-  {#if label}<DatePicker.Label class="cap">{label}</DatePicker.Label>{/if}
+  {#if label && !quiet}<DatePicker.Label class="cap">{label}</DatePicker.Label>{/if}
   <DatePicker.Control class="dp-control input">
     <DatePicker.Input {placeholder} aria-label={label || t('Date')} autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" />
     <DatePicker.Trigger><Icon of="calendar" /></DatePicker.Trigger>

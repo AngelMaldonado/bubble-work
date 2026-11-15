@@ -242,14 +242,14 @@
   .head h3 { margin: 0; }
   /* The WhatsApp logo (Simple Icons, a single shape) in its green. */
   .logo { width: 22px; height: 22px; flex: none; background: #25d366; -webkit-mask: url('/logos/whatsapp.svg') center / contain no-repeat; mask: url('/logos/whatsapp.svg') center / contain no-repeat; }
-  .state { padding: 0.15rem 0.6rem; border-radius: 999px; background: var(--hover); color: var(--muted); font-size: 0.78rem; font-weight: 700; }
+  .state { padding: 0.15rem 0.6rem; border-radius: 999px; background: var(--hover); color: var(--muted); font-size: 0.84rem; font-weight: 700; }
   .state.connected { background: color-mix(in oklab, var(--color-success-500) 22%, transparent); color: var(--text); }
   .state.error { background: color-mix(in oklab, var(--color-error-500) 18%, transparent); color: var(--text); }
-  .help { margin: 0.4rem 0; color: var(--faint); font-size: 0.8rem; line-height: 1.45; }
-  .detail { margin: 0.4rem 0; color: var(--muted); font-size: 0.82rem; }
+  .help { margin: 0.4rem 0; color: var(--faint); font-size: 0.88rem; line-height: 1.45; }
+  .detail { margin: 0.4rem 0; color: var(--muted); font-size: 0.9rem; }
   .block { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 1.1rem; }
-  .label { font-size: 0.85rem; font-weight: 700; }
-  .block p { margin: 0; font-size: 0.85rem; }
+  .label { font-size: 0.92rem; font-weight: 700; }
+  .block p { margin: 0; font-size: 0.92rem; }
   /* What is missing for the channel to work, said plainly. */
   .need { padding: 0.5rem 0.75rem; border-radius: 8px; background: color-mix(in oklab, var(--color-warning-500) 16%, transparent); color: var(--text); }
   .qr { width: 240px; height: 240px; border-radius: 10px; background: white; padding: 8px; image-rendering: pixelated; }

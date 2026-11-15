@@ -52,29 +52,60 @@
   /** Whoever leads a team connects its channel, even without being a global lead. */
   const leadsATeam = $derived(teams.list.some((tm) => tm.role === 'lead'));
 
-  // In the order they were asked for. Buoyancy and Users only exist for the
-  // global lead: they are its decisions, and a tab a member can only look at
-  // without touching is noise on their screen.
-  const tabs = $derived([
-    ...(isLead
-      ? [
-          { id: 'buoyancy', label: t('Buoyancy'), face: '🫧' },
-          { id: 'people', label: t('Users'), face: '🚪' },
-          { id: 'features', label: t('Features'), face: '🛠' },
-          { id: 'integrations', label: t('Integrations'), face: '🔗' },
+  // Grouped by what they are about: you, people, the instance and what it
+  // connects to. Buoyancy, Users, Features, AI and Integrations only exist for
+  // the global lead: they are its decisions, and a tab a member can only look
+  // at without touching is noise on their screen. A group left empty is not
+  // drawn.
+  type Tab = { id: string; label: string; face: string };
+  const groups = $derived(
+    [
+      {
+        id: 'personal',
+        label: t('Personal'),
+        tabs: [
+          { id: 'me', label: t('My user'), face: '' },
+          // The address is still `tokens` (linked from "Connect your AI");
+          // what reads is what it connects: your agent.
+          { id: 'tokens', label: t('Agent'), face: '🤖' },
+        ],
+      },
+      {
+        id: 'people',
+        label: t('People'),
+        tabs: [
+          { id: 'teams', label: t('Teams'), face: '👥' },
+          ...(isLead ? [{ id: 'people', label: t('Users'), face: '🚪' }] : []),
+        ],
+      },
+      {
+        id: 'instance',
+        label: t('Instance'),
+        tabs: [
+          ...(isLead
+            ? [
+                { id: 'buoyancy', label: t('Buoyancy'), face: '🫧' },
+                { id: 'features', label: t('Features'), face: '🛠' },
+              ]
+            : []),
+          // Everyone reads it: it is why something is furious. The global lead edits it.
+          { id: 'fury', label: t('Fury'), face: '😡' },
           // The instance's AI, the one Grill Me uses: one key for everyone.
-          { id: 'ai', label: t('AI'), face: '🧠' },
-        ]
-      : []),
-    { id: 'teams', label: t('Teams'), face: '👥' },
-    // Everyone reads it: it is why something is furious. The global lead edits it.
-    { id: 'fury', label: t('Fury'), face: '😡' },
-    ...(isLead || leadsATeam ? [{ id: 'channels', label: t('Channels'), face: '💬' }] : []),
-    { id: 'me', label: t('My user'), face: '' },
-    // The address is still `tokens` (linked from "Connect your AI"); what reads
-    // is what it connects: your agent.
-    { id: 'tokens', label: t('Agent'), face: '🤖' },
-  ]);
+          ...(isLead ? [{ id: 'ai', label: t('AI'), face: '🧠' }] : []),
+        ],
+      },
+      {
+        id: 'connections',
+        label: t('Connections'),
+        tabs: [
+          ...(isLead ? [{ id: 'integrations', label: t('Integrations'), face: '🔗' }] : []),
+          // Whoever leads a team connects its channel.
+          ...(isLead || leadsATeam ? [{ id: 'channels', label: t('Channels'), face: '💬' }] : []),
+        ],
+      },
+    ].filter((g) => g.tabs.length) as { id: string; label: string; tabs: Tab[] }[],
+  );
+  const tabs = $derived(groups.flatMap((g) => g.tabs));
 
   // Shrunk or open, like the projects column (the same preference); on a
   // narrow screen, always a rail.
@@ -87,7 +118,7 @@
   // A tab that is not yours —a link to `/ajustes/flotabilidad` pasted to a
   // member— falls to the first one that is.
   const current = $derived(
-    tabs.some((tb) => tb.id === tab) ? tab : isLead ? 'buoyancy' : 'me',
+    tabs.some((tb) => tb.id === tab) ? tab : 'me',
   );
 </script>
 
@@ -110,7 +141,14 @@
         </Navigation.Header>
         <Navigation.Group class="cats" style={listFade.style} {@attach listFade.attach}>
           <Navigation.Menu>
-            {#each tabs as tb (tb.id)}
+            {#each groups as g, gi (g.id)}
+              <!-- The group's name in the wide column; in the rail, a rule. -->
+              {#if !shut}
+                <p class="group-label">{g.label}</p>
+              {:else if gi > 0}
+                <hr class="group-rule" />
+              {/if}
+            {#each g.tabs as tb (tb.id)}
               <div class="row" class:on={current === tb.id}>
                 <!-- An anchor and not a `Navigation.Trigger`: it is a PLACE, with
                      an address. It carries Skeleton's `data-part` by hand to
@@ -133,6 +171,7 @@
                   <span data-scope="navigation" data-part="trigger-text" data-layout={layout}>{tb.label}</span>
                 </a>
               </div>
+            {/each}
             {/each}
           </Navigation.Menu>
         </Navigation.Group>
@@ -185,21 +224,27 @@
 <style>
   .screen {
     --topbar-h: 46px;
+    position: relative;
     display: flex;
     flex-direction: column;
     height: 100dvh;
     overflow: hidden;
   }
+  /* The bar floats over the content, which scrolls beneath it: that is what
+     its blur is for. Both columns start below it (their `padding-top`). */
   .topbar {
+    position: absolute;
+    inset: 0 0 auto 0;
+    z-index: 20;
     display: flex;
-    flex: none;
     align-items: center;
     gap: 0.75rem;
     height: var(--topbar-h);
     padding: 0 0.9rem;
     border-bottom: 1px solid var(--line);
-    background: color-mix(in oklab, var(--bg) 82%, transparent);
-    backdrop-filter: blur(8px);
+    background: var(--header-bg);
+    -webkit-backdrop-filter: var(--header-blur);
+    backdrop-filter: var(--header-blur);
   }
   .back {
     display: flex;
@@ -210,12 +255,13 @@
     border-radius: 999px;
     background: var(--surface);
     color: var(--muted);
-    font-size: 0.82rem;
+    font-size: 0.9rem;
   }
   .back:hover { color: var(--text); background: var(--hover); }
-  .ttl { margin: 0; font-size: 0.95rem; font-weight: 700; }
+  .ttl { margin: 0; font-size: 1.05rem; font-weight: 700; }
 
   .body { flex: 1; min-height: 0; display: flex; align-items: stretch; }
+  .body :global(.set-nav) { padding-top: calc(var(--topbar-h) + 1rem); }
 
   /* The column: no background, a line on the right, full height (the same
      rules as the thread's). `class="set-nav"` goes to a component, so it is
@@ -235,12 +281,15 @@
   }
   .body :global(.set-nav[data-layout='rail'] .cats) { scrollbar-width: none; }
   .body :global(.set-nav[data-layout='rail'] .cats::-webkit-scrollbar) { display: none; }
-  .side-title { font-size: 0.7rem; font-weight: 800; letter-spacing: 0.09em; text-transform: uppercase; color: var(--faint); }
+  .side-title { font-size: 0.76rem; font-weight: 800; letter-spacing: 0.09em; text-transform: uppercase; color: var(--faint); }
   .row { display: flex; width: 100%; }
+  .group-label { margin: 0.9rem 0 0.2rem; padding-inline: 0.5rem; font-size: 0.8rem; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--faint); }
+  .group-label:first-child { margin-top: 0.2rem; }
+  .group-rule { width: 60%; margin: 0 auto; border: none; border-top: 1px solid var(--line); }
   .cat, .cat:visited { text-decoration: none; color: inherit; }
   /* The picked one gets background and border, like the picked project in the column. */
   .row.on .cat { background: var(--hover); box-shadow: inset 0 0 0 1px var(--line); font-weight: 600; }
-  .me { flex: none; display: grid; place-content: center; width: 22px; height: 22px; overflow: hidden; border-radius: 999px; background: var(--hover); color: var(--muted); font-size: 0.7rem; font-weight: 700; }
+  .me { flex: none; display: grid; place-content: center; width: 22px; height: 22px; overflow: hidden; border-radius: 999px; background: var(--hover); color: var(--muted); font-size: 0.76rem; font-weight: 700; }
   .me img { width: 100%; height: 100%; object-fit: cover; }
 
   /* The content scrolls on its own, in a readable centred column: they are
@@ -250,25 +299,29 @@
      was positioned against <body>, escaped the pane's clipping and lengthened
      the document: two scrollbars, the pane's and the page's, as soon as the
      Users list went past the fold. */
-  .pane { position: relative; flex: 1; min-width: 0; overflow-y: auto; }
+  .pane { position: relative; flex: 1; min-width: 0; overflow-y: auto; padding-top: var(--topbar-h); }
+  /* Body text and everything smaller reads a step up in settings: they are
+     forms with explanations, read closely. Titles keep their sizes. */
+  .pane :global(.text-xs) { font-size: 0.8rem; }
+  .pane :global(.text-sm) { font-size: 0.94rem; }
   .sec-head { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 1rem; }
-  .sec-title { margin: 0; font-size: 1.9rem; line-height: 1.1; }
+  .sec-title { margin: 0; font-size: 2.4rem; line-height: 1.1; }
   .sec-head :global(.info) { display: grid; place-content: center; width: 26px; height: 26px; border-radius: 999px; color: var(--muted); }
   .sec-head :global(.info:hover), .sec-head :global(.info[data-state='open']) { background: var(--hover); color: var(--text); }
   /* The theme tooltip is one line; this one is a paragraph. */
-  :global([data-scope='tooltip'][data-part='content'].team-help) { display: grid; gap: 0.5rem; width: max-content; max-width: min(26rem, calc(100vw - 2rem)); white-space: normal; padding: 0.65rem 0.8rem; font-size: 0.8rem; font-weight: 500; line-height: 1.45; }
+  :global([data-scope='tooltip'][data-part='content'].team-help) { display: grid; gap: 0.5rem; width: max-content; max-width: min(26rem, calc(100vw - 2rem)); white-space: normal; padding: 0.65rem 0.8rem; font-size: 0.88rem; font-weight: 500; line-height: 1.45; }
   :global(.team-help p) { margin: 0; }
   .column { width: 100%; max-width: 860px; margin: 0 auto; padding: 1.25rem 1rem 4rem; }
 
   /* What the four sections share, once here. */
   .body :global(.set-section) { display: flex; flex-direction: column; gap: 1.25rem; }
-  .body :global(.set-lead) { margin: 0; color: var(--muted); font-size: 0.88rem; line-height: 1.5; }
+  .body :global(.set-lead) { margin: 0; color: var(--muted); font-size: 0.96rem; line-height: 1.5; }
   /* Sections sit FLAT on the background, without a box: a thin line separates
      them. A box per block was noise on a screen that only has blocks. */
   .body :global(.set-card) { padding: 0; border: 0; border-radius: 0; background: none; }
   .body :global(.set-card + .set-card),
   .body :global(.set-err + .set-card) { padding-top: 1.25rem; border-top: 1px solid var(--line); }
-  .body :global(.set-card h3) { margin: 0 0 0.6rem; font-size: 0.95rem; font-weight: 700; }
+  .body :global(.set-card h3) { margin: 0 0 0.7rem; font-size: 1.2rem; font-weight: 700; }
   .body :global(.set-row) { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
   /* A title inside a row centres with what is beside it (the logo, a badge):
      without a section title's bottom margin. */
@@ -279,7 +332,7 @@
     border-radius: 8px;
     background: color-mix(in oklab, var(--color-error-500) 12%, transparent);
     color: var(--text);
-    font-size: 0.82rem;
+    font-size: 0.9rem;
   }
-  .body :global(.set-ok) { color: var(--muted); font-size: 0.82rem; }
+  .body :global(.set-ok) { color: var(--muted); font-size: 0.9rem; }
 </style>

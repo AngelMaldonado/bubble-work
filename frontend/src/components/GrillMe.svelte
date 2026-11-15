@@ -499,8 +499,8 @@
   const rank = (p: string) => (p ? Number(p.slice(1)) : 9);
   const board = $derived<GrillBoard>(detail?.board ?? { boxes: [] });
   const lanes = $derived([...(board.boxes ?? [])].sort((a, b) => rank(prio(a)) - rank(prio(b))));
-  // With the sequence on in the team, threads go in their step.
-  const ordered = $derived(!!detail?.sequence);
+  // Every team has a sequence: threads go in their step.
+  const ordered = true;
   const name = (id?: string) => (id && detail?.names[id]) || '';
 
   // There is work to show: a proposal, or what was already bubbled.
@@ -600,7 +600,7 @@
         ? { id: `thread:${it.key}`, icon: 'link', kind: t('Threads that get placed'), name: it.title || name(it.thread), note: t('already exists · to «{area}»', { area: x.title }) }
         : { id: `thread:${it.key}`, icon: 'thread', kind: t('New threads'), name: it.title, note: t('in «{area}»', { area: x.title }) });
     }
-    if (steps && detail?.sequence && detail?.lead) {
+    if (steps && detail?.lead) {
       out.push({ id: 'sequence:all', icon: 'compass', kind: t('Sequence'),
         name: steps === 1 ? t('1 thread in the sequence') : t('{n} threads in the sequence', { n: steps }),
         note: t('after what the team already has') });

@@ -8,15 +8,16 @@ import (
 	"github.com/AngelMaldonado/bubble-work/internal/i18n"
 )
 
-// Feature tiers. Core features are always on and have no switch. Optional ones
-// are switched per team (`team_features`) over the department default
-// (`features`): the team's value if it says one, otherwise the default. Some
-// are experimental and labelled so. My space belongs to each person and stays
-// a department switch. An MCP session lists a feature's tools only when it is
+// Feature tiers. Core features are always on and have no switch: that includes
+// every view (planner, sequence, roadmap, flow, inventory, My space), which
+// each person opts into in their own sidebar, and thinking artifacts. Only
+// Code and the experimental ones are switched, per team (`team_features`) over
+// the department default (`features`): the team's value if it says one,
+// otherwise the default. An MCP session lists a switch's tools only when it is
 // on (mcpapi).
 
 // TeamFeatureKeys are the features a team decides for itself.
-var TeamFeatureKeys = []string{"sequence", "roadmap", "code", "artifacts", "inventory", "fury", "grillme"}
+var TeamFeatureKeys = []string{"code", "fury", "grillme"}
 
 // ExperimentalFeatures are switched per team like the others, and labelled.
 var ExperimentalFeatures = []string{"fury", "grillme"}
@@ -118,6 +119,6 @@ func (e *featureError) Unwrap() error { return e.msg }
 
 var (
 	errNotTeamLead    = &featureError{i18n.Errorf("only a lead of the team decides its features"), http.StatusForbidden}
-	errUnknownFeature = &featureError{i18n.Errorf("a team decides the sequence or the roadmap; My space belongs to the department"), http.StatusBadRequest}
+	errUnknownFeature = &featureError{i18n.Errorf("a team decides Code, AI fury and Grill Me; everything else is always on"), http.StatusBadRequest}
 	errFeatureValue   = &featureError{i18n.Errorf("the value is on, off or empty (inherits the department's)"), http.StatusBadRequest}
 )

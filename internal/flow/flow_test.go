@@ -10,25 +10,37 @@ var monday = time.Date(2026, 11, 2, 9, 0, 0, 0, time.UTC)
 
 func day(n int) time.Time { return monday.Add(time.Duration(n) * 24 * time.Hour) }
 
-func TestIterations(t *testing.T) {
-	its := Iterations(monday, 2, day(30), 3)
-	if len(its) != 3 {
-		t.Fatalf("got %d iterations, want 3", len(its))
+// Two-week cycles with a one-week cooldown: a period is three weeks, so cycle
+// 1 runs days 0→14, its cooldown 14→21, and cycle 2 starts on day 21.
+func TestCycles(t *testing.T) {
+	ps := Cycles(monday, 2, 1, day(30), 2)
+	// On day 30, newest first: cycle 2 (under way), cooldown 1, cycle 1.
+	want := []Period{
+		{Kind: KindCycle, Number: 2, Start: day(21), End: day(35)},
+		{Kind: KindCooldown, Number: 1, Start: day(14), End: day(21)},
+		{Kind: KindCycle, Number: 1, Start: day(0), End: day(14)},
 	}
-	if !its[0].Start.Equal(day(28)) || !its[0].End.Equal(day(42)) {
-		t.Errorf("current iteration %v → %v, want day 28 → 42", its[0].Start, its[0].End)
+	if len(ps) != len(want) {
+		t.Fatalf("got %d periods, want %d: %+v", len(ps), len(want), ps)
 	}
-	if !its[2].Start.Equal(day(0)) {
-		t.Errorf("oldest iteration starts %v, want the anchor", its[2].Start)
+	for i := range want {
+		if ps[i].Kind != want[i].Kind || ps[i].Number != want[i].Number || !ps[i].Start.Equal(want[i].Start) || !ps[i].End.Equal(want[i].End) {
+			t.Errorf("period %d = %+v, want %+v", i, ps[i], want[i])
+		}
 	}
-	if Iterations(monday, 0, day(30), 3) != nil || Iterations(monday, 1, day(-1), 3) != nil {
-		t.Error("no length, or before the anchor, means no iterations")
+	// In the cooldown: it shows, after its cycle.
+	ps = Cycles(monday, 2, 1, day(16), 1)
+	if len(ps) != 2 || ps[0].Kind != KindCooldown || ps[1].Kind != KindCycle {
+		t.Errorf("during a cooldown, got %+v", ps)
+	}
+	if Cycles(monday, 0, 1, day(30), 3) != nil || Cycles(monday, 1, 1, day(-1), 3) != nil {
+		t.Error("no length, or before the anchor, means no periods")
 	}
 }
 
 // One week, day 0 to 7, measured on day 10.
 func TestMeasure(t *testing.T) {
-	it := Iteration{Start: day(0), End: day(7)}
+	it := Period{Kind: KindCycle, Number: 1, Start: day(0), End: day(7)}
 	moves := []Move{
 		// a: committed before the iteration, started, reviewed, changes, completed.
 		{"a", day(-2), "", Backlog, false},
@@ -86,7 +98,7 @@ func TestMeasure(t *testing.T) {
 
 // The current iteration is measured up to now, not to its end.
 func TestMeasureCurrentIterationStopsAtNow(t *testing.T) {
-	it := Iteration{Start: day(0), End: day(14)}
+	it := Period{Kind: KindCycle, Number: 1, Start: day(0), End: day(14)}
 	moves := []Move{{"a", day(1), Committed, Started, false}, {"a", day(9), Started, Completed, false}}
 	m := Measure(moves, it, day(5), nil)
 	if len(m.Completed) != 0 || m.ActiveAge.Max != 96 {

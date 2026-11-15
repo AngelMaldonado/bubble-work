@@ -2,32 +2,33 @@ import { expect, test } from 'bun:test';
 import { effectiveFeatures, teamFeatureOn } from '../src/lib/features';
 import type { Features } from '../src/lib/api';
 
-const g: Features = { id: 'f', sequence: true, roadmap: false, space: true };
+// Only Code and the experimental features are switched.
+const g: Features = { id: 'f', code: true, fury: false, grillme: false };
 
 test('a team that says nothing inherits the department', () => {
-  expect(teamFeatureOn(g, { features: {} }, 'sequence')).toBe(true);
-  expect(teamFeatureOn(g, { features: { sequence: '' } }, 'roadmap')).toBe(false);
-  expect(teamFeatureOn(g, undefined, 'sequence')).toBe(true);
+  expect(teamFeatureOn(g, { features: {} }, 'code')).toBe(true);
+  expect(teamFeatureOn(g, { features: { code: '' } }, 'fury')).toBe(false);
+  expect(teamFeatureOn(g, undefined, 'code')).toBe(true);
   // an old server does not send `features`
-  expect(teamFeatureOn(g, {}, 'sequence')).toBe(true);
+  expect(teamFeatureOn(g, {}, 'code')).toBe(true);
 });
 
 test('what the team says wins, both ways', () => {
-  expect(teamFeatureOn(g, { features: { sequence: 'off' } }, 'sequence')).toBe(false);
-  expect(teamFeatureOn(g, { features: { roadmap: 'on' } }, 'roadmap')).toBe(true);
+  expect(teamFeatureOn(g, { features: { code: 'off' } }, 'code')).toBe(false);
+  expect(teamFeatureOn(g, { features: { fury: 'on' } }, 'fury')).toBe(true);
 });
 
-test('one team: its own; My space still follows the department', () => {
-  const f = effectiveFeatures(g, [{ features: { sequence: 'off', roadmap: 'on' } }]);
-  expect(f).toMatchObject({ sequence: false, roadmap: true, space: true, id: 'f' });
+test('one team: its own', () => {
+  const f = effectiveFeatures(g, [{ features: { code: 'off', grillme: 'on' } }]);
+  expect(f).toMatchObject({ code: false, grillme: true, id: 'f' });
 });
 
 test('several teams (All teams): on if any of them has it', () => {
-  const f = effectiveFeatures({ ...g, sequence: false }, [{ features: {} }, { features: { sequence: 'on' } }]);
-  expect(f.sequence).toBe(true);
-  expect(effectiveFeatures(g, [{ features: { roadmap: 'off' } }, { features: {} }]).roadmap).toBe(false);
+  const f = effectiveFeatures({ ...g, code: false }, [{ features: {} }, { features: { code: 'on' } }]);
+  expect(f.code).toBe(true);
+  expect(effectiveFeatures(g, [{ features: { fury: 'off' } }, { features: {} }]).fury).toBe(false);
 });
 
 test('no teams: the department', () => {
-  expect(effectiveFeatures(g, [])).toMatchObject({ sequence: true, roadmap: false });
+  expect(effectiveFeatures(g, [])).toMatchObject({ code: true, fury: false });
 });

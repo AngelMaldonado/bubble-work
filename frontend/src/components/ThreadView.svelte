@@ -461,8 +461,9 @@
     padding: 0.55rem 1.25rem;
     font-size: 0.75rem;
     color: var(--faint);
-    background: color-mix(in oklab, var(--bg) 72%, transparent);
-    backdrop-filter: blur(14px);
+    background: var(--header-bg);
+    -webkit-backdrop-filter: var(--header-blur);
+    backdrop-filter: var(--header-blur);
     border-bottom: 1px solid var(--line);
   }
   .back {

@@ -4,9 +4,8 @@ import type { AgentToken } from '../src/lib/api';
 
 test('brand and version come from clientInfo', () => {
   expect(brandOf('claude-code 2.1.304')).toMatchObject({ key: 'claude', slug: 'claude', version: '2.1.304' });
-  expect(brandOf('codex-mcp-client 0.160.0')).toMatchObject({ key: 'codex', mono: 'Cx', version: '0.160.0' });
-  expect(brandOf('antigravity 1.11.2')).toMatchObject({ key: 'antigravity', mono: 'Ag' });
-  expect(brandOf('antigravity 1.11.2').slug).toBeUndefined();
+  expect(brandOf('codex-mcp-client 0.160.0')).toMatchObject({ key: 'codex', slug: 'codex', version: '0.160.0' });
+  expect(brandOf('antigravity 1.11.2')).toMatchObject({ key: 'antigravity', slug: 'antigravity' });
   expect(brandOf('Visual Studio Code 1.105.0')).toMatchObject({ key: 'copilot' });
   expect(brandOf('gemini-cli-mcp-client 0.9')).toMatchObject({ key: 'gemini', slug: 'googlegemini' });
   expect(brandOf('pi 1.3.0')).toMatchObject({ key: 'pi', mono: 'π' });

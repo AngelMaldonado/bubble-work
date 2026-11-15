@@ -40,8 +40,9 @@ type TeamView struct {
 	Features map[string]string `json:"features"`
 	// The team's iteration: its length in weeks (0 is none) and the day the
 	// first one started. flow.go
-	IterationWeeks int    `json:"iteration_weeks"`
-	IterationStart string `json:"iteration_start,omitempty"`
+	CycleWeeks    int    `json:"cycle_weeks"`
+	CooldownWeeks int    `json:"cooldown_weeks"`
+	CycleStart    string `json:"cycle_start,omitempty"`
 }
 
 // TeamMember is a row of a team. `global` says they are a global lead: lead of
@@ -148,9 +149,10 @@ func TeamsOf(app core.App, auth *core.Record) ([]TeamView, error) {
 			continue
 		}
 		v.Features = TeamFeatures(app, t.Id)
-		v.IterationWeeks = t.GetInt("iteration_weeks")
-		if d := t.GetDateTime("iteration_start"); !d.IsZero() {
-			v.IterationStart = d.Time().Format("2006-01-02")
+		v.CycleWeeks = t.GetInt("cycle_weeks")
+		v.CooldownWeeks = t.GetInt("cooldown_weeks")
+		if d := t.GetDateTime("cycle_start"); !d.IsZero() {
+			v.CycleStart = d.Time().Format("2006-01-02")
 		}
 		out = append(out, v)
 	}
@@ -453,10 +455,10 @@ func registerTeams(app core.App) {
 			if !LeadsTeam(e.App, e.Auth, id) {
 				return e.NotFoundError("", nil)
 			}
-			// Partial: the name, the iteration, or both.
+			// Partial: the name, the cycle, or both.
 			var body struct {
 				Name *string `json:"name"`
-				IterationSettings
+				CycleSettings
 			}
 			if err := e.BindBody(&body); err != nil {
 				err := i18n.Errorf("the change was not understood")
@@ -473,7 +475,7 @@ func registerTeams(app core.App) {
 				}
 				t.Set("name", strings.TrimSpace(*body.Name))
 			}
-			if err := applyIterationSettings(t, body.IterationSettings); err != nil {
+			if err := applyCycleSettings(t, body.CycleSettings); err != nil {
 				return e.BadRequestError(err.Error(), err)
 			}
 			if err := e.App.Save(t); err != nil {

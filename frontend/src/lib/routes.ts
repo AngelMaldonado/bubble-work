@@ -8,11 +8,12 @@
  *
  * The shape reads as what it is:
  *
- *     /all                         every workspace's bubbles on one board
+ *     /everything                  every workspace's bubbles on one board
  *     /w/alpha                     the board of a workspace
  *     /w/alpha/t/14                thread #14 of that workspace
  *     /w/alpha/wiki/docs/adr.md    a page in its wiki
  *     /planner                     the department's planner — no workspace
+ *     /inbox                       the team's inbox: a lead triages it, a member reads theirs
  *     /sequence                    the execution sequence, as the viewer sees it
  *     /flow                        a team's iterations and flow metrics
  *     /prompts/agents/operators    what the AI is told: AGENTS.md, the system prompts, the tools
@@ -28,7 +29,8 @@ export type Route =
   | { kind: 'all' }
   | { kind: 'thread'; slug: string; seq: number }
   | { kind: 'wiki'; slug: string; page: string }
-  | { kind: 'planner'; inboxOnly?: boolean }
+  | { kind: 'planner' }
+  | { kind: 'inbox' }
   | { kind: 'inventory' }
   | { kind: 'sequence' }
   | { kind: 'roadmap' }
@@ -41,7 +43,7 @@ export type Route =
 export function parse(pathname: string): Route {
   const p = pathname.replace(/\/+$/, '') || '/';
   if (p === '/planner') return { kind: 'planner' };
-  if (p === '/planner/inbox') return { kind: 'planner', inboxOnly: true };
+  if (p === '/inbox') return { kind: 'inbox' };
   if (p === '/inventory') return { kind: 'inventory' };
   if (p === '/sequence') return { kind: 'sequence' };
   if (p === '/roadmap') return { kind: 'roadmap' };
@@ -58,9 +60,9 @@ export function parse(pathname: string): Route {
   // instructions. Empty, the screen picks the first one you may see.
   const set = p.match(/^\/settings(?:\/([a-z-]+))?$/);
   if (set) return { kind: 'settings', tab: set[1] ?? '' };
-  // All is an ADDRESS, not a saved filter: a screen that cannot be linked to
-  // cannot be sent to anybody.
-  if (p === '/all') return { kind: 'all' };
+  // Everything is an ADDRESS, not a saved filter: a screen that cannot be
+  // linked to cannot be sent to anybody.
+  if (p === '/everything') return { kind: 'all' };
 
   const m = p.match(/^\/w\/([^/]+)(?:\/(t|wiki)(?:\/(.*))?)?$/);
   if (!m) return { kind: 'board' };
@@ -73,12 +75,12 @@ export function parse(pathname: string): Route {
 }
 
 export const boardUrl = (slug: string) => `/w/${slug}`;
-export const allUrl = '/all';
+export const allUrl = '/everything';
 export const threadUrl = (slug: string, seq: number) => `/w/${slug}/t/${seq}`;
 export const wikiUrl = (slug: string, page = '') =>
   `/w/${slug}/wiki${page ? '/' + page.split('/').map(encodeURIComponent).join('/') : ''}`;
 export const plannerUrl = '/planner';
-export const readonlyInboxUrl = '/planner/inbox';
+export const inboxUrl = '/inbox';
 export const inventoryUrl = '/inventory';
 export const sequenceUrl = '/sequence';
 /** The calendar as a road: the past above, the future below. */

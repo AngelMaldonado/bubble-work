@@ -651,7 +651,6 @@ func (r *runner) detail(auth *core.Record, s *core.Record) map[string]any {
 		"project_links": projectLinks(r.app, auth, done),
 		"names":         r.names(auth, b),
 		"links":         links,
-		"sequence":      bubble.SequenceOn(r.app, team),
 		"lead":          bubble.LeadsTeam(r.app, auth, team),
 		"running":       busy,
 	}
@@ -890,15 +889,12 @@ func (r *runner) system(auth *core.Record, s *core.Record) string {
 	tr := func(format string, args ...any) string { return i18n.Sprintf(lang, format, args...) }
 	team := s.GetString("team")
 	tname := bubble.TeamRefOf(r.app, team).Name
-	seqOn := bubble.SequenceOn(r.app, team)
 	lead := bubble.LeadsTeam(r.app, auth, team)
-	seq, seqHint := tr("This team does NOT have the sequence switched on."), tr("Since there is no sequence, `step` is ignored: do not set it.")
-	if seqOn {
-		seq = tr("This team has it switched on.")
-		seqHint = tr("When bubbled, it is added AFTER the team's current sequence.")
-		if !lead {
-			seqHint += tr(" But the person does not lead the team, so it will not be applied: say so if you propose an order.")
-		}
+	// Every team has a sequence: it is a view, always there.
+	seq := tr("This team has it switched on.")
+	seqHint := tr("When bubbled, it is added AFTER the team's current sequence.")
+	if !lead {
+		seqHint += tr(" But the person does not lead the team, so it will not be applied: say so if you propose an order.")
 	}
 	leadHint := tr("The person leads the team: their own priority will be applied.")
 	if !lead {

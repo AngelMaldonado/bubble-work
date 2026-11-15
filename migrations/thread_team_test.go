@@ -23,7 +23,7 @@ func TestThreadTeamAndCounterBackfill(t *testing.T) {
 	// Hasta antes del contador, sin importar cuántas migraciones vengan
 	// después: todo lo revertido se vuelve a aplicar abajo.
 	reverted := []string{}
-	for i := 0; i < 20 && !slices.Contains(reverted, "1788537000_thread_counters.go"); i++ {
+	for i := 0; i < 40 && !slices.Contains(reverted, "1788537000_thread_counters.go"); i++ {
 		r, err := runner.Down(1)
 		if err != nil {
 			t.Fatal(err)

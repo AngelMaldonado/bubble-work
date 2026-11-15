@@ -57,7 +57,7 @@
   .agents-md {
     cursor: default; display: inline-flex; flex: none; align-items: center; gap: 0.3rem;
     padding: 0.15rem 0.45rem 0.15rem 0.55rem; border-radius: 999px;
-    background: var(--hover); color: var(--muted); font-size: 0.74rem; white-space: nowrap;
+    background: var(--hover); color: var(--muted); font-size: 0.8rem; white-space: nowrap;
   }
   .agents-md.current { background: color-mix(in oklab, var(--color-success-500) 16%, transparent); color: var(--text); }
   .agents-md.stale { background: color-mix(in oklab, var(--color-warning-500) 20%, transparent); color: var(--text); }

@@ -14,7 +14,7 @@
 // The SVGs are licensed CC0; the BRAND still belongs to its owner. Showing the
 // Cloudflare logo to say «this runs on Cloudflare» is nominative use, which is
 // exactly what it is for.
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readdirSync, writeFileSync, rmSync } from 'node:fs';
 import * as si from 'simple-icons';
 
 const OUT = new URL('../public/logos/', import.meta.url);
@@ -30,6 +30,14 @@ for (const key of Object.keys(si)) {
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="${icon.path}"/></svg>`,
   );
   index.push({ slug: icon.slug, title: icon.title, hex: icon.hex });
+}
+// Brands simple-icons does not carry (Codex, Antigravity): versioned beside this
+// script, from LobeHub's icons (`@lobehub/icons-static-svg`, MIT). Same shape —
+// one monochrome SVG per brand, drawn as a mask — so the screen cannot tell them
+// apart. Not added to the index: they are client logos, not searchable brands.
+const EXTRA = new URL('./logos-extra/', import.meta.url);
+for (const file of readdirSync(EXTRA)) {
+  if (file.endsWith('.svg')) copyFileSync(new URL(file, EXTRA), new URL(file, OUT));
 }
 // The index is loaded whole so it can be searched; that is why it holds only
 // what search needs, and the drawing is fetched separately when it must be drawn.

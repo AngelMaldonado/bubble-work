@@ -170,10 +170,10 @@
 	--color-error-100: oklch(0.92 0.05 25);
 	--color-error-200: oklch(0.86 0.08 25);
 	--color-error-300: oklch(0.79 0.12 25);
-	--color-error-400: oklch(0.72 0.16 25);
-	--color-error-500: oklch(0.64 0.19 25);
-	--color-error-600: oklch(0.56 0.17 25);
-	--color-error-700: oklch(0.47 0.14 25);
+	--color-error-400: oklch(0.69 0.18 25);
+	--color-error-500: oklch(0.6 0.215 25);
+	--color-error-600: oklch(0.53 0.2 25);
+	--color-error-700: oklch(0.46 0.17 25);
 	--color-error-800: oklch(0.39 0.11 25);
 	--color-error-900: oklch(0.31 0.08 25);
 	--color-error-950: oklch(0.24 0.05 25);

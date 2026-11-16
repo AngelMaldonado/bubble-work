@@ -73,7 +73,27 @@ type WhatsApp struct {
 	cancelQR  context.CancelFunc
 	// The albums arriving, by the id of the album message.
 	albums map[string]*album
+	// What arrived lately, in any chat: a 💡 reaction can only capture a
+	// message the channel saw (WhatsApp does not send old ones again).
+	recent      map[string]seen
+	recentOrder []string
 }
+
+// seen is a message kept for a while, in case its owner reacts to it.
+type seen struct {
+	ev *events.Message
+	at time.Time
+}
+
+// How much is kept for 💡: two days, five thousand messages at most. In
+// memory only: a restart forgets them.
+const (
+	recentAge = 48 * time.Hour
+	recentMax = 5000
+)
+
+// defaultReactEmoji captures, when the account's owner reacts with it.
+const defaultReactEmoji = "💡"
 
 // album gathers the photos of a multiple send. WhatsApp does not send one
 // message with several images: it sends an "album" message (with how many are
@@ -169,9 +189,12 @@ func (w *WhatsApp) Status() channels.Status {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	cfg := w.store.Config()
+	emoji, on := reactConfig(cfg)
 	extra := map[string]any{
-		"group_name": cfg["group_name"],
-		"group_id":   cfg["group_id"],
+		"group_name":    cfg["group_name"],
+		"group_id":      cfg["group_id"],
+		"react_emoji":   emoji,
+		"react_capture": on,
 	}
 	if w.client != nil && w.client.Store != nil && w.client.Store.ID != nil {
 		extra["account"] = "+" + w.client.Store.ID.User
@@ -184,7 +207,8 @@ func (w *WhatsApp) Status() channels.Status {
 	return channels.Status{State: w.state, Detail: detail, Note: w.detail, QR: w.qr, Extra: extra}
 }
 
-// Action: pair (QR) · pair-phone {phone} · groups · group {id|name} · unlink.
+// Action: pair (QR) · pair-phone {phone} · groups · group {id|name} ·
+// react {emoji, on} · unlink.
 func (w *WhatsApp) Action(ctx context.Context, action string, body json.RawMessage) (any, error) {
 	switch action {
 	case "pair":
@@ -208,6 +232,21 @@ func (w *WhatsApp) Action(ctx context.Context, action string, body json.RawMessa
 		}
 		_ = json.Unmarshal(body, &in)
 		return nil, w.chooseGroup(ctx, in.ID, in.Name)
+	case "react":
+		var in struct {
+			Emoji string `json:"emoji"`
+			On    bool   `json:"on"`
+		}
+		_ = json.Unmarshal(body, &in)
+		cfg := w.store.Config()
+		if e := strings.TrimSpace(in.Emoji); e != "" {
+			if len([]rune(e)) > 4 {
+				return nil, i18n.Errorf("the capture reaction is one emoji")
+			}
+			cfg["react_emoji"] = e
+		}
+		cfg["react_capture"] = in.On
+		return nil, w.store.SaveConfig(cfg)
 	case "unlink":
 		return nil, w.unlink(ctx)
 	}
@@ -415,8 +454,18 @@ func (w *WhatsApp) handle(evt any) {
 	}
 }
 
-// message captures a message of the group listened to and marks it 📥.
+// message captures a message of the group listened to and marks it 📥. In any
+// chat, a reaction of the account's owner with the capture emoji (💡) captures
+// the message reacted to, and every message is kept a while for that.
 func (w *WhatsApp) message(v *events.Message) {
+	if v.Message == nil {
+		return
+	}
+	if r := v.Message.GetReactionMessage(); r != nil {
+		w.reaction(v, r)
+		return
+	}
+	w.remember(v)
 	cfg := w.store.Config()
 	groupID, _ := cfg["group_id"].(string)
 	if groupID == "" || !v.Info.IsGroup || v.Info.Chat.String() != groupID {
@@ -488,7 +537,27 @@ func (w *WhatsApp) message(v *events.Message) {
 		return
 	}
 
+	in, ok := w.inbound(ctx, cli, v)
+	if !ok {
+		return
+	}
+
+	// A photo of an album joins it instead of being its own note.
+	if assoc := msg.GetMessageContextInfo().GetMessageAssociation(); assoc != nil &&
+		assoc.GetAssociationType() == waE2E.MessageAssociation_MEDIA_ALBUM &&
+		assoc.GetParentMessageKey().GetID() != "" {
+		w.albumAdd(assoc.GetParentMessageKey().GetID(), in, v)
+		return
+	}
+
+	w.capture(ctx, in, v)
+}
+
+// inbound normalizes a message: its text, and the image or voice note it
+// brings. False: nothing to capture (a sticker, a poll…).
+func (w *WhatsApp) inbound(ctx context.Context, cli *whatsmeow.Client, v *events.Message) (channels.Inbound, bool) {
 	lang := w.store.Lang()
+	msg := v.Message
 	in := channels.Inbound{
 		Ref:  v.Info.ID,
 		From: sender(ctx, cli, v, lang),
@@ -515,20 +584,18 @@ func (w *WhatsApp) message(v *events.Message) {
 		d := msg.GetDocumentMessage()
 		in.Text = strings.TrimSpace(d.GetCaption() + "\n\n" + i18n.Sprintf(lang, "[document on WhatsApp: %s — not attached]", d.GetFileName()))
 	case msg.GetAudioMessage() != nil:
-		in.Text = i18n.Sprintf(lang, "[voice note on WhatsApp: not attached]")
+		a := msg.GetAudioMessage()
+		if data, err := cli.Download(ctx, a); err == nil {
+			in.Audio = &channels.Audio{Name: "voice" + audioExt(a.GetMimetype()), Data: data}
+		} else {
+			w.store.Logger().Warn("could not download a voice note", "ref", v.Info.ID, "error", err)
+			in.Text = i18n.Sprintf(lang, "[voice note on WhatsApp: not attached]")
+		}
 	default:
-		return
+		return in, false
 	}
+	return in, true
 
-	// A photo of an album joins it instead of being its own note.
-	if assoc := msg.GetMessageContextInfo().GetMessageAssociation(); assoc != nil &&
-		assoc.GetAssociationType() == waE2E.MessageAssociation_MEDIA_ALBUM &&
-		assoc.GetParentMessageKey().GetID() != "" {
-		w.albumAdd(assoc.GetParentMessageKey().GetID(), in, v)
-		return
-	}
-
-	w.capture(ctx, in, v)
 }
 
 // capture creates the note and acknowledges receipt on `v`.
@@ -551,8 +618,10 @@ func (w *WhatsApp) capture(ctx context.Context, in channels.Inbound, v *events.M
 		w.mu.Unlock()
 		return
 	}
-	w.store.Logger().Info("capturado al Dump", "ref", in.Ref, "from", in.From, "images", len(in.Images))
-	w.ack(ctx, cli, v)
+	w.store.Logger().Info("capturado al Dump", "ref", in.Ref, "from", in.From, "images", len(in.Images), "voice", in.Audio != nil)
+	if !in.Quiet {
+		w.ack(ctx, cli, v)
+	}
 }
 
 // retract undoes what was captured from a message deleted in the group. If it
@@ -784,4 +853,98 @@ func ext(mime string) string {
 		return ".gif"
 	}
 	return ".jpg"
+}
+
+// reactConfig is the capture reaction and whether it is on (by default, 💡 on).
+func reactConfig(cfg map[string]any) (string, bool) {
+	emoji, _ := cfg["react_emoji"].(string)
+	if strings.TrimSpace(emoji) == "" {
+		emoji = defaultReactEmoji
+	}
+	on, set := cfg["react_capture"].(bool)
+	return emoji, on || !set
+}
+
+// sameEmoji compares reactions without the variation selector some clients add.
+func sameEmoji(a, b string) bool {
+	clean := func(x string) string { return strings.ReplaceAll(strings.TrimSpace(x), "\ufe0f", "") }
+	return clean(a) != "" && clean(a) == clean(b)
+}
+
+// remember keeps a message a while, in case its owner reacts to it with 💡.
+func (w *WhatsApp) remember(v *events.Message) {
+	m := v.Message
+	if m.GetProtocolMessage() != nil || m.GetSecretEncryptedMessage() != nil || m.GetAlbumMessage() != nil {
+		return
+	}
+	now := time.Now()
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.recent == nil {
+		w.recent = map[string]seen{}
+	}
+	if _, ok := w.recent[v.Info.ID]; !ok {
+		w.recentOrder = append(w.recentOrder, v.Info.ID)
+	}
+	w.recent[v.Info.ID] = seen{ev: v, at: now}
+	for len(w.recentOrder) > 0 {
+		first := w.recentOrder[0]
+		if len(w.recentOrder) <= recentMax && now.Sub(w.recent[first].at) < recentAge {
+			break
+		}
+		delete(w.recent, first)
+		w.recentOrder = w.recentOrder[1:]
+	}
+}
+
+// reaction: the account's owner (from any of their devices) reacting with the
+// capture emoji takes the message to the Dump, quietly — answering would
+// replace their own reaction. Taking it back undoes it, unless it was already
+// turned into work. Somebody else's reactions are nobody's business here.
+func (w *WhatsApp) reaction(v *events.Message, r *waE2E.ReactionMessage) {
+	if !v.Info.IsFromMe {
+		return
+	}
+	emoji, on := reactConfig(w.store.Config())
+	if !on {
+		return
+	}
+	target := r.GetKey().GetID()
+	w.mu.Lock()
+	got, ok := w.recent[target]
+	cli := w.client
+	w.mu.Unlock()
+	groupID, _ := w.store.Config()["group_id"].(string)
+	switch {
+	case sameEmoji(r.GetText(), emoji):
+		if !ok {
+			w.store.Logger().Info("capture reaction on a message not seen", "ref", target)
+			w.mu.Lock()
+			w.detail = i18n.Errorf("A message marked with %s was not captured: Bubble only sees what arrived while it was connected, for two days.", emoji)
+			w.mu.Unlock()
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		in, ok := w.inbound(ctx, cli, got.ev)
+		if !ok {
+			return
+		}
+		in.Quiet = true
+		w.capture(ctx, in, got.ev)
+	case strings.TrimSpace(r.GetText()) == "" && ok && got.ev.Info.Chat.String() != groupID:
+		w.retract(target)
+	}
+}
+
+func audioExt(mime string) string {
+	switch {
+	case strings.Contains(mime, "mp4"), strings.Contains(mime, "m4a"):
+		return ".m4a"
+	case strings.Contains(mime, "mpeg"):
+		return ".mp3"
+	case strings.Contains(mime, "wav"):
+		return ".wav"
+	}
+	return ".ogg"
 }

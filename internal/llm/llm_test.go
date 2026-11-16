@@ -63,3 +63,34 @@ func TestHint(t *testing.T) {
 		t.Error("a key shows only its last four characters")
 	}
 }
+
+// Transcribe posts the audio as multipart to /audio/transcriptions with the
+// model and language, and returns the text.
+func TestTranscribe(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/audio/transcriptions" || r.Header.Get("Authorization") != "Bearer k" {
+			http.Error(w, "wrong route", http.StatusNotFound)
+			return
+		}
+		if err := r.ParseMultipartForm(1 << 20); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		f, h, err := r.FormFile("file")
+		if err != nil || h.Filename != "voice.ogg" || r.FormValue("model") != "whisper-1" || r.FormValue("language") != "es" {
+			http.Error(w, "bad form", http.StatusBadRequest)
+			return
+		}
+		f.Close()
+		_, _ = w.Write([]byte(`{"text":" hola, esto es una nota "}`))
+	}))
+	defer srv.Close()
+	c := Client{BaseURL: srv.URL + "/v1", Key: "k"}
+	got, err := c.Transcribe(context.Background(), "whisper-1", "voice.ogg", []byte("OggS"), "es")
+	if err != nil || got != "hola, esto es una nota" {
+		t.Fatalf("got %q, %v", got, err)
+	}
+	if _, err := (Client{BaseURL: srv.URL + "/nope", Key: "k"}).Transcribe(context.Background(), "whisper-1", "voice.ogg", nil, ""); err == nil {
+		t.Error("a 404 was not an error")
+	}
+}

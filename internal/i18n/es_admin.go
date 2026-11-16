@@ -396,5 +396,11 @@ func init() {
 		"the option you recommend, copied EXACTLY from choices: it is marked": "la opción que recomiendas, copiada TAL CUAL de choices: va marcada",
 		"the grilling round: 1, 2, 3…":                                        "la ronda del interrogatorio: 1, 2, 3…",
 		"the ids of the already answered questions that unlocked it":          "los ids de las preguntas ya contestadas que la desbloquearon",
+		// voice notes and 💡 capture
+		"A message marked with %s was not captured: Bubble only sees what arrived while it was connected, for two days.": "Un mensaje marcado con %s no se capturó: Bubble sólo ve lo que llegó mientras estaba conectado, durante dos días.",
+		"Voice note":                             "Nota de voz",
+		"Voice note from %s":                     "Nota de voz de %s",
+		"the capture reaction is one emoji":      "la reacción de captura es un emoji",
+		"the voice note came back with no words": "la nota de voz volvió sin palabras",
 	})
 }

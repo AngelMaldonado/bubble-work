@@ -48,6 +48,19 @@ func fakeModels(e *core.RequestEvent) error {
 	return e.JSON(http.StatusOK, map[string]any{"data": []map[string]string{{"id": "demo-model"}}})
 }
 
+// fakeTranscribe stands in for Whisper: it says how long the voice note was.
+func fakeTranscribe(e *core.RequestEvent) error {
+	if e.Request.Header.Get("Authorization") != "Bearer "+fakeKey {
+		return e.JSON(http.StatusUnauthorized, map[string]any{"error": map[string]string{"message": "invalid api key"}})
+	}
+	_, h, err := e.Request.FormFile("file")
+	if err != nil {
+		return e.JSON(http.StatusBadRequest, map[string]any{"error": map[string]string{"message": "no file"}})
+	}
+	return e.JSON(http.StatusOK, map[string]any{"text": fmt.Sprintf(
+		"Demo transcript of a voice note (%d KB): the export to PDF is slow again, three customers mentioned it this week.", h.Size/1024+1)})
+}
+
 func fakeChat(e *core.RequestEvent) error {
 	if e.Request.Header.Get("Authorization") != "Bearer "+fakeKey {
 		return e.JSON(http.StatusUnauthorized, map[string]any{"error": map[string]string{"message": "invalid api key"}})

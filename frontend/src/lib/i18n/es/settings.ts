@@ -920,4 +920,15 @@ export default {
   'Shall we bubble it?': '¿Lo bubbleamos?',
   Sidebar: 'Barra lateral',
   'Everything, Inbox, Dump and Focus view are always there. Turn on the other places you want in the column; a hidden one still opens from its link and from search.': 'Todo, Inbox, Dump y la vista de foco siempre están. Enciende los demás lugares que quieras en la columna; uno oculto se sigue abriendo desde su enlace y desde la búsqueda.',
+  // Voice notes and 💡 capture
+  'Voice notes': 'Notas de voz',
+  'The model that turns WhatsApp voice notes into text, through': 'El modelo que convierte las notas de voz de WhatsApp en texto, por',
+  'Empty: voice notes are kept untranscribed.': 'Vacío: las notas de voz se guardan sin transcribir.',
+  'Capture with a reaction': 'Capturar con una reacción',
+  'On': 'Activado',
+  'Capture emoji': 'Emoji de captura',
+  'When the linked account reacts with it to a message in ANY chat, that message goes to this team’s Dump, quietly (no 📥: it would replace the reaction). Removing the reaction takes it back out, unless it already became work. Only what arrived while the channel was connected, for two days, can be captured; voice notes are transcribed if the AI has a voice model.': 'Cuando la cuenta vinculada reacciona con él a un mensaje en CUALQUIER chat, ese mensaje va al Dump de este equipo, en silencio (sin 📥: reemplazaría la reacción). Quitar la reacción lo saca otra vez, salvo que ya se haya vuelto trabajo. Sólo se puede capturar lo que llegó mientras el canal estaba conectado, durante dos días; las notas de voz se transcriben si la IA tiene un modelo de voz.',
+  'transcribing…': 'transcribiendo…',
+  'could not be transcribed yet: it will be tried again': 'todavía no se pudo transcribir: se volverá a intentar',
+  'not transcribed: the AI has no voice model': 'sin transcribir: la IA no tiene modelo de voz',
 } as Record<string, string>;

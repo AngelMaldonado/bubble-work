@@ -666,6 +666,7 @@
         // What came in through a channel says who sent it there; what was
         // written in the app, who captured it.
         from: n.source_from || (n.captured_by === api.me?.id ? t('you') : t('somebody')),
+        audio: n.audio ? api.fileUrl('dump_items', n.id, n.audio) : undefined, transcript: n.transcript_state,
         when: new Date(n.created).toLocaleDateString(),
       })),
   );

@@ -73,6 +73,7 @@ func Register(app core.App, t *tree.Tree, runner *watcher.Runner) {
 		slog.Warn("demo kit on (BUBBLE_DEV_DEMO=1): /api/dev/* is mounted. Never in production.")
 		se.Router.GET("/api/dev/fakeai/v1/models", fakeModels)
 		se.Router.POST("/api/dev/fakeai/v1/chat/completions", fakeChat)
+		se.Router.POST("/api/dev/fakeai/v1/audio/transcriptions", fakeTranscribe)
 
 		person := apis.RequireAuth("users")
 		lead := func(h func(*core.RequestEvent) error) func(*core.RequestEvent) error {
@@ -302,7 +303,7 @@ func (k *kit) aiOn() error {
 		return nil
 	}
 	c, row := llm.LoadConfig(k.app)
-	k.prevAI = map[string]string{"base_url": c.BaseURL, "api_key": c.Key, "model": c.Model}
+	k.prevAI = map[string]string{"base_url": c.BaseURL, "api_key": c.Key, "model": c.Model, "transcribe_model": c.TranscribeModel}
 	if row == nil {
 		col, err := k.app.FindCollectionByNameOrId("ai_config")
 		if err != nil {
@@ -313,6 +314,7 @@ func (k *kit) aiOn() error {
 	row.Set("base_url", fakeURL())
 	row.Set("api_key", fakeKey)
 	row.Set("model", "demo-model")
+	row.Set("transcribe_model", "demo-whisper")
 	return k.app.Save(row)
 }
 
@@ -335,7 +337,7 @@ func (k *kit) ai(e *core.RequestEvent) error {
 		_, row := llm.LoadConfig(e.App)
 		prev := k.prevAI
 		if prev == nil {
-			prev = map[string]string{"base_url": "", "api_key": "", "model": ""}
+			prev = map[string]string{"base_url": "", "api_key": "", "model": "", "transcribe_model": ""}
 		}
 		for f, v := range prev {
 			row.Set(f, v)

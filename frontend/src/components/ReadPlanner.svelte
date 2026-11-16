@@ -46,6 +46,7 @@
       calendar = dates.filter((d) => !T || !d.team || teams.inView(d.team)); failure = '';
       inbox = data.dump.filter((n) => !T || !n.team || teams.inView(n.team)).map((n) => ({ id: n.id, text: n.note, body: n.body,
         from: n.source_from || (n.captured_by === owner ? t('you') : t('team')), when: n.created,
+        audio: n.audio ? api.fileUrl('dump_items', n.id, n.audio) : undefined, transcript: n.transcript_state,
         // The whole team reads its Dump; discarding is for the author (and
         // the team's leads, who use the full planner).
         deletable: n.captured_by === owner,

@@ -380,6 +380,9 @@ export type DumpItem = {
   source_from?: string;
   /** the team, the context it was born in; empty: the global bucket */
   team?: string;
+  /** a voice note (file name), and what was heard of it */
+  audio?: string;
+  transcript_state?: 'pending' | 'done' | 'failed' | 'off' | '';
 };
 
 /** How an inbox channel is doing. `extra` is each channel's own. */
@@ -1208,7 +1211,7 @@ class Api {
     return this.call<AiConfig>('/api/ai/config');
   }
   /** Global lead only. An empty key keeps the saved one. */
-  saveAiConfig(body: { base_url?: string; api_key?: string; model?: string; clear?: boolean }) {
+  saveAiConfig(body: { base_url?: string; api_key?: string; model?: string; transcribe_model?: string; clear?: boolean }) {
     return this.call<AiConfig>('/api/ai/config', { method: 'POST', body: JSON.stringify(body) });
   }
   /** Lists the proxy's models: with what was typed, or with what is saved. */
@@ -1956,7 +1959,9 @@ class Api {
 }
 
 /** The instance's AI (Settings → AI). The key never travels: `key_hint`. */
-export type AiConfig = { configured: boolean; model: string; base_url?: string; key_hint?: string; updated?: string };
+export type AiConfig = { configured: boolean; model: string; base_url?: string; key_hint?: string; updated?: string;
+  /** the model behind /audio/transcriptions, for voice notes (global lead) */
+  transcribe_model?: string; transcribes?: boolean };
 
 export type GrillMode = 'chat' | 'plan' | 'spec';
 export type GrillSession = {

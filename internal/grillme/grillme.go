@@ -112,8 +112,9 @@ func Register(app core.App, t *tree.Tree) {
 
 		se.Router.GET("/api/ai/config", func(e *core.RequestEvent) error {
 			c, _ := loadConfig(e.App)
-			out := map[string]any{"configured": c.Ready(), "model": c.Model}
+			out := map[string]any{"configured": c.Ready(), "model": c.Model, "transcribes": c.CanTranscribe()}
 			if bubble.IsGlobalLead(e.Auth) {
+				out["transcribe_model"] = c.TranscribeModel
 				out["base_url"], out["key_hint"], out["updated"] = c.BaseURL, hint(c.Key), c.Updated
 			}
 			return e.JSON(http.StatusOK, out)
@@ -127,7 +128,9 @@ func Register(app core.App, t *tree.Tree) {
 				BaseURL *string `json:"base_url"`
 				Key     *string `json:"api_key"`
 				Model   *string `json:"model"`
-				Clear   bool    `json:"clear"`
+				// The model behind /audio/transcriptions, for voice notes.
+				TranscribeModel *string `json:"transcribe_model"`
+				Clear           bool    `json:"clear"`
 			}
 			if err := e.BindBody(&body); err != nil {
 				return answer(e, http.StatusBadRequest, i18n.Errorf("could not read"))
@@ -144,6 +147,7 @@ func Register(app core.App, t *tree.Tree) {
 				row.Set("base_url", "")
 				row.Set("api_key", "")
 				row.Set("model", "")
+				row.Set("transcribe_model", "")
 			}
 			if body.BaseURL != nil {
 				u := strings.TrimSpace(*body.BaseURL)
@@ -159,12 +163,16 @@ func Register(app core.App, t *tree.Tree) {
 			if body.Model != nil {
 				row.Set("model", strings.TrimSpace(*body.Model))
 			}
+			if body.TranscribeModel != nil {
+				row.Set("transcribe_model", strings.TrimSpace(*body.TranscribeModel))
+			}
 			if err := e.App.Save(row); err != nil {
 				return e.BadRequestError(err.Error(), err)
 			}
 			c, _ := loadConfig(e.App)
 			return e.JSON(http.StatusOK, map[string]any{"configured": c.Ready(), "model": c.Model,
-				"base_url": c.BaseURL, "key_hint": hint(c.Key), "updated": c.Updated})
+				"base_url": c.BaseURL, "key_hint": hint(c.Key), "updated": c.Updated,
+				"transcribe_model": c.TranscribeModel, "transcribes": c.CanTranscribe()})
 		}).Bind(person)
 
 		// Test: lists the models. With `base_url` / `api_key` in the body it tests

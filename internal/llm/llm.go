@@ -23,7 +23,15 @@ type Config struct {
 	BaseURL string
 	Key     string
 	Model   string
-	Updated string
+	// TranscribeModel turns voice notes into text (`/audio/transcriptions`);
+	// empty, they are kept untranscribed.
+	TranscribeModel string
+	Updated         string
+}
+
+// CanTranscribe says whether voice notes can be turned into text.
+func (c Config) CanTranscribe() bool {
+	return c.BaseURL != "" && c.Key != "" && c.TranscribeModel != ""
 }
 
 // Ready says whether there is a proxy to call: an address, a key and a model.
@@ -37,7 +45,7 @@ func LoadConfig(app core.App) (Config, *core.Record) {
 	}
 	return Config{
 		BaseURL: r.GetString("base_url"), Key: r.GetString("api_key"),
-		Model: r.GetString("model"), Updated: r.GetString("updated"),
+		Model: r.GetString("model"), TranscribeModel: r.GetString("transcribe_model"), Updated: r.GetString("updated"),
 	}, r
 }
 

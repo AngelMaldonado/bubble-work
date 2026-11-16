@@ -29,7 +29,18 @@ type Inbound struct {
 	From   string
 	Text   string
 	Images []Image
-	At     time.Time
+	// Audio is a voice note: kept on the item and transcribed by the core.
+	Audio *Audio
+	// Quiet: captured without acknowledging it back in the chat (a 💡
+	// reaction: answering would replace the person's own reaction).
+	Quiet bool
+	At    time.Time
+}
+
+// Audio is a voice note attached to a message.
+type Audio struct {
+	Name string
+	Data []byte
 }
 
 // Image is an image attached to a message.

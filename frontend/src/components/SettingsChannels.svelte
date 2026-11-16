@@ -80,6 +80,19 @@
   }
 
   // ---- linking ----
+  // The capture reaction: the account's owner reacting with it, in any chat,
+  // takes that message to the Dump.
+  let emoji = $state('');
+  // Only when the saved one changes: the status is polled, and resetting on
+  // every poll would undo what is being typed.
+  const savedEmoji = $derived(extra('react_emoji') || '💡');
+  $effect(() => { emoji = savedEmoji; });
+  const reactOn = $derived(wa?.extra?.react_capture !== false);
+  async function saveReact(on: boolean) {
+    await run(api.channelAction('whatsapp', 'react', { emoji: emoji.trim(), on }, team));
+    await load();
+  }
+
   let phone = $state('');
   let phoneCode = $state('');
   async function pairPhone() {
@@ -229,6 +242,15 @@
             <p class="help">{t('Picked when the channel is on and connected.')}</p>
           {/if}
         </div>
+        <div class="block">
+          <span class="label">{t('Capture with a reaction')}</span>
+          <div class="set-row">
+            <label class="text-sm"><input type="checkbox" checked={reactOn} disabled={busy} onchange={(e) => saveReact(e.currentTarget.checked)} /> {t('On')}</label>
+            <input class="input emoji" bind:value={emoji} maxlength="4" aria-label={t('Capture emoji')} disabled={busy || !reactOn} />
+            <button class="btn btn-sm preset-tonal-surface" disabled={busy || !reactOn || !emoji.trim() || emoji.trim() === extra('react_emoji')} onclick={() => saveReact(true)}>{t('Save')}</button>
+          </div>
+          <p class="help">{t('When the linked account reacts with it to a message in ANY chat, that message goes to this team’s Dump, quietly (no 📥: it would replace the reaction). Removing the reaction takes it back out, unless it already became work. Only what arrived while the channel was connected, for two days, can be captured; voice notes are transcribed if the AI has a voice model.')}</p>
+        </div>
       {/if}
     </div>
   {:else if !error}
@@ -257,4 +279,5 @@
   .phone { width: 12rem; }
   .grow { flex: 1; min-width: 12rem; }
   .team-row { gap: 0.6rem; align-items: center; margin-bottom: 0.75rem; }
+  .emoji { width: 4rem; text-align: center; font-size: 1.1rem; }
 </style>

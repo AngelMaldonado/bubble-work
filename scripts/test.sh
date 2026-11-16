@@ -2496,6 +2496,22 @@ chk ">>> a bucket idea that becomes work takes the team of that work" \
 chk ">>> image links from before the rename are redirected" \
   "$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' "$API/api/files/inbox_items/abc/x.png?thumb=1" | sed "s#$API##")" "301 /api/files/dump_items/abc/x.png?thumb=1"
 
+# Voice notes: the AI's voice model is the global lead's to set, and a note
+# carries its audio for the team to play.
+ARG='{"transcribe_model":"whisper-1"}'
+chk ">>> the global lead sets the voice model" \
+  "$(curl -s -X POST "$API/api/ai/config" -H "Authorization: $C" -H "$JS" -d "$ARG" | j "['transcribe_model']")" whisper-1
+chk "...which a member does not read" \
+  "$(curl -s "$API/api/ai/config" -H "Authorization: $A" | python3 -c 'import sys,json;print("transcribe_model" in json.load(sys.stdin))')" False
+OGG=${TMPDIR:-/tmp}/voz.ogg
+python3 -c "import sys;open(sys.argv[1],'wb').write(b'OggS'+bytes(24)+b'OpusHead\x01\x01\x38\x01\x80\xbb'+bytes(5))" "$OGG"
+VN=$(post dump_items "$A" '{"note":"Nota de voz de prueba"}' | j "['id']")
+chk ">>> a note carries a voice note" \
+  "$(curl -s -X PATCH "$API/api/collections/dump_items/records/$VN" -H "Authorization: $A" -F "audio=@$OGG" | python3 -c 'import sys,json;print(json.load(sys.stdin)["audio"].endswith(".ogg"))')" True
+chk "...which the Dump reads say" "$(mcptext "$A" dump_read '{"idea":"'$VN'"}' | j "['audio']" | grep -c '.ogg')" 1
+ARG='{"transcribe_model":""}'
+curl -s -o /dev/null -X POST "$API/api/ai/config" -H "Authorization: $C" -H "$JS" -d "$ARG"
+
 BRN=$(mcptext "$A" brain_capture '{"text":"Algo sólo mío\nque no es del equipo"}')
 BRNID=$(echo "$BRN" | j "['id']")
 chk ">>> an agent keeps something in its person's Brain" "$(echo "$BRN" | j "['title']")" "Algo sólo mío"

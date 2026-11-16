@@ -22,6 +22,9 @@
     id: string; text: string; from: string; when: string; body?: string;
     /** false: a teammate's, which this person reads but may not discard */
     deletable?: boolean;
+    /** a voice note: where to play it, and how its transcription is going */
+    audio?: string;
+    transcript?: 'pending' | 'done' | 'failed' | 'off' | '';
     /** The artifact expires, never the note that holds it. */
     artifacts?: { id: string; title: string; expires_at?: string; pinned: boolean }[];
   };
@@ -171,6 +174,14 @@
           </header>
 
           <p class="who">{note.from} · {note.when}</p>
+          {#if note.audio}
+            <div class="voice">
+              <audio controls preload="none" src={note.audio}></audio>
+              {#if note.transcript === 'pending'}<span class="faint">{t('transcribing…')}</span>
+              {:else if note.transcript === 'failed'}<span class="faint">{t('could not be transcribed yet: it will be tried again')}</span>
+              {:else if note.transcript === 'off'}<span class="faint">{t('not transcribed: the AI has no voice model')}</span>{/if}
+            </div>
+          {/if}
 
           {#if readonly}
             {#if readError}<p role="alert">{readError}</p>{/if}
@@ -274,4 +285,7 @@
     color: var(--color-error-500);
     background: color-mix(in oklab, var(--color-error-500) 12%, transparent);
   }
+  .voice { display: flex; align-items: center; gap: 0.7rem; flex-wrap: wrap; }
+  .voice audio { height: 2.2rem; max-width: 100%; }
+  .voice .faint { color: var(--muted); font-size: 0.85rem; }
 </style>

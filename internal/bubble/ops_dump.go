@@ -85,6 +85,9 @@ type Idea struct {
 	Bubble     string   `json:"bubble,omitempty"`
 	Decided    bool     `json:"decided"`
 	Files      []string `json:"files,omitempty"`
+	// A voice note: its file, and what was heard (pending, done, failed, off).
+	Audio           string `json:"audio,omitempty"`
+	TranscriptState string `json:"transcript_state,omitempty"`
 }
 
 // ideaOf describes an item for `auth`: who sent a WhatsApp message is for the
@@ -111,6 +114,7 @@ func ideaOf(app core.App, auth, r *core.Record, full bool) Idea {
 	if !mayEditIdea(app, auth, r) {
 		v.From = ""
 	}
+	v.Audio, v.TranscriptState = r.GetString("audio"), r.GetString("transcript_state")
 	if full {
 		v.Body = r.GetString("body")
 		v.Files = r.GetStringSlice("files")

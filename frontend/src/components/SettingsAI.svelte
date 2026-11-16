@@ -15,6 +15,7 @@
   let baseUrl = $state('');
   let key = $state('');
   let model = $state('');
+  let transcribe = $state('');
   let models = $state<string[]>([]);
   let tested = $state('');
   let msg = $state('');
@@ -26,6 +27,7 @@
       cfg = await api.aiConfig();
       baseUrl = cfg.base_url ?? '';
       model = cfg.model ?? '';
+      transcribe = cfg.transcribe_model ?? '';
       // With a saved proxy, the model list arrives by itself: picking should
       // not first require "Test connection".
       if (cfg.base_url && cfg.key_hint) test(true);
@@ -78,7 +80,7 @@
     busy = 'save';
     msg = '';
     try {
-      cfg = await api.saveAiConfig({ base_url: baseUrl.trim(), api_key: key.trim(), model: model.trim() });
+      cfg = await api.saveAiConfig({ base_url: baseUrl.trim(), api_key: key.trim(), model: model.trim(), transcribe_model: transcribe.trim() });
       key = '';
       saved = true;
       setTimeout(() => (saved = false), 1800);
@@ -94,7 +96,7 @@
     msg = '';
     try {
       cfg = await api.saveAiConfig({ clear: true });
-      baseUrl = model = key = tested = '';
+      baseUrl = model = key = tested = transcribe = '';
       models = [];
     } catch (e) {
       msg = (e as Error).message;
@@ -143,6 +145,13 @@
             autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" />
         {/if}
         <small class="help">{t('One that can call tools (function calling).')}</small>
+      </label>
+      <label class="field">
+        <span>{t('Voice notes')}</span>
+        <input class="input" placeholder="whisper-1" bind:value={transcribe} list="ai-models"
+          autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" />
+        <datalist id="ai-models">{#each models as m (m)}<option value={m}></option>{/each}</datalist>
+        <small class="help">{t('The model that turns WhatsApp voice notes into text, through')} <code>/audio/transcriptions</code>. {t('Empty: voice notes are kept untranscribed.')}</small>
       </label>
       <div class="set-row">
         <button type="button" class="btn btn-sm preset-tonal-surface" disabled={!!busy || !baseUrl.trim() || (!key.trim() && !cfg.key_hint)} onclick={() => test()}>

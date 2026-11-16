@@ -375,8 +375,12 @@ func (s *sink) Capture(_ context.Context, kind string, in Inbound) error {
 
 	text := strings.TrimSpace(in.Text)
 	note := firstLine(text)
+	lang := bubble.InstanceLang(s.app)
+	if note == "" && in.Audio != nil {
+		note = truncate(bubble.VoicePlaceholder(lang, truncate(in.From, 200)), noteMax)
+	}
 	if note == "" {
-		note = i18n.Sprintf(bubble.InstanceLang(s.app), "Image from %s", in.From)
+		note = i18n.Sprintf(lang, "Image from %s", in.From)
 	}
 	r := core.NewRecord(col)
 	r.Set("note", note)
@@ -396,8 +400,19 @@ func (s *sink) Capture(_ context.Context, kind string, in Inbound) error {
 	if len(files) > 0 {
 		r.Set("files", files)
 	}
+	if in.Audio != nil {
+		if f, err := filesystem.NewFileFromBytes(in.Audio.Data, in.Audio.Name); err == nil {
+			r.Set("audio", f)
+			r.Set("transcript_state", "pending")
+		}
+	}
 	if err := s.app.Save(r); err != nil {
 		return err
+	}
+	// Transcribing takes seconds and may fail: never in the way of the capture.
+	if in.Audio != nil {
+		id := r.Id
+		go func() { _ = bubble.TranscribeIdea(s.app, id) }()
 	}
 	// Which message brought each file: PocketBase stores the files in the order
 	// they were given, so the i-th final name is the i-th image.

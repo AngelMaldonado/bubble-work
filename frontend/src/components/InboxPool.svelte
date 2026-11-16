@@ -96,6 +96,8 @@
       {#each bubbles as b (b.n.id)}
         <button
           class="bub"
+          class:faint={b.n.labels?.fade === 'faint'}
+          class:archived={b.n.labels?.fade === 'archived'}
           style:--s="{b.size}px"
           style:--dx="{b.dx}px"
           style:--dy="{b.dy}px"
@@ -113,6 +115,7 @@
             <span class="sheen"></span>
           </span>
           <span class="label">{b.n.text}</span>
+          {#if b.n.labels?.repeats}<span class="again" title={t('said {n} more times', { n: b.n.labels.repeats })}>×{b.n.labels.repeats + 1}</span>{/if}
           {#if b.n.artifacts?.length}
             <span class="ttl" title={t('The artifact expires; the note stays')}>
               <Icon of="brain" size="1em" tint /> {expiry(b.n) ? ttl(expiry(b.n)) : t('pinned')}
@@ -281,4 +284,8 @@
     .bub { animation: none; }
     .sphere { transition: none; }
   }
+  /* What nobody repeats fades (the Dumper's fade, derived on the server). */
+  .bub.faint { opacity: 0.55; }
+  .bub.archived { opacity: 0.28; }
+  .again { position: absolute; top: 0; right: 0; padding: 0 0.35rem; border-radius: 999px; background: var(--accent); color: var(--color-primary-contrast-500); font-size: 0.7rem; font-weight: 800; }
 </style>

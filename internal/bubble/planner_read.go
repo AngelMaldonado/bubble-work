@@ -56,6 +56,12 @@ type readDumpItem struct {
 	SourceFrom string `json:"source_from,omitempty"`
 	Team       string `json:"team"`
 	Audio      string `json:"audio,omitempty"`
+	// What the Dumper says of it, and how faded it is.
+	Title      string `json:"title,omitempty"`
+	Kind       string `json:"kind,omitempty"`
+	ThemeLabel string `json:"theme_label,omitempty"`
+	Repeats    int    `json:"repeats,omitempty"`
+	Fade       string `json:"fade,omitempty"`
 	// TranscriptState: pending, done, failed or off.
 	TranscriptState string `json:"transcript_state,omitempty"`
 }
@@ -101,7 +107,8 @@ func registerReadPlanner(app core.App) {
 				}
 				notes = append(notes, readDumpItem{ID: i.ID, Note: i.Note, Body: r.GetString("body"), CapturedBy: r.GetString("captured_by"),
 					Created: r.GetString("created"), SourceFrom: i.From, Team: i.Team,
-					Audio: i.Audio, TranscriptState: i.TranscriptState})
+					Audio: i.Audio, TranscriptState: i.TranscriptState,
+					Title: i.Title, Kind: i.Kind, ThemeLabel: i.ThemeLabel, Repeats: i.Repeats, Fade: i.Fade})
 			}
 			return e.JSON(http.StatusOK, map[string]any{"board": board, "dump": notes, "artifacts": artifacts})
 		}).Bind(apis.RequireAuth())

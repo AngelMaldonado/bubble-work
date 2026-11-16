@@ -16,6 +16,7 @@
 //	connect.md             what a person copies to connect their assistant
 //	grill-me*.md           what the server-side AI reads in Grill Me
 //	watcher-*.md           what the Watcher reads in each of its steps
+//	dumper-*.md            what the Dumper reads to label an item and to tidy themes
 package prompts
 
 import (
@@ -53,3 +54,5 @@ func GrillMeChat() string       { return Text(Lang(), "grill-me-chat.md") }
 func WatcherWrap() string       { return Text(Lang(), "watcher-wrap.md") }
 func WatcherAssess() string     { return Text(Lang(), "watcher-assess.md") }
 func WatcherMember() string     { return Text(Lang(), "watcher-member.md") }
+func DumperLabel() string       { return Text(Lang(), "dumper-label.md") }
+func DumperReorg() string       { return Text(Lang(), "dumper-reorg.md") }

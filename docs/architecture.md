@@ -32,6 +32,7 @@ model is mounted on top of it, and the web app is embedded in the binary.
 | `internal/heat` | Heat, bands and priority as pure functions; `now` is a parameter |
 | `internal/fury` | The AI fury classifier |
 | `internal/grillme` | The server-side planning chat, through an OpenAI-compatible proxy |
+| `internal/dumper` | The Dumper: labels each Dump item through the model, finds repeats by embedding (vectors in `dump_vectors`, searched in memory) and tidies `dump_themes` daily |
 | `internal/watcher` | The Watcher: on a schedule, gathers each team's window of work and wraps it up through the model (`watch_runs`, `watch_reports`) |
 | `internal/llm` | The one model client: the instance's OpenAI-compatible proxy (Settings → AI), a forced-tool `Call` for structured answers, and a `Fake` for tests |
 | `internal/channels` | Dump channels compiled into the binary (WhatsApp; build with `-tags nowhatsapp` to leave it out) |

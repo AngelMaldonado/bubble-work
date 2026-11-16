@@ -21,6 +21,7 @@ import (
 	"github.com/AngelMaldonado/bubble-work/internal/bubble"
 	"github.com/AngelMaldonado/bubble-work/internal/channels"
 	"github.com/AngelMaldonado/bubble-work/internal/devdemo"
+	"github.com/AngelMaldonado/bubble-work/internal/dumper"
 	"github.com/AngelMaldonado/bubble-work/internal/grillme"
 	"github.com/AngelMaldonado/bubble-work/internal/mcpapi"
 	"github.com/AngelMaldonado/bubble-work/internal/release"
@@ -78,6 +79,8 @@ func main() {
 	grillme.Register(app, t)
 	// The Watcher: wraps up each team's window of work on a schedule.
 	runner := watcher.Register(app, t)
+	// The Dumper: labels what lands in the Dump and keeps its themes.
+	dumper.Register(app)
 	// The dev demo kit, only under `just dev` (BUBBLE_DEV_DEMO=1).
 	devdemo.Register(app, t, runner)
 

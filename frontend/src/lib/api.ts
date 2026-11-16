@@ -300,7 +300,7 @@ export type TeamFlow = {
 };
 
 /** The features a team can decide on its own. */
-export type TeamFeatureKey = 'code' | 'fury' | 'grillme' | 'watcher';
+export type TeamFeatureKey = 'code' | 'fury' | 'grillme' | 'watcher' | 'dumper';
 export type TeamFeatureValue = 'on' | 'off' | '';
 
 
@@ -383,7 +383,24 @@ export type DumpItem = {
   /** a voice note (file name), and what was heard of it */
   audio?: string;
   transcript_state?: 'pending' | 'done' | 'failed' | 'off' | '';
+  /** in the read-only planner: what the Dumper says, and the fade */
+  title?: string; kind?: DumpKind; theme_label?: string; repeats?: number; fade?: 'fresh' | 'faint' | 'archived';
 };
+
+/** What the Dumper says of a Dump item (suggestions a person overrides), and
+ *  how faded it is (derived). */
+export type DumpKind = 'bug' | 'request' | 'idea' | 'question' | 'chore';
+export type DumpLabels = {
+  id: string; title?: string; kind?: DumpKind; summary?: string;
+  theme?: string; theme_label?: string; signal?: string; repeats?: number;
+  suggested_team?: string; label_human?: boolean; fade: 'fresh' | 'faint' | 'archived';
+};
+/** A theme of a team's Dump. */
+export type DumpTheme = {
+  id: string; team: string; label: string; summary?: string; pinned: boolean; human: boolean;
+  items: number; signals: number; last?: string;
+};
+export type DumperConfig = { at: string; model: string; embed_model: string; embed_dims: number; updated?: string };
 
 /** How an inbox channel is doing. `extra` is each channel's own. */
 export type ChannelStatus = {
@@ -409,7 +426,7 @@ export type Person = {
 };
 
 /** Which parts of the product the department has switched on. One row. */
-export type Features = { id: string; /** AI fury */ fury?: boolean; /** linked repos, GitHub, BW-n */ code?: boolean; /** server-side AI planning */ grillme?: boolean; /** the AI that wraps up each window of work */ watcher?: boolean; /** the instance's language */ language?: 'en' | 'es'; updated?: string };
+export type Features = { id: string; /** AI fury */ fury?: boolean; /** linked repos, GitHub, BW-n */ code?: boolean; /** server-side AI planning */ grillme?: boolean; /** the AI that wraps up each window of work */ watcher?: boolean; /** the AI that keeps the Dump in order */ dumper?: boolean; /** the instance's language */ language?: 'en' | 'es'; updated?: string };
 
 /** What a person chose and has to follow them across devices.
  *
@@ -834,6 +851,32 @@ class Api {
   deleteTemplate(id: string) {
     return this.call<unknown>(`/api/templates/${id}`, { method: 'DELETE' });
   }
+  // ---- the Dumper ----
+  dumpLabels(team = '') {
+    return this.call<{ items: DumpLabels[] }>(`/api/dump/labels${team ? `?team=${encodeURIComponent(team)}` : ''}`);
+  }
+  dumpThemes(team: string) {
+    return this.call<{ themes: DumpTheme[] }>(`/api/dump/themes?team=${encodeURIComponent(team)}`);
+  }
+  saveDumpTheme(id: string, body: { label?: string; summary?: string; pinned?: boolean }) {
+    return this.call<DumpTheme>(`/api/dump/themes/${id}`, { method: 'PATCH', body: JSON.stringify(body) });
+  }
+  mergeDumpTheme(id: string, into: string) {
+    return this.call<{ into: string }>(`/api/dump/themes/${id}/merge`, { method: 'POST', body: JSON.stringify({ into }) });
+  }
+  labelDumpItem(id: string, body: { kind?: string; theme?: string; new_theme?: string; unrepeat?: boolean }) {
+    return this.call<{ id: string }>(`/api/dump/items/${id}/label`, { method: 'POST', body: JSON.stringify(body) });
+  }
+  dumperConfig() { return this.call<{ config: DumperConfig; defaults: DumperConfig; ai_ready: boolean }>('/api/dumper/config'); }
+  saveDumperConfig(config: DumperConfig | null, reset = false) {
+    return this.call<{ config: DumperConfig }>('/api/dumper/config', { method: 'POST', body: JSON.stringify(reset ? { reset: true } : { config }) });
+  }
+  dumperRun(team: string) { return this.call<{ started: boolean }>('/api/dumper/run', { method: 'POST', body: JSON.stringify({ team }) }); }
+  dumperStatus(team: string) {
+    return this.call<{ on: boolean; labeled: number; waiting: number; failed: number; last_tidy?: string }>(
+      `/api/dumper/status?team=${encodeURIComponent(team)}`);
+  }
+
   // ---- pitches, the betting table and the Inbox ----
   pitches(team: string) {
     return this.call<{ pitches: Pitch[]; cycles?: { current?: CyclePeriod; next: CyclePeriod } }>(

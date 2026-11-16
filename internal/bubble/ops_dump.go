@@ -3,6 +3,7 @@ package bubble
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
@@ -88,11 +89,30 @@ type Idea struct {
 	// A voice note: its file, and what was heard (pending, done, failed, off).
 	Audio           string `json:"audio,omitempty"`
 	TranscriptState string `json:"transcript_state,omitempty"`
+	// What the Dumper says of it (suggestions a person overrides): a title, a
+	// kind, a summary, its theme, the signal it repeats (or how many repeat
+	// it), and the team it seems to belong to.
+	Title         string `json:"title,omitempty"`
+	Kind          string `json:"kind,omitempty"`
+	Summary       string `json:"summary,omitempty"`
+	Theme         string `json:"theme,omitempty"`
+	ThemeLabel    string `json:"theme_label,omitempty"`
+	Signal        string `json:"signal,omitempty"`
+	Repeats       int    `json:"repeats,omitempty"`
+	SuggestedTeam string `json:"suggested_team,omitempty"`
+	LabelHuman    bool   `json:"label_human,omitempty"`
+	// Fade: fresh, faint or archived (derived, dump_fade.go).
+	Fade string `json:"fade"`
 }
 
 // ideaOf describes an item for `auth`: who sent a WhatsApp message is for the
 // author and the leads of its team, not for every member.
 func ideaOf(app core.App, auth, r *core.Record, full bool) Idea {
+	return ideaWith(newFader(app, time.Now()), auth, r, full)
+}
+
+func ideaWith(f *fader, auth, r *core.Record, full bool) Idea {
+	app := f.app
 	src := r.GetString("source")
 	if src == "" {
 		src = "app"
@@ -115,6 +135,12 @@ func ideaOf(app core.App, auth, r *core.Record, full bool) Idea {
 		v.From = ""
 	}
 	v.Audio, v.TranscriptState = r.GetString("audio"), r.GetString("transcript_state")
+	v.Title, v.Kind, v.Summary = r.GetString("title"), r.GetString("kind"), r.GetString("summary")
+	v.Theme, v.Signal, v.SuggestedTeam = r.GetString("theme"), r.GetString("signal"), r.GetString("suggested_team")
+	v.LabelHuman, v.Repeats, v.Fade = r.GetBool("label_human"), f.counts[r.Id], f.fade(r)
+	if t := f.theme(v.Theme); t != nil {
+		v.ThemeLabel = t.GetString("label")
+	}
 	if full {
 		v.Body = r.GetString("body")
 		v.Files = r.GetStringSlice("files")
@@ -212,8 +238,9 @@ func Ideas(app core.App, auth *core.Record, team, source string, decided bool) (
 		return nil, err
 	}
 	out := make([]Idea, 0, len(rows))
+	f := newFader(app, time.Now())
 	for _, r := range rows {
-		out = append(out, ideaOf(app, auth, r, false))
+		out = append(out, ideaWith(f, auth, r, false))
 	}
 	return out, nil
 }

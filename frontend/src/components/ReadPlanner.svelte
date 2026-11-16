@@ -47,6 +47,8 @@
       inbox = data.dump.filter((n) => !T || !n.team || teams.inView(n.team)).map((n) => ({ id: n.id, text: n.note, body: n.body,
         from: n.source_from || (n.captured_by === owner ? t('you') : t('team')), when: n.created,
         audio: n.audio ? api.fileUrl('dump_items', n.id, n.audio) : undefined, transcript: n.transcript_state,
+        team: n.team ?? '',
+        labels: { id: n.id, title: n.title, kind: n.kind, theme_label: n.theme_label, repeats: n.repeats, fade: n.fade ?? 'fresh' },
         // The whole team reads its Dump; discarding is for the author (and
         // the team's leads, who use the full planner).
         deletable: n.captured_by === owner,
@@ -105,7 +107,7 @@
 {/snippet}
 {#if failure}<p class="failure" role="alert">{failure} <button onclick={load}>{t('Retry')}</button></p>{/if}
 {#if !board && !failure}<Loading viewport label={t('Loading planner')} />{:else}
-<PlannerView {inbox} {events} readonly {inboxOnly} {grillme} title={inboxOnly ? t('Dump') : t('Planner · read-only')} {onback} {onsearch} {onopenartifact}
+<PlannerView {inbox} onlabelsnote={() => load()} {events} readonly {inboxOnly} {grillme} title={inboxOnly ? t('Dump') : t('Planner · read-only')} {onback} {onsearch} {onopenartifact}
   render={(md) => api.renderMarkdown(md)} boardPane={line} ondeletenote={deleteNote}
   oncalrange={(from, to) => { if (from !== window.from || to !== window.to) window={from,to}; }}
   onpickevent={(id) => {

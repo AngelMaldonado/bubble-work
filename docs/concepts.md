@@ -191,7 +191,7 @@ instance must be reachable from GitHub for the webhook to arrive.
 | **Core**, always on | teams, projects, bubbles, threads, documents, comments, evidence, Dump, people, objectives, personal pins, cycles, flow, thinking artifacts (grills, ephemeral markdown), the Brain |
 | **Views**, opt-in per person | planner and flow (leads only), sequence, roadmap, inventory (with a lead's invitation), My space |
 | **Per-team switch** | code (repos, GitHub, `BW-n`) |
-| **Experimental**, per team, labelled | AI fury, Grill Me, the Watcher |
+| **Experimental**, per team, labelled | AI fury, Grill Me, the Watcher, the Dumper |
 
 Views have no switch: each person turns on the ones they want in their sidebar
 (**Settings → My user**); Everything, Inbox, Dump and Focus view are always there.
@@ -231,3 +231,19 @@ the instance's AI proxy. Three steps, each a call to the model:
 A person always sees why the Watcher moved their light. Nobody else reads
 their message or their SOUL.md. The Watcher only reads Bubble and writes its
 own reports: it never warms anything nor changes a thread.
+
+**The Dumper** is an AI that keeps a team's Dump in order (a team lead turns it
+on; the global lead sets its models and schedule in **Settings → Dumper**).
+When something lands in the Dump it suggests a title, a **kind** (bug,
+request, idea, question, chore), a summary and the team it seems to belong to.
+It notices a **repeat** — the same thing said again — and joins it to the
+first one: a **signal** with a count. It groups the Dump into **themes**, and
+tidies them once a day (merges what is one topic, renames what drifted).
+Repeats are found by meaning when the instance has an embedding model, among
+the latest items otherwise. Anyone in the team can change a kind or a theme,
+or rename or pin a theme; from then on the Dumper leaves it alone.
+
+What nobody repeats **fades**, derived from the team's cycle: faint after one
+cycle (building plus cooldown), archived after two, unless its theme is pinned
+or got something new, or it is in a pitch. Archived items stay searchable.
+The Dumper never touches heat, priority or fury, and never reads a Brain.

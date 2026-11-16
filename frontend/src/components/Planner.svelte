@@ -22,6 +22,7 @@
     api,
     type BubbleRecord,
     type DumpItem,
+    type DumpLabels,
     type Objective as ObjectiveRecord,
     type ThreadRecord,
     type ThreadHeat,
@@ -143,6 +144,11 @@
   let threads = $state<ThreadRecord[]>([]);
   let objectiveRows = $state<ObjectiveRecord[]>([]);
   let notes = $state<DumpItem[]>([]);
+  // What the Dumper says of each note, and how faded it is (derived).
+  let labels = $state<Record<string, DumpLabels>>({});
+  async function loadLabels() {
+    try { labels = Object.fromEntries((await api.dumpLabels()).items.map((l) => [l.id, l])); } catch { /* the notes still read */ }
+  }
   // What is finished or enters the line from elsewhere — an agent, another
   // tab, the thread open on the phone — is heard here. Only the heat: the
   // "unsequenced" box is filtered against it, and reloading the paged queue
@@ -231,6 +237,7 @@
       loadHeat();
       objectiveRows = ob;
       notes = inb;
+      loadLabels();
       prios = Object.fromEntries(pr.map((x) => [x.id, x.priority]));
       error = '';
     } catch (e) {
@@ -667,6 +674,7 @@
         // written in the app, who captured it.
         from: n.source_from || (n.captured_by === api.me?.id ? t('you') : t('somebody')),
         audio: n.audio ? api.fileUrl('dump_items', n.id, n.audio) : undefined, transcript: n.transcript_state,
+        team: n.team ?? '', labels: labels[n.id],
         when: new Date(n.created).toLocaleDateString(),
       })),
   );
@@ -1429,6 +1437,7 @@
   onsavenote={saveNote}
   ondeletenote={deleteNote}
   onpitchnote={onpitch}
+  onlabelsnote={loadLabels}
   onpatchobjective={(n, fields) => {
     const row = objectiveAt(n);
     if (row) write(() => api.update('objectives', row.id, fields));

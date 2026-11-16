@@ -75,6 +75,45 @@ SPEC_DOC = "# Especificación de prueba\n\n## Objetivo\n\nVender sin papel.\n"
 SPEC_MD = "## Problema\n\nAlgo pasa.\n\n## Pasos\n\n- [ ] uno\n"
 
 
+TOPICS = ["export", "login", "factura"]
+
+
+def topic(text):
+    low = (text or "").lower()
+    return next((t for t in TOPICS if t in low), "otro")
+
+
+def dumper(body):
+    """The Dumper forces `label_item` (a neighbour of the same topic is a
+    repeat; else that topic's theme, or a new one) and `reorganize` (nothing)."""
+    forced = (body.get("tool_choice") or {}).get("function", {}).get("name")
+    if forced == "reorganize":
+        return {"content": "", "tool_calls": [{"id": "r1", "type": "function",
+                "function": {"name": "reorganize", "arguments": "{}"}}]}
+    if forced != "label_item":
+        return None
+    given = json.loads(body["messages"][-1]["content"])
+    k = topic(given["item"]["text"])
+    out = {"title": "Sobre " + k, "kind": "bug", "summary": "Algo de " + k + "."}
+    same = next((n["id"] for n in given.get("neighbours") or [] if topic(n["title"]) == k), "")
+    theme = next((t["id"] for t in given.get("themes") or [] if t["label"] == k), "")
+    if same:
+        out["same_as"] = same
+    elif theme:
+        out["theme"] = theme
+    else:
+        out["new_theme"] = {"label": k, "summary": "Todo sobre " + k}
+    return {"content": "", "tool_calls": [{"id": "l1", "type": "function",
+            "function": {"name": "label_item", "arguments": json.dumps(out)}}]}
+
+
+def embed(body):
+    """One direction per topic."""
+    vecs = {"export": [1, 0, 0, 0], "login": [0, 1, 0, 0], "factura": [0, 0, 1, 0]}
+    return {"data": [{"index": i, "embedding": vecs.get(topic(t), [0, 0, 0, 1])}
+                     for i, t in enumerate(body.get("input") or [])]}
+
+
 def watcher(body):
     """The Watcher forces its tool: a wrap-up naming everyone it was given and
     the busiest thread, plus a made-up thread the server must drop."""
@@ -189,6 +228,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         length = int(self.headers.get("Content-Length", "0") or 0)
         body = json.loads(self.rfile.read(length) or b"{}")
+        if self.path.rstrip("/") == "/v1/embeddings":
+            return self.send(200, embed(body))
         if self.path.rstrip("/") != "/v1/chat/completions":
             return self.send(404, {"error": {"message": "not found"}})
         if LOG:
@@ -199,7 +240,7 @@ class Handler(BaseHTTPRequestHandler):
                                       "system": body["messages"][0]["content"][:40000],
                                       "user_text": text_of(users[-1]) if users else "",
                                       "user_image": has_image(users[-1]) if users else False}) + "\n")
-        msg = watcher(body) or reply(body["messages"])
+        msg = dumper(body) or watcher(body) or reply(body["messages"])
         msg["role"] = "assistant"
         self.send(200, {"id": "x", "object": "chat.completion", "model": body.get("model"),
                         "choices": [{"index": 0, "message": msg, "finish_reason": "stop"}]})

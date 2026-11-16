@@ -55,7 +55,7 @@ access.
 | Threads | `thread_create`, `thread_get`, `thread_update`, `thread_complete`, `thread_history`, `thread_relate`, `thread_unrelate`, `evidence_add` |
 | Documents | `document_list`, `document_search`, `document_read`, `document_edit`, `document_replace`, `checkbox_toggle`, `document_delete` |
 | Comments and files | `comment_list`, `comment_create`, `attachment_list`, `attachment_read`, `attachment_upload` |
-| Dump | `dump_list`, `dump_read`, `dump_capture`, `dump_update`, `dump_triage`, `dump_delete` (also under their old `inbox_*` names for one release) |
+| Dump | `dump_list` (`faded` for the archived), `dump_read`, `dump_capture`, `dump_update`, `dump_triage`, `dump_delete` (also under their old `inbox_*` names for one release) |
 | Pitches | `pitch_list`, `pitch_read`, `pitch_write` (leads; no tool bets) |
 | Ephemeral artifacts | `artifact_create`, `artifact_append`, `artifact_read`, `artifact_wait`, `artifact_handoff`, `artifact_list`, `artifact_pin`, `artifact_delete` |
 | Personal | `brain_capture`, `pin_list`, `pin_add`, `pin_remove`, `space_note_list`, `space_note_create`, `space_note_update`, `space_note_arrange`, `space_note_delete` |

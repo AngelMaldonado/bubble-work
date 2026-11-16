@@ -74,6 +74,7 @@ func Register(app core.App, t *tree.Tree, runner *watcher.Runner) {
 		se.Router.GET("/api/dev/fakeai/v1/models", fakeModels)
 		se.Router.POST("/api/dev/fakeai/v1/chat/completions", fakeChat)
 		se.Router.POST("/api/dev/fakeai/v1/audio/transcriptions", fakeTranscribe)
+		se.Router.POST("/api/dev/fakeai/v1/embeddings", fakeEmbed)
 
 		person := apis.RequireAuth("users")
 		lead := func(h func(*core.RequestEvent) error) func(*core.RequestEvent) error {

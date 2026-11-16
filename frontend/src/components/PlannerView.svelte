@@ -59,6 +59,7 @@
     onsavenote,
     ondeletenote,
     onpitchnote,
+    onlabelsnote,
     onaddobjective,
     ondeleteobjective,
     onpatchobjective,
@@ -133,6 +134,8 @@
     ondeletenote?: (id: string) => void;
     /** shape a pitch from a Dump note (leads) */
     onpitchnote?: (id: string) => void;
+    /** a person changed the Dumper's labels of a note */
+    onlabelsnote?: () => void;
     onaddobjective?: (name: string) => void;
     ondeleteobjective?: (n: number) => void;
     /** an objective edited in place — its name, or the outcome it claims */
@@ -475,6 +478,7 @@
   onattach={onattachnote}
   onpromote={promote}
   onpitch={onpitchnote ? (n) => onpitchnote(n.id) : undefined}
+  onlabels={onlabelsnote}
   onsave={(patch) => note && onsavenote?.(note.id, patch)}
   ondelete={ondeletenote ?? (readonly ? undefined : (id) => (inbox = inbox.filter((x) => x.id !== id)))} />
 {/if}

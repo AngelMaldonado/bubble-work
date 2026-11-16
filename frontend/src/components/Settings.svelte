@@ -26,6 +26,7 @@
   import SettingsFury from './SettingsFury.svelte';
   import SettingsAI from './SettingsAI.svelte';
   import SettingsWatcher from './SettingsWatcher.svelte';
+  import SettingsDumper from './SettingsDumper.svelte';
   import { teams } from '../lib/teams.svelte';
   import { t } from '../lib/i18n';
 
@@ -95,6 +96,7 @@
           ...(isLead ? [{ id: 'ai', label: t('AI'), face: '🧠' }] : []),
           // The AI that wraps up each stretch of work: the global lead's.
           ...(isLead ? [{ id: 'watcher', label: t('Watcher'), face: '👀' }] : []),
+          ...(isLead ? [{ id: 'dumper', label: t('Dumper'), face: '🗃' }] : []),
         ],
       },
       {
@@ -217,6 +219,7 @@
         {:else if current === 'teams'}<SettingsTeams {me} {features} />
         {:else if current === 'fury'}<SettingsFury {me} />
         {:else if current === 'watcher'}<SettingsWatcher {features} />
+        {:else if current === 'dumper'}<SettingsDumper {features} />
         {:else if current === 'channels'}<SettingsChannels />
         {:else if current === 'me'}<SettingsMe {me} {onme} />
         {:else}<SettingsTokens {me} />{/if}

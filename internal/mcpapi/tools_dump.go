@@ -19,6 +19,7 @@ func addDumpTools(tb *toolbox) {
 		Team    string `json:"team,omitempty" jsonschema:"only this team's (id or name, or global for the bucket); empty = every one you see"`
 		Source  string `json:"source,omitempty" jsonschema:"whatsapp, app or empty for all"`
 		Decided bool   `json:"decided,omitempty" jsonschema:"true includes those that already became work"`
+		Faded   bool   `json:"faded,omitempty" jsonschema:"true includes the archived ones: nobody repeated them for two cycles"`
 	}
 	add(tb, "Dump (ideas)", reads, "List ideas", &mcp.Tool{
 		Name: "dump_list",
@@ -35,6 +36,15 @@ func addDumpTools(tb *toolbox) {
 		out, err := bubble.Ideas(c.app, c.auth, in.Team, in.Source, in.Decided)
 		if err != nil {
 			return nil, nil, err
+		}
+		if !in.Faded && !in.Decided {
+			kept := out[:0]
+			for _, i := range out {
+				if i.Fade != bubble.FadeArchived {
+					kept = append(kept, i)
+				}
+			}
+			out = kept
 		}
 		return jsonOut(out), nil, nil
 	})

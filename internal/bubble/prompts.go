@@ -96,6 +96,10 @@ func init() {
 			Hint: "What the Watcher reads to decide each person's factor (−1, 0 or +1 over their fury) and, if it is on, the lead summary. Carries `{{team}}`, `{{from}}`, `{{to}}`, `{{period}}`, `{{strictness}}` and `{{lead_summary}}`; the wrap-up comes as JSON after it."},
 		{Key: "watcher_member", Title: "Watcher · member message", Group: "sistema", def: func() string { return prompts.WatcherMember() },
 			Hint: "What the Watcher reads to write each member their wrap-up, in their tone (their SOUL.md). Carries `{{person}}`, `{{from}}`, `{{to}}` and `{{soul}}`; their part of each team's wrap-up comes as JSON after it. A person who reads the app in another language gets that language's built-in text."},
+		{Key: "dumper_label", Title: "Dumper · label an item", Group: "sistema", def: func() string { return prompts.DumperLabel() },
+			Hint: "What the Dumper reads to describe a new Dump item: its title, kind, summary, team, whether it repeats a neighbour and its theme. Carries `{{team}}`; the item, its neighbours, the themes and the teams come as JSON after it."},
+		{Key: "dumper_reorg", Title: "Dumper · tidy the themes", Group: "sistema", def: func() string { return prompts.DumperReorg() },
+			Hint: "What the Dumper reads once a day to merge and rename a team's themes. Carries `{{team}}`; the themes and their items' titles come as JSON after it. Themes a person named or pinned are never touched."},
 		{Key: "connect", Title: "Connect prompt", Group: "sistema", def: func() string { return prompts.Connect() },
 			Hint: "What a person copies to connect their AI. Carries `{{url}}`, `{{token}}` and `{{version}}`, and the section the agent installs in its CLAUDE.md / AGENTS.md (the ```markdown block). Changing that section ages the installations; changing the rest does not."},
 	} {

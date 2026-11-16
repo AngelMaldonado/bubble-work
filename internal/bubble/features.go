@@ -18,10 +18,10 @@ import (
 // on (mcpapi).
 
 // TeamFeatureKeys are the features a team decides for itself.
-var TeamFeatureKeys = []string{"code", "fury", "grillme", "watcher"}
+var TeamFeatureKeys = []string{"code", "fury", "grillme", "watcher", "dumper"}
 
 // ExperimentalFeatures are switched per team like the others, and labelled.
-var ExperimentalFeatures = []string{"fury", "grillme", "watcher"}
+var ExperimentalFeatures = []string{"fury", "grillme", "watcher", "dumper"}
 
 func isTeamFeature(key string) bool {
 	for _, k := range TeamFeatureKeys {
@@ -103,6 +103,12 @@ func SetTeamFeature(app core.App, auth *core.Record, team, key, value string) (m
 			return nil, errWatcherNeedsAI
 		}
 	}
+	// The Dumper talks to the instance's model too.
+	if key == "dumper" && value == "on" {
+		if c, _ := llm.LoadConfig(app); !c.Ready() {
+			return nil, errDumperNeedsAI
+		}
+	}
 	r := teamFeatureRow(app, team)
 	if r == nil {
 		col, err := app.FindCollectionByNameOrId("team_features")
@@ -133,5 +139,6 @@ var (
 	errUnknownFeature   = &featureError{i18n.Errorf("a team decides Code, AI fury, Grill Me and the Watcher; everything else is always on"), http.StatusBadRequest}
 	errWatcherNeedsFury = &featureError{i18n.Errorf("the Watcher adds to the AI fury: turn AI fury on for the team first"), http.StatusBadRequest}
 	errWatcherNeedsAI   = &featureError{i18n.Errorf("the Watcher needs the instance's AI proxy: a global lead sets it in Settings → AI"), http.StatusBadRequest}
+	errDumperNeedsAI    = &featureError{i18n.Errorf("the Dumper needs the instance's AI proxy: a global lead sets it in Settings → AI"), http.StatusBadRequest}
 	errFeatureValue     = &featureError{i18n.Errorf("the value is on, off or empty (inherits the department's)"), http.StatusBadRequest}
 )

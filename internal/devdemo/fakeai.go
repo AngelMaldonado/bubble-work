@@ -83,6 +83,10 @@ func fakeChat(e *core.RequestEvent) error {
 		call("team_summary", summarize(last, es))
 	case req.ToolChoice != nil && req.ToolChoice.Function.Name == "team_assessment":
 		call("team_assessment", assess(last, es))
+	case req.ToolChoice != nil && req.ToolChoice.Function.Name == "label_item":
+		call("label_item", labelItem(last))
+	case req.ToolChoice != nil && req.ToolChoice.Function.Name == "reorganize":
+		call("reorganize", map[string]any{}) // the demo leaves the themes as they are
 	case strings.Contains(system, "{{soul}}") || strings.Contains(system, "SOUL") || strings.Contains(system, "Cómo le hablas") || strings.Contains(system, "How you talk to them"):
 		msg["content"] = memberMessage(system, last, es)
 	default:

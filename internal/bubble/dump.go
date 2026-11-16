@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
 )
 
@@ -47,6 +48,16 @@ func registerDump(app core.App) {
 	})
 
 	app.OnServe().BindFunc(func(se *core.ServeEvent) error {
+		// What the Dumper says of the undecided Dump one sees, and how faded
+		// each item is: derived, so not in the collection's records.
+		se.Router.GET("/api/dump/labels", func(e *core.RequestEvent) error {
+			list, err := Ideas(e.App, e.Auth, e.Request.URL.Query().Get("team"), "", false)
+			if err != nil {
+				return e.BadRequestError(err.Error(), err)
+			}
+			return e.JSON(http.StatusOK, map[string]any{"items": list})
+		}).Bind(apis.RequireAuth("users"))
+
 		se.Router.GET("/api/files/inbox_items/{record}/{file}", func(e *core.RequestEvent) error {
 			to := "/api/files/dump_items/" + url.PathEscape(e.Request.PathValue("record")) + "/" +
 				url.PathEscape(e.Request.PathValue("file"))

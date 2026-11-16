@@ -2862,7 +2862,7 @@ featc(){ code -X POST "$API/api/teams/$2/features" -H "Authorization: $1" -H "$J
 hasrepo(){ mcp "$1" "tools/list" "{}" | grep -c '"repo_list"'; }
 chk ">>> a team is born inheriting the department's features" \
   "$(curl -s "$API/api/teams" -H "Authorization: $GI" | python3 -c 'import sys,json;t=[x for x in json.load(sys.stdin)["teams"] if x["id"]=="'"$GP"'"][0];print(sorted(t["features"].items()))')" \
-  "[('code', ''), ('fury', ''), ('grillme', ''), ('watcher', '')]"
+  "[('code', ''), ('dumper', ''), ('fury', ''), ('grillme', ''), ('watcher', '')]"
 chk ">>> a member doesn't decide their team's features" "$(featc "$A" "$TI" '{"key":"code","value":"off"}')" 403
 chk "...nor does a global lead decide those of someone else's personal team" "$(featc "$C" "$GP" '{"key":"code","value":"off"}')" 403
 chk ">>> a view is not a team's switch" "$(featc "$GI" "$GP" '{"key":"sequence","value":"off"}')" 400
@@ -3442,6 +3442,42 @@ chk "...and without a team, the newest of each team they lead" \
   "$(gm "$API/api/watcher/leads" -H "Authorization: $C" | python3 -c 'import sys,json;print([s["team"] for s in json.load(sys.stdin)["summaries"]]==["'"$TI"'"])')" True
 feat "$C" "$TI" '{"key":"watcher","value":""}' >/dev/null; feat "$C" "$TI" '{"key":"fury","value":""}' >/dev/null
 chk ">>> with the Watcher off, no wrap-up by hand" "$(code -X POST "$API/api/watcher/run" -H "Authorization: $C" -H "$JS" -d "{\"team\":\"$TI\"}")" 400
+
+# ------------------------------ the Dumper ------------------------------------
+#
+# The AI that labels what lands in a team's Dump (internal/dumper). Same fake
+# proxy: an item of a topic seen before is a repeat; else it gets that topic's
+# theme, or a new one. Vectors come from the proxy's /embeddings.
+chk ">>> only the global lead configures the Dumper" \
+  "$(code -X POST "$API/api/dumper/config" -H "Authorization: $A" -H "$JS" -d '{"config":{"at":"06:00","embed_model":"e","embed_dims":4}}')" 403
+chk "the global lead sets it, with an embedding model" \
+  "$(gm -X POST "$API/api/dumper/config" -H "Authorization: $C" -d '{"config":{"at":"06:00","embed_model":"emb","embed_dims":4}}' | j "['config']['embed_model']")" emb
+chk ">>> nobody writes its rows through the records API" \
+  "$(pcode dump_themes "$C" '{"team":"'$TI'","label":"x"}')$(code "$API/api/collections/dump_vectors/records" -H "Authorization: $C")" 403403
+chk "a lead turns it on for the team" "$(feat "$C" "$TI" '{"key":"dumper","value":"on"}' | j "['features']['dumper']")" on
+dwait(){ for _ in $(seq 1 60); do
+  t=$(gm "$API/api/dump/labels?team=$TI" -H "Authorization: $A" | python3 -c 'import sys,json;r=[x for x in json.load(sys.stdin)["items"] if x["id"]=="'"$1"'"];print(r[0].get("title","") if r else "")')
+  [ -n "$t" ] && { echo "$t"; return; }; sleep 0.25; done; echo timeout; }
+D1=$(mcptext "$A" dump_capture '{"note":"El export a PDF tarda muchísimo"}' | j "['id']")
+chk ">>> a capture is labelled in the background" "$(dwait "$D1")" "Sobre export"
+D2=$(mcptext "$B" dump_capture '{"note":"otra vez el export lento"}' | j "['id']")
+dwait "$D2" >/dev/null
+chk "...the same thing said again is one signal: a repeat of the first" \
+  "$(mcptext "$A" dump_read '{"idea":"'$D2'"}' | python3 -c 'import sys,json;i=json.load(sys.stdin);print(i["signal"]=="'$D1'", i["theme_label"], i["kind"])')" "True export bug"
+chk "...and the first says how often it came back" "$(mcptext "$A" dump_read '{"idea":"'$D1'"}' | j "['repeats']")" 1
+THEME=$(gm "$API/api/dump/themes?team=$TI" -H "Authorization: $A" | python3 -c 'import sys,json;t=[x for x in json.load(sys.stdin)["themes"] if x["label"]=="export"][0];print(t["id"], t["items"], t["signals"])')
+chk ">>> the theme counts two items, one signal" "$(echo "$THEME" | cut -d' ' -f2-)" "2 1"
+THID=$(echo "$THEME" | cut -d' ' -f1)
+chk ">>> anyone in the team renames a theme, and it becomes theirs" \
+  "$(gm -X PATCH "$API/api/dump/themes/$THID" -H "Authorization: $A" -d '{"label":"Exportar"}' | j "['label']")" Exportar
+chk "...nobody signed out does" "$(code -X PATCH "$API/api/dump/themes/$THID" -H "$JS" -d '{"label":"x"}')" 401
+chk ">>> a person says what an item is: the Dumper leaves it alone" \
+  "$(gm -X POST "$API/api/dump/items/$D2/label" -H "Authorization: $A" -d '{"kind":"request","unrepeat":true}' >/dev/null; mcptext "$A" dump_read '{"idea":"'$D2'"}' | python3 -c 'import sys,json;i=json.load(sys.stdin);print(i["kind"], i.get("signal",""), i["label_human"])')" "request  True"
+chk ">>> one forced label_item call per capture" "$(grep -c '"tools": \["label_item"\]' "$AILOG")" 2
+chk ">>> a member does not tidy by hand" "$(code -X POST "$API/api/dumper/run" -H "Authorization: $A" -H "$JS" -d '{"team":"'$TI'"}')" 403
+chk "...a lead does, in the background" "$(code -X POST "$API/api/dumper/run" -H "Authorization: $C" -H "$JS" -d '{"team":"'$TI'"}')" 202
+feat "$C" "$TI" '{"key":"dumper","value":""}' >/dev/null
+chk ">>> with the Dumper off, no tidying by hand" "$(code -X POST "$API/api/dumper/run" -H "Authorization: $C" -H "$JS" -d '{"team":"'$TI'"}')" 400
 
 # POSTs: an unknown GET is the app's index.html (the SPA fallback), not a 404.
 chk ">>> without \`just dev\`, the demo kit does not exist" \

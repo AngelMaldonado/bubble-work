@@ -16,12 +16,17 @@
   import { Dialog, Portal } from '@skeletonlabs/skeleton-svelte';
   import XIcon from '@lucide/svelte/icons/x';
   import MarkdownField from './MarkdownField.svelte';
+  import DumpLabelsBar from './DumpLabelsBar.svelte';
   import { limited, tooLong } from '../lib/limits.svelte';
 
   export type Note = {
     id: string; text: string; from: string; when: string; body?: string;
     /** false: a teammate's, which this person reads but may not discard */
     deletable?: boolean;
+    /** its team (empty: the global bucket), for the Dumper's labels */
+    team?: string;
+    /** what the Dumper says of it, and how faded it is */
+    labels?: import('../lib/api').DumpLabels;
     /** a voice note: where to play it, and how its transcription is going */
     audio?: string;
     transcript?: 'pending' | 'done' | 'failed' | 'off' | '';
@@ -42,6 +47,7 @@
     onsave,
     onpromote,
     onpitch,
+    onlabels,
     ondelete,
     readonly = false,
     onopenartifact,
@@ -60,6 +66,8 @@
     onpromote?: (note: Note) => void;
     /** shape a pitch from it, for the betting table (leads) */
     onpitch?: (note: Note) => void;
+    /** the Dumper's labels changed (a person set them): read them again */
+    onlabels?: () => void;
     ondelete?: (id: string) => void;
     readonly?: boolean;
     onopenartifact?: (id: string) => void;
@@ -174,6 +182,9 @@
           </header>
 
           <p class="who">{note.from} · {note.when}</p>
+          {#if note.labels}
+            <DumpLabelsBar id={note.id} team={note.team ?? ''} labels={note.labels} onchanged={onlabels} />
+          {/if}
           {#if note.audio}
             <div class="voice">
               <audio controls preload="none" src={note.audio}></audio>

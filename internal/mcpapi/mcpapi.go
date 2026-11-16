@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"sort"
 	"strings"
@@ -171,7 +172,7 @@ type toolEntry struct {
 // toolGroups is the order of the categories in the table (English; rendered
 // with i18n.T).
 var toolGroups = []string{"Guide", "Teams", "People and changes", "Projects", "Modules (bubbles)", "Threads",
-	"Documents", "Attachments", "Comments", "Inbox (ideas)", "Temporary artifacts", "Plan and sequence",
+	"Documents", "Attachments", "Comments", "Dump (ideas)", "Temporary artifacts", "Plan and sequence",
 	"My space", "Pins", "Infrastructure"}
 
 // toolbox gathers what is registered on a server.
@@ -269,6 +270,14 @@ func add[In, Out any](tb *toolbox, group string, kind toolKind, title string, t 
 	t.Annotations = a
 	mcp.AddTool(tb.s, t, h)
 	tb.entries = append(tb.entries, toolEntry{group: group, name: t.Name, summary: firstSentence(t.Description), kind: kind})
+	// The Dump was the inbox: its tools answer to their old names for one
+	// release, unlisted in the catalogue, so agents set up before keep working.
+	if rest, ok := strings.CutPrefix(t.Name, "dump_"); ok {
+		old := *t
+		old.Name = "inbox_" + rest
+		old.Description = fmt.Sprintf(i18n.T(tb.lang, "Old name of %s, kept for one release: call %s."), t.Name, t.Name)
+		mcp.AddTool(tb.s, &old, h)
+	}
 }
 
 // localize renders a schema's descriptions in a language, all the way down.
@@ -371,7 +380,7 @@ func build(on map[string]bool, lang string) (*mcp.Server, *toolbox) {
 	addTeamTools(tb)
 	addPeopleTools(tb)
 	addThreadCardTools(tb)
-	addInboxTools(tb)
+	addDumpTools(tb)
 	addSpaceTools(tb)
 	addPinTools(tb)
 	addRepoTools(tb)

@@ -30,7 +30,7 @@ import (
 // Attachments for the agent.
 //
 // An attachment lives in one of four places: a project's `assets/` (in git),
-// an inbox idea's files, My space's files and an inventory thing's image. The
+// a Dump idea's files, My space's files and an inventory thing's image. The
 // agent only comes in through `/mcp`, so until now it could neither see them
 // nor upload one. Now:
 //
@@ -52,7 +52,7 @@ type AttachRef struct {
 	Project string `json:"project,omitempty"` // + Path
 	Path    string `json:"path,omitempty"`    // assets/…
 	Idea    string `json:"idea,omitempty"`    // + File
-	File    string `json:"file,omitempty"`    // the name inbox_read gives
+	File    string `json:"file,omitempty"`    // the name dump_read gives
 	Space   string `json:"space,omitempty"`   // the id of a My space file
 	Inv     string `json:"inventory,omitempty"`
 }
@@ -116,7 +116,7 @@ func ReadAttachment(app core.App, auth *core.Record, t *tree.Tree, ref AttachRef
 			return Attachment{}, err
 		}
 		if !contains(r.GetStringSlice("files"), ref.File) {
-			return Attachment{}, i18n.Errorf("the idea has no file %q: inbox_read says which it has", ref.File)
+			return Attachment{}, i18n.Errorf("the idea has no file %q: dump_read says which it has", ref.File)
 		}
 		return recordFile(app, r, ref.File, "idea «"+r.GetString("note")+"»")
 	case "space":

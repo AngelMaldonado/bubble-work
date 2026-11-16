@@ -1,7 +1,9 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
   import { t } from '../lib/i18n';
-  // What is being thought through now, in the bottom-right corner.
+  // The Brain: what is being thought through now, in the bottom-right corner.
+  // On hover, a glance at the grills; a click opens the whole Brain
+  // (BrainPanel: quick dumps, grills, notes), which only its owner sees.
   //
   // Above the theme button, which owns the corner on every screen, and on EVERY
   // screen: an artifact belongs to the department, not to a workspace, so there
@@ -29,7 +31,8 @@
     docked = false,
   }: {
     onopen: (id: string) => void;
-    onmore: () => void;
+    /** open the Brain panel, on a tab */
+    onmore: (tab?: 'dump' | 'grills' | 'notes') => void;
     ondeleted?: (id: string) => void;
     /** next to the repositories box, in the pane's corner, instead of floating */
     docked?: boolean;
@@ -68,7 +71,8 @@
   }
 
   function mayDelete(a: Artifact) {
-    return a.creator===api.me?.id || api.me?.role==='lead';
+    // The Brain is private: only its owner has anything to delete here.
+    return a.creator===api.me?.id;
   }
 
   function remove(a: Artifact) {
@@ -78,7 +82,7 @@
     doom={
       title: t('Delete “{title}”?', { title: a.title }),
       crumbs: [t('Ephemeral artifacts')],
-      body: t('The artifact and all its publications or questions and answers will be deleted, with no recovery. The Inbox note and the durable threads and documents are kept. The unsent answers of this artifact are discarded too.'),
+      body: t('The artifact and all its publications or questions and answers will be deleted, with no recovery. The durable threads and documents are kept. The unsent answers of this artifact are discarded too.'),
       go: async () => {
         if (stopped || owner!==api.me?.id) return;
         deleting=a.id; failed=''; ++readGeneration;
@@ -177,7 +181,7 @@
       </p>
     {/each}
     {#if artifacts.length > 8}
-      <button class="more" onclick={() => { open = false; onmore(); }} aria-label={t('See {n} more artifacts in the Inbox', { n: artifacts.length - 8 })}>+{artifacts.length - 8}</button>
+      <button class="more" onclick={() => { open = false; onmore('grills'); }} aria-label={t('See {n} more artifacts in your Brain', { n: artifacts.length - 8 })}>+{artifacts.length - 8}</button>
     {/if}
   </div>
 
@@ -188,8 +192,8 @@
     class:has={artifacts.length > 0}
     aria-expanded={open}
     onclick={() => { open = false; onmore(); }}
-    aria-label={t('Open Inbox')}
-    title={t('Inbox · artifacts') + (agent.live ? t(' · agent connected') : '')}>
+    aria-label={t('Open your Brain')}
+    title={t('Your Brain · dumps, grills and notes') + (agent.live ? t(' · agent connected') : '')}>
     <img class="still" src={still} alt="" onerror={() => (still = '/3dicons/clay/chat-bubble.png')} />
     <img class="lit" src={lit} alt="" aria-hidden="true"
       onerror={() => (lit = '/i3d/chat-tint.png')} />

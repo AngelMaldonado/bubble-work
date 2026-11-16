@@ -401,7 +401,7 @@
       case 'people_list': return t('Looked at who is who');
       case 'change_list': return t('Looked at what changed');
       case 'team_list': return t('Looked at the teams');
-      case 'inbox_list': return t('Looked at the inbox');
+      case 'dump_list': case 'inbox_list': return t('Looked at the Dump');
       case 'inbox_read': return t('Read an idea');
       default: return c.function.name;
     }

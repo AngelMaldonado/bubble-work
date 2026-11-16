@@ -152,7 +152,8 @@ func Space(app core.App, auth *core.Record) ([]SpaceNote, error) {
 	if !isPersonAuth(auth) {
 		return nil, ErrNotAPerson
 	}
-	rows, err := app.FindRecordsByFilter("personal_notes", "owner = {:me}", "-updated", 0, 0, dbx.Params{"me": auth.Id})
+	// Quick dumps live in the Brain, off the canvas (ops_brain.go).
+	rows, err := app.FindRecordsByFilter("personal_notes", "owner = {:me} && kind != 'dump'", "-updated", 0, 0, dbx.Params{"me": auth.Id})
 	if err != nil {
 		return nil, err
 	}

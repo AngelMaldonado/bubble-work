@@ -5,7 +5,7 @@
   import { api, type Board as BoardData, type Features, type Person, type Prefs, type ThreadHeat, type ThreadTemplate, type Version, type Workspace } from './lib/api';
   import { i18n, t } from './lib/i18n';
   import { isEditable } from './lib/keys';
-  import { promptsUrl, allUrl, artifactUrl, boardUrl, inventoryUrl, parse, plannerUrl, inboxUrl, roadmapUrl, flowUrl, sequenceUrl, settingsUrl, spaceUrl, threadUrl, wikiUrl } from './lib/routes';
+  import { promptsUrl, allUrl, artifactUrl, boardUrl, inventoryUrl, parse, plannerUrl, dumpUrl, roadmapUrl, flowUrl, sequenceUrl, settingsUrl, spaceUrl, threadUrl, wikiUrl } from './lib/routes';
   import SignIn from './components/SignIn.svelte';
   import Confirm, { type Doom } from './components/Confirm.svelte';
   import Board from './components/Board.svelte';
@@ -37,6 +37,7 @@
   import { teams, ALL_TEAMS } from './lib/teams.svelte';
   import { boardView, LAYOUTS, type Layout } from './lib/boardView.svelte';
   import CycleBadge from './components/CycleBadge.svelte';
+  import BrainPanel, { type BrainTab } from './components/BrainPanel.svelte';
   import { focusBoard } from './lib/focus';
   import { sidebar, type OptionalPlace, type SidebarEntry } from './lib/sidebar.svelte';
   import { backdrops, applyBackdrop } from './lib/backdrop.svelte';
@@ -93,7 +94,7 @@
   // and filling it with the first one would make the verbs —create, rename, the
   // wiki— write into a project nobody chose.
   const isAll = $derived(route.kind === 'all');
-  const readPlanning = $derived(route.kind === 'sequence' || ((route.kind === 'planner' || route.kind === 'inbox') && me?.role !== 'lead'));
+  const readPlanning = $derived(route.kind === 'sequence' || ((route.kind === 'planner' || route.kind === 'dump') && me?.role !== 'lead'));
   /** the screens the shell draws, and so have a corner */
   const onShell = $derived(route.kind === 'board' || route.kind === 'all' || route.kind === 'sequence' || route.kind === 'roadmap' || route.kind === 'flow' || route.kind === 'space');
   const current = $derived(
@@ -621,6 +622,25 @@
   // with different confidence.
   let omni = $state(false);
   let found = $state<Hit[]>([]);
+
+  // ---- capture -----------------------------------------------------------------
+  //
+  // ⌘K keeps what was typed: in the team's Dump (in "All teams", the global
+  // lead's goes to the global bucket) or, with /brain, in one's private Brain.
+  let brainTab = $state<BrainTab | null>(null);
+  let kept = $state('');
+  let keptTimer: ReturnType<typeof setTimeout> | undefined;
+  async function capture(text: string, where: 'dump' | 'brain') {
+    try {
+      if (where === 'brain') await api.brainCapture(text);
+      else await api.sendToDump(text, '', teams.global && teams.viewing ? 'global' : teams.current);
+      kept = where === 'brain' ? t('Kept in your Brain') : t('Dumped');
+      clearTimeout(keptTimer);
+      keptTimer = setTimeout(() => (kept = ''), 2500);
+    } catch (e) {
+      error = (e as Error).message;
+    }
+  }
   let searching = $state(false);
 
   const items = $derived<Hit[]>([
@@ -663,9 +683,11 @@
       : []),
     { id: 'all', icon: '∗', title: t('Everything'), hint: t('one board · Shift+Tab'), run: () => go(allUrl) },
     ...(leadsSomewhere
-      ? [{ id: 'planner', icon: '🗓', title: t('Open the planner'), hint: isLead ? t('inbox · calendar · sequence') : t('read only · my work'), run: openPlanner }]
+      ? [{ id: 'planner', icon: '🗓', title: t('Open the planner'), hint: isLead ? t('Dump · calendar · sequence') : t('read only · my work'), run: openPlanner }]
       : []),
     { id: 'board', icon: '🫧', title: t('Back to the board'), run: back },
+    { id: 'brain', icon: '🧠', title: t('Your Brain'), hint: t('/brain text keeps it there'), run: () => (brainTab = 'dump') },
+    { id: 'dump', icon: '🗃', title: t('Open the Dump'), hint: t('what came in, not work yet'), run: () => go(dumpUrl) },
     // The same three states the floating control cycles, named so they can be
     // reached directly: from the keyboard, picking is faster than cycling.
     { id: 'light', icon: '☀️', title: t('Light theme'), run: () => theme.set('light') },
@@ -801,36 +823,36 @@
      nothing. An error that freezes the interface without a word costs an
      afternoon; said on screen, it costs a minute. -->
 <svelte:boundary onerror={(e: unknown) => (crash = e)}>
-{#if (route.kind === 'planner' || route.kind === 'inbox') && isLead}
+{#if (route.kind === 'planner' || route.kind === 'dump') && isLead}
   <!-- The strategic layer gets a screen, not a tab inside the operative one —
        and no workspace: the plan is the department's, not this project's.
        The inbox is the same planner showing only its inbox, where a lead
        triages. -->
   <Planner
-    inboxOnly={route.kind === 'inbox'}
+    inboxOnly={route.kind === 'dump'}
     onopenartifact={(id) => attentionGo(artifactUrl(id))}
     grillme={!!features.grillme}
     onback={back}
     onsearch={() => (omni = true)}
     onopenthread={(slug, seq) => {
       // Coming back from that thread returns to the planner, not the board.
-      backTo.set(route.kind === 'inbox' ? inboxUrl : plannerUrl);
+      backTo.set(route.kind === 'dump' ? dumpUrl : plannerUrl);
       go(threadUrl(slug, seq));
     }}
     onopenboard={(slug) => {
-      backTo.set(route.kind === 'inbox' ? inboxUrl : plannerUrl);
+      backTo.set(route.kind === 'dump' ? dumpUrl : plannerUrl);
       go(boardUrl(slug));
     }} />
-{:else if (route.kind === 'planner' || route.kind === 'inbox') && signedIn}
+{:else if (route.kind === 'planner' || route.kind === 'dump') && signedIn}
   <!-- Participation and personal Inbox are projected by /api/planner/read. -->
   <ReadPlanner
-    inboxOnly={route.kind === 'inbox'}
+    inboxOnly={route.kind === 'dump'}
     grillme={!!features.grillme}
     onback={back}
     onsearch={() => (omni = true)}
     onopenartifact={(id) => attentionGo(artifactUrl(id))}
-    onopenthread={(slug, seq) => { backTo.set(route.kind === 'inbox' ? inboxUrl : plannerUrl); go(threadUrl(slug, seq)); }}
-    onopenboard={(slug) => { backTo.set(route.kind === 'inbox' ? inboxUrl : plannerUrl); go(boardUrl(slug)); }} />
+    onopenthread={(slug, seq) => { backTo.set(route.kind === 'dump' ? dumpUrl : plannerUrl); go(threadUrl(slug, seq)); }}
+    onopenboard={(slug) => { backTo.set(route.kind === 'dump' ? dumpUrl : plannerUrl); go(boardUrl(slug)); }} />
 {:else if route.kind === 'settings' && signedIn && me}
   <!-- Like the planner: its own bar and its way back. The tab goes in the
        address, and changing it REPLACES the entry: the back button returns to
@@ -903,9 +925,9 @@
       // projects (`top`). Everything first: the whole board, in the team or
       // in "All teams", each person with their own scope.
       { id: 'all', name: t('Everything'), face: '∗', href: allUrl, top: true },
-      // The inbox works in "All teams" too: it shows every shared team's, and
+      // The Dump works in "All teams" too: it shows every shared team's, and
       // what is captured there goes to the team picked for new items.
-      { id: 'inbox', name: t('Inbox'), face: '📥', href: inboxUrl, top: true },
+      { id: 'dump', name: t('Dump'), face: '🗃', href: dumpUrl, top: true },
       // The rest are opt-in, per person (Settings → Me): only those they
       // turned on, and only while they exist for them.
       ...optionalPlaces
@@ -923,8 +945,8 @@
       ? 'space'
       : route.kind === 'planner'
       ? 'planner'
-      : route.kind === 'inbox'
-      ? 'inbox'
+      : route.kind === 'dump'
+      ? 'dump'
       : route.kind === 'sequence'
         ? 'sequence'
         : route.kind === 'roadmap'
@@ -960,8 +982,8 @@
                 ? settingsUrl('me')
               : id === 'settings'
                 ? settingsUrl()
-              : id === 'inbox'
-                ? inboxUrl
+              : id === 'dump'
+                ? dumpUrl
                 : plannerUrl,
       )}
     onsignout={signOut}
@@ -1047,7 +1069,7 @@
         {#if current && route.kind !== 'sequence' && route.kind !== 'roadmap' && route.kind !== 'flow' && route.kind !== 'space'}
           {#if features.code}<Repos workspace={current} canWrite={hereLead} />{/if}
         {/if}
-        <ArtifactOrb docked onopen={(id) => attentionGo(artifactUrl(id))} onmore={() => attentionGo(inboxUrl)} ondeleted={artifactDeleted} />
+        <ArtifactOrb docked onopen={(id) => attentionGo(artifactUrl(id))} onmore={(tab) => (brainTab = tab ?? 'dump')} ondeleted={artifactDeleted} />
         <FuryOrb onopen={openFury} />
         <ThreadPins left onopen={attentionGo} />
       </div>
@@ -1172,9 +1194,9 @@
      and Grill Me), nor do settings or the screens that are a document
      —thread, wiki, prompts, artifact—: there one reads or configures, and the
      brain, the fury and the pins ate the corner. -->
-{#if signedIn && ready && !onShell && !['planner', 'inbox', 'settings', 'thread', 'wiki', 'prompts', 'artifact'].includes(route.kind)}
+{#if signedIn && ready && !onShell && !['planner', 'dump', 'settings', 'thread', 'wiki', 'prompts', 'artifact'].includes(route.kind)}
   <div class="attention-dock">
-    <ArtifactOrb docked onopen={(id) => attentionGo(artifactUrl(id))} onmore={() => attentionGo(inboxUrl)} ondeleted={artifactDeleted} />
+    <ArtifactOrb docked onopen={(id) => attentionGo(artifactUrl(id))} onmore={(tab) => (brainTab = tab ?? 'dump')} ondeleted={artifactDeleted} />
     <FuryOrb onopen={openFury} />
     <ThreadPins thread={route.kind === 'thread' && open ? { id: open.id, name: open.name } : undefined} onopen={attentionGo} />
   </div>
@@ -1319,6 +1341,13 @@
     <button onclick={() => (error = '')} aria-label={t('close')}>×</button>
   </div>
 {/if}
+{#if kept}<div class="kept" role="status">{kept}</div>{/if}
+{#if brainTab && signedIn}
+  <BrainPanel tab={brainTab} onclose={() => (brainTab = null)}
+    onopenartifact={(id) => { brainTab = null; attentionGo(artifactUrl(id)); }}
+    onopenspace={() => { brainTab = null; go(spaceUrl); }}
+    onopenplanner={() => { brainTab = null; openPlanner(); }} />
+{/if}
 
 <!-- Outside the branches on purpose: ⌘K has to answer on the board, inside a
      thread and inside the wiki, and a field that only exists on one screen is a
@@ -1334,7 +1363,7 @@
 {/if}
 
 {#if signedIn && current}
-  <Omnibar bind:open={omni} {items} {found} {commands} {searching} onquery={query} onpick={pick} />
+  <Omnibar bind:open={omni} {items} {found} {commands} {searching} onquery={query} onpick={pick} oncapture={capture} />
 {/if}
 
 <style>
@@ -1411,4 +1440,9 @@
     box-shadow: 0 8px 24px rgb(0 0 0 / 0.22);
   }
   .err button { color: var(--faint); font-size: 1rem; line-height: 1; }
+  .kept {
+    position: fixed; top: 1rem; left: 50%; transform: translateX(-50%); z-index: var(--z-toast);
+    padding: 0.5rem 0.9rem; border: 1px solid var(--accent); border-radius: 12px;
+    background: var(--surface-solid); color: var(--text); font-size: 0.85rem; box-shadow: 0 8px 24px rgb(0 0 0 / 0.22);
+  }
 </style>

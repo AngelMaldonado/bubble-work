@@ -23,6 +23,9 @@ export const ICONS = [
   'cooldown-1', 'cooldown-2',
   // The board's layouts, for the HUD button that cycles through them.
   'buoyancy', 'blobs', 'graph3d',
+  // Inputs: the Dump (raw captures), the Inbox's bet cards, the betting
+  // table's chips and an idea (💡 capture).
+  'dump', 'cards', 'chips', 'idea',
 ] as const;
 export type IconName = (typeof ICONS)[number];
 
@@ -37,6 +40,7 @@ const byEmoji: Record<string, IconName> = {
   '🖼': 'image', '🔗': 'link', '🧠': 'brain', '📜': 'prompt',
   // 🔥 is still heat: "Unleashed" is asked for by name (furyIcon).
   '😌': 'zen', '😤': 'irritated', '😡': 'furious',
+  '💡': 'idea', '🃏': 'cards', '🗃': 'dump',
 };
 
 /** The icon for a fury level, 0 to 3. By name, not emoji: the 🔥 of

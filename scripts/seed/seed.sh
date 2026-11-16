@@ -3,7 +3,7 @@
 #
 #   just dev seed              everything below, in order (`just reset dummy` does it on a fresh instance)
 #   just dev seed flow         "Demo Flow": the 2.0 features with data in them (states, cycles,
-#                          templates, roadmap, inbox, inventory, My space)
+#                          templates, roadmap, Dump, inventory, My space)
 #   just dev seed tags         "Demo" teams, projects and threads with tags, for the Blobs view
 #   just dev seed docs         the same at scale: ~450 documents with frontmatter in 3 teams
 #   just dev seed fury         "Demo Furia": threads and bubbles at every fury level, and

@@ -23,7 +23,7 @@ import (
 	"github.com/AngelMaldonado/bubble-work/internal/i18n"
 )
 
-// ErrDuplicate: that message already entered the inbox.
+// ErrDuplicate: that message already entered the Dump.
 var ErrDuplicate = errors.New("already captured")
 
 // Manager switches on, switches off and exposes the channels compiled into the
@@ -31,7 +31,7 @@ var ErrDuplicate = errors.New("already captured")
 //
 // A channel belongs to a TEAM: each team connects its own (its own linked
 // WhatsApp account, its own group), and what comes in goes to that team's
-// inbox. So ideas stay in their context, and a personal team does not go
+// Dump. So ideas stay in their context, and a personal team does not go
 // through anybody else's phone. The key of what runs is team + type.
 type Manager struct {
 	app     core.App
@@ -78,7 +78,7 @@ func Mount(app core.App) *Manager {
 }
 
 // Channels belong to a team: a lead of that team connects them. A channel
-// decides what enters the team's inbox, and carries an account's credentials.
+// decides what enters the team's Dump, and carries an account's credentials.
 // `?team=` says which team; without it, the requester's default team.
 func teamLead(e *core.RequestEvent) (string, error) {
 	denied := i18n.Errorf("only a lead of the team connects its channel")
@@ -341,20 +341,20 @@ func (m *Manager) action(e *core.RequestEvent) error {
 	return e.JSON(http.StatusOK, out)
 }
 
-// sink turns a message into a note in ITS team's inbox.
+// sink turns a message into a note in ITS team's Dump.
 type sink struct {
 	app  core.App
 	team string
 	kind string
 }
 
-// noteMax is the cap of `inbox_items.note`: the first line goes there, whole in
+// noteMax is the cap of `dump_items.note`: the first line goes there, whole in
 // the body.
 const noteMax = 200
 
 func (s *sink) Capture(_ context.Context, kind string, in Inbound) error {
 	if in.Ref != "" {
-		if _, err := s.app.FindFirstRecordByFilter("inbox_items",
+		if _, err := s.app.FindFirstRecordByFilter("dump_items",
 			"team = {:t} && source = {:k} && source_ref = {:r}", map[string]any{"t": s.team, "k": kind, "r": in.Ref}); err == nil {
 			return ErrDuplicate
 		}
@@ -368,7 +368,7 @@ func (s *sink) Capture(_ context.Context, kind string, in Inbound) error {
 	if owner == "" {
 		return i18n.Errorf("the channel has nobody to capture in the name of: switch it on again")
 	}
-	col, err := s.app.FindCollectionByNameOrId("inbox_items")
+	col, err := s.app.FindCollectionByNameOrId("dump_items")
 	if err != nil {
 		return err
 	}
@@ -423,7 +423,7 @@ func (s *sink) Capture(_ context.Context, kind string, in Inbound) error {
 			if b.Len() > 0 {
 				b.WriteString("\n\n")
 			}
-			fmt.Fprintf(&b, "![imagen](/api/files/inbox_items/%s/%s)", r.Id, name)
+			fmt.Fprintf(&b, "![imagen](/api/files/dump_items/%s/%s)", r.Id, name)
 		}
 		r.Set("body", b.String())
 		return s.app.Save(r)
@@ -458,7 +458,7 @@ func (s *sink) Retract(_ context.Context, kind, ref string) (Outcome, error) {
 	if ref == "" {
 		return OutcomeNone, nil
 	}
-	r, err := s.app.FindFirstRecordByFilter("inbox_items",
+	r, err := s.app.FindFirstRecordByFilter("dump_items",
 		"team = {:t} && source = {:k} && (source_ref = {:r} || source_parts ~ {:r})",
 		map[string]any{"t": s.team, "k": kind, "r": ref})
 	if err != nil {
@@ -491,7 +491,7 @@ func (s *sink) Retract(_ context.Context, kind, ref string) (Outcome, error) {
 			files = append(files, f)
 		}
 	}
-	cite := fmt.Sprintf("![imagen](/api/files/inbox_items/%s/%s)", r.Id, file)
+	cite := fmt.Sprintf("![imagen](/api/files/dump_items/%s/%s)", r.Id, file)
 	body := strings.TrimSpace(strings.ReplaceAll(r.GetString("body"), cite, ""))
 	for strings.Contains(body, "\n\n\n") {
 		body = strings.ReplaceAll(body, "\n\n\n", "\n\n")
@@ -516,7 +516,7 @@ func (s *sink) Revise(_ context.Context, kind, ref, text string) (Outcome, error
 	if ref == "" {
 		return OutcomeNone, nil
 	}
-	r, err := s.app.FindFirstRecordByFilter("inbox_items",
+	r, err := s.app.FindFirstRecordByFilter("dump_items",
 		"team = {:t} && source = {:k} && (source_ref = {:r} || source_parts ~ {:r})",
 		map[string]any{"t": s.team, "k": kind, "r": ref})
 	if err != nil {
@@ -555,7 +555,7 @@ func (s *sink) Revise(_ context.Context, kind, ref, text string) (Outcome, error
 		if b.Len() > 0 {
 			b.WriteString("\n\n")
 		}
-		fmt.Fprintf(&b, "![imagen](/api/files/inbox_items/%s/%s)", r.Id, name)
+		fmt.Fprintf(&b, "![imagen](/api/files/dump_items/%s/%s)", r.Id, name)
 	}
 	note := firstLine(text)
 	if note == "" {

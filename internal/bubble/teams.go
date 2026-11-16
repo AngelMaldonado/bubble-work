@@ -270,18 +270,22 @@ func workspaceTeamOnUpdate(e *core.RecordRequestEvent) error {
 	return e.Next()
 }
 
-// An idea goes to a team you are part of; empty, to your default one.
+// An idea goes to a team you are part of; empty, to your default one. The
+// global lead's empty is the global bucket: what still has to find its team.
 func ideaTeamOnCreate(e *core.RecordRequestEvent) error {
 	if !isPersonAuth(e.Auth) {
 		return e.Next()
 	}
 	t := e.Record.GetString("team")
+	if t == "" && isGlobalLead(e.Auth) {
+		return e.Next()
+	}
 	if t == "" {
 		t = DefaultTeam(e.App, e.Auth)
 		e.Record.Set("team", t)
 	}
 	if t == "" || !InTeam(e.App, e.Auth, t) {
-		err := i18n.Errorf("an idea goes to the inbox of a team you are part of")
+		err := i18n.Errorf("an idea goes to the Dump of a team you are part of")
 		return e.BadRequestError(err.Error(), err)
 	}
 	return e.Next()
@@ -395,7 +399,8 @@ func registerTeams(app core.App) {
 	app.OnRecordUpdateRequest("bubbles").BindFunc(bubbleObjectiveSameTeam)
 	app.OnRecordCreateRequest("workspaces").BindFunc(workspaceTeamOnCreate)
 	app.OnRecordUpdateRequest("workspaces").BindFunc(workspaceTeamOnUpdate)
-	app.OnRecordCreateRequest("inbox_items").BindFunc(ideaTeamOnCreate)
+	app.OnRecordCreateRequest("dump_items").BindFunc(ideaTeamOnCreate)
+	app.OnRecordUpdateRequest("dump_items").BindFunc(ideaTeamOnUpdate)
 	app.OnRecordCreateRequest("objectives").BindFunc(ledTeamOnCreate(i18n.Errorf("an objective is set by a lead of the team")))
 	app.OnRecordCreateRequest("calendar_events").BindFunc(ledTeamOnCreate(i18n.Errorf("a calendar date is set by a lead of the team")))
 

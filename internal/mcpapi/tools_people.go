@@ -13,7 +13,7 @@ func addTeamTools(tb *toolbox) {
 	add(tb, "Teams", reads, "My teams", &mcp.Tool{
 		Name: "team_list",
 		Description: "The teams you see and your role in each (lead or member), with who is in them. A " +
-			"team is a CONTEXT: its projects, objectives, sequence, calendar, inbox and WhatsApp channel " +
+			"team is a CONTEXT: its projects, objectives, sequence, calendar, Dump and WhatsApp channel " +
 			"are its own and do not mix with another's. A personal team is seen only by whoever is in it. " +
 			"`default` is where whatever names no team goes. Creating teams and changing who is in them is " +
 			"done by hand in the app.",

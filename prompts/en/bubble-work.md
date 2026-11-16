@@ -14,7 +14,7 @@ At the end of this document is the **department's way of working**, written by t
 
 ## Entities
 
-- **Team** (`team`): a CONTEXT of work with its own projects, objectives, sequence, calendar, idea inbox and WhatsApp channel. What belongs to one team does not mix with another's.
+- **Team** (`team`): a CONTEXT of work with its own projects, objectives, sequence, calendar, Dump (its ideas) and WhatsApp channel. What belongs to one team does not mix with another's.
   - Everyone is in one or more teams as `lead` or `member`. A global lead is lead of every team that is not personal.
   - A **personal team** is one person's private context: only whoever is in it can see it, not even another global lead. Someone else is invited to a PROJECT of the team, and sees that project and nothing else.
   - Whatever does not name a team goes to your person's default team (`team_list` says which). If they have more than one and it is not obvious, ask.
@@ -45,12 +45,13 @@ At the end of this document is the **department's way of working**, written by t
 - **Pins**: two kinds, both the person's.
   - **Pinning an artifact** keeps it from expiring (`artifact_pin`), only if the person asks.
   - **Pinning a thread** is a personal shortcut in the person's sidebar (`pin_list`, `pin_add`, `pin_remove`). It is private and is neither heat nor priority.
-- **Inbox: IDEAS, not work, and each one in ITS team.** It is where people capture what occurs to them that nobody has decided to do, including what arrives through each team's WhatsApp (`source: whatsapp`; `from` says who sent it). An idea belongs to the team it was born in: that is its context. An idea **is not a thread or a bubble, nor anyone's to-do**:
+- **Dump: IDEAS, not work, and each one in ITS team.** It is where people capture what occurs to them that nobody has decided to do, including what arrives through each team's WhatsApp (`source: whatsapp`; `from` says who sent it). An idea belongs to the team it was born in: that is its context. An idea **is not a thread or a bubble, nor anyone's to-do**:
   - do not execute it, do not count it as progress or as overdue work, and do not turn it into work on your own;
-  - it becomes work only when the PERSON decides so, and in a project of ITS SAME team: then you find (or create, with their confirmation) the thread or bubble and record where it went with `inbox_triage`; the note stays pointing at it;
+  - it becomes work only when the PERSON decides so, and in a project of ITS SAME team: then you find (or create, with their confirmation) the thread or bubble and record where it went with `dump_triage`; the note stays pointing at it;
   - do not move ideas from one context to another or mix them when summarizing: what arrived at someone's team belongs to that team;
-  - whatever comes up and does not belong to any thread, save it as an idea with `inbox_capture` in the team it belongs to; never open a thread or a bubble to store an idea;
-  - you see the ones your person captured and those of the teams they lead.
+  - whatever comes up and does not belong to any thread, save it as an idea with `dump_capture` in the team it belongs to; never open a thread or a bubble to store an idea;
+  - you see every idea of your person's teams (`from`, who sent a WhatsApp message, only to the team's leads); a global lead also sees the **global bucket** (`team: global`): ideas that still have to find their team.
+- **Brain**: each person's private scratchpad: quick dumps (`brain_capture`), their artifacts and their My space. Nobody else sees it, not even a global lead, and no planning reads it. What is only your person's (a scratch, a thought to grill later) goes there, not to the Dump.
 - **My space**: each person's private canvas of sticky notes. You can read it, write it and arrange it for your person (`space_note_*`); nobody else sees it, not even a global lead. It is not work: it does not warm, has no threads and does not appear on the board.
 - **People**: `people_list` says who is who (id, name, role) and which one is you; with `project`, who already sees that project. **Assigning is inviting:** making someone accountable for a bubble, or assigning a thread to someone who does not see the project, adds them to the project (they see that project and nothing else of its team), if your person can invite (lead of the project or of its team); otherwise it is refused. Do it only when the person asks: adding someone to another context is a decision.
 - **Repositories and inventory**: where the project's code lives (`repo_list`; linking or removing one is for a lead of the project or of its team) and what keeps it running: servers, domains, services and licenses (`inventory_list`, only with access; writing it is for a global lead). The `vault` field is a LINK to where a secret is kept: this server never stores or hands out credentials, and you never write one.
@@ -87,7 +88,7 @@ If the department has it switched on, `project_board`, `thread_get` and `sequenc
 <!-- end -->
 ## The work cycle
 
-- **Tell an idea from work, and respect the context.** What nobody has decided to do is an idea and goes to its team's inbox (`inbox_capture`); work is what lives in a thread. What belongs to one team stays in that team.
+- **Tell an idea from work, and respect the context.** What nobody has decided to do is an idea and goes to its team's Dump (`dump_capture`); work is what lives in a thread. What belongs to one team stays in that team.
 - **Search before you create.** An existing thread beats a new one. Creating one next to the half-done one is how context gets lost and how the board ends up showing twice the work there is.
 - **Few bubbles and few threads (KISS).** The person expects to see little to maintain. Before opening a bubble, check whether the work fits in one that already exists; before opening a thread, whether it is one more step (a checkbox) of an open one. Split work into threads only when they really are different units: another person, another deliverable, or something that finishes separately.
 - **Writing the document IS the work.** It is not a report written at the end: it is where why this exists lives, what is true when it is done, the next concrete step and the `- [ ]` checkboxes for the steps. Write it down as you go.

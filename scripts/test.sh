@@ -657,17 +657,17 @@ chk "...and the bubble is still there, with no objective" \
   "$(curl -s "$API/api/collections/bubbles/records/$BU_O1" -H "Authorization: $A" | j "['objective']")" ""
 
 echo
-IN1=$(post inbox_items "$B" "{\"note\":\"revisar el rate limit del portal\"}")
+IN1=$(post dump_items "$B" "{\"note\":\"revisar el rate limit del portal\"}")
 IN1ID=$(echo "$IN1" | j "['id']")
-chk ">>> anyone captures into the inbox" "$([ -n "$IN1ID" ] && echo si || echo no)" si
+chk ">>> anyone captures into the Dump" "$([ -n "$IN1ID" ] && echo si || echo no)" si
 chk ">>> and it's signed by whoever captured, not whoever said it" \
   "$(echo "$IN1" | j "['captured_by']")" "$BID"
 chk ">>> capturing is NOT evidence: it warms nothing" \
   "$(evcount "(kind='inbox-captured')")" 0
 chk ">>> anonymous doesn't capture" \
-  "$(code -X POST "$API/api/collections/inbox_items/records" -H "$JS" -d '{"note":"hola"}')" 400
+  "$(code -X POST "$API/api/collections/dump_items/records" -H "$JS" -d '{"note":"hola"}')" 400
 SUPBODY="{\"note\":\"suplantada\",\"captured_by\":\"$BID\"}"
-SUP=$(post inbox_items "$A" "$SUPBODY")
+SUP=$(post dump_items "$A" "$SUPBODY")
 chk "nobody can sign a note as someone else" "$(echo "$SUP" | j "['captured_by']")" "$AID"
 
 # What's written in a note gets saved. The panel let you edit the title and the text,
@@ -675,10 +675,10 @@ chk "nobody can sign a note as someone else" "$(echo "$SUP" | j "['captured_by']
 # wiped them. It's one of the worst ways to lose something, because while the
 # screen is open it looks saved.
 chk ">>> a note can be rewritten, and with a body" \
-  "$(code -X PATCH "$API/api/collections/inbox_items/records/$IN1ID" -H "Authorization: $B" -H "$JS" \
+  "$(code -X PATCH "$API/api/collections/dump_items/records/$IN1ID" -H "Authorization: $B" -H "$JS" \
      -d '{"note":"revisar el rate limit del portal","body":"# Qué pidió\n\nQue no tire 429 en la hora pico."}')" 200
 chk ">>> ...and comes back whole" \
-  "$(curl -s "$API/api/collections/inbox_items/records/$IN1ID" -H "Authorization: $B" | grep -c '429 en la hora pico')" 1
+  "$(curl -s "$API/api/collections/dump_items/records/$IN1ID" -H "Authorization: $B" | grep -c '429 en la hora pico')" 1
 
 # The thread engine draws, and an ```excalidraw block is the whole scene
 # in JSON: a dozen boxes already goes past 30000 characters. The old cap (20000)
@@ -686,16 +686,16 @@ chk ">>> ...and comes back whole" \
 BIGBODY=${TMPDIR:-/tmp}/nota-grande.json
 python3 -c "import json,sys;json.dump({'body':'# Diagrama\n\n\u0060\u0060\u0060excalidraw\n'+('{\"type\":\"rectangle\"},'*3000)+'\n\u0060\u0060\u0060\n'},open(sys.argv[1],'w'))" "$BIGBODY"
 chk ">>> a long diagram fits in a note's body" \
-  "$(code -X PATCH "$API/api/collections/inbox_items/records/$IN1ID" -H "Authorization: $B" -H "$JS" -d @"$BIGBODY")" 200
+  "$(code -X PATCH "$API/api/collections/dump_items/records/$IN1ID" -H "Authorization: $B" -H "$JS" -d @"$BIGBODY")" 200
 chk "...and comes back whole" \
-  "$(curl -s "$API/api/collections/inbox_items/records/$IN1ID" -H "Authorization: $B" | python3 -c "import json,sys;print(len(json.load(sys.stdin)['body'])>60000)")" True
+  "$(curl -s "$API/api/collections/dump_items/records/$IN1ID" -H "Authorization: $B" | python3 -c "import json,sys;print(len(json.load(sys.stdin)['body'])>60000)")" True
 
 # The caps, stated BEFORE saving. The screen saves on its own —when you stop
 # typing, when you leave a field— and a 400 at that moment had nowhere to
 # show up: what was written was lost on reload. They come from the schema, not a copy.
 LIM=$(curl -s "$API/api/limits" -H "Authorization: $B")
 chk ">>> each field's caps can be asked for" \
-  "$(echo "$LIM" | j "['fields']['inbox_items.body']")" 2000000
+  "$(echo "$LIM" | j "['fields']['dump_items.body']")" 2000000
 chk "...each one its own" \
   "$(echo "$LIM" | j "['fields']['workspaces.name']")" 100
 chk "...and a comment's, which is measured in bytes (5 MB)" \
@@ -715,48 +715,49 @@ chk "...and the per-file cap" "$(echo "$LIM" | j "['bytes']")" 5242880
 PNG1=${TMPDIR:-/tmp}/nota-1.png; PNG2=${TMPDIR:-/tmp}/nota-2.png
 python3 -c "import base64,sys;open(sys.argv[1],'wb').write(base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='))" "$PNG1"
 cp "$PNG1" "$PNG2"
-curl -s -o /dev/null -X PATCH "$API/api/collections/inbox_items/records/$IN1ID" -H "Authorization: $B" -F "files+=@$PNG1"
-UP2=$(curl -s -X PATCH "$API/api/collections/inbox_items/records/$IN1ID" -H "Authorization: $B" -F "files+=@$PNG2")
+curl -s -o /dev/null -X PATCH "$API/api/collections/dump_items/records/$IN1ID" -H "Authorization: $B" -F "files+=@$PNG1"
+UP2=$(curl -s -X PATCH "$API/api/collections/dump_items/records/$IN1ID" -H "Authorization: $B" -F "files+=@$PNG2")
 chk ">>> a note keeps the images pasted into it" \
   "$(echo "$UP2" | python3 -c 'import sys,json;print(len(json.load(sys.stdin).get("files",[])))')" 2
 chk ">>> ...and someone else can't paste anything into it" \
-  "$(code -X PATCH "$API/api/collections/inbox_items/records/$IN1ID" -H "Authorization: $A" -F "files+=@$PNG1")" 404
+  "$(code -X PATCH "$API/api/collections/dump_items/records/$IN1ID" -H "Authorization: $A" -F "files+=@$PNG1")" 404
 # An SVG is a document that can run code, and served from our
 # own origin it would do so with the session of whoever views it.
 printf '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>' > ${TMPDIR:-/tmp}/nota.svg
 chk ">>> an SVG doesn't get in: it could run code on our origin" \
-  "$(code -X PATCH "$API/api/collections/inbox_items/records/$IN1ID" -H "Authorization: $B" -F "files+=@${TMPDIR:-/tmp}/nota.svg;type=image/svg+xml")" 400
+  "$(code -X PATCH "$API/api/collections/dump_items/records/$IN1ID" -H "Authorization: $B" -F "files+=@${TMPDIR:-/tmp}/nota.svg;type=image/svg+xml")" 400
 
 # Triage: the note becomes a thread —and that's where its workspace is decided—
 # and keeps pointing at what it became.
 T9=$(post threads "$A" "{\"workspace\":\"$ALPHA\",\"name\":\"Rate limit del portal\"}" | j "['id']")
 ARG="{\"thread\":\"$T9\"}"
 chk ">>> the global lead triages the note into a thread" \
-  "$(code -X PATCH "$API/api/collections/inbox_items/records/$IN1ID" -H "Authorization: $C" -H "$JS" -d "$ARG")" 200
+  "$(code -X PATCH "$API/api/collections/dump_items/records/$IN1ID" -H "Authorization: $C" -H "$JS" -d "$ARG")" 200
 chk "...and the note keeps where it went" \
-  "$(curl -s "$API/api/collections/inbox_items/records/$IN1ID" -H "Authorization: $C" | j "['thread']")" "$T9"
+  "$(curl -s "$API/api/collections/dump_items/records/$IN1ID" -H "Authorization: $C" | j "['thread']")" "$T9"
 
-IN2ID=$(post inbox_items "$A" "{\"note\":\"la de alice\"}" | j "['id']")
+IN2ID=$(post dump_items "$A" "{\"note\":\"la de alice\"}" | j "['id']")
 chk ">>> whoever wrote it edits it" \
-  "$(code -X PATCH "$API/api/collections/inbox_items/records/$IN2ID" -H "Authorization: $A" -H "$JS" -d '{"note":"la de alice, corregida"}')" 200
+  "$(code -X PATCH "$API/api/collections/dump_items/records/$IN2ID" -H "Authorization: $A" -H "$JS" -d '{"note":"la de alice, corregida"}')" 200
 chk ">>> someone else does NOT edit it, even as a lead of their workspace" \
-  "$(code -X PATCH "$API/api/collections/inbox_items/records/$IN2ID" -H "Authorization: $B" -H "$JS" -d '{"note":"secuestrada"}')" 404
+  "$(code -X PATCH "$API/api/collections/dump_items/records/$IN2ID" -H "Authorization: $B" -H "$JS" -d '{"note":"secuestrada"}')" 404
 chk ">>> the global lead does (triaging is their job)" \
-  "$(code -X PATCH "$API/api/collections/inbox_items/records/$IN2ID" -H "Authorization: $C" -H "$JS" -d '{"note":"triada"}')" 200
+  "$(code -X PATCH "$API/api/collections/dump_items/records/$IN2ID" -H "Authorization: $C" -H "$JS" -d '{"note":"triada"}')" 200
 
-# The inbox is READ the way it's edited: whoever captured, and whoever triages. Capturing
-# stays open to everyone — a note you write and never see again is a note
-# people stop writing.
+# The Dump is READ by the whole team —themes and repeats only show if everyone
+# sees everyone's ideas— and edited by whoever captured and the team's leads.
 chk ">>> whoever captured reads their own note" \
-  "$(curl -s "$API/api/collections/inbox_items/records/$IN2ID" -H "Authorization: $A" | j "['id']")" "$IN2ID"
-chk ">>> but not someone else's" \
-  "$(code "$API/api/collections/inbox_items/records/$IN1ID" -H "Authorization: $A")" 404
+  "$(curl -s "$API/api/collections/dump_items/records/$IN2ID" -H "Authorization: $A" | j "['id']")" "$IN2ID"
+chk ">>> and a teammate's too: the Dump is the team's" \
+  "$(curl -s "$API/api/collections/dump_items/records/$IN1ID" -H "Authorization: $A" | j "['id']")" "$IN1ID"
 # Three notes: bob's, alice's, and the one alice tried to sign as bob that
 # ended up signed as hers.
-chk ">>> the global lead sees the whole inbox" \
-  "$(curl -s "$API/api/collections/inbox_items/records" -H "Authorization: $C" | j "['totalItems']")" 3
-chk "...and alice only her own" \
-  "$(curl -s "$API/api/collections/inbox_items/records" -H "Authorization: $A" | j "['totalItems']")" 2
+chk ">>> the global lead sees the whole Dump" \
+  "$(curl -s "$API/api/collections/dump_items/records" -H "Authorization: $C" | j "['totalItems']")" 3
+chk "...and so does alice, in the same team" \
+  "$(curl -s "$API/api/collections/dump_items/records" -H "Authorization: $A" | j "['totalItems']")" 3
+chk "...and erin, in the team though in none of its projects: the Dump is the team's" \
+  "$(curl -s "$API/api/collections/dump_items/records" -H "Authorization: $ER" | j "['totalItems']")" 3
 
 echo
 BOARD=$(curl -s "$API/api/workspaces/$ALPHA/board" -H "Authorization: $A")
@@ -999,7 +1000,7 @@ chk ">>> agents_md carries the Bubble guide" \
 chk ">>> ...the entities, with wiki, artifacts and pins" \
   "$(mcptext "$A" agents_md '{}' | grep -cE '^- \*\*(Proyecto|Módulo|Hilo|Artefactos temporales|Pines)\*\*')" 5
 chk ">>> ...and the tools table, generated from the registry" \
-  "$(mcptext "$A" agents_md '{}' | grep -cE '^\| `[a-z_]+` \|')" 68
+  "$(mcptext "$A" agents_md '{}' | grep -cE '^\| `[a-z_]+` \|')" 69
 chk ">>> ...by category" \
   "$(mcptext "$A" agents_md '{}' | grep -c '^### Módulos (burbujas)$')" 1
 chk ">>> ...and the grilling protocol does NOT: it arrives when the artifact is created" \
@@ -1261,44 +1262,52 @@ d=json.load(sys.stdin); me=[p for p in d if p.get("me")]
 print(len(me), me[0]["id"]=="'"$AID"'", any("email" in p for p in d))')" "1 True False"
 
 EV_IDEA=$(curl -s "$API/api/collections/events/records?perPage=1" -H "Authorization: $SU" | j "['totalItems']")
-IDEA=$(mcptext "$B" inbox_capture '{"note":"Probar un modo oscuro en el portal","body":"lo pidió un cliente"}')
+IDEA=$(mcptext "$B" dump_capture '{"note":"Probar un modo oscuro en el portal","body":"lo pidió un cliente"}')
 IDEAID=$(echo "$IDEA" | j "['id']")
-chk ">>> an agent captures an IDEA in its person's inbox" "$(echo "$IDEA" | j "['source']")" app
+chk ">>> an agent captures an IDEA in its person's Dump" "$(echo "$IDEA" | j "['source']")" app
 chk "...signed by its person" \
-  "$(curl -s "$API/api/collections/inbox_items/records/$IDEAID" -H "Authorization: $B" | j "['captured_by']")" "$BID"
+  "$(curl -s "$API/api/collections/dump_items/records/$IDEAID" -H "Authorization: $B" | j "['captured_by']")" "$BID"
 chk "...and an idea is NOT work: no event" \
   "$(curl -s "$API/api/collections/events/records?perPage=1" -H "Authorization: $SU" | j "['totalItems']")" "$EV_IDEA"
-WAIDEA=$(curl -s -X POST "$API/api/collections/inbox_items/records" -H "Authorization: $SU" -H "$JS" \
+WAIDEA=$(curl -s -X POST "$API/api/collections/dump_items/records" -H "Authorization: $SU" -H "$JS" \
   -d "{\"note\":\"¿Hay demo el jueves?\",\"body\":\"¿Hay demo el jueves?\\nLo pregunta el cliente\",\"captured_by\":\"$BID\",\"team\":\"$TI\",\"source\":\"whatsapp\",\"source_ref\":\"t-ai-1\",\"source_from\":\"Ana Ventas\"}" | j "['id']")
 chk ">>> what arrives via WhatsApp shows up as an idea, with who sent it" \
-  "$(mcptext "$B" inbox_list '{"source":"whatsapp"}' | python3 -c 'import sys,json
+  "$(mcptext "$B" dump_list '{"source":"whatsapp"}' | python3 -c 'import sys,json
 d=[x for x in json.load(sys.stdin) if x["id"]=="'"$WAIDEA"'"]; print(d[0]["from"], d[0]["source"], d[0]["decided"])')" "Ana Ventas whatsapp False"
 ARG="{\"idea\":\"$WAIDEA\"}"
 chk "...and its full message can be read" \
-  "$(mcptext "$B" inbox_read "$ARG" | j "['body']" | grep -c 'Lo pregunta el cliente')" 1
-ARG="{\"idea\":\"$IDEAID\"}"
-chk ">>> alice doesn't see bob's ideas" \
-  "$(mcptext "$A" inbox_read "$ARG" | grep -c 'not found')" 1
-chk "...nor in her list" \
-  "$(mcptext "$A" inbox_list '{}' | python3 -c 'import sys,json;print(any(x["id"]=="'"$IDEAID"'" for x in json.load(sys.stdin)))')" False
+  "$(mcptext "$B" dump_read "$ARG" | j "['body']" | grep -c 'Lo pregunta el cliente')" 1
+ARG="{\"idea\":\"$WAIDEA\"}"
+chk ">>> alice reads bob's ideas: the Dump is the team's" \
+  "$(mcptext "$A" dump_read "$ARG" | j "['id']")" "$WAIDEA"
+chk "...but not who sent a WhatsApp message: that is for its author and the team's leads" \
+  "$(mcptext "$A" dump_read "$ARG" | python3 -c 'import sys,json;print(json.load(sys.stdin).get("from",""))')" ""
+chk "...nor through the collection" \
+  "$(curl -s "$API/api/collections/dump_items/records/$WAIDEA" -H "Authorization: $A" | python3 -c 'import sys,json;print("source_from" in json.load(sys.stdin))')" False
+chk "...which a lead of the team does read" \
+  "$(curl -s "$API/api/collections/dump_items/records/$WAIDEA" -H "Authorization: $C" | j "['source_from']")" "Ana Ventas"
+chk "...and it is in her list" \
+  "$(mcptext "$A" dump_list '{}' | python3 -c 'import sys,json;print(any(x["id"]=="'"$IDEAID"'" for x in json.load(sys.stdin)))')" True
+chk ">>> the old tool names still answer, for one release" \
+  "$(mcptext "$A" inbox_list '{}' | python3 -c 'import sys,json;print(any(x["id"]=="'"$IDEAID"'" for x in json.load(sys.stdin)))')" True
 chk ">>> the global lead sees them all" \
-  "$(mcptext "$C" inbox_list '{}' | python3 -c 'import sys,json;print(any(x["id"]=="'"$IDEAID"'" for x in json.load(sys.stdin)))')" True
+  "$(mcptext "$C" dump_list '{}' | python3 -c 'import sys,json;print(any(x["id"]=="'"$IDEAID"'" for x in json.load(sys.stdin)))')" True
 chk ">>> the tool says an idea is not work" \
   "$(mcp "$A" "tools/list" "{}" | python3 -c 'import sys,json
-print([t for t in json.load(sys.stdin)["result"]["tools"] if t["name"]=="inbox_list"][0]["description"].count("no trabajo"))')" 1
+print([t for t in json.load(sys.stdin)["result"]["tools"] if t["name"]=="dump_list"][0]["description"].count("no trabajo"))')" 1
 ARG="{\"idea\":\"$IDEAID\",\"note\":\"Modo oscuro en el portal\"}"
 chk ">>> correct an idea" \
-  "$(mcptext "$B" inbox_update "$ARG" | j "['note']")" "Modo oscuro en el portal"
+  "$(mcptext "$B" dump_update "$ARG" | j "['note']")" "Modo oscuro en el portal"
 ARG="{\"idea\":\"$IDEAID\",\"thread\":\"zzzzzzzzzzzzzzz\"}"
 chk ">>> recording where it went requires work that exists" \
-  "$(mcptext "$B" inbox_triage "$ARG" | grep -c 'not found')" 1
+  "$(mcptext "$B" dump_triage "$ARG" | grep -c 'not found')" 1
 ARG="{\"idea\":\"$IDEAID\",\"thread\":\"$NTID\"}"
 chk "...and then it is decided, pointing at the thread" \
-  "$(mcptext "$B" inbox_triage "$ARG" | j "['decided']")" True
+  "$(mcptext "$B" dump_triage "$ARG" | j "['decided']")" True
 chk "...and stops showing up among the ones nobody has decided" \
-  "$(mcptext "$B" inbox_list '{}' | python3 -c 'import sys,json;print(any(x["id"]=="'"$IDEAID"'" for x in json.load(sys.stdin)))')" False
+  "$(mcptext "$B" dump_list '{}' | python3 -c 'import sys,json;print(any(x["id"]=="'"$IDEAID"'" for x in json.load(sys.stdin)))')" False
 ARG="{\"idea\":\"$WAIDEA\"}"
-chk ">>> discard an idea" "$(mcptext "$B" inbox_delete "$ARG" | j "['deleted']")" True
+chk ">>> discard an idea" "$(mcptext "$B" dump_delete "$ARG" | j "['deleted']")" True
 
 N1=$(mcptext "$A" space_note_create '{"title":"Ideas sueltas","color":"menta"}')
 N1ID=$(echo "$N1" | j "['id']")
@@ -1451,7 +1460,7 @@ chk ">>> artifact_list: my artifacts, to resume them in another session" \
   "$(mcptext "$A" artifact_list '{}' | python3 -c 'import sys,json;print([a["status"] for a in json.load(sys.stdin) if a["id"]=="'"$ART"'"][0])')" open
 ARG="{\"id\":\"$ART\",\"pinned\":true}"
 chk "...pin one" "$(mcptext "$A" artifact_pin "$ARG" | j "['pinned']")" True
-chk "...the team's ones belong only to its leads" "$(mcptext "$A" artifact_list '{"all":true}' | grep -c 'lead de equipo')" 1
+chk "...and nobody lists anyone else's, not even the global lead" "$(mcptext "$C" artifact_list '{}' | grep -c "$ART")" 0
 ARG="{\"id\":\"$ART\"}"
 chk ">>> bob doesn't delete alice's" "$(mcptext "$B" artifact_delete "$ARG" | grep -c 'not found')" 1
 ARG="{\"id\":\"$ART\"}"
@@ -2287,7 +2296,7 @@ chk ">>> nobody deletes a preferences row: it is overwritten" \
 chk ">>> anonymous does not see them" \
   "$(curl -s "$PREFS?perPage=1" | j "['totalItems']")" 0
 
-# ------------------------------------------------ inbox channels ----
+# ------------------------------------------------- Dump channels ----
 echo
 chk ">>> a member does not see the channels" "$(code "$API/api/channels" -H "Authorization: $A")" 403
 chk ">>> the global lead does, and WhatsApp comes turned off" \
@@ -2304,16 +2313,15 @@ chk ">>> turning it off" "$(curl -s -X POST "$API/api/channels/whatsapp/disable"
 
 
 # ------------------------------- ephemeral artifacts: the grill ----
-# What gets thought through before the work exists. It hangs from an inbox note,
-# the server writes it, only whoever opened it and the global lead see it, and it
-# warms nothing. An agent asks in rounds; the person answers in the app.
+# What gets thought through before the work exists. It lives in its creator's
+# Brain: the server writes it, only whoever opened it sees it (not even the
+# global lead), it puts nothing in the Dump, and it warms nothing. An agent asks in rounds; the person answers in the app.
 echo
 EV0=$(curl -s "$API/api/collections/events/records?perPage=1" -H "Authorization: $SU" | j "['totalItems']")
 GR=$(mcptext "$A" artifact_create '{"kind":"grill","topic":"Facturación por cliente"}')
 GID=$(echo "$GR" | j "['id']")
 chk ">>> an agent opens a grill on a topic" "$(echo "$GR" | j "['status']")" open
-chk "...and creates the inbox note it hangs from, in its person's name" \
-  "$(curl -s "$API/api/collections/inbox_items/records/$(echo "$GR" | j "['inbox_item']")" -H "Authorization: $A" | j "['captured_by']")" "$AID"
+chk "...and hangs from nothing in the Dump" "$(echo "$GR" | grep -c inbox_item)" 0
 chk "...and returns the address where it is answered" "$(echo "$GR" | j "['url']" | grep -c "/artifact/$GID")" 1
 chk ">>> a kind that does not exist is rejected" \
   "$(mcptext "$A" artifact_create '{"kind":"brainstorm","topic":"x"}' | grep -c 'no artifact kind')" 1
@@ -2347,7 +2355,7 @@ chk "...and the agent gets its markdown, with no HTML copy" \
 chk ">>> bob does not see alice's grill" "$(code "$API/api/artifacts/$GID" -H "Authorization: $B")" 404
 chk "...nor through the records API" "$(code "$API/api/collections/artifacts/records/$GID" -H "Authorization: $B")" 404
 chk "...nor over MCP" "$(mcptext "$B" artifact_read '{"id":"'$GID'"}' | grep -c 'not found')" 1
-chk ">>> the global lead does" "$(code "$API/api/artifacts/$GID" -H "Authorization: $C")" 200
+chk ">>> not even the global lead: it is alice's Brain" "$(code "$API/api/artifacts/$GID" -H "Authorization: $C")" 404
 chk ">>> nobody writes an entry through the records API" \
   "$(pcode artifact_entries "$A" '{"artifact":"'$GID'","seq":99,"type":"answer","author":"'$AID'","via":"app"}')" 403
 
@@ -2377,12 +2385,8 @@ LIST=$(curl -s "$API/api/artifacts" -H "Authorization: $A")
 chk ">>> the box lists mine, with their progress" "$(echo "$LIST" | j "['artifacts'][0]['answered']")" 3
 chk "...and says whether my agent is connected" "$(echo "$LIST" | j "['agent']['live']")" False
 chk "...and bob sees none" "$(curl -s "$API/api/artifacts" -H "Authorization: $B" | j "['artifacts']")" "[]"
-chk ">>> the lead's inbox includes the team's artifacts to show their TTL" \
-  "$(curl -s "$API/api/artifacts?scope=inbox" -H "Authorization: $C" | python3 -c 'import sys,json; print(any(a["id"] == "'$GID'" and a.get("expires_at") for a in json.load(sys.stdin)["artifacts"]))')" True
-chk "...without changing the lead's personal box" \
-  "$(curl -s "$API/api/artifacts" -H "Authorization: $C" | j "['artifacts']")" "[]"
-chk ">>> a member cannot request the department inbox's artifacts" \
-  "$(code "$API/api/artifacts?scope=inbox" -H "Authorization: $B")" 403
+chk ">>> no scope opens the team's artifacts to a lead: each list is its owner's" \
+  "$(curl -s "$API/api/artifacts?scope=inbox" -H "Authorization: $C" | j "['artifacts']")" "[]"
 chk "...it expires after 30 days unless someone pins it" "$(echo "$LIST" | j "['artifacts'][0]['expires_at']" | grep -c .)" 1
 TUNID=$(curl -s "$API/api/collections/tuning/records" -H "Authorization: $C" | j "['items'][0]['id']")
 artdays(){ curl -s "$API/api/artifacts" -H "Authorization: $A" | python3 -c 'import sys,json,datetime as d
@@ -2409,8 +2413,6 @@ sleep 2
 chk ">>> ...and the agent's script ends on its own" "$(kill -0 $WPID 2>/dev/null && echo vivo || echo terminó)" terminó
 chk "...saying fin" "$(tail -1 "$WOUT" | cut -c1-3)" fin
 kill $WPID 2>/dev/null; rm -f "$WOUT"
-chk "...and the note is triaged to the thread" \
-  "$(curl -s "$API/api/collections/inbox_items/records/$(echo "$HO" | j "['inbox_item']")" -H "Authorization: $A" | j "['thread']")" "$T1ID"
 chk ">>> handed off, it is no longer written" \
   "$(mcptext "$A" artifact_append '{"id":"'$GID'","entries":[{"type":"note","data":{"text":"x"}}]}' | grep -c 'read-only')" 1
 chk ">>> grilling warms NOTHING: no event" \
@@ -2424,15 +2426,17 @@ chk ">>> the grill protocol arrives when one is created" \
 c=json.load(sys.stdin)["result"]["content"]
 print(len(c), c[1]["text"].splitlines()[0], "url" in json.loads(c[0]["text"]))')" "2 # Interrogatorio a través de Bubble True"
 
-GR2=$(mcptext "$A" artifact_create '{"kind":"grill","topic":"otra"}'); NOTE2=$(echo "$GR2" | j "['inbox_item']")
-curl -s -X DELETE "$API/api/collections/inbox_items/records/$NOTE2" -H "Authorization: $A" >/dev/null
-chk ">>> deleting the note takes its artifacts with it" "$(code "$API/api/artifacts/$(echo "$GR2" | j "['id']")" -H "Authorization: $A")" 404
+NOTE2=$(mcptext "$A" dump_capture '{"note":"Cobrar por adelantado"}' | j "['id']")
+GR2=$(mcptext "$A" artifact_create '{"kind":"grill","idea":"'$NOTE2'"}')
+chk ">>> a grill about a Dump idea takes its text as the title" "$(echo "$GR2" | j "['title']")" "Cobrar por adelantado"
+curl -s -X DELETE "$API/api/collections/dump_items/records/$NOTE2" -H "Authorization: $A" >/dev/null
+chk "...and outlives it: it never hung from it" "$(code "$API/api/artifacts/$(echo "$GR2" | j "['id']")" -H "Authorization: $A")" 200
 
 
 # --------------------------------------- markdown artifacts / read plan ----
 echo
 MDART=$(mcptext "$A" artifact_create '{"kind":"markdown","topic":"Informe temporal"}')
-MDID=$(echo "$MDART" | j "['id']"); MDNOTE=$(echo "$MDART" | j "['inbox_item']")
+MDID=$(echo "$MDART" | j "['id']")
 chk ">>> the agent opens an ephemeral Markdown" "$(echo "$MDART" | j "['kind']")" markdown
 chk "...it proposes no watcher: it expects no answers" "$(echo "$MDART" | j "['watch_command']")" ""
 MDEV=$(curl -s "$API/api/collections/events/records?perPage=1" -H "Authorization: $SU" | j "['totalItems']")
@@ -2454,17 +2458,53 @@ chk ">>> a batch with an invalid second base rolls back the first" \
   "$(mcptext "$A" artifact_append '{"id":"'$MDID'","entries":[{"type":"document","data":{"filename":"informe.md","markdown":"provisional","base":2}},{"type":"document","data":{"filename":"informe.md","markdown":"incorrecto","base":2}}]}' | grep -c 'document changed')" 1
 chk "...still at revision 2" "$(mcptext "$A" artifact_read '{"id":"'$MDID'"}' | j "['document']['seq']")" 2
 chk ">>> bob does not read someone else's Markdown either" "$(code "$API/api/artifacts/$MDID" -H "Authorization: $B")" 404
-chk "...its capture is visible in the creator's read-only Inbox" \
-  "$(curl -s "$API/api/planner/read" -H "Authorization: $A" | python3 -c 'import json,sys;d=json.load(sys.stdin);print(any(n["id"]=="'$MDNOTE'" for n in d["inbox"]) and any(a["id"]=="'$MDID'" for a in d["artifacts"]))')" True
-chk ">>> the operator's Inbox does not reveal other people's captures" \
-  "$(curl -s "$API/api/planner/read" -H "Authorization: $B" | python3 -c 'import json,sys;d=json.load(sys.stdin);print(all(n["captured_by"]=="'$BID'" for n in d["inbox"]) and all(a["creator"]=="'$BID'" for a in d["artifacts"]))')" True
+chk "...it is in the creator's read-only planner" \
+  "$(curl -s "$API/api/planner/read" -H "Authorization: $A" | python3 -c 'import json,sys;d=json.load(sys.stdin);print(any(a["id"]=="'$MDID'" for a in d["artifacts"]))')" True
+chk ">>> the read-only planner shows only one's own artifacts, and the Dump of one's teams" \
+  "$(curl -s "$API/api/planner/read" -H "Authorization: $B" | python3 -c 'import json,sys;d=json.load(sys.stdin);print(all(a["creator"]=="'$BID'" for a in d["artifacts"]) and all(n["team"]=="'$TI'" for n in d["dump"]))')" True
 mcptext "$A" artifact_handoff '{"id":"'$MDID'","targets":[{"kind":"thread","id":"'$T1ID'"}]}' >/dev/null
-chk ">>> the handed-off document keeps its capture navigable until it expires" \
-  "$(curl -s "$API/api/planner/read" -H "Authorization: $A" | python3 -c 'import json,sys;d=json.load(sys.stdin);print(any(n["id"]=="'$MDNOTE'" for n in d["inbox"]))')" True
 chk ">>> publishing revisions produces no heat" \
   "$(curl -s "$API/api/collections/events/records?perPage=1" -H "Authorization: $SU" | j "['totalItems']")" "$MDEV"
 chk ">>> the documents protocol arrives when one is created" \
   "$(mcptool "$A" artifact_create '{"kind":"markdown","topic":"protocolo md"}' | python3 -c 'import sys,json;print(json.load(sys.stdin)["result"]["content"][1]["text"].splitlines()[0])')" "# Documentos Markdown efímeros"
+
+# ------------------------------------------ the Dump's bucket, the Brain ----
+# The global lead dumps what still has to find its team into the global bucket;
+# nobody else sees it until it is moved to a team. The Brain is each person's
+# private scratchpad: what an agent keeps there no planning reads.
+echo
+BKT=$(mcptext "$C" dump_capture '{"team":"global","note":"Un portal para proveedores"}')
+BKTID=$(echo "$BKT" | j "['id']")
+chk ">>> the global lead dumps into the global bucket" "$(echo "$BKT" | j "['team']")" ""
+chk "...a member does not" \
+  "$(mcptext "$A" dump_capture '{"team":"global","note":"x"}' | grep -c 'lead global')" 1
+chk "...nor sees what is in it" "$(code "$API/api/collections/dump_items/records/$BKTID" -H "Authorization: $A")" 404
+ARG="{\"idea\":\"$BKTID\",\"team\":\"$TI\"}"
+chk ">>> the global lead moves it to a team" "$(mcptext "$C" dump_update "$ARG" | j "['team']")" "$TI"
+chk "...and the team sees it" "$(code "$API/api/collections/dump_items/records/$BKTID" -H "Authorization: $A")" 200
+ARG='{"team":""}'
+chk "...a member does not send it back to the bucket" \
+  "$(code -X PATCH "$API/api/collections/dump_items/records/$BKTID" -H "Authorization: $A" -H "$JS" -d "$ARG")" 404
+chk ">>> the global lead's empty team, through the collection, is the bucket" \
+  "$(post dump_items "$C" '{"note":"Otra idea sin equipo"}' | j "['team']")" ""
+chk "...a member's is their default team" \
+  "$(post dump_items "$A" '{"note":"Una de alice"}' | j "['team']")" "$TI"
+BKT2=$(mcptext "$C" dump_capture '{"team":"global","note":"Facturas en PDF"}' | j "['id']")
+ARG="{\"idea\":\"$BKT2\",\"thread\":\"$T1ID\"}"
+chk ">>> a bucket idea that becomes work takes the team of that work" \
+  "$(mcptext "$C" dump_triage "$ARG" | j "['team']")" "$TI"
+chk ">>> image links from before the rename are redirected" \
+  "$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' "$API/api/files/inbox_items/abc/x.png?thumb=1" | sed "s#$API##")" "301 /api/files/dump_items/abc/x.png?thumb=1"
+
+BRN=$(mcptext "$A" brain_capture '{"text":"Algo sólo mío\nque no es del equipo"}')
+BRNID=$(echo "$BRN" | j "['id']")
+chk ">>> an agent keeps something in its person's Brain" "$(echo "$BRN" | j "['title']")" "Algo sólo mío"
+chk "...a quick dump, off the My space canvas" \
+  "$(mcptext "$A" space_note_list '{}' | python3 -c 'import sys,json;print(any(n["id"]=="'$BRNID'" for n in json.load(sys.stdin)))')" False
+chk "...that nobody else reads, not even the global lead" "$(code "$API/api/collections/personal_notes/records/$BRNID" -H "Authorization: $C")" 404
+chk "...and that is not in the Dump" \
+  "$(mcptext "$A" dump_list '{}' | grep -c 'Algo sólo mío')" 0
+code -X DELETE "$API/api/collections/personal_notes/records/$BRNID" -H "Authorization: $A" >/dev/null
 
 # ----------------------------------------------- my space: private ----
 # Personal notes and files. Private even from the global lead, and outside
@@ -2533,20 +2573,20 @@ chk ">>> raw records still have no delete door" \
 DELEV=$(curl -s "$API/api/collections/events/records?perPage=1" -H "Authorization: $SU" | j "['totalItems']")
 DELDOC=$(curl -s "$API/api/threads/$T1ID/document" -H "Authorization: $A" | j "['hash']")
 curl -s -X POST "$API/api/artifacts/$MDID/pin" -H "Authorization: $A" -H "$JS" -d '{"pinned":true}' >/dev/null
-chk ">>> the global lead can delete someone else's Markdown, pinned and handed off" \
-  "$(code -X DELETE "$API/api/artifacts/$MDID" -H "Authorization: $C")" 204
+chk ">>> not even the global lead deletes someone else's Markdown: it is their Brain" \
+  "$(code -X DELETE "$API/api/artifacts/$MDID" -H "Authorization: $C")" 404
+chk ">>> its creator does, pinned and handed off" \
+  "$(code -X DELETE "$API/api/artifacts/$MDID" -H "Authorization: $A")" 204
 chk "...it can no longer be read" "$(code "$API/api/artifacts/$MDID" -H "Authorization: $A")" 404
 chk "...no orphan revisions remain" \
   "$(curl -sG "$API/api/collections/artifact_entries/records" -H "Authorization: $SU" --data-urlencode "filter=artifact=\"$MDID\"" | j "['totalItems']")" 0
-chk "...the note keeps its target thread" \
-  "$(curl -s "$API/api/collections/inbox_items/records/$MDNOTE" -H "Authorization: $A" | j "['thread']")" "$T1ID"
 chk "...the durable document stays intact" \
   "$(curl -s "$API/api/threads/$T1ID/document" -H "Authorization: $A" | j "['hash']")" "$DELDOC"
 chk ">>> the creator also deletes a handed-off grill" \
   "$(code -X DELETE "$API/api/artifacts/$GID" -H "Authorization: $A")" 204
 
 DELGR=$(mcptext "$A" artifact_create '{"kind":"grill","topic":"Grill descartable"}')
-DELID=$(echo "$DELGR" | j "['id']"); DELNOTE=$(echo "$DELGR" | j "['inbox_item']")
+DELID=$(echo "$DELGR" | j "['id']")
 DELAP=$(mcptext "$A" artifact_append '{"id":"'$DELID'","entries":[{"type":"question","data":{"id":"Q1","round":1,"title":"¿Seguir?","body":"Prueba","recommendation":"sí"}}]}')
 DELWC=$(echo "$DELAP" | j "['watch_command']")
 DELOUT=$(mktemp); bash -c "$DELWC" > "$DELOUT" 2>&1 & DELPID=$!
@@ -2556,7 +2596,6 @@ for _ in {1..30}; do kill -0 "$DELPID" 2>/dev/null || break; sleep 0.1; done
 chk "...the watcher ends, it does not retry forever" "$(kill -0 "$DELPID" 2>/dev/null && echo running || echo stopped)" stopped
 chk "...and says fin only once" "$(grep -c '^fin:' "$DELOUT")" 1
 kill "$DELPID" 2>/dev/null; wait "$DELPID" 2>/dev/null; rm -f "$DELOUT"
-chk "...its Inbox note was kept" "$(code "$API/api/collections/inbox_items/records/$DELNOTE" -H "Authorization: $A")" 200
 chk "...its questions were deleted" \
   "$(curl -sG "$API/api/collections/artifact_entries/records" -H "Authorization: $SU" --data-urlencode "filter=artifact=\"$DELID\"" | j "['totalItems']")" 0
 chk ">>> deleting artifacts produces no heat and no events" \
@@ -2722,7 +2761,7 @@ chk "...but not the personal team" \
   "$(curl -s "$API/api/teams" -H "Authorization: $B" | python3 -c 'import sys,json;print(any(t["id"]=="'"$GP"'" for t in json.load(sys.stdin)["teams"]))')" False
 ARG="{\"team\":\"$GP\",\"note\":\"colada\"}"
 chk "...and can't put ideas in it" \
-  "$(mcptext "$B" inbox_capture "$ARG" | grep -c 'no ves ningún equipo')" 1
+  "$(mcptext "$B" dump_capture "$ARG" | grep -c 'no ves ningún equipo')" 1
 ARG="{\"user\":\"$BID\",\"role\":\"member\"}"
 chk ">>> nobody gets added to a personal team" \
   "$(curl -s -X POST "$API/api/teams/$GP/members" -H "Authorization: $GI" -H "$JS" -d "$ARG" | j "['message']" | grep -c 'invita a la persona a un PROYECTO')" 1
@@ -2730,16 +2769,16 @@ chk ">>> nobody gets added to a personal team" \
 ARG="{\"team\":\"$GP\",\"note\":\"Reestructurar el área\"}"
 GIDEA=$(mcptext "$GI" inbox_capture "$ARG" | j "['id']")
 chk ">>> gina's ideas in her personal team: carol doesn't see them" \
-  "$(mcptext "$C" inbox_list '{}' | python3 -c 'import sys,json;print(any(x["id"]=="'"$GIDEA"'" for x in json.load(sys.stdin)))')" False
-chk "...nor through the collection" "$(code "$API/api/collections/inbox_items/records/$GIDEA" -H "Authorization: $C")" 404
-CIDEA=$(mcptext "$C" inbox_capture '{"note":"Idea de TI"}' | j "['id']")
+  "$(mcptext "$C" dump_list '{}' | python3 -c 'import sys,json;print(any(x["id"]=="'"$GIDEA"'" for x in json.load(sys.stdin)))')" False
+chk "...nor through the collection" "$(code "$API/api/collections/dump_items/records/$GIDEA" -H "Authorization: $C")" 404
+CIDEA=$(mcptext "$C" dump_capture '{"note":"Idea de TI"}' | j "['id']")
 ARG="{\"team\":\"$TI\"}"
 chk ">>> a TI idea is seen by both TI leads" \
   "$(mcptext "$GI" inbox_list "$ARG" | python3 -c 'import sys,json;print(any(x["id"]=="'"$CIDEA"'" for x in json.load(sys.stdin)))')" True
 ARG="{\"idea\":\"$CIDEA\",\"thread\":\"$GT\"}"
 chk ">>> a TI idea doesn't become work in another team's project" \
   "$(mcptext "$GI" inbox_triage "$ARG" | grep -c 'de otro equipo')" 1
-curl -s -o /dev/null -X DELETE "$API/api/collections/inbox_items/records/$CIDEA" -H "Authorization: $C"
+curl -s -o /dev/null -X DELETE "$API/api/collections/dump_items/records/$CIDEA" -H "Authorization: $C"
 
 ARG="{\"team\":\"$GP\",\"name\":\"Rentabilidad del área\"}"
 GOBJ=$(mcptext "$GI" objective_create "$ARG" | j "['id']")
@@ -2998,7 +3037,7 @@ chk ">>> an integration gets in with its account's agent token" \
 chk "...repeating it doesn't create another: the same idea" \
   "$(iidea "$IA" '{"source":"cuby","ref":"task:1","note":"Probar la impresora USB del almacén","from":"Ana (almacén)"}' | python3 -c 'import sys,json;d=json.load(sys.stdin);print(d["created"],d["idea"]["source"],d["idea"]["from"])')" "False cuby Ana (almacén)"
 chk "...and it's signed by the integration's account" \
-  "$(list inbox_items "$C" | python3 -c 'import sys,json;r=[i for i in json.load(sys.stdin)["items"] if i["source_ref"]=="task:1"];print(len(r), r[0]["captured_by"]=="'"$CID"'")')" "1 True"
+  "$(list dump_items "$C" | python3 -c 'import sys,json;r=[i for i in json.load(sys.stdin)["items"] if i["source_ref"]=="task:1"];print(len(r), r[0]["captured_by"]=="'"$CID"'")')" "1 True"
 chk ">>> the agent token does NOT open the rest of the REST API" \
   "$(code "$API/api/workspaces/$ALPHA/board" -H "Authorization: $IA")" 401
 chk ">>> a source with an odd name is rejected" \
@@ -3010,7 +3049,7 @@ chk ">>> a formal task ensures project, bubble and thread" \
   "$(echo "$W1" | python3 -c 'import sys,json;d=json.load(sys.stdin);print(d["project"]["created"],d["project"]["slug"],d["bubble"]["created"],d["thread"]["created"],"/w/cuby-almacen/t/" in d["thread"]["url"])')" "True cuby-almacen True True True"
 chk "...says which emails belong to nobody here" "$(echo "$W1" | j "['unknown'][0]")" "nadie@bubble.test"
 chk "...the idea ends up pointing at its thread" \
-  "$(list inbox_items "$C" | python3 -c 'import sys,json;print([i["thread"] for i in json.load(sys.stdin)["items"] if i["source_ref"]=="task:1"][0]=="'"$ITH"'")')" True
+  "$(list dump_items "$C" | python3 -c 'import sys,json;print([i["thread"] for i in json.load(sys.stdin)["items"] if i["source_ref"]=="task:1"][0]=="'"$ITH"'")')" True
 chk "...the initial document is written" \
   "$(mcptext "$A" document_read "{\"thread\":\"$ITH\"}" | grep -c 'Imprimir una etiqueta')" 1
 chk "...and alice, assigned, sees the thread" "$(code "$API/api/threads/$ITH/document" -H "Authorization: $A")" 200
@@ -3097,7 +3136,7 @@ chk ">>> the inner AI is only offered reads" \
   "$(python3 -c 'import sys,json
 rows=[json.loads(l) for l in open(sys.argv[1])]
 t=set(rows[0]["tools"])
-print("project_board" in t, "plan_propose" in t, any(x in t for x in ["thread_create","document_replace","project_create","sequence_set","inbox_delete","artifact_wait"]))' "$AILOG")" "True True False"
+print("project_board" in t, "plan_propose" in t, any(x in t for x in ["thread_create","document_replace","project_create","sequence_set","dump_delete","inbox_delete","artifact_wait"]))' "$AILOG")" "True True False"
 chk "the prompt states the team and the person" \
   "$(python3 -c 'import sys,json;s=json.loads(open(sys.argv[1]).readline())["system"];print("Alice" in s, sys.argv[2] in s)' "$AILOG" "$TI")" "True True"
 chk "what a tool read isn't sent to the screen" "$(echo "$GD" | python3 -c 'import sys,json;print(all(m["content"]=="" for m in json.load(sys.stdin)["messages"] if m["role"]=="tool"))')" True

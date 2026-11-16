@@ -19,7 +19,10 @@ case "$(cd "$(dirname "$out")" 2>/dev/null && pwd)/" in
   "$root"/*) echo "the out dir must be outside the repo: Codex writes freely in it" >&2; exit 2 ;;
 esac
 command -v codex >/dev/null || { echo "codex CLI not found" >&2; exit 1; }
-codex features list 2>/dev/null | grep -Eq '^image_generation +[a-z ]+ +true' ||
+# Read the whole list first: under pipefail, grep -q closing the pipe early
+# would make codex die of SIGPIPE and the check fail while the feature is on.
+features=$(codex features list 2>/dev/null || true)
+grep -Eq '^image_generation +[a-z ]+ +true' <<<"$features" ||
   { echo "Codex's image_generation feature is off: codex features list" >&2; exit 1; }
 
 mkdir -p "$out/refs" "$out/icons"

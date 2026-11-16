@@ -30,7 +30,7 @@ What is still to come is in the [roadmap](roadmap.md).
 
 | Term | Meaning |
 |---|---|
-| **Team** | A context of work: its workspaces, objectives, sequence, calendar, inbox and channel. A **personal team** is private to one person, even from a global lead. |
+| **Team** | A context of work: its workspaces, objectives, sequence, calendar, Dump and channel. A **personal team** is private to one person, even from a global lead. |
 | **Workspace** | The boundary of a body of work (a project) inside one team. It is one git repository of markdown. The UI calls it *proyecto*. |
 | **Bubble** | A durable grouping of related threads: the unit of *attention*. It has an outcome, owners, impact, urgency and a due date, and it can be closed. The UI calls it *módulo*. |
 | **Thread** | One executable unit of work, from hours to a few days, with one markdown document. |
@@ -122,7 +122,7 @@ one; otherwise it completes directly.
 | **Objective** | What the work is for. Belongs to a team; bubbles from any of its workspaces hang from it. |
 | **Priority** | A bubble's is derived from impact × urgency. A thread's (P1–P4) is set by a team lead. |
 | **Sequence** | The team's execution order, one line per team; equal numbers run in parallel. Completing a thread advances it. |
-| **Inbox** | Ideas nobody has decided to do, per team, including messages from the team's WhatsApp. An idea becomes work only when a person triages it into a thread or bubble of the same team. |
+| **Dump** | Ideas nobody has decided to do, per team, including messages from the team's WhatsApp, what agents dump (`dump_capture`) and ⌘K captures. The whole team sees it; who sent a WhatsApp message, only its leads. A global lead also dumps into the **global bucket**, ideas that still have to find their team. An idea becomes work only when a person triages it into a thread or bubble of the same team. |
 | **Grill Me** | A planning chat with an AI that runs on the server and reads the team's work. It proposes bubbles and threads; nothing is written until the person accepts. |
 | **Roadmap** | A per-team view of bubbles over time. |
 | **Everything** | Every bubble and thread of the projects you can see, in the team you are in. Anyone in two or more shared teams can also open it over **All teams**. |
@@ -151,11 +151,15 @@ Metrics are per team, never per person.
 
 **Ephemeral artifacts** are thinking before the work: a *grill* (structured
 questions a person answers) or a temporary markdown document an agent
-publishes. They warm nothing, are not committed, and expire after 30 days of
-inactivity unless pinned.
+publishes. They live in their creator's Brain, warm nothing, are not
+committed, and expire after 30 days of inactivity unless pinned.
 
-**My space** (*Mi espacio*) is each person's private sticky-note canvas. It is
-not work and warms nothing.
+**The Brain** (the brain in the corner) is each person's private scratchpad:
+quick dumps (⌘K `/brain …`, an agent's `brain_capture`), their artifacts and
+Grill Me sessions, and **My space** (*Mi espacio*), their sticky-note canvas.
+Nobody else sees it, not even a global lead; no planning reads it; it warms
+nothing. Something leaves it only by its owner's hand: *Send to Dump* copies a
+dump into a team's Dump, *Make it a note* puts it on the canvas.
 
 ## Integrations
 
@@ -180,13 +184,13 @@ instance must be reachable from GitHub for the webhook to arrive.
 
 | Tier | Features |
 |---|---|
-| **Core**, always on | teams, projects, bubbles, threads, documents, comments, evidence, inbox, people, objectives, personal pins, cycles, flow, thinking artifacts (grills, ephemeral markdown) |
+| **Core**, always on | teams, projects, bubbles, threads, documents, comments, evidence, Dump, people, objectives, personal pins, cycles, flow, thinking artifacts (grills, ephemeral markdown), the Brain |
 | **Views**, opt-in per person | planner and flow (leads only), sequence, roadmap, inventory (with a lead's invitation), My space |
 | **Per-team switch** | code (repos, GitHub, `BW-n`) |
 | **Experimental**, per team, labelled | AI fury, Grill Me, the Watcher |
 
 Views have no switch: each person turns on the ones they want in their sidebar
-(**Settings → My user**); Everything, Inbox and Focus view are always there.
+(**Settings → My user**); Everything, Dump and Focus view are always there.
 For the switched ones, a global lead sets the default in **Settings →
 Features** and a team lead overrides it for the team in **Settings → Teams**. A
 switch that is off hides the screen **and** its MCP tools: an agent is only

@@ -11,6 +11,26 @@ import (
 
 // addSpaceTools registers the My space tools.
 func addSpaceTools(tb *toolbox) {
+	type brainArg struct {
+		Text string `json:"text" jsonschema:"what to keep; the first line becomes its title"`
+	}
+	add(tb, "My space", adds, "Dump into my Brain", &mcp.Tool{
+		Name: "brain_capture",
+		Description: "Keeps something in the person's Brain: their private scratchpad, which nobody else " +
+			"sees and no planning reads. For a thought to grill later, a scratch, a half idea that is only " +
+			"theirs. What the team should see goes to the Dump instead (dump_capture).",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in brainArg) (*mcp.CallToolResult, any, error) {
+		c, err := from(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		out, err := bubble.BrainCapture(c.app, c.auth, in.Text)
+		if err != nil {
+			return nil, nil, err
+		}
+		return jsonOut(out), nil, nil
+	})
+
 	type spaceArg struct {
 		Note string `json:"note" jsonschema:"the note's id"`
 	}

@@ -238,14 +238,9 @@ func canTouchArtifact(app core.App, auth, art *core.Record) bool {
 	if !isPersonAuth(auth) {
 		return false
 	}
-	if art.GetString("creator") == auth.Id {
-		return true
-	}
-	// A lead of the team of the idea it hangs from.
-	if item, err := app.FindRecordById("inbox_items", art.GetString("inbox_item")); err == nil {
-		return LeadsTeam(app, auth, item.GetString("team"))
-	}
-	return false
+	// An artifact lives in its creator's Brain: nobody else sees it, not even
+	// a global lead.
+	return art.GetString("creator") == auth.Id
 }
 
 func artifactFor(app core.App, auth *core.Record, id string) (*core.Record, error) {
@@ -284,37 +279,26 @@ func loadEntries(app core.App, artID string) ([]Entry, error) {
 	return out, nil
 }
 
-// ArtifactStart opens an artifact on an inbox item — an existing one, or a new
-// one made from `topic`. The inbox item is the topic and the backlog row; it
-// outlives the artifact.
-func ArtifactStart(app core.App, auth *core.Record, kindName, inboxItem, topic, team string) (*core.Record, error) {
+// ArtifactStart opens an artifact in the person's Brain about `topic`, or about
+// a Dump idea they can see (its text becomes the title). It hangs from
+// nothing: thinking something through does not put anything in the Dump.
+func ArtifactStart(app core.App, auth *core.Record, kindName, idea, topic string) (*core.Record, error) {
 	if !isPersonAuth(auth) {
 		return nil, ErrNotAPerson
 	}
 	if _, ok := kinds[kindName]; !ok {
 		return nil, fmt.Errorf("no artifact kind %q (there are: grill, markdown)", kindName)
 	}
-	topic = strings.TrimSpace(topic)
-	var item *core.Record
-	if inboxItem != "" {
-		r, err := app.FindRecordById("inbox_items", inboxItem)
-		if err != nil || (r.GetString("captured_by") != auth.Id && !LeadsTeam(app, auth, r.GetString("team"))) {
-			return nil, ErrDenied
-		}
-		item = r
-	} else {
-		if topic == "" {
-			return nil, fmt.Errorf("say what it is about: a topic, or an inbox item")
-		}
-		r, err := Capture(app, auth, team, topic)
+	title := strings.TrimSpace(topic)
+	if title == "" && idea != "" {
+		r, err := ideaFor(app, auth, idea)
 		if err != nil {
 			return nil, err
 		}
-		item = r
+		title = r.GetString("note")
 	}
-	title := topic
 	if title == "" {
-		title = item.GetString("note")
+		return nil, fmt.Errorf("say what it is about: a topic, or a Dump idea")
 	}
 	if len([]rune(title)) > 300 {
 		title = string([]rune(title)[:300])
@@ -327,7 +311,6 @@ func ArtifactStart(app core.App, auth *core.Record, kindName, inboxItem, topic, 
 	art := core.NewRecord(col)
 	art.Set("kind", kindName)
 	art.Set("title", title)
-	art.Set("inbox_item", item.Id)
 	art.Set("creator", auth.Id)
 	art.Set("status", "open")
 	art.Set("touched_at", now)
@@ -421,7 +404,6 @@ type ArtifactView struct {
 	Title     string `json:"title"`
 	Status    string `json:"status"`
 	Pinned    bool   `json:"pinned"`
-	InboxItem string `json:"inbox_item"`
 	Creator   string `json:"creator"`
 	TouchedAt string `json:"touched_at"`
 	ExpiresAt string `json:"expires_at,omitempty"`
@@ -583,7 +565,7 @@ func viewOf(app core.App, art *core.Record, entries []Entry, withEntries bool) A
 	v := ArtifactView{
 		ID: art.Id, Kind: art.GetString("kind"), Title: art.GetString("title"),
 		Status: art.GetString("status"), Pinned: art.GetBool("pinned"),
-		InboxItem: art.GetString("inbox_item"), Creator: art.GetString("creator"),
+		Creator:   art.GetString("creator"),
 		TouchedAt: art.GetString("touched_at"), Watched: isWatched(art.Id),
 	}
 	if t := ExpiresAt(art.GetDateTime("touched_at").Time(), v.Pinned, artifactDays(app)); !t.IsZero() {
@@ -677,7 +659,7 @@ type Target struct {
 // ArtifactHandoff closes the thinking: the work now lives in the targets, which
 // the agent has ALREADY written so they stand on their own (decisions with what
 // they rejected, open questions, first steps). No link back — the artifact will
-// be deleted. The inbox item is triaged to the first thread and first bubble.
+// be deleted.
 func ArtifactHandoff(app core.App, auth *core.Record, id string, targets []Target) (ArtifactView, error) {
 	art, err := artifactFor(app, auth, id)
 	if err != nil {
@@ -742,17 +724,7 @@ func ArtifactHandoff(app core.App, auth *core.Record, id string, targets []Targe
 		if err := tx.Save(art); err != nil {
 			return err
 		}
-		item, err := tx.FindRecordById("inbox_items", art.GetString("inbox_item"))
-		if err != nil {
-			return nil // the note is gone; the hand-off still stands
-		}
-		if thread != "" && item.GetString("thread") == "" {
-			item.Set("thread", thread)
-		}
-		if bubbleID != "" && item.GetString("bubble") == "" {
-			item.Set("bubble", bubbleID)
-		}
-		return tx.Save(item)
+		return nil
 	})
 	if err != nil {
 		return ArtifactView{}, err
@@ -760,8 +732,8 @@ func ArtifactHandoff(app core.App, auth *core.Record, id string, targets []Targe
 	return ArtifactRead(app, auth, id, 0)
 }
 
-// ArtifactDelete removes the ephemeral record and its entries, never the inbox
-// note or durable work. Recheck access inside the same transaction as deletion.
+// ArtifactDelete removes the ephemeral record and its entries, never durable
+// work. Recheck access inside the same transaction as deletion.
 func ArtifactDelete(app core.App, auth *core.Record, id string) error {
 	return app.RunInTransaction(func(tx core.App) error {
 		art, err := artifactFor(tx, auth, id)
@@ -787,7 +759,7 @@ func ArtifactPin(app core.App, auth *core.Record, id string, pinned bool) error 
 }
 
 // sweepArtifacts deletes what expired. Hard delete: none of it is in git, and
-// its entries go with it (cascade). The inbox item stays.
+// its entries go with it (cascade).
 func sweepArtifacts(app core.App, now time.Time) int {
 	days := artifactDays(app)
 	cutoff := now.Add(-time.Duration(days) * 24 * time.Hour).UTC()
@@ -837,18 +809,12 @@ func registerArtifacts(app core.App) {
 	}
 
 	app.OnServe().BindFunc(func(se *core.ServeEvent) error {
-		// The brain lists mine. The planner's inbox asks for the department's
-		// artifacts so its TTL badges include the team's; only a global lead
-		// can request that scope.
+		// The Brain lists mine; nobody lists anyone else's.
 		se.Router.GET("/api/artifacts", func(e *core.RequestEvent) error {
 			if !isPersonAuth(e.Auth) {
 				return e.UnauthorizedError("sign in first", nil)
 			}
-			all := e.Request.URL.Query().Get("scope") == "inbox"
-			if all && len(LedTeams(e.App, e.Auth)) == 0 {
-				return e.ForbiddenError("only a team lead reads the team's inbox", nil)
-			}
-			list, err := ArtifactsOf(e.App, e.Auth, all)
+			list, err := ArtifactsOf(e.App, e.Auth)
 			if err != nil {
 				return e.InternalServerError(err.Error(), err)
 			}

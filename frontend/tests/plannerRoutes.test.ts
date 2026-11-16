@@ -1,8 +1,9 @@
 import { expect, test } from 'bun:test';
-import { allUrl, inboxUrl, parse, plannerUrl } from '../src/lib/routes';
+import { allUrl, dumpUrl, parse, plannerUrl } from '../src/lib/routes';
 
-test('the inbox has its own address', () => {
-  expect(parse(inboxUrl)).toEqual({ kind: 'inbox' });
+test('the Dump has its own address, and the old inbox one lands there', () => {
+  expect(parse(dumpUrl)).toEqual({ kind: 'dump' });
+  expect(parse('/inbox')).toEqual({ kind: 'dump' });
 });
 
 test('the planner keeps its role-based route', () => {

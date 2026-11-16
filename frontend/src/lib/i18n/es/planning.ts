@@ -86,14 +86,12 @@ export default {
   'A bubble that grows without finishing, goes overdue, is forgotten or is left without an owner gets angry. It calms down by finishing it or giving it an owner, not by moving the date.':
     'Una burbuja que crece sin terminarse, se vence, se olvida o se queda sin responsable se enoja. Se calma terminándola o dándole un responsable, no moviendo la fecha.',
   'And ideas, drop them here': 'Y las ideas, suéltalas aquí',
-  "In My space, in the team's idea inbox or over WhatsApp. An idea is not a to-do: nobody owes it until it is decided to do it.":
-    'En Mi espacio, en la bandeja de ideas del equipo o por WhatsApp. Una idea no es un pendiente: nadie la debe hasta que se decide hacerla.',
+  "In your Brain, in the team's Dump or over WhatsApp. An idea is not a to-do: nobody owes it until it is decided to do it.": 'En tu Cerebro, en el Dump del equipo o por WhatsApp. Una idea no es un pendiente: nadie la debe hasta que se decide hacerla.',
   'You set the priority and the order': 'Tú pones la prioridad y el orden',
   'Each bubble serves a team goal. You decide how important and urgent it is, by when, and in what order it is done.':
     'Cada burbuja sirve a una meta del equipo. Tú decides qué tan importante y urgente es, para cuándo, y en qué orden se hace.',
   "The team's ideas reach you": 'Las ideas del equipo llegan a ti',
-  'In the Planner you see the idea inbox and decide which become work and which are discarded.':
-    'En el Planeador ves la bandeja de ideas y decides cuáles se vuelven trabajo y cuáles se descartan.',
+  'In the Dump you see the team\'s ideas and decide which become work and which are discarded.': 'En el Dump ves las ideas del equipo y decides cuáles se vuelven trabajo y cuáles se descartan.',
   'Set up your AI': 'Configura tu IA',
   'Copy the prompt and paste it into your AI chat (Claude, Codex or Antigravity): it sets itself up and works here with you. What it does is done in your name.':
     'Copia el prompt y pégalo en tu chat de IA (Claude, Codex o Antigravity): se configura solo y trabaja aquí contigo. Lo que haga queda a tu nombre.',
@@ -144,13 +142,12 @@ export default {
   Next: 'Siguiente',
   pinned: 'fijado',
   'about to expire': 'por caducar',
-  'Captures and artifacts · click a sphere to read them':
-    'Capturas y artefactos · clic en una esfera para leerlos',
+  'What the team captured · click a sphere to read it':
+    'Lo que capturó el equipo · clic en una esfera para leerlo',
   'captured and undecided · click a sphere to open and triage it':
     'lo capturado y sin decidir · clic en una esfera para abrirla y triarla',
   'The artifact expires; the note stays': 'Caduca el artefacto; la nota permanece',
-  'Nothing captured. Whatever comes into the inbox floats here until somebody decides what it is.':
-    'Nada capturado. Lo que entre al inbox flota aquí hasta que alguien decida qué es.',
+  'Nothing captured. Whatever comes into the Dump floats here until somebody decides what it is.': 'Nada capturado. Lo que entre al Dump flota aquí hasta que alguien decida qué es.',
   'pinned · never expires': 'fijado · sin caducidad',
   'expires in {ttl}': 'caduca en {ttl}',
   'The note stays when its artifacts expire.': 'La nota permanece al caducar sus artefactos.',

@@ -337,7 +337,7 @@ export type Objective = {
   closed_at?: string;
 };
 
-export type InboxItem = {
+export type DumpItem = {
   id: string;
   note: string;
   /** what was understood from the capture, in markdown. In the database and not
@@ -354,7 +354,7 @@ export type InboxItem = {
   source?: string;
   /** who sent it over that channel, as the channel puts it */
   source_from?: string;
-  /** the team, the context it was born in */
+  /** the team, the context it was born in; empty: the global bucket */
   team?: string;
 };
 
@@ -633,7 +633,6 @@ export interface Artifact {
   title: string;
   status: 'open' | 'handed_off';
   pinned: boolean;
-  inbox_item: string;
   creator: string;
   touched_at: string;
   expires_at?: string;
@@ -654,7 +653,7 @@ export interface AgentStatus {
 }
 
 /** What the AI is told (Prompts screen). */
-export interface PersonalNote {id:string;owner:string;workspace:string;title:string;body:string;color:string;updated:string;x:number;y:number;w:number;h:number;}
+export interface PersonalNote {id:string;owner:string;workspace:string;kind?:'note'|'dump';title:string;body:string;color:string;created?:string;updated:string;x:number;y:number;w:number;h:number;}
 export interface PersonalAsset {id:string;collectionId:string;owner:string;workspace:string;note:string;name:string;file:string;}
 
 export interface PromptInfo {
@@ -1662,10 +1661,11 @@ class Api {
     return this.list<{ id: string; priority: string }>('bubble_priority', workspace, 'id');
   }
 
-  /** The department's inbox: captured before anybody knows whose it is. */
-  async inbox() {
-    const out = await this.call<{ items: InboxItem[] }>(
-      '/api/collections/inbox_items/records?perPage=500&sort=-created',
+  /** The Dump this person sees: their teams' and, for the global lead, the
+   *  global bucket. What was captured before anybody decided it is work. */
+  async dump() {
+    const out = await this.call<{ items: DumpItem[] }>(
+      '/api/collections/dump_items/records?perPage=500&sort=-created',
     );
     return out.items;
   }
@@ -1744,12 +1744,42 @@ class Api {
     );
   }
 
-  /** Mine by default; the global lead can read the department inbox's TTLs. */
+  /** The board one reaches, the Dump one sees, and one's own artifacts. */
   readPlanner() {
-    return this.call<{ board: Board; inbox: InboxItem[]; artifacts: Artifact[] }>('/api/planner/read');
+    return this.call<{ board: Board; dump: DumpItem[]; artifacts: Artifact[] }>('/api/planner/read');
   }
 
-  personalNotes() { return this.call<{items:PersonalNote[]}>('/api/collections/personal_notes/records?perPage=500&sort=-updated'); }
+  /** My space's notes: the canvas. Quick dumps live in the Brain, off it. */
+  personalNotes() { return this.call<{items:PersonalNote[]}>('/api/collections/personal_notes/records?perPage=500&sort=-updated&filter=' + encodeURIComponent("kind != 'dump'")); }
+  /** The Brain's quick dumps, newest first. */
+  async brainDumps() {
+    const out = await this.call<{ items: PersonalNote[] }>('/api/collections/personal_notes/records?perPage=200&sort=-created&filter=' + encodeURIComponent("kind = 'dump'"));
+    return out.items;
+  }
+  /** Keep something in the Brain: the first line is its title. */
+  brainCapture(text: string) {
+    const all = text.trim();
+    const first = all.split('\n')[0].trim();
+    const title = first.length > 150 ? first.slice(0, 149) + '…' : first;
+    return this.call<PersonalNote>('/api/collections/personal_notes/records', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ owner: this.me?.id ?? '', kind: 'dump', title, body: all === first ? '' : all }),
+    });
+  }
+  /** A quick dump becomes a My space note: it lands on the canvas. */
+  brainToNote(id: string) {
+    return this.call<PersonalNote>(`/api/collections/personal_notes/records/${id}`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'note' }),
+    });
+  }
+  /** Send something from the Brain to a team's Dump (empty team: the default;
+   *  'global': the bucket). A copy: the Brain keeps its own. */
+  sendToDump(note: string, body: string, team = '') {
+    return this.call<DumpItem>('/api/collections/dump_items/records', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ note: note.slice(0, 2000), body, team: team === 'global' ? '' : team }),
+    });
+  }
   personalAssets() { return this.call<{items:PersonalAsset[]}>('/api/collections/personal_assets/records?perPage=500&sort=-created'); }
   fileToken() { return this.call<{token:string}>('/api/files/token',{method:'POST'}); }
   uploadPersonal(file:File,workspace='',note='') {
@@ -1758,10 +1788,9 @@ class Api {
   }
   personalFile(a:PersonalAsset,token:string,download=false) {return `/api/files/${a.collectionId}/${a.id}/${encodeURIComponent(a.file)}?token=${encodeURIComponent(token)}${download?'&download=1':''}`;}
 
-  async artifacts(scope?: 'inbox') {
-    return this.call<{ agent: AgentStatus; artifacts: Artifact[] }>(
-      '/api/artifacts' + (scope ? '?scope=inbox' : ''),
-    );
+  /** My artifacts: the Brain's grills and ephemeral markdown. */
+  async artifacts() {
+    return this.call<{ agent: AgentStatus; artifacts: Artifact[] }>('/api/artifacts');
   }
 
   async artifact(id: string) {
@@ -1799,7 +1828,7 @@ class Api {
     return out.html;
   }
 
-  /** An image for an inbox note.
+  /** An image for a Dump note.
    *
    *  It goes into no `assets/`: a note has no workspace, which is exactly what
    *  makes it a note. It is stored as a file of the record itself — like the
@@ -1814,13 +1843,13 @@ class Api {
     const form = new FormData();
     form.append('files+', file);
     const rec = await this.call<{ files?: string[] }>(
-      `/api/collections/inbox_items/records/${note}`,
+      `/api/collections/dump_items/records/${note}`,
       { method: 'PATCH', body: form },
     );
     const names = rec.files ?? [];
     const name = names[names.length - 1];
     if (!name) throw new Error(t('the image was not saved'));
-    return { path: this.fileUrl('inbox_items', note, name) };
+    return { path: this.fileUrl('dump_items', note, name) };
   }
 
   /** Attach an image. It lands in `assets/`, is committed like every other

@@ -38,6 +38,9 @@
   //     for after a pause, because a request per keystroke is a request per
   //     keystroke;
   //   · commands, which are not found but named, and so live behind `/`.
+  //
+  // And it captures: whatever is typed can always go to the team's Dump (the
+  // last row), and `/brain …` keeps it in one's private Brain instead.
   import { Dialog, Portal } from '@skeletonlabs/skeleton-svelte';
   import SearchIcon from '@lucide/svelte/icons/search';
   import { pieces, rank, type Range } from '../lib/fuzzy';
@@ -58,6 +61,7 @@
     /** ask the server. Called after a pause, never per keystroke. */
     onquery,
     onpick,
+    oncapture,
   }: {
     open?: boolean;
     items?: Hit[];
@@ -67,6 +71,8 @@
     prompt?: string;
     onquery?: (q: string) => void;
     onpick?: (hit: Hit) => void;
+    /** keep what was typed: in the team's Dump, or in one's Brain */
+    oncapture?: (text: string, where: 'dump' | 'brain') => void;
   } = $props();
 
   let q = $state('');
@@ -79,11 +85,19 @@
   type Row =
     | { kind: 'head'; key: string; label: string }
     | { kind: 'hit'; key: string; hit: Hit; ranges: Range[] }
-    | { kind: 'cmd'; key: string; cmd: Command; ranges: Range[] };
+    | { kind: 'cmd'; key: string; cmd: Command; ranges: Range[] }
+    | { kind: 'cap'; key: string; text: string; where: 'dump' | 'brain' };
+
+  /** `/brain …`: what follows goes to the Brain. */
+  const brainText = $derived(/^\/brain\b/i.test(q) ? q.replace(/^\/brain\b\s*/i, '').trim() : null);
 
   const rows = $derived.by((): Row[] => {
     const out: Row[] = [];
     if (slash) {
+      if (oncapture && brainText !== null) {
+        if (brainText) out.push({ kind: 'cap', key: 'cap:brain', text: brainText, where: 'brain' });
+        return out;
+      }
       for (const c of rank(term, commands, (c) => c.title)) {
         out.push({ kind: 'cmd', key: 'c:' + c.id, cmd: c, ranges: c.match.ranges });
       }
@@ -110,6 +124,11 @@
     if (found.length) {
       out.push({ kind: 'head', key: 'h:texto', label: t('In the text') });
       for (const f of found) out.push({ kind: 'hit', key: 'f:' + f.id, hit: f, ranges: [] });
+    }
+    // Always last: what was typed, kept as it is.
+    if (oncapture && term) {
+      out.push({ kind: 'head', key: 'h:cap', label: t('Capture') });
+      out.push({ kind: 'cap', key: 'cap:dump', text: term, where: 'dump' });
     }
     return out;
   });
@@ -182,6 +201,7 @@
     if (!row || row.kind === 'head') return;
     open = false;
     if (row.kind === 'cmd') row.cmd.run();
+    else if (row.kind === 'cap') oncapture?.(row.text, row.where);
     else onpick?.(row.hit);
   }
 
@@ -218,6 +238,15 @@
           {#each rows as r (r.key)}
             {#if r.kind === 'head'}
               <li class="head">{r.label}</li>
+            {:else if r.kind === 'cap'}
+              {@const i = index(r)}
+              <li>
+                <button class="hit" class:on={i === cursor} onmouseenter={() => hover(i)} onclick={() => run(r)}>
+                  <span class="ico"><Icon of={r.where === 'brain' ? 'brain' : 'dump'} /></span>
+                  <span class="t">{r.where === 'brain' ? t('Keep in your Brain:') : t('Dump:')} <b>{r.text}</b></span>
+                  <span class="kind">{r.where === 'brain' ? t('private') : t('team')}</span>
+                </button>
+              </li>
             {:else if r.kind === 'cmd'}
               {@const i = index(r)}
               <li>
@@ -246,7 +275,8 @@
           {/each}
           {#if !pickable.length}
             <li class="none">
-              {#if slash}{t('No command with "{term}"', { term })}
+              {#if slash && brainText !== null}{t('Type what to keep after /brain')}
+              {:else if slash}{t('No command with "{term}"', { term })}
               {:else if searching}{t('Searching "{term}"…', { term })}
               {:else}{t('Nothing with "{term}"', { term })}{/if}
             </li>

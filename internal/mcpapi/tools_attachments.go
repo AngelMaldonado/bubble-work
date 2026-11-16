@@ -17,7 +17,7 @@ func addAttachmentTools(tb *toolbox) {
 	}
 	add(tb, "Attachments", reads, "List attachments", &mcp.Tool{
 		Name: "attachment_list",
-		Description: "The attachments of a place: a project's `assets/`, the files of an inbox idea, " +
+		Description: "The attachments of a place: a project's `assets/`, the files of a Dump idea, " +
 			"those of your My space or the inventory's images. Each one carries its `ref`, which is what " +
 			"`attachment_read` takes.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in attachListArg) (*mcp.CallToolResult, any, error) {
@@ -35,8 +35,8 @@ func addAttachmentTools(tb *toolbox) {
 	type attachReadArg struct {
 		Project   string `json:"project,omitempty" jsonschema:"with path: the project (id or slug)"`
 		Path      string `json:"path,omitempty" jsonschema:"with project: assets/…, as the document cites it"`
-		Idea      string `json:"idea,omitempty" jsonschema:"with file: the inbox idea"`
-		File      string `json:"file,omitempty" jsonschema:"with idea: the name inbox_read gives"`
+		Idea      string `json:"idea,omitempty" jsonschema:"with file: the Dump idea"`
+		File      string `json:"file,omitempty" jsonschema:"with idea: the name dump_read gives"`
 		Space     string `json:"space,omitempty" jsonschema:"a file of your My space (attachment_list where=space)"`
 		Inventory string `json:"inventory,omitempty" jsonschema:"an inventory item or group with an image"`
 	}
@@ -89,7 +89,7 @@ func addAttachmentTools(tb *toolbox) {
 
 	type attachUploadArg struct {
 		Project string `json:"project,omitempty" jsonschema:"upload to this project's assets/ (id or slug), to cite it in a thread or in the wiki"`
-		Idea    string `json:"idea,omitempty" jsonschema:"upload to the files of this inbox idea (images only)"`
+		Idea    string `json:"idea,omitempty" jsonschema:"upload to the files of this Dump idea (images only)"`
 		Space   bool   `json:"space,omitempty" jsonschema:"upload to your My space"`
 		Note    string `json:"note,omitempty" jsonschema:"with space: attach it to this My space note"`
 		Name    string `json:"name,omitempty" jsonschema:"the name it is saved under; empty = the file's"`
@@ -97,7 +97,7 @@ func addAttachmentTools(tb *toolbox) {
 	add(tb, "Attachments", adds, "Upload attachment", &mcp.Tool{
 		Name: "attachment_upload",
 		Description: "Gives a command to UPLOAD a file of yours with curl, without passing it through the conversation: " +
-			"to a project's assets/, to an inbox idea or to your My space. The link works once and for 10 " +
+			"to a project's assets/, to a Dump idea or to your My space. The link works once and for 10 " +
 			"minutes. Uploading to a project warms nothing: cite it afterwards in the thread's document with " +
 			"document_edit (the curl response brings the markdown to cite it).",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in attachUploadArg) (*mcp.CallToolResult, any, error) {

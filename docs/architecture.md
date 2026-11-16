@@ -34,7 +34,7 @@ model is mounted on top of it, and the web app is embedded in the binary.
 | `internal/grillme` | The server-side planning chat, through an OpenAI-compatible proxy |
 | `internal/watcher` | The Watcher: on a schedule, gathers each team's window of work and wraps it up through the model (`watch_runs`, `watch_reports`) |
 | `internal/llm` | The one model client: the instance's OpenAI-compatible proxy (Settings → AI), a forced-tool `Call` for structured answers, and a `Fake` for tests |
-| `internal/channels` | Inbox channels compiled into the binary (WhatsApp; build with `-tags nowhatsapp` to leave it out) |
+| `internal/channels` | Dump channels compiled into the binary (WhatsApp; build with `-tags nowhatsapp` to leave it out) |
 | `internal/boot`, `internal/release` | Launch, health check, rollback; download and SHA256 check of a release |
 | `migrations/` | Versioned PocketBase migrations: the schema and every API rule |
 | `prompts/` | What agents are told (the guide, connect prompt, grill protocols), embedded and editable by a lead in the app |

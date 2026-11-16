@@ -90,7 +90,7 @@
       {
         scene: 'ideas',
         title: t('And ideas, drop them here'),
-        body: t('In My space, in the team\'s idea inbox or over WhatsApp. An idea is not a to-do: nobody owes it until it is decided to do it.'),
+        body: t('In your Brain, in the team\'s Dump or over WhatsApp. An idea is not a to-do: nobody owes it until it is decided to do it.'),
       },
       {
         scene: 'plan',
@@ -102,7 +102,7 @@
         scene: 'triage',
         lead: true,
         title: t('The team\'s ideas reach you'),
-        body: t('In the Planner you see the idea inbox and decide which become work and which are discarded.'),
+        body: t('In the Dump you see the team\'s ideas and decide which become work and which are discarded.'),
       },
       {
         scene: 'connect',

@@ -20,6 +20,8 @@
 
   export type Note = {
     id: string; text: string; from: string; when: string; body?: string;
+    /** false: a teammate's, which this person reads but may not discard */
+    deletable?: boolean;
     /** The artifact expires, never the note that holds it. */
     artifacts?: { id: string; title: string; expires_at?: string; pinned: boolean }[];
   };
@@ -102,7 +104,7 @@
   // to say so. It stays in the field, with a notice of how much it is over, and
   // the note does not close until it fits: closing it would lose it silently.
   const blocked = $derived(
-    note ? (tooLong('inbox_items.note', note.text) ?? tooLong('inbox_items.body', body)) : null,
+    note ? (tooLong('dump_items.note', note.text) ?? tooLong('dump_items.body', body)) : null,
   );
   let refused = $state(false);
   $effect(() => {
@@ -158,7 +160,7 @@
         {#if note}
           <header class="flex items-center justify-between gap-3">
             <Dialog.Title class="min-w-0 flex-1 text-lg font-bold">
-              {#if readonly}{note.text}{:else}<input autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" class="ttl" bind:value={note.text} oninput={touched} onblur={flush} {@attach limited('inbox_items.note')} aria-label={t('what came in')} />{/if}
+              {#if readonly}{note.text}{:else}<input autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" class="ttl" bind:value={note.text} oninput={touched} onblur={flush} {@attach limited('dump_items.note')} aria-label={t('what came in')} />{/if}
             </Dialog.Title>
             <Dialog.CloseTrigger class="btn-icon hover:preset-tonal" aria-label={t('Close')} title={t('Close')}>
               <XIcon class="size-4" />
@@ -175,7 +177,7 @@
             bind:value={body}
             onattach={onattach && note ? (f) => onattach(note!.id, f) : undefined}
             bind:editing={editingBody}
-            limit="inbox_items.body"
+            limit="dump_items.body"
             {render}
             minHeight="22rem"
             placeholder={t('what exactly was asked? who does it affect? whatever you know, even half of it…')} />
@@ -194,7 +196,7 @@
           <!-- Read-only cannot organise, but can discard: the read-only inbox
                shows what you captured and what belongs to the teams you lead,
                which is exactly what the delete rule lets you throw away. -->
-          {#if !readonly || ondelete}<footer>
+          {#if !readonly || (ondelete && note.deletable !== false)}<footer>
             {#if !readonly}
               {#if blocked}
                 <p class="unsaved" class:nudge={refused} role="alert">
@@ -205,7 +207,7 @@
                 {t('→ organise')}
               </button>
             {/if}
-            {#if ondelete}
+            {#if ondelete && note.deletable !== false}
               <button class="danger" onclick={() => { ondelete?.(note.id); open = false; }}>
                 <Icon of="trash" /> {t('discard')}
               </button>

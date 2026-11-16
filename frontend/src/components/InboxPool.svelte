@@ -88,7 +88,7 @@
     <h1 class="display text-2xl">
       <Icon of="inbox" size="1.1em" tint /> Inbox <span class="count">{notes.length}</span>
     </h1>
-    <p class="hint">{readonly ? t('Captures and artifacts · click a sphere to read them') : t('captured and undecided · click a sphere to open and triage it')}</p>
+    <p class="hint">{readonly ? t('What the team captured · click a sphere to read it') : t('captured and undecided · click a sphere to open and triage it')}</p>
   </header>
 
   {#if notes.length}
@@ -124,7 +124,7 @@
   {:else}
     <div class="empty">
       <Icon of="bubble" size="4rem" tint />
-      <p>{t('Nothing captured. Whatever comes into the inbox floats here until somebody decides what it is.')}</p>
+      <p>{t('Nothing captured. Whatever comes into the Dump floats here until somebody decides what it is.')}</p>
     </div>
   {/if}
 </div>

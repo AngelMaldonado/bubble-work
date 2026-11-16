@@ -119,7 +119,7 @@
 
 <section class="set-section">
   <p class="set-lead">
-    {t('Where what is not written in the app enters the inbox. Each team has its own channel, with its own account and its own group: what arrives goes to THAT team\'s inbox, in the name of whoever turns the channel on, and says who sent it.')}
+    {t('Where what is not written in the app enters the Dump. Each team has its own channel, with its own account and its own group: what arrives goes to THAT team\'s Dump, in the name of whoever turns the channel on, and says who sent it.')}
   </p>
   {#if led.length > 1}
     <div class="set-row team-row">
@@ -150,7 +150,7 @@
       </div>
 
       <p class="help">
-        {t('Listens to')} <b>{t('one group')}</b>{t(': every message that arrives there enters the inbox and gets the 📥 reaction. Use a dedicated number: the connection is not the official WhatsApp API, and an account that sends messages can be blocked. This channel only listens and reacts.')}
+        {t('Listens to')} <b>{t('one group')}</b>{t(': every message that arrives there enters the Dump and gets the 📥 reaction. Use a dedicated number: the connection is not the official WhatsApp API, and an account that sends messages can be blocked. This channel only listens and reacts.')}
       </p>
 
       {#if wa.detail}<p class="detail">{wa.detail}</p>{/if}

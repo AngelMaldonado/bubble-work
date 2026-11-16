@@ -1,5 +1,5 @@
 // Package whatsapp is the WhatsApp channel: the messages of ONE group enter the
-// inbox, and each gets a 📥 reaction once captured.
+// Dump, and each gets a 📥 reaction once captured.
 //
 // It uses whatsmeow (go.mau.fi/whatsmeow), which speaks the multi-device
 // WhatsApp Web protocol — the same as Baileys, in Go. It is not an official
@@ -11,7 +11,7 @@
 // `pb_data/channels/whatsapp.db`, with the same CGO-free driver as PocketBase.
 //
 // What a person reads on the channel screen (the detail) is a translatable
-// message the manager renders; what goes into the inbox or back to the group is
+// message the manager renders; what goes into the Dump or back to the group is
 // in the instance's language.
 package whatsapp
 
@@ -48,7 +48,7 @@ const kind = "whatsapp"
 // instead.
 const (
 	receivedEmoji = "📥"
-	receivedText  = "📥 Received in the inbox"
+	receivedText  = "📥 Received in the Dump"
 )
 
 func init() {
@@ -78,7 +78,7 @@ type WhatsApp struct {
 // album gathers the photos of a multiple send. WhatsApp does not send one
 // message with several images: it sends an "album" message (with how many are
 // coming) and then each photo as its own message pointing at it. Without
-// gathering them, five photos of one task would be five notes in the inbox.
+// gathering them, five photos of one task would be five notes in the Dump.
 type album struct {
 	in       channels.Inbound
 	expected int
@@ -466,7 +466,7 @@ func (w *WhatsApp) message(v *events.Message) {
 
 	// An edit, as WhatsApp sends it today: encrypted apart with the original
 	// message's key (`SecretEncryptedMessage`, type MESSAGE_EDIT), not as a
-	// plain protocol message. It is decrypted and taken to the inbox.
+	// plain protocol message. It is decrypted and taken to the Dump.
 	if enc := msg.GetSecretEncryptedMessage(); enc != nil {
 		if enc.GetSecretEncType() != waE2E.SecretEncryptedMessage_MESSAGE_EDIT {
 			return
@@ -551,7 +551,7 @@ func (w *WhatsApp) capture(ctx context.Context, in channels.Inbound, v *events.M
 		w.mu.Unlock()
 		return
 	}
-	w.store.Logger().Info("capturado al inbox", "ref", in.Ref, "from", in.From, "images", len(in.Images))
+	w.store.Logger().Info("capturado al Dump", "ref", in.Ref, "from", in.From, "images", len(in.Images))
 	w.ack(ctx, cli, v)
 }
 
@@ -581,13 +581,13 @@ func (w *WhatsApp) retract(id string) {
 	defer w.mu.Unlock()
 	switch {
 	case err != nil:
-		w.detail = i18n.Errorf("A message was deleted in the group and could not be removed from the inbox: %v", err)
+		w.detail = i18n.Errorf("A message was deleted in the group and could not be removed from the Dump: %v", err)
 	case res == channels.OutcomeKept:
 		w.detail = i18n.Errorf("A message whose note was already triaged was deleted in the group: the note is kept.")
 	}
 }
 
-// revise takes a message's edit to the inbox. If it was a photo of an album not
+// revise takes a message's edit to the Dump. If it was a photo of an album not
 // captured yet, its caption is changed inside the album.
 func (w *WhatsApp) revise(id, text string) {
 	if id == "" {
@@ -620,7 +620,7 @@ func (w *WhatsApp) revise(id, text string) {
 	defer w.mu.Unlock()
 	switch {
 	case err != nil:
-		w.detail = i18n.Errorf("A message was edited in the group and could not be updated in the inbox: %v", err)
+		w.detail = i18n.Errorf("A message was edited in the group and could not be updated in the Dump: %v", err)
 	case res == channels.OutcomeKept:
 		w.detail = i18n.Errorf("A message whose note was already triaged was edited in the group: the note is kept as it was.")
 	}

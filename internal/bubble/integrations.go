@@ -17,7 +17,7 @@ import (
 
 // Integrations: another system leaves work here deterministically.
 //
-// cuby.work is the first: its task proposals arrive as ideas in a team's inbox,
+// cuby.work is the first: its task proposals arrive as ideas in a team's Dump,
 // and a task that becomes formal ensures its project, its bubble and its
 // thread. On the other side, webhooks (webhooks.go) tell it when it finished.
 //
@@ -70,18 +70,18 @@ func IntegrateIdea(app core.App, auth *core.Record, in IntegrationIdeaIn) (Idea,
 		return Idea{}, false, err
 	}
 	if !InTeam(app, auth, teamID) {
-		return Idea{}, false, i18n.Errorf("an idea goes to the inbox of a team the account is part of")
+		return Idea{}, false, i18n.Errorf("an idea goes to the Dump of a team the account is part of")
 	}
 	note := strings.TrimSpace(in.Note)
 	if note == "" {
 		return Idea{}, false, i18n.Errorf("an idea needs a text (`note`)")
 	}
-	r, err := app.FindFirstRecordByFilter("inbox_items",
+	r, err := app.FindFirstRecordByFilter("dump_items",
 		"team = {:t} && source = {:s} && source_ref = {:r}",
 		dbx.Params{"t": teamID, "s": in.Source, "r": in.Ref})
 	created := false
 	if err != nil {
-		col, err := app.FindCollectionByNameOrId("inbox_items")
+		col, err := app.FindCollectionByNameOrId("dump_items")
 		if err != nil {
 			return Idea{}, false, err
 		}
@@ -98,7 +98,7 @@ func IntegrateIdea(app core.App, auth *core.Record, in IntegrationIdeaIn) (Idea,
 	if err := app.Save(r); err != nil {
 		return Idea{}, false, err
 	}
-	return ideaOf(app, r, true), created, nil
+	return ideaOf(app, auth, r, true), created, nil
 }
 
 // IntegrationWorkIn is a task that became formal over there: here its project,
@@ -325,7 +325,7 @@ func IntegrateWork(app core.App, auth *core.Record, t *tree.Tree, base string, i
 
 	// The proposal that arrived earlier: now it points at its thread.
 	if in.Idea != "" {
-		idea, err := app.FindFirstRecordByFilter("inbox_items",
+		idea, err := app.FindFirstRecordByFilter("dump_items",
 			"team = {:t} && source = {:s} && source_ref = {:r}",
 			dbx.Params{"t": teamID, "s": in.Source, "r": in.Idea})
 		if err == nil {

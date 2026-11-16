@@ -14,7 +14,7 @@ every view in their sidebar, unless they already chose. In it, a project «Demo 
     the /flow view have moves to show; priorities, assignees and due dates;
   - a blocking relation, sequence steps, comments, evidence links, a linked
     repository (no webhook);
-  - ideas in the inbox (one already triaged into a thread), an inventory with
+  - ideas in the Dump (one already triaged into a thread), an inventory with
     two groups, and notes in My space.
 
 The moves all happen now: earlier cycles stay empty, because faking dates
@@ -207,10 +207,10 @@ def main():
 
     tool("repo_link", {"project": SLUG, "url": "https://github.com/example/checkout-web", "name": "checkout-web"})
 
-    tool("inbox_capture", {"team": TEAM, "note": "Show delivery dates before payment", "body": "Three buyers asked for it this week."})
-    tool("inbox_capture", {"team": TEAM, "note": "Dark mode for the receipt email"})
-    idea = tool("inbox_capture", {"team": TEAM, "note": "Saved cards for returning buyers"})["id"]
-    tool("inbox_triage", {"idea": idea, "thread": threads["Retry failed card charges"]})
+    tool("dump_capture", {"team": TEAM, "note": "Show delivery dates before payment", "body": "Three buyers asked for it this week."})
+    tool("dump_capture", {"team": TEAM, "note": "Dark mode for the receipt email"})
+    idea = tool("dump_capture", {"team": TEAM, "note": "Saved cards for returning buyers"})["id"]
+    tool("dump_triage", {"idea": idea, "thread": threads["Retry failed card charges"]})
 
     pay = tool("inventory_group_create", {"name": "Payments", "note": "Providers and their dashboards"})["id"]
     host = tool("inventory_group_create", {"name": "Hosting"})["id"]

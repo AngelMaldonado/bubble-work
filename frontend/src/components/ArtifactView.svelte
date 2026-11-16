@@ -68,7 +68,7 @@
     doom={
       title: t('Delete “{title}”?', { title: victim.title }),
       crumbs: [t('Ephemeral artifacts')],
-      body: t('The artifact and all its publications or questions and answers will be deleted, with no recovery. The Inbox note and the durable threads and documents are kept.') + (pending ? t(' The answers you have not sent yet are discarded too.') : ''),
+      body: t('The artifact and all its publications or questions and answers will be deleted, with no recovery. The durable threads and documents are kept.') + (pending ? t(' The answers you have not sent yet are discarded too.') : ''),
       go: async () => {
         failed=''; deleting=true; ++readGeneration; clearTimeout(soon);
         try {

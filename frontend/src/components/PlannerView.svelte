@@ -301,7 +301,7 @@
     inboxOnly
       ? []
       : [
-          { k: 'inbox' as const, face: '📥', label: 'Inbox' },
+          { k: 'inbox' as const, face: '🗃', label: 'Dump' },
           { k: 'cal' as const, face: '🗓', label: t('Calendar') },
           ...(boardPane ? [{ k: 'sequence' as const, face: '🧭', label: t('Sequence') }] : []),
           // For everyone, also in the read-only planner: planning with the AI

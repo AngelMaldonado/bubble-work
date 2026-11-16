@@ -74,7 +74,7 @@ func ReadPlan(app core.App, auth *core.Record) (Plan, error) {
 			Due: o.GetDateTime("due_date").String(), Bubbles: n,
 		})
 	}
-	notes, err := app.FindAllRecords("inbox_items")
+	notes, err := app.FindAllRecords("dump_items")
 	if err != nil {
 		return Plan{}, err
 	}

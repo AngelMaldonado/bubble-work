@@ -46,7 +46,7 @@ func addPlanTools(tb *toolbox) {
 		if err != nil {
 			return nil, nil, err
 		}
-		// The inbox has its own tools (`inbox_*`), which present it as what it
+		// The Dump has its own tools (`dump_*`), which present it as what it
 		// is —ideas, not work—. It does not travel here: the plan is what the
 		// work is for, and mixing it with undecided ideas would muddle it.
 		return jsonOut(map[string]any{"objectives": p.Objectives}), nil, nil

@@ -10,7 +10,7 @@
   //     card    →  a BUBBLE, a body of work; its threads are how it is executed
   //     due     →  bubbles.due_date, which the calendar reads
   //     label   →  an objective, what the work is FOR
-  //     inbox   →  inbox_items, what is captured and not yet work
+  //     inbox   →  dump_items, what is captured and not yet work
   //
   // All of it is the DEPARTMENT's: stages, objectives and inbox are the lead's,
   // and the cards come from every project the viewer can see.
@@ -21,7 +21,7 @@
   import {
     api,
     type BubbleRecord,
-    type InboxItem,
+    type DumpItem,
     type Objective as ObjectiveRecord,
     type ThreadRecord,
     type ThreadHeat,
@@ -139,14 +139,7 @@
 
   let threads = $state<ThreadRecord[]>([]);
   let objectiveRows = $state<ObjectiveRecord[]>([]);
-  let notes = $state<InboxItem[]>([]);
-  let artifacts = $state<Artifact[]>([]);
-  async function loadArtifacts() {
-    try { artifacts = (await api.artifacts('inbox')).artifacts; } catch { /* the note is still readable */ }
-  }
-  loadArtifacts();
-  const offArtifacts = live.watch('artifacts', loadArtifacts);
-  const artifactTick = setInterval(loadArtifacts, 60_000);
+  let notes = $state<DumpItem[]>([]);
   // What is finished or enters the line from elsewhere — an agent, another
   // tab, the thread open on the phone — is heard here. Only the heat: the
   // "unsequenced" box is filtered against it, and reloading the paged queue
@@ -154,7 +147,7 @@
   let heatTimer: ReturnType<typeof setTimeout> | undefined;
   const offRows = ['threads', 'bubbles'].map((c) =>
     live.watch(c, () => { clearTimeout(heatTimer); heatTimer = setTimeout(loadHeat, 400); }));
-  onDestroy(() => { offArtifacts(); offRows.forEach((off) => off()); clearTimeout(heatTimer); clearInterval(artifactTick); });
+  onDestroy(() => { offRows.forEach((off) => off()); clearTimeout(heatTimer); });
   // Priority is DERIVED, so it is read like any other server answer rather than
   // recomputed here from the same square the server used.
   let prios = $state<Record<string, string>>({});
@@ -213,7 +206,7 @@
         api.calendarEvents(),
         api.allThreads(),
         api.objectives(),
-        api.inbox(),
+        api.dump(),
         api.allPriorities(),
         api.workspaces(),
       ]);
@@ -671,9 +664,6 @@
         // written in the app, who captured it.
         from: n.source_from || (n.captured_by === api.me?.id ? t('you') : t('somebody')),
         when: new Date(n.created).toLocaleDateString(),
-        artifacts: artifacts.filter((a) => a.inbox_item === n.id).map((a) => ({
-          id: a.id, title: a.title, expires_at: a.expires_at, pinned: a.pinned,
-        })),
       })),
   );
 
@@ -852,7 +842,7 @@
       // images with it: all that had been understood from the capture. Two
       // writes in this order: a note pointing at something never created is
       // worse than something nobody linked.
-      if (b.note) await api.update('inbox_items', b.note.id, { bubble: bub.id });
+      if (b.note) await api.update('dump_items', b.note.id, { bubble: bub.id });
     });
   }
 
@@ -878,7 +868,9 @@
     };
   };
 
-  const capture = (text: string) => write(() => api.create('inbox_items', { note: text, team: teams.current }));
+  // In "All teams", the global lead's capture goes to the global bucket: an
+  // idea that still has to find its team (the server reads an empty team so).
+  const capture = (text: string) => write(() => api.create('dump_items', { note: text, team: teams.global && teams.viewing ? '' : teams.current }));
 
   /** Save what was written in a note.
    *
@@ -891,7 +883,7 @@
     if (!n) return;
     const note = patch.text.trim();
     if (!note || (note === n.note && patch.body === (n.body ?? ''))) return;
-    write(() => api.update('inbox_items', id, { note, body: patch.body }));
+    write(() => api.update('dump_items', id, { note, body: patch.body }));
   }
 
   const deleteNote = (id: string) => {
@@ -901,7 +893,7 @@
       body: n?.note
         ? t('«{text}» ceases to exist: a note is not work and is kept nowhere else.', { text: n.note })
         : t('A note is not work and is kept nowhere else.'),
-      go: () => write(() => api.remove('inbox_items', id)),
+      go: () => write(() => api.remove('dump_items', id)),
     };
   };
 
@@ -1022,7 +1014,7 @@
           const doc = await api.readThread(th.id);
           await api.patchThread(th.id, { base: doc.hash, content: `${body}\n` });
         }
-        await api.update('inbox_items', p.note.id, { thread: th.id });
+        await api.update('dump_items', p.note.id, { thread: th.id });
       }
     });
     if (created) setMode(stop === 'thread' ? 'tasks' : 'bubbles');
@@ -1395,7 +1387,7 @@
 <PlannerView
   {grillme}
   {inboxOnly}
-  title={inboxOnly ? t('Inbox') : t('Planner')}
+  title={inboxOnly ? t('Dump') : t('Planner')}
   {onopenartifact}
   {cards}
   {inbox}

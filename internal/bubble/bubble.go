@@ -37,12 +37,13 @@ func Register(app core.App, t *tree.Tree) {
 
 	app.OnRecordCreateRequest("comments").BindFunc(stampAuthor("author"))
 	app.OnRecordCreateRequest("thread_links").BindFunc(stampAuthor("added_by"))
-	app.OnRecordCreateRequest("inbox_items").BindFunc(stampAuthor("captured_by"))
+	app.OnRecordCreateRequest("dump_items").BindFunc(stampAuthor("captured_by"))
 
 	app.OnRecordUpdateRequest("memberships").BindFunc(keepALead(false))
 	app.OnRecordDeleteRequest("memberships").BindFunc(keepALead(true))
 
 	registerDocuments(app, t)
+	registerDump(app)
 	registerEvidence(app)
 	registerLanguage(app)
 	registerFlowLog(app)

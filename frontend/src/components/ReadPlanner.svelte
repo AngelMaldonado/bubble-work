@@ -44,22 +44,23 @@
       board = { ...data.board, workspaces: data.board.workspaces.filter((w) => wsIn.has(w.id)),
         bubbles: data.board.bubbles.filter((b) => wsIn.has(b.workspace)), threads: data.board.threads.filter((t) => wsIn.has(t.workspace)) };
       calendar = dates.filter((d) => !T || !d.team || teams.inView(d.team)); failure = '';
-      inbox = data.inbox.filter((n) => !T || !n.team || teams.inView(n.team)).map((n) => ({ id: n.id, text: n.note, body: n.body,
+      inbox = data.dump.filter((n) => !T || !n.team || teams.inView(n.team)).map((n) => ({ id: n.id, text: n.note, body: n.body,
         from: n.source_from || (n.captured_by === owner ? t('you') : t('team')), when: n.created,
-        artifacts: data.artifacts.filter((a) => a.inbox_item === n.id).map((a) => ({ id:a.id,title:a.title,pinned:a.pinned,expires_at:a.expires_at })),
+        // The whole team reads its Dump; discarding is for the author (and
+        // the team's leads, who use the full planner).
+        deletable: n.captured_by === owner,
       }));
     } catch (e) { if (!stopped && turn === generation) failure = String(e); }
   }
   let timer: ReturnType<typeof setTimeout> | undefined;
   function changed() { clearTimeout(timer); timer = setTimeout(load, 180); }
-  const offs = ['bubbles','threads','inbox_items','artifacts','artifact_entries','calendar_events','memberships'].map((c) => live.watch(c,changed));
+  const offs = ['bubbles','threads','dump_items','artifacts','artifact_entries','calendar_events','memberships'].map((c) => live.watch(c,changed));
   load();
   let shownTeam = `${teams.current}.${teams.viewing}`;
   $effect(() => { const now = `${teams.current}.${teams.viewing}`; if (now !== shownTeam) { shownTeam = now; load(); } });
   onDestroy(() => { stopped = true; generation++; clearTimeout(timer); offs.forEach((off) => off()); });
 
-  // Read-only, except discarding: what this inbox shows (what you captured and
-  // what belongs to the teams you lead) is exactly what the delete rule allows.
+  // Read-only, except discarding one's own captures.
   let doom = $state<Doom>(null);
   function deleteNote(id: string) {
     const n = inbox.find((x) => x.id === id);
@@ -69,7 +70,7 @@
         ? t('«{text}» ceases to exist: a note is not work and is kept nowhere else.', { text: n.text })
         : t('A note is not work and is kept nowhere else.'),
       go: async () => {
-        try { await api.remove('inbox_items', id); inbox = inbox.filter((x) => x.id !== id); }
+        try { await api.remove('dump_items', id); inbox = inbox.filter((x) => x.id !== id); }
         catch (e) { failure = String(e); }
       },
     };
@@ -103,7 +104,7 @@
 {/snippet}
 {#if failure}<p class="failure" role="alert">{failure} <button onclick={load}>{t('Retry')}</button></p>{/if}
 {#if !board && !failure}<Loading viewport label={t('Loading planner')} />{:else}
-<PlannerView {inbox} {events} readonly {inboxOnly} {grillme} title={inboxOnly ? t('Inbox') : t('Planner · read-only')} {onback} {onsearch} {onopenartifact}
+<PlannerView {inbox} {events} readonly {inboxOnly} {grillme} title={inboxOnly ? t('Dump') : t('Planner · read-only')} {onback} {onsearch} {onopenartifact}
   render={(md) => api.renderMarkdown(md)} boardPane={line} ondeletenote={deleteNote}
   oncalrange={(from, to) => { if (from !== window.from || to !== window.to) window={from,to}; }}
   onpickevent={(id) => {

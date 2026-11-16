@@ -52,8 +52,8 @@ func init() {
 		// attachments.go
 		"say which attachment: `project`+`path` (assets/…), `idea`+`file`, `space` or `inventory`": "di cuál adjunto: `project`+`path` (assets/…), `idea`+`file`, `space` o `inventory`",
 		"a project attachment lives in assets/ (images, pdf, txt, csv, json)":                      "un adjunto de proyecto vive en assets/ (imágenes, pdf, txt, csv, json)",
-		"there is no %s in %s":                                  "no hay %s en %s",
-		"the idea has no file %q: inbox_read says which it has": "la idea no tiene un archivo %q: inbox_read dice cuáles tiene",
+		"there is no %s in %s":                                 "no hay %s en %s",
+		"the idea has no file %q: dump_read says which it has": "la idea no tiene un archivo %q: dump_read dice cuáles tiene",
 		"My space":          "Mi espacio",
 		"«%s» has no image": "«%s» no tiene imagen",
 		"inventory «%s»":    "inventario «%s»",
@@ -82,7 +82,7 @@ func init() {
 		"there is already a file at %s":                                   "ya hay un archivo en %s",
 		// ops.go
 		"a module hangs from an objective of its project's team": "un módulo cuelga de un objetivo del equipo de su proyecto",
-		"an idea goes to the inbox of a team you are part of":    "una idea va al inbox de un equipo del que eres parte",
+		"an idea goes to the Dump of a team you are part of":     "una idea va al Dump de un equipo del que eres parte",
 		"a project is born in a team you are part of":            "un proyecto nace en un equipo del que eres parte",
 		// sequence.go
 		// templates.go

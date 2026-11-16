@@ -1,4 +1,4 @@
-// Package channels is where what is not written in the app enters the inbox.
+// Package channels is where what is not written in the app enters the Dump.
 //
 // A channel is a COMPILED plugin: a package that registers itself with
 // `Register` from its `init`, and that the binary includes with an import. It
@@ -7,7 +7,7 @@
 // another process to deploy and watch. If it is ever needed, a generic
 // "webhook" channel fits this same interface.
 //
-// The channel does not know what the inbox is, and the inbox does not know what
+// The channel does not know what the Dump is, and the Dump does not know what
 // WhatsApp is: a channel hands normalized messages (`Inbound`) to a `Sink`, and
 // the core turns them into notes.
 package channels
@@ -89,7 +89,7 @@ type Store interface {
 	// Logger writes to the app's logs (Dashboard → Logs), with the channel
 	// already said. What happens to a message has to be visible later.
 	Logger() *slog.Logger
-	// Lang is the instance's language: what the channel writes into the inbox
+	// Lang is the instance's language: what the channel writes into the Dump
 	// or sends back is in it.
 	Lang() string
 }

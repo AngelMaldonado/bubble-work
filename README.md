@@ -23,8 +23,8 @@ Team ─ Workspace ─ Bubble ─ Thread ─ document (markdown, in git)
   or Closed 🏆. Nobody updates a status by hand.
 - **Agents are first-class.** They read and write the same threads over MCP, as
   the person who owns the token.
-- **Planning.** Objectives, an execution sequence, an inbox of ideas (also fed
-  from WhatsApp), and a planning session with an AI that runs on the server.
+- **Planning.** Objectives, an execution sequence, a Dump of ideas (also fed
+  from WhatsApp), a private Brain per person, and a planning session with an AI that runs on the server.
 
 The model is explained in [docs/concepts.md](docs/concepts.md).
 

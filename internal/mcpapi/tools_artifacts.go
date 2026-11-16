@@ -14,22 +14,27 @@ import (
 func addArtifactTools(tb *toolbox) {
 	type createArtArg struct {
 		Kind      string `json:"kind" jsonschema:"grill (a grilling) or markdown (an ephemeral document)"`
-		Topic     string `json:"topic,omitempty" jsonschema:"what it is about; creates the inbox note it hangs from"`
-		InboxItem string `json:"inbox_item,omitempty" jsonschema:"an inbox note of yours to hang it from, instead of topic"`
-		Team      string `json:"team,omitempty" jsonschema:"the team (id or name, team_list says them); empty = your default team"`
+		Topic     string `json:"topic,omitempty" jsonschema:"what it is about"`
+		Idea      string `json:"idea,omitempty" jsonschema:"a Dump idea it is about, instead of topic (its text becomes the title)"`
+		InboxItem string `json:"inbox_item,omitempty" jsonschema:"old name of idea"`
+		Team      string `json:"team,omitempty" jsonschema:"ignored: an artifact lives in your Brain, not in a team"`
 	}
 	add(tb, "Temporary artifacts", adds, "Create artifact", &mcp.Tool{
 		Name: "artifact_create",
 		Description: "Opens a temporary artifact: `grill` to grill with structured questions, " +
-			"`markdown` to publish a `.md` the person reads in Bubble. It hangs from an inbox note " +
-			"(created from `topic`, or an existing one of yours). It warms nothing. It returns its id, the url you " +
+			"`markdown` to publish a `.md` the person reads in Bubble. It lives in the person's Brain: " +
+			"private, and it puts nothing in the Dump. It warms nothing. It returns its id, the url you " +
 			"give the person and the full protocol for that kind: follow it.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in createArtArg) (*mcp.CallToolResult, any, error) {
 		c, err := from(ctx)
 		if err != nil {
 			return nil, nil, err
 		}
-		art, err := bubble.ArtifactStart(c.app, c.auth, in.Kind, in.InboxItem, in.Topic, in.Team)
+		idea := in.Idea
+		if idea == "" {
+			idea = in.InboxItem
+		}
+		art, err := bubble.ArtifactStart(c.app, c.auth, in.Kind, idea, in.Topic)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -156,8 +161,8 @@ func addArtifactTools(tb *toolbox) {
 		Name: "artifact_handoff",
 		Description: "Closes an artifact when its work already lives in threads or modules you wrote. " +
 			"Write them FIRST so they stand on their own (decisions with what they ruled out, open " +
-			"questions, first steps), because nothing points back and the artifact will expire. It triages its inbox " +
-			"note to the first thread/module. Afterwards it is read-only.",
+			"questions, first steps), because nothing points back and the artifact will expire. " +
+			"Afterwards it is read-only.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in handoffArg) (*mcp.CallToolResult, any, error) {
 		c, err := from(ctx)
 		if err != nil {
@@ -173,19 +178,17 @@ func addArtifactTools(tb *toolbox) {
 
 // addArtifactManageTools registers listing, pinning and deleting your artifacts.
 func addArtifactManageTools(tb *toolbox) {
-	type artListArg struct {
-		All bool `json:"all,omitempty" jsonschema:"the department's; only the global lead"`
-	}
+	type artListArg struct{}
 	add(tb, "Temporary artifacts", reads, "My artifacts", &mcp.Tool{
 		Name: "artifact_list",
 		Description: "Your artifacts (grillings and ephemeral markdown), open ones first, with their " +
 			"status and when they expire. To pick up in another session one you left open.",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in artListArg) (*mcp.CallToolResult, any, error) {
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ artListArg) (*mcp.CallToolResult, any, error) {
 		c, err := from(ctx)
 		if err != nil {
 			return nil, nil, err
 		}
-		list, err := bubble.ArtifactsOf(c.app, c.auth, in.All)
+		list, err := bubble.ArtifactsOf(c.app, c.auth)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -221,8 +224,8 @@ func addArtifactManageTools(tb *toolbox) {
 	}
 	add(tb, "Temporary artifacts", destroys, "Delete artifact", &mcp.Tool{
 		Name: "artifact_delete",
-		Description: "Deletes an artifact now, without waiting for it to expire. Its inbox note stays. Only " +
-			"whoever created it or the global lead, and only if the person asks.",
+		Description: "Deletes one of your artifacts now, without waiting for it to expire. Only if the " +
+			"person asks.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in artIDArg) (*mcp.CallToolResult, any, error) {
 		c, err := from(ctx)
 		if err != nil {

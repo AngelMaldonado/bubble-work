@@ -14,7 +14,7 @@ Al final de este documento está la **forma de trabajar del departamento**, la q
 
 ## Entidades
 
-- **Equipo** (`team`): un CONTEXTO de trabajo con sus propios proyectos, objetivos, secuencia, calendario, inbox de ideas y canal de WhatsApp. Lo de un equipo no se mezcla con lo de otro.
+- **Equipo** (`team`): un CONTEXTO de trabajo con sus propios proyectos, objetivos, secuencia, calendario, Dump (sus ideas) y canal de WhatsApp. Lo de un equipo no se mezcla con lo de otro.
   - Cada quien está en uno o más equipos como `lead` o `member`. Un lead global es lead de todo equipo que no sea personal.
   - Un **equipo personal** es el contexto privado de una persona: sólo lo ve quien está en él, ni siquiera otro lead global. A otra persona se la invita a un PROYECTO del equipo, y ve ese proyecto y nada más.
   - Lo que no dice equipo va al equipo por defecto de tu persona (`team_list` lo dice). Si tiene más de uno y no es obvio, pregunta.
@@ -45,12 +45,13 @@ Al final de este documento está la **forma de trabajar del departamento**, la q
 - **Pines**: dos clases, las dos de la persona.
   - **Fijar un artefacto** evita que caduque (`artifact_pin`), sólo si la persona lo pide.
   - **Fijar un hilo** es un atajo personal en la barra de la persona (`pin_list`, `pin_add`, `pin_remove`). Es privado y no es calor ni prioridad.
-- **Inbox: IDEAS, no trabajo, y cada una en SU equipo.** Es donde las personas capturan lo que se les ocurre y nadie ha decidido hacer, también lo que llega por el WhatsApp de cada equipo (`source: whatsapp`; `from` dice quién lo mandó). Una idea pertenece al equipo en el que nació: es su contexto. Una idea **no es un hilo ni un módulo, ni un pendiente de nadie**:
+- **Dump: IDEAS, no trabajo, y cada una en SU equipo.** Es donde las personas capturan lo que se les ocurre y nadie ha decidido hacer, también lo que llega por el WhatsApp de cada equipo (`source: whatsapp`; `from` dice quién lo mandó). Una idea pertenece al equipo en el que nació: es su contexto. Una idea **no es un hilo ni un módulo, ni un pendiente de nadie**:
   - no la ejecutes, no la cuentes como avance ni como trabajo atrasado, y no la conviertas en trabajo por tu cuenta;
-  - se vuelve trabajo sólo cuando la PERSONA lo decide, y en un proyecto de SU MISMO equipo: entonces buscas (o creas, con su confirmación) el hilo o módulo y anotas a dónde fue con `inbox_triage`; la nota queda apuntando a él;
+  - se vuelve trabajo sólo cuando la PERSONA lo decide, y en un proyecto de SU MISMO equipo: entonces buscas (o creas, con su confirmación) el hilo o módulo y anotas a dónde fue con `dump_triage`; la nota queda apuntando a él;
   - no muevas ideas de un contexto a otro ni las mezcles al resumir: lo que llegó al equipo de alguien es de ese equipo;
-  - lo que surge y no pertenece a ningún hilo, guárdalo como idea con `inbox_capture` en el equipo al que pertenece; nunca abras un hilo ni un módulo para guardar una idea;
-  - ves las que capturó tu persona y las de los equipos que lidera.
+  - lo que surge y no pertenece a ningún hilo, guárdalo como idea con `dump_capture` en el equipo al que pertenece; nunca abras un hilo ni un módulo para guardar una idea;
+  - ves todas las ideas de los equipos de tu persona (`from`, quién mandó un mensaje de WhatsApp, sólo a los leads del equipo); un lead global ve también la **bolsa global** (`team: global`): ideas que todavía buscan su equipo.
+- **Cerebro**: el borrador privado de cada persona: volcados rápidos (`brain_capture`), sus artefactos y su Mi espacio. Nadie más lo ve, ni un lead global, y ninguna planeación lo lee. Lo que es sólo de tu persona (un borrador, algo para interrogar después) va ahí, no al Dump.
 - **Mi espacio**: el lienzo privado de post-its de cada persona. Puedes leerlo, escribirlo y acomodarlo para tu persona (`space_note_*`); nadie más lo ve, ni un lead global. No es trabajo: no calienta, no tiene hilos y no entra al tablero.
 - **Personas**: `people_list` dice quién es quién (id, nombre, rol) y cuál eres tú; con `project`, quién ya ve ese proyecto. **Asignar es invitar:** hacer responsable de un módulo o asignar un hilo a alguien que no ve el proyecto lo suma al proyecto (ve ese proyecto y nada más de su equipo), si tu persona puede invitar (lead del proyecto o de su equipo); si no, se rechaza. Hazlo sólo cuando la persona lo pida: sumar a alguien a otro contexto es una decisión.
 - **Repositorios e inventario**: dónde vive el código del proyecto (`repo_list`; enlazar o quitar uno es de un lead del proyecto o de su equipo) y lo que lo mantiene corriendo: servidores, dominios, servicios y licencias (`inventory_list`, sólo con acceso; escribirlo es de un lead global). El campo `vault` es un ENLACE a donde se guarda un secreto: este servidor nunca guarda ni entrega credenciales, y tú nunca escribes una.
@@ -87,7 +88,7 @@ Si el departamento la tiene encendida, `project_board`, `thread_get` y `sequence
 <!-- end -->
 ## El ciclo de trabajo
 
-- **Distingue idea de trabajo, y respeta el contexto.** Lo que nadie ha decidido hacer es una idea y va al inbox de su equipo (`inbox_capture`); trabajo es lo que vive en un hilo. Lo de un equipo se queda en ese equipo.
+- **Distingue idea de trabajo, y respeta el contexto.** Lo que nadie ha decidido hacer es una idea y va al Dump de su equipo (`dump_capture`); trabajo es lo que vive en un hilo. Lo de un equipo se queda en ese equipo.
 - **Busca antes de crear.** Un hilo existente gana a uno nuevo. Crear uno al lado del que estaba a medias es cómo se pierde el contexto y cómo el tablero acaba mostrando el doble de trabajo del que hay.
 - **Pocos módulos y pocos hilos (KISS).** La persona espera ver poco que mantener. Antes de abrir un módulo, mira si el trabajo cabe en uno que ya existe; antes de abrir un hilo, si es un paso más (una casilla) de uno abierto. Parte el trabajo en hilos sólo cuando de verdad son unidades distintas: otra persona, otro entregable, o algo que se termina por separado.
 - **Escribir el documento ES el trabajo.** No es un informe que se redacta al final: es dónde vive por qué existe esto, qué es cierto cuando esté hecho, el siguiente paso concreto y las casillas `- [ ]` de los pasos. Anótalo mientras avanzas.

@@ -8,21 +8,23 @@ import (
 	"github.com/AngelMaldonado/bubble-work/internal/bubble"
 )
 
-// addInboxTools registers the inbox (ideas) tools.
-func addInboxTools(tb *toolbox) {
+// addDumpTools registers the Dump (ideas) tools, each also under its old
+// `inbox_*` name for one release so agents set up before the rename keep
+// working. "Inbox" now names the bets a person owns.
+func addDumpTools(tb *toolbox) {
 	type ideaArg struct {
 		Idea string `json:"idea" jsonschema:"the idea's id"`
 	}
 	type ideasArg struct {
-		Team    string `json:"team,omitempty" jsonschema:"only this team's (id or name); empty = every one you see"`
+		Team    string `json:"team,omitempty" jsonschema:"only this team's (id or name, or global for the bucket); empty = every one you see"`
 		Source  string `json:"source,omitempty" jsonschema:"whatsapp, app or empty for all"`
 		Decided bool   `json:"decided,omitempty" jsonschema:"true includes those that already became work"`
 	}
-	add(tb, "Inbox (ideas)", reads, "List ideas", &mcp.Tool{
-		Name: "inbox_list",
-		Description: "The inbox ideas you can see: those you captured and those of the teams you " +
-			"lead, each one with its TEAM (its context), including what arrives through each team's " +
-			"WhatsApp (`source: whatsapp`, `from` says who sent it). They are IDEAS, not work: neither threads nor " +
+	add(tb, "Dump (ideas)", reads, "List ideas", &mcp.Tool{
+		Name: "dump_list",
+		Description: "The Dump ideas you can see: yours, those of every team you are in and, for the " +
+			"global lead, the global bucket (`team: global`), each one with its TEAM (its context), including what arrives through each team's " +
+			"WhatsApp (`source: whatsapp`; `from` says who sent it, to the team's leads). They are IDEAS, not work: neither threads nor " +
 			"modules, nor anybody's to-dos. Do not execute them nor count them as progress; turn them into work " +
 			"only if the person decides so, and in a project of THEIR team. By default, only those nobody has decided.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in ideasArg) (*mcp.CallToolResult, any, error) {
@@ -37,8 +39,8 @@ func addInboxTools(tb *toolbox) {
 		return jsonOut(out), nil, nil
 	})
 
-	add(tb, "Inbox (ideas)", reads, "Read idea", &mcp.Tool{
-		Name: "inbox_read",
+	add(tb, "Dump (ideas)", reads, "Read idea", &mcp.Tool{
+		Name: "dump_read",
 		Description: "A whole idea: its text, its body (the entire message, if it came through WhatsApp) and its " +
 			"files (look at them with attachment_read, idea+file). It is still an idea: reading it does not make it work.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in ideaArg) (*mcp.CallToolResult, any, error) {
@@ -54,16 +56,17 @@ func addInboxTools(tb *toolbox) {
 	})
 
 	type captureArg struct {
-		Team string `json:"team,omitempty" jsonschema:"the team (id or name, team_list says them); empty = your default team"`
+		Team string `json:"team,omitempty" jsonschema:"the team (id or name, team_list says them); empty = your default team; global = the global bucket (global lead only)"`
 		Note string `json:"note" jsonschema:"the idea, in one line"`
 		Body string `json:"body,omitempty" jsonschema:"the detail, in markdown"`
 	}
-	add(tb, "Inbox (ideas)", adds, "Capture idea", &mcp.Tool{
-		Name: "inbox_capture",
-		Description: "Notes down an idea, in your name, in the inbox of a TEAM you are part of: the context " +
+	add(tb, "Dump (ideas)", adds, "Capture idea", &mcp.Tool{
+		Name: "dump_capture",
+		Description: "Notes down an idea, in your name, in the Dump of a TEAM you are part of: the context " +
 			"it belongs to (`team`; if it is not obvious, ask). It is something that came up, belongs to no " +
 			"thread and nobody has decided to do: what is NOT work yet. Do not open a thread or a module to " +
-			"keep an idea. Whatever does belong to the thread at hand goes in its document.",
+			"keep an idea. Whatever does belong to the thread at hand goes in its document. Something only " +
+			"for the person (a scratch, a thought to grill later) goes to their Brain instead: brain_capture.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in captureArg) (*mcp.CallToolResult, any, error) {
 		c, err := from(ctx)
 		if err != nil {
@@ -80,16 +83,17 @@ func addInboxTools(tb *toolbox) {
 		Idea string  `json:"idea" jsonschema:"the idea's id"`
 		Note *string `json:"note,omitempty" jsonschema:"the idea, in one line"`
 		Body *string `json:"body,omitempty" jsonschema:"the detail, in markdown"`
+		Team *string `json:"team,omitempty" jsonschema:"move it to this team (id or name; global = the bucket)"`
 	}
-	add(tb, "Inbox (ideas)", sets, "Correct idea", &mcp.Tool{
-		Name:        "inbox_update",
-		Description: "Corrects an idea's text or detail. It is still an idea.",
+	add(tb, "Dump (ideas)", sets, "Correct idea", &mcp.Tool{
+		Name:        "dump_update",
+		Description: "Corrects an idea's text or detail, or moves it to another team. It is still an idea.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in ideaEditArg) (*mcp.CallToolResult, any, error) {
 		c, err := from(ctx)
 		if err != nil {
 			return nil, nil, err
 		}
-		out, err := bubble.IdeaUpdate(c.app, c.auth, in.Idea, in.Note, in.Body)
+		out, err := bubble.IdeaUpdate(c.app, c.auth, in.Idea, in.Note, in.Body, in.Team)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -101,8 +105,8 @@ func addInboxTools(tb *toolbox) {
 		Thread string `json:"thread,omitempty" jsonschema:"the thread it went to"`
 		Bubble string `json:"bubble,omitempty" jsonschema:"the module it went to"`
 	}
-	add(tb, "Inbox (ideas)", sets, "Record where an idea went", &mcp.Tool{
-		Name: "inbox_triage",
+	add(tb, "Dump (ideas)", sets, "Record where an idea went", &mcp.Tool{
+		Name: "dump_triage",
 		Description: "Records that an idea became work: the thread or module it went to. Only after " +
 			"the PERSON decided so and that work exists (search for it first; if needed, create it with " +
 			"their confirmation). The note is not deleted: it stays pointing at the work. Without thread or bubble it becomes " +
@@ -119,9 +123,9 @@ func addInboxTools(tb *toolbox) {
 		return jsonOut(out), nil, nil
 	})
 
-	add(tb, "Inbox (ideas)", destroys, "Discard idea", &mcp.Tool{
-		Name:        "inbox_delete",
-		Description: "Discards an inbox idea. Only if the person asks: an old idea bothers nobody.",
+	add(tb, "Dump (ideas)", destroys, "Discard idea", &mcp.Tool{
+		Name:        "dump_delete",
+		Description: "Discards a Dump idea. Only if the person asks: an old idea bothers nobody.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in ideaArg) (*mcp.CallToolResult, any, error) {
 		c, err := from(ctx)
 		if err != nil {

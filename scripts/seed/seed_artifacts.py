@@ -100,4 +100,4 @@ if md_id != "done":
     }}]})
     made += 1
 
-print(f"seed artifacts: {made} created ({2 - made} already there) · open them in the brain or the inbox")
+print(f"seed artifacts: {made} created ({2 - made} already there) · open them in the Brain")

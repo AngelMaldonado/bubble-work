@@ -37,7 +37,7 @@ var PlanningReads = []string{
 	"team_list", "project_list", "project_board", "thread_get", "thread_history",
 	"document_list", "document_search", "document_read", "comment_list",
 	"sequence_next", "objective_list", "people_list", "change_list",
-	"inbox_list", "inbox_read",
+	"dump_list", "dump_read",
 }
 
 // Local is an in-memory MCP session opened as a person.

@@ -81,7 +81,7 @@ func main() {
 	// The dev demo kit, only under `just dev` (BUBBLE_DEV_DEMO=1).
 	devdemo.Register(app, t, runner)
 
-	// Where what is not written in the app enters the inbox. Each channel is a
+	// Where what is not written in the app enters the Dump. Each channel is a
 	// compiled plugin that registers itself (see `whatsapp.go`); here only the
 	// ones the binary brings are mounted.
 	channels.Mount(app)

@@ -252,7 +252,7 @@
   <div class="set-card">
     <h3>{t('Sidebar')}</h3>
     <div class="fields">
-      <p class="help">{t('Everything, Inbox and Focus view are always there. Turn on the other places you want in the column; a hidden one still opens from its link and from search.')}</p>
+      <p class="help">{t('Everything, Dump and Focus view are always there. Turn on the other places you want in the column; a hidden one still opens from its link and from search.')}</p>
       {#each sidebar.available as p (p.id)}
         <Switch checked={sidebar.shows(p.id)}
           onCheckedChange={(e: { checked: boolean }) => {

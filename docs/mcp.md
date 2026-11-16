@@ -55,9 +55,9 @@ access.
 | Threads | `thread_create`, `thread_get`, `thread_update`, `thread_complete`, `thread_history`, `thread_relate`, `thread_unrelate`, `evidence_add` |
 | Documents | `document_list`, `document_search`, `document_read`, `document_edit`, `document_replace`, `checkbox_toggle`, `document_delete` |
 | Comments and files | `comment_list`, `comment_create`, `attachment_list`, `attachment_read`, `attachment_upload` |
-| Inbox | `inbox_list`, `inbox_read`, `inbox_capture`, `inbox_update`, `inbox_triage`, `inbox_delete` |
+| Dump | `dump_list`, `dump_read`, `dump_capture`, `dump_update`, `dump_triage`, `dump_delete` (also under their old `inbox_*` names for one release) |
 | Ephemeral artifacts | `artifact_create`, `artifact_append`, `artifact_read`, `artifact_wait`, `artifact_handoff`, `artifact_list`, `artifact_pin`, `artifact_delete` |
-| Personal | `pin_list`, `pin_add`, `pin_remove`, `space_note_list`, `space_note_create`, `space_note_update`, `space_note_arrange`, `space_note_delete` |
+| Personal | `brain_capture`, `pin_list`, `pin_add`, `pin_remove`, `space_note_list`, `space_note_create`, `space_note_update`, `space_note_arrange`, `space_note_delete` |
 | Repositories and inventory | `repo_list`, `repo_link`, `repo_unlink`, `inventory_list`, `inventory_group_*`, `inventory_item_*` |
 
 Administration (people, roles, tokens, teams, memberships, channels, prompts)
@@ -94,8 +94,8 @@ and images under `assets/`, can be written.
 ## Working rules agents are given
 
 - Search before creating: an existing thread beats a new one.
-- An idea nobody decided to do goes to the team's inbox (`inbox_capture`), not
-  into a thread.
+- An idea nobody decided to do goes to the team's Dump (`dump_capture`), not
+  into a thread; what is only the person's goes to their Brain (`brain_capture`).
 - Writing the document is the work: plan, next action and checkboxes live there.
 - Tick boxes and add evidence as steps really finish; complete a thread only
   when it is done.

@@ -197,7 +197,7 @@
                 <Tooltip.Positioner>
                   <Tooltip.Content class="team-help">
                     <p>
-                      {t('A team is a')} <b>{t('context')}</b>{t(': its projects, objectives, sequence, calendar, ideas inbox and WhatsApp channel are its own and do not mix with another one\'s. The team you work in is picked at the top of the projects column, and it is also where what your AI creates without naming a team goes.')}
+                      {t('A team is a')} <b>{t('context')}</b>{t(': its projects, objectives, sequence, calendar, Dump and WhatsApp channel are its own and do not mix with another one\'s. The team you work in is picked at the top of the projects column, and it is also where what your AI creates without naming a team goes.')}
                     </p>
                     <p>{t('A global lead is lead of every team that is not personal.')}</p>
                     <p>

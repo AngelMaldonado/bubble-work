@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func newTree(t *testing.T) *Tree {
@@ -457,5 +458,27 @@ func TestTree_AssetRoundTripAndCommit(t *testing.T) {
 	}
 	if !found {
 		t.Error("the asset is not in the tree")
+	}
+}
+
+// A window's diff is the commits inside it: a window that closed before the
+// first write is empty, and one that holds both writes shows both.
+func TestTree_DiffBetween(t *testing.T) {
+	tr := newTree(t)
+	doc := "threads/1-uno.md"
+	h, err := tr.Write("alpha", doc, Hash(""), "# Uno\n", "alice@b", "born")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tr.Write("alpha", doc, h, "# Uno\n\n- [x] hecho\n", "alice@b", "done"); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	if d, err := tr.DiffBetween("alpha", doc, now.Add(-time.Hour), now.Add(-30*time.Minute)); err != nil || d != "" {
+		t.Errorf("a window before the writes: %q %v", d, err)
+	}
+	d, err := tr.DiffBetween("alpha", doc, now.Add(-time.Hour), now.Add(time.Minute))
+	if err != nil || !strings.Contains(d, "+# Uno") || !strings.Contains(d, "+- [x] hecho") {
+		t.Errorf("a window holding both writes: %q %v", d, err)
 	}
 }

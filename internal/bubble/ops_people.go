@@ -275,3 +275,6 @@ func Changes(app core.App, auth *core.Record, since, project string, limit int) 
 	}
 	return out, nil
 }
+
+// PersonName is how a person is named to others: their display name or name.
+func PersonName(u *core.Record) string { return personName(u) }

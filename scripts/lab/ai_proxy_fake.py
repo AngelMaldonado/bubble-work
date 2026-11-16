@@ -75,6 +75,34 @@ SPEC_DOC = "# Especificación de prueba\n\n## Objetivo\n\nVender sin papel.\n"
 SPEC_MD = "## Problema\n\nAlgo pasa.\n\n## Pasos\n\n- [ ] uno\n"
 
 
+def watcher(body):
+    """The Watcher forces its tool: a wrap-up naming everyone it was given and
+    the busiest thread, plus a made-up thread the server must drop."""
+    forced = (body.get("tool_choice") or {}).get("function", {}).get("name")
+    system = body["messages"][0]["content"] if body.get("messages") else ""
+    if not forced and isinstance(system, str) and system.startswith(("Eres el Vigilante", "You are the Watcher")):
+        # A member's message: it says whether their soul reached the prompt.
+        pirate = "capitán pirata" in system or "pirate captain" in system
+        return {"content": "Tu resumen del Vigilante." + (" ¡Arrr!" if pirate else "")}
+    if forced == "team_assessment":
+        # +1 for everyone, on the first thread the wrap-up cited for them; and
+        # one with no refs, which the server must drop.
+        given = json.loads(body["messages"][-1]["content"])
+        factors = [{"person": p["id"], "factor": 1, "reason": "El plan se desvía", "refs": p["refs"][:1]}
+                   for p in given["people"] if p["refs"]]
+        factors.append({"person": "nadie", "factor": 1, "reason": "inventado", "refs": []})
+        args = {"factors": factors, "lead_summary": "Resumen para leads."}
+        return {"content": "", "tool_calls": [call("team_assessment", args, 0)]}
+    if forced != "team_summary":
+        return None
+    given = json.loads(body["messages"][-1]["content"])
+    refs = [t["ref"] for t in given["threads"]][:1]
+    people = [{"person": p["id"], "did": "Movió trabajo", "refs": refs + ["nada#999"],
+               "findings": [{"text": "inventado", "refs": ["nada#999"]}]} for p in given["people"]]
+    args = {"summary": f"Resumen falso: {len(given['threads'])} hilos.", "people": people}
+    return {"content": "", "tool_calls": [call("team_summary", args, 0)]}
+
+
 def reply(msgs):
     last = msgs[-1]
     n = len(msgs)
@@ -171,7 +199,7 @@ class Handler(BaseHTTPRequestHandler):
                                       "system": body["messages"][0]["content"][:40000],
                                       "user_text": text_of(users[-1]) if users else "",
                                       "user_image": has_image(users[-1]) if users else False}) + "\n")
-        msg = reply(body["messages"])
+        msg = watcher(body) or reply(body["messages"])
         msg["role"] = "assistant"
         self.send(200, {"id": "x", "object": "chat.completion", "model": body.get("model"),
                         "choices": [{"index": 0, "message": msg, "finish_reason": "stop"}]})

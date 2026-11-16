@@ -12,6 +12,7 @@
   import { onboarding } from '../lib/onboarding.svelte';
   import { Switch } from '@skeletonlabs/skeleton-svelte';
   import Icon from './Icon.svelte';
+  import SettingsSoul from './SettingsSoul.svelte';
   import { sidebar } from '../lib/sidebar.svelte';
   import { teams, ALL_TEAMS } from '../lib/teams.svelte';
   import { backdrops, backdropVars, PALETTE, type Backdrop } from '../lib/backdrop.svelte';
@@ -321,6 +322,8 @@
       {#if themeErr}<p class="set-err" role="alert">{themeErr}</p>{/if}
     </div>
   </div>
+
+  <SettingsSoul />
 
   <div class="set-card">
     <h3>{t('Calendar')}</h3>

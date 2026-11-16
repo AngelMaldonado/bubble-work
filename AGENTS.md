@@ -19,7 +19,10 @@ touching the server.
   prove it with a test (see `internal/bubble/flowlog_test.go`).
 - **Derived, never stored.** Heat, priority, lifecycle and fury are pure
   functions of rows plus `now` (a parameter). Do not add a column that stores a
-  verdict over its inputs.
+  verdict over its inputs. The one stored judgement is the Watcher's
+  assessment (`watch_reports`): an input row with a `valid_until`, written only
+  by `internal/watcher`, that moves a person's light by at most one level. It
+  never touches heat, priority or a thread's or bubble's fury.
 - **One operation, two doors.** REST and MCP call the same function in
   `internal/bubble`. Put a rule or a log entry there, once.
 - **Groups, not names.** Thread states are matched by group (`backlog`,

@@ -90,6 +90,12 @@ func init() {
 			Hint: "Grill Me's spec mode: grills about a task and writes its thread's document (or edits, if it exists). Same placeholders as planning."},
 		{Key: "grill_me_chat", Title: "Grill Me · just chat", Group: "sistema", def: func() string { return prompts.GrillMeChat() },
 			Hint: "Grill Me's free conversation mode: reads Bubble and answers, with no protocol or proposal. Same placeholders as planning."},
+		{Key: "watcher_wrap", Title: "Watcher · wrap-up", Group: "sistema", def: func() string { return prompts.WatcherWrap() },
+			Hint: "What the Watcher reads to wrap up a team's window of work, before the personalization. Carries `{{team}}`, `{{from}}`, `{{to}}` and `{{period}}`; the gathered work comes as JSON after it."},
+		{Key: "watcher_assess", Title: "Watcher · assessment", Group: "sistema", def: func() string { return prompts.WatcherAssess() },
+			Hint: "What the Watcher reads to decide each person's factor (−1, 0 or +1 over their fury) and, if it is on, the lead summary. Carries `{{team}}`, `{{from}}`, `{{to}}`, `{{period}}`, `{{strictness}}` and `{{lead_summary}}`; the wrap-up comes as JSON after it."},
+		{Key: "watcher_member", Title: "Watcher · member message", Group: "sistema", def: func() string { return prompts.WatcherMember() },
+			Hint: "What the Watcher reads to write each member their wrap-up, in their tone (their SOUL.md). Carries `{{person}}`, `{{from}}`, `{{to}}` and `{{soul}}`; their part of each team's wrap-up comes as JSON after it. A person who reads the app in another language gets that language's built-in text."},
 		{Key: "connect", Title: "Connect prompt", Group: "sistema", def: func() string { return prompts.Connect() },
 			Hint: "What a person copies to connect their AI. Carries `{{url}}`, `{{token}}` and `{{version}}`, and the section the agent installs in its CLAUDE.md / AGENTS.md (the ```markdown block). Changing that section ages the installations; changing the rest does not."},
 	} {

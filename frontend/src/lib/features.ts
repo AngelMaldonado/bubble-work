@@ -12,6 +12,7 @@ export const TEAM_FEATURES: { key: TeamFeatureKey; label: string; icon: string; 
   { key: 'code', label: t('Code'), icon: 'tools', help: t('linked repositories, GitHub and BW-n') },
   { key: 'fury', label: t('AI Fury'), icon: 'furious', experimental: true, help: t('the important things that are breaking') },
   { key: 'grillme', label: t('Grill Me'), icon: 'search', experimental: true, help: t('planning with an AI on the server') },
+  { key: 'watcher', label: t('Watcher'), icon: 'eyes', experimental: true, help: t('wraps up each stretch of work and adds to the fury; needs AI fury') },
 ];
 
 /** On for this team? Without a team, the department's value. */

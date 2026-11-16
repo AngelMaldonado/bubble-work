@@ -204,6 +204,23 @@
         </div>
       </div>
 
+      <div class="rule">
+        {@render toggle(() => rules!.late_in_cycle.on, (v) => (rules!.late_in_cycle.on = v), t('Late in the cycle'))}
+        <p class="help">{t('High priority, planned for the cycle, and nobody has started it as the cycle ends.')}</p>
+        <div class="knobs">
+          <span>{t('in the last')}</span>{@render num(() => rules!.late_in_cycle.last_days, (v) => (rules!.late_in_cycle.last_days = v), t('Last days of the cycle'), t('days of the cycle'))}
+          <span>{t('produces')}</span>{@render level(() => rules!.late_in_cycle.level, (v) => (rules!.late_in_cycle.level = v), t('Late in the cycle level'))}
+        </div>
+      </div>
+
+      <div class="rule">
+        {@render toggle(() => rules!.cooldown_spill.on, (v) => (rules!.cooldown_spill.on = v), t('Spills into the cooldown'))}
+        <p class="help">{t('The circuit breaker: the cycle ended and work from its plan is still in progress. Any priority.')}</p>
+        <div class="knobs">
+          <span>{t('produces')}</span>{@render level(() => rules!.cooldown_spill.level, (v) => (rules!.cooldown_spill.level = v), t('Cooldown spill level'))}
+        </div>
+      </div>
+
       {#if canEdit}
         <div class="set-row actions">
           <button class="btn btn-sm preset-tonal-surface" disabled={saving} onclick={() => save(true)}>{t('Default settings')}</button>

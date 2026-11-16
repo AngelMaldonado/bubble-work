@@ -183,7 +183,7 @@ instance must be reachable from GitHub for the webhook to arrive.
 | **Core**, always on | teams, projects, bubbles, threads, documents, comments, evidence, inbox, people, objectives, personal pins, cycles, flow, thinking artifacts (grills, ephemeral markdown) |
 | **Views**, opt-in per person | planner and flow (leads only), sequence, roadmap, inventory (with a lead's invitation), My space |
 | **Per-team switch** | code (repos, GitHub, `BW-n`) |
-| **Experimental**, per team, labelled | AI fury, Grill Me |
+| **Experimental**, per team, labelled | AI fury, Grill Me, the Watcher |
 
 Views have no switch: each person turns on the ones they want in their sidebar
 (**Settings → My user**); Everything, Inbox and Focus view are always there.
@@ -193,6 +193,33 @@ switch that is off hides the screen **and** its MCP tools: an agent is only
 offered what its person's teams use. A fresh instance starts with them off.
 
 **AI fury** flags important work that is going wrong (overdue at high priority,
-an inflated bubble, forgotten, no owner) at levels 1–3. Rules are set by a
+an inflated bubble, forgotten, no owner) at levels 1–3. Two rules read the
+team's cycle: high-priority work planned for the cycle that nobody started in
+its last days (7 by default), and work from the cycle's plan still in progress
+once the cooldown begins (Shape Up's circuit breaker; any priority). Rules are set by a
 global lead. Fury never changes heat or priority, and it is cleared by fixing
 the cause, not by touching the thread.
+
+**The Watcher** is an AI that wakes on a schedule (every 1, 2 or 7 days at a
+time of day, set by a global lead in **Settings → Watcher**) and wraps up what
+each team did in that stretch. Stretches count from the start of the team's
+cycle and never cross into its cooldown. It needs AI fury on for the team and
+the instance's AI proxy. Three steps, each a call to the model:
+
+1. **Wrap-up**, per team: what moved, from the flow log, the documents'
+   changes, comments and the rules' fury. A team where nothing moved costs no
+   call.
+2. **Assessment**, per team: each person's factor, −1, 0 or +1, added to the
+   rules' level on their light and their AI head (clamped to Zen…Unleashed).
+   A factor needs a reason and the threads that show it; it lasts until the
+   next wrap-up, and in a cooldown it is always 0. With **Summary for leads**
+   on, the same call writes an overview for the team's leads and the global
+   leads, shown in their AI head and in Flow.
+3. **Member message**, per person: their wrap-up across their teams, in their
+   language and tone. The tone is their **SOUL.md**: a style from the
+   personality catalogue or their own text, in **Settings → My user**. It never
+   changes the facts or the factor. Clicking the AI head opens it.
+
+A person always sees why the Watcher moved their light. Nobody else reads
+their message or their SOUL.md. The Watcher only reads Bubble and writes its
+own reports: it never warms anything nor changes a thread.

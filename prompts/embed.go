@@ -15,6 +15,7 @@
 //	ephemeral-markdown.md  the ephemeral markdown protocol
 //	connect.md             what a person copies to connect their assistant
 //	grill-me*.md           what the server-side AI reads in Grill Me
+//	watcher-*.md           what the Watcher reads in each of its steps
 package prompts
 
 import (
@@ -49,3 +50,6 @@ func EphemeralMarkdown() string { return Text(Lang(), "ephemeral-markdown.md") }
 func GrillMe() string           { return Text(Lang(), "grill-me.md") }
 func GrillMeSpec() string       { return Text(Lang(), "grill-me-spec.md") }
 func GrillMeChat() string       { return Text(Lang(), "grill-me-chat.md") }
+func WatcherWrap() string       { return Text(Lang(), "watcher-wrap.md") }
+func WatcherAssess() string     { return Text(Lang(), "watcher-assess.md") }
+func WatcherMember() string     { return Text(Lang(), "watcher-member.md") }

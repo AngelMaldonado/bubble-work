@@ -12,8 +12,14 @@
 // clock.
 //
 // The rules are a fixed catalogue with knobs (thresholds and level), edited by
-// the global lead. Rejected: free formulas (easy to write wrong) and rules
-// evaluated by an LLM (expensive and not repeatable). Thread #6 of Bubbles.
+// the global lead. Two of them read the team's cycle, as in Shape Up: work
+// planned for the cycle and not started in its last days, and cycle work still
+// in progress once the cooldown begins (the circuit breaker). Rejected: free
+// formulas (easy to write wrong) and rules evaluated by an LLM (expensive and
+// not repeatable). The rules stay deterministic; the Watcher
+// (internal/watcher) adds its judgement on top, per person and outside this
+// package: a stored factor of −1 or +1 on their light, with its reason and the
+// threads that show it (internal/bubble/watchfactor.go). Thread #6 of Bubbles.
 package fury
 
 import (
@@ -113,9 +119,24 @@ type Facts struct {
 	Words      int
 	ActiveDays int
 	Created    time.Time
+	// Threads only: the state group (backlog, unstarted, started, review…),
+	// and the team's cycle. `Period` is the kind of period `now` falls in
+	// (cycle or cooldown; empty when unknown). `InPlan`: the thread was in the
+	// plan of the current cycle or, in a cooldown, of the cycle it follows.
+	// `DaysLeft`: whole days until the current cycle ends, in a cycle.
+	Group    string
+	Period   string
+	InPlan   bool
+	DaysLeft int
 	// Lang is the language the reasons are written in; empty is English.
 	Lang string
 }
+
+// Period kinds, as internal/flow names them.
+const (
+	InCycle    = "cycle"
+	InCooldown = "cooldown"
+)
 
 // Rules is the catalogue. Each rule is switched on or off, and says which
 // level it produces.
@@ -124,6 +145,24 @@ type Rules struct {
 	Overdue   OverdueRule   `json:"overdue"`
 	Forgotten ForgottenRule `json:"forgotten"`
 	Ownerless OwnerlessRule `json:"ownerless"`
+	Late      LateRule      `json:"late_in_cycle"`
+	Spill     SpillRule     `json:"cooldown_spill"`
+}
+
+// LateRule (R6): high priority, in the cycle's plan, and not started with
+// `LastDays` days or fewer left in the cycle.
+type LateRule struct {
+	On       bool `json:"on"`
+	LastDays int  `json:"last_days"`
+	Level    int  `json:"level"`
+}
+
+// SpillRule (R7): the circuit breaker. In a cooldown, work from the cycle's
+// plan still in progress: the cycle ended and the work did not. Any priority:
+// what counts is that it was planned.
+type SpillRule struct {
+	On    bool `json:"on"`
+	Level int  `json:"level"`
 }
 
 // InflatedRule (R1): an open bubble with a lot of work and unfinished. It has
@@ -167,6 +206,8 @@ func Defaults() Rules {
 		Overdue:   OverdueRule{On: true, Level: Furiosa, LateDays: 7, LateLevel: Desatada},
 		Forgotten: ForgottenRule{On: true, DormantLevel: Irritada, RipLevel: Furiosa},
 		Ownerless: OwnerlessRule{On: true, Level: Irritada},
+		Late:      LateRule{On: true, LastDays: 7, Level: Irritada},
+		Spill:     SpillRule{On: true, Level: Irritada},
 	}
 }
 
@@ -199,6 +240,9 @@ func (r Rules) Validate() error {
 		lv(r.Forgotten.DormantLevel, "forgotten (dormant): the level goes from 0 (Zen) to 3 (Unleashed), not %d"),
 		lv(r.Forgotten.RipLevel, "forgotten (rip): the level goes from 0 (Zen) to 3 (Unleashed), not %d"),
 		lv(r.Ownerless.Level, "ownerless: the level goes from 0 (Zen) to 3 (Unleashed), not %d"),
+		lv(r.Late.Level, "late in the cycle: the level goes from 0 (Zen) to 3 (Unleashed), not %d"),
+		pos(r.Late.LastDays, "last days of the cycle: the threshold has to be at least 1"),
+		lv(r.Spill.Level, "cooldown spill: the level goes from 0 (Zen) to 3 (Unleashed), not %d"),
 	} {
 		if err != nil {
 			return err
@@ -206,6 +250,12 @@ func (r Rules) Validate() error {
 	}
 	return nil
 }
+
+// notStarted: planned or waiting, nobody on it yet.
+func notStarted(group string) bool { return group == "backlog" || group == "unstarted" }
+
+// inProgress: being worked or in review.
+func inProgress(group string) bool { return group == "started" || group == "review" }
 
 // High: P1 or P2. The same in threads and bubbles.
 func High(priority string) bool { return priority == "P1" || priority == "P2" }
@@ -247,6 +297,14 @@ func Evaluate(f Facts, r Rules, now time.Time) Verdict {
 			who = i18n.Sprintf(lang, "no owners · %s", f.Priority)
 		}
 		add("ownerless", r.Ownerless.Level, who)
+	}
+	if r.Late.On && high && f.Kind == Thread && f.Period == InCycle && f.InPlan &&
+		notStarted(f.Group) && f.DaysLeft > 0 && f.DaysLeft <= r.Late.LastDays {
+		add("late_in_cycle", r.Late.Level, i18n.Sprintf(lang, "planned for the cycle and not started · %s left · %s",
+			days(lang, f.DaysLeft), f.Priority))
+	}
+	if r.Spill.On && f.Kind == Thread && f.Period == InCooldown && f.InPlan && inProgress(f.Group) {
+		add("cooldown_spill", r.Spill.Level, i18n.T(lang, "the cycle ended and this is still in progress: cooldown is not for cycle work"))
 	}
 	if r.Inflated.On && f.Kind == Bubble {
 		i := r.Inflated

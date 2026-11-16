@@ -153,3 +153,60 @@ func TestValidate(t *testing.T) {
 		t.Fatal("umbral 0 aceptado")
 	}
 }
+
+// Late in the cycle: planned, high priority, not started, in the last days.
+func TestLateInCycle(t *testing.T) {
+	late := func(o func(*Facts)) Facts {
+		return thread(func(f *Facts) {
+			f.Period, f.InPlan, f.Group, f.DaysLeft = InCycle, true, "unstarted", 3
+			o(f)
+		})
+	}
+	v := rules(t, late(func(*Facts) {}), Irritada, "late_in_cycle")
+	if !strings.Contains(v.Reasons[0].Text, "3 days left") {
+		t.Errorf("reason: %q", v.Reasons[0].Text)
+	}
+	rules(t, late(func(f *Facts) { f.Group = "backlog" }), Irritada, "late_in_cycle")
+	rules(t, late(func(f *Facts) { f.DaysLeft = 8 }), Zen)        // not the last week yet
+	rules(t, late(func(f *Facts) { f.Group = "started" }), Zen)   // somebody is on it
+	rules(t, late(func(f *Facts) { f.InPlan = false }), Zen)      // not planned: not late
+	rules(t, late(func(f *Facts) { f.Priority = "P3" }), Zen)     // only what matters
+	rules(t, late(func(f *Facts) { f.Period = InCooldown }), Zen) // a cooldown has no clock
+	rules(t, late(func(f *Facts) { f.Kind = Bubble; f.People = 1 }), Zen)
+}
+
+// The circuit breaker: cycle work still in progress in the cooldown, any
+// priority.
+func TestCooldownSpill(t *testing.T) {
+	spill := func(o func(*Facts)) Facts {
+		return thread(func(f *Facts) {
+			f.Period, f.InPlan, f.Group, f.Priority = InCooldown, true, "started", "P4"
+			o(f)
+		})
+	}
+	rules(t, spill(func(*Facts) {}), Irritada, "cooldown_spill")
+	rules(t, spill(func(f *Facts) { f.Group = "review" }), Irritada, "cooldown_spill")
+	rules(t, spill(func(f *Facts) { f.Group = "unstarted" }), Zen) // not touched: it just waits
+	rules(t, spill(func(f *Facts) { f.InPlan = false }), Zen)      // cooldown work is free
+	rules(t, spill(func(f *Facts) { f.Period = InCycle }), Zen)
+	rules(t, spill(func(f *Facts) { f.Done = true }), Zen)
+
+	r := Defaults()
+	r.Spill.On = false
+	if v := Evaluate(spill(func(*Facts) {}), r, now); v.Level.Level != Zen {
+		t.Fatalf("a disabled rule does not fire: %+v", v)
+	}
+}
+
+func TestValidateCycleRules(t *testing.T) {
+	r := Defaults()
+	r.Late.LastDays = 0
+	if r.Validate() == nil {
+		t.Fatal("0 last days accepted")
+	}
+	r = Defaults()
+	r.Spill.Level = -1
+	if r.Validate() == nil {
+		t.Fatal("level -1 accepted")
+	}
+}

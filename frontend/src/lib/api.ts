@@ -148,6 +148,34 @@ export type FuryRules = {
   overdue: { on: boolean; level: number; late_days: number; late_level: number };
   forgotten: { on: boolean; dormant_level: number; rip_level: number };
   ownerless: { on: boolean; level: number };
+  late_in_cycle: { on: boolean; last_days: number; level: number };
+  cooldown_spill: { on: boolean; level: number };
+};
+/** How the Watcher runs (internal/watcher). Set by the global lead. */
+export type WatcherConfig = {
+  every_days: 1 | 2 | 7; at: string; strictness: number; lead_summary: boolean;
+  model_wrap: string; model_assess: string; model_member: string; updated?: string;
+};
+/** The Watcher's say on a person: −1, 0 or +1 over their fury, why, and the
+ *  threads it cited. Always shown to whoever it moves. */
+export type WatcherNote = {
+  factor: -1 | 1; reason: string; team: string; team_name: string; window_end: string;
+  threads: { ref: string; workspace: string; seq: number; name: string }[];
+};
+/** A style of the Watcher's personality catalogue (Hermes Agent's presets). */
+export type Soul = { key: string; name: string; description: string; emoji: string; kaomoji: string; sample: string; text: string };
+/** What the Watcher wrote me. */
+export type MemberWrapUp = { body: string; teams: string[]; window_start: string; window_end: string; created: string };
+/** A stretch of a team, as the Watcher summed it up for its leads. */
+export type LeadSummary = { team: string; team_name: string; window_start: string; window_end: string; body: string };
+export type WatchFinding = { text: string; refs: string[] };
+export type WatchPerson = { person: string; did: string; refs: string[]; findings: WatchFinding[] };
+/** One wrap-up of one team's window. */
+export type WatchRun = {
+  id: string; team: string; team_name: string; window_start: string; window_end: string;
+  period_kind: 'cycle' | 'cooldown'; period_number: number; status: 'running' | 'done' | 'skipped' | 'failed';
+  manual: boolean; attempts: number; calls: number; error?: string; finished_at?: string;
+  summary?: string; people?: WatchPerson[];
 };
 export type FuryHook = { url: string; has_secret: boolean; last_status: string; last_at: string; last_sent: number };
 /** A destination Bubble tells what happens (integrations such as cuby.work). */
@@ -248,7 +276,7 @@ export type TeamFlow = {
 };
 
 /** The features a team can decide on its own. */
-export type TeamFeatureKey = 'code' | 'fury' | 'grillme';
+export type TeamFeatureKey = 'code' | 'fury' | 'grillme' | 'watcher';
 export type TeamFeatureValue = 'on' | 'off' | '';
 
 
@@ -354,7 +382,7 @@ export type Person = {
 };
 
 /** Which parts of the product the department has switched on. One row. */
-export type Features = { id: string; /** AI fury */ fury?: boolean; /** linked repos, GitHub, BW-n */ code?: boolean; /** server-side AI planning */ grillme?: boolean; /** the instance's language */ language?: 'en' | 'es'; updated?: string };
+export type Features = { id: string; /** AI fury */ fury?: boolean; /** linked repos, GitHub, BW-n */ code?: boolean; /** server-side AI planning */ grillme?: boolean; /** the AI that wraps up each window of work */ watcher?: boolean; /** the instance's language */ language?: 'en' | 'es'; updated?: string };
 
 /** What a person chose and has to follow them across devices.
  *
@@ -362,6 +390,8 @@ export type Features = { id: string; /** AI fury */ fury?: boolean; /** linked r
  *  this is only for what cannot. A bag, not a schema — nobody queries or
  *  filters it, only its owner reads and writes it. */
 export type Prefs = {
+  /** How the Watcher talks to me: a style of its catalogue, or my own soul. */
+  watcher?: { style?: string; soul?: string };
   /** the UI language this person chose; absent follows the instance */
   language?: 'en' | 'es' | '';
   /** how the planner is viewed: by modules (bubbles) or by tasks (threads) */
@@ -642,11 +672,20 @@ export interface PromptInfo {
   original?: string;
 }
 
+/** Development only: the demo bubble (lib/demo.svelte.ts) puts a function
+ *  here to slow, fail or reshape answers. Nothing sets it in a build. */
+export const devHook: { run?: (path: string, init: RequestInit, go: () => Promise<unknown>) => Promise<unknown> } = {};
+
 class Api {
   token = localStorage.getItem(TOKEN) ?? '';
   me: Person | null = null;
 
   private async call<T>(path: string, init: RequestInit = {}): Promise<T> {
+    if (devHook.run) return devHook.run(path, init, () => this.send<T>(path, init)) as Promise<T>;
+    return this.send<T>(path, init);
+  }
+
+  private async send<T>(path: string, init: RequestInit = {}): Promise<T> {
     const headers = new Headers(init.headers);
     if (this.token) headers.set('Authorization', this.token);
     // The language the person reads: the server answers in it.
@@ -1199,6 +1238,42 @@ class Api {
     return this.call<GrillBubbled>(`/api/grillme/sessions/${id}/bubble`, { method: 'POST', body: '{}' });
   }
 
+  // ---- the Watcher ----
+
+  watcherConfig() {
+    return this.call<{ config: WatcherConfig; defaults: WatcherConfig; ai_ready: boolean }>('/api/watcher/config');
+  }
+  /** Global lead only. `reset` goes back to the defaults. */
+  saveWatcherConfig(config: WatcherConfig | null, reset = false) {
+    return this.call<{ config: WatcherConfig }>('/api/watcher/config', {
+      method: 'POST',
+      body: JSON.stringify(reset ? { reset: true } : { config }),
+    });
+  }
+  /** Global lead only: wraps up a team's work up to now, in the background. */
+  watcherRun(team: string) {
+    return this.call<{ started: boolean }>('/api/watcher/run', { method: 'POST', body: JSON.stringify({ team }) });
+  }
+  /** The Watcher's personality catalogue, in my language. */
+  watcherSouls() {
+    return this.call<{ souls: Soul[]; default: string; max_chars: number }>('/api/watcher/souls');
+  }
+  /** My newest wrap-up from the Watcher, if it wrote me one. */
+  watcherMe() {
+    return this.call<{ message: MemberWrapUp | null }>('/api/watcher/me');
+  }
+  /** Leads: with `team`, that team's lead summaries, newest first; without,
+   *  the newest of each team you lead where the Watcher works. */
+  watcherLeads(team = '', limit = 20) {
+    const q = new URLSearchParams({ limit: String(limit), ...(team ? { team } : {}) });
+    return this.call<{ summaries: LeadSummary[] }>(`/api/watcher/leads?${q}`);
+  }
+  /** Global lead only: the latest runs, with each one's team summary. */
+  watcherRuns(team = '', limit = 20) {
+    const q = new URLSearchParams({ limit: String(limit), ...(team ? { team } : {}) });
+    return this.call<{ runs: WatchRun[] }>(`/api/watcher/runs?${q}`);
+  }
+
   // ---- AI fury ----
 
   furyRules() {
@@ -1215,7 +1290,7 @@ class Api {
 
   /** My fury: what is assigned to me and the bubbles I answer for. */
   myFury() {
-    return this.call<{ on: boolean; level: FuryLevel; items: FuryPreview['items'] }>('/api/fury/me');
+    return this.call<{ on: boolean; level: FuryLevel; items: FuryPreview['items']; watcher?: WatcherNote }>('/api/fury/me');
   }
 
   /** The traffic-light webhook (global lead). `secret` only arrives when it is

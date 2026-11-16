@@ -2772,7 +2772,7 @@ featc(){ code -X POST "$API/api/teams/$2/features" -H "Authorization: $1" -H "$J
 hasrepo(){ mcp "$1" "tools/list" "{}" | grep -c '"repo_list"'; }
 chk ">>> a team is born inheriting the department's features" \
   "$(curl -s "$API/api/teams" -H "Authorization: $GI" | python3 -c 'import sys,json;t=[x for x in json.load(sys.stdin)["teams"] if x["id"]=="'"$GP"'"][0];print(sorted(t["features"].items()))')" \
-  "[('code', ''), ('fury', ''), ('grillme', '')]"
+  "[('code', ''), ('fury', ''), ('grillme', ''), ('watcher', '')]"
 chk ">>> a member doesn't decide their team's features" "$(featc "$A" "$TI" '{"key":"code","value":"off"}')" 403
 chk "...nor does a global lead decide those of someone else's personal team" "$(featc "$C" "$GP" '{"key":"code","value":"off"}')" 403
 chk ">>> a view is not a team's switch" "$(featc "$GI" "$GP" '{"key":"sequence","value":"off"}')" 400
@@ -3296,6 +3296,66 @@ for x in "$GC" "$GP"; do code -X DELETE "$API/api/grillme/sessions/$x" -H "Autho
 for x in $(list grillme_sessions "$B" | python3 -c 'import sys,json;print(" ".join(s["id"] for s in json.load(sys.stdin)["items"]))'); do code -X DELETE "$API/api/grillme/sessions/$x" -H "Authorization: $B" >/dev/null; done
 chk "deleting the sessions takes their files with them" "$(list grillme_files "$A" | j "['totalItems']")" 0
 rm -f "$PNG"
+
+# ------------------------------ the Watcher -----------------------------------
+#
+# The AI that wraps up each stretch of a team's work (internal/watcher). Same
+# fake proxy: it answers the forced `team_summary` with everyone it was given
+# and a made-up thread, which the server must drop.
+chk "anybody reads how the Watcher runs" "$(gm "$API/api/watcher/config" -H "Authorization: $A" | j "['config']['every_days']")" 1
+chk ">>> only the global lead configures the Watcher" \
+  "$(code -X POST "$API/api/watcher/config" -H "Authorization: $A" -H "$JS" -d '{"config":{"every_days":1,"at":"18:00","strictness":3}}')" 403
+chk ">>> a schedule it cannot run is refused" \
+  "$(code -X POST "$API/api/watcher/config" -H "Authorization: $C" -H "$JS" -d '{"config":{"every_days":3,"at":"18:00","strictness":3}}')" 400
+chk "the global lead sets it" \
+  "$(gm -X POST "$API/api/watcher/config" -H "Authorization: $C" -d '{"config":{"every_days":2,"at":"09:30","strictness":4,"lead_summary":true}}' | j "['config']['at']")" "09:30"
+chk ">>> nobody reads its rows through the records API" \
+  "$(code "$API/api/collections/watch_reports/records" -H "Authorization: $C")$(code "$API/api/collections/watch_runs/records" -H "Authorization: $C")$(pcode watcher_config "$C" '{"every_days":7}')" 403403403
+chk ">>> the Watcher does not go on without the team's AI fury" "$(featc "$C" "$TI" '{"key":"watcher","value":"on"}')" 400
+feat "$C" "$TI" '{"key":"fury","value":"on"}' >/dev/null
+chk "...with it, it does" "$(feat "$C" "$TI" '{"key":"watcher","value":"on"}' | j "['features']['watcher']")" on
+chk ">>> a member does not wrap up by hand" "$(code -X POST "$API/api/watcher/run" -H "Authorization: $A" -H "$JS" -d "{\"team\":\"$TI\"}")" 403
+chk ">>> ...nor reads the runs" "$(code "$API/api/watcher/runs" -H "Authorization: $A")" 403
+chk "the personality catalogue, in the reader's language, with the default first" \
+  "$(gm "$API/api/watcher/souls" -H "Authorization: $A" | python3 -c 'import sys,json;r=json.load(sys.stdin);print(len(r["souls"]), r["default"], r["souls"][0]["name"], r["max_chars"])')" "14 concise Directo 2000"
+# alice picks the pirate: her prefs, which only she reads.
+prefsset(){ curl -s "$API/api/collections/prefs/records" -H "Authorization: $1" | python3 -c '
+import sys,json,subprocess
+items=json.load(sys.stdin)["items"]; patch=json.loads(sys.argv[1])
+if items:
+  v=items[0].get("value") or {}; v.update(patch); print("PATCH", items[0]["id"], json.dumps({"value":v}))
+else: print("POST", "", json.dumps({"value":patch}))' "$2"; }
+read -r PM PIDX PBODY <<<"$(prefsset "$A" '{"watcher":{"style":"pirate"}}')"
+if [ "$PM" = PATCH ]; then code -X PATCH "$API/api/collections/prefs/records/$PIDX" -H "Authorization: $A" -H "$JS" -d "$PBODY" >/dev/null
+else code -X POST "$API/api/collections/prefs/records" -H "Authorization: $A" -H "$JS" -d "$(echo "$PBODY" | python3 -c 'import sys,json;d=json.load(sys.stdin);d["user"]="'"$AID"'";print(json.dumps(d))')" >/dev/null; fi
+wruns(){ gm "$API/api/watcher/runs?team=$TI" -H "Authorization: $C"; }
+wwait(){ for _ in $(seq 1 60); do
+  s=$(wruns | python3 -c 'import sys,json;r=[x for x in json.load(sys.stdin)["runs"] if x["manual"]];print(r[0]["status"] if r else "")')
+  case "$s" in done|failed|skipped) echo "$s"; return;; esac; sleep 0.25; done; echo timeout; }
+chk "the global lead wraps up a team by hand, in the background" "$(code -X POST "$API/api/watcher/run" -H "Authorization: $C" -H "$JS" -d "{\"team\":\"$TI\"}")" 202
+chk "...the run finishes: the wrap-up, the assessment and one message per person" \
+  "$(wwait) $(wruns | python3 -c 'import sys,json;r=[x for x in json.load(sys.stdin)["runs"] if x["manual"]][0];print(r["calls"] == 2 + len(r["people"]), r.get("error",""))')" "done True "
+chk "...the two team steps forced their tools, with the proxy's model" \
+  "$(grep -E 'team_summary|team_assessment' "$AILOG" | tail -2 | python3 -c 'import sys,json;d=[json.loads(l) for l in sys.stdin];print([x["tools"] for x in d], d[0]["model"], all("Vigilante" in x["system"] for x in d), "4 de 5 (exigente)" in d[1]["system"])')" \
+  "[['team_summary'], ['team_assessment']] fake-model True True"
+chk "...alice's message, in her pirate style, for her alone" \
+  "$(gm "$API/api/watcher/me" -H "Authorization: $A" | python3 -c 'import sys,json;m=json.load(sys.stdin)["message"];print(m["body"], m["teams"])')" "Tu resumen del Vigilante. ¡Arrr! ['TI']"
+chk "...the Watcher raises alice's head one level, and tells her why" \
+  "$(gm "$API/api/fury/me" -H "Authorization: $A" | python3 -c 'import sys,json;r=json.load(sys.stdin);w=r.get("watcher") or {};print(w.get("factor"), w.get("reason"), len(w.get("threads",[]))>0, r["level"]["level"]>=1)')" \
+  "1 El plan se desvía True True"
+chk "...and kept only what the work backs: no made-up thread, no made-up finding" \
+  "$(wruns | python3 -c 'import sys,json;r=[x for x in json.load(sys.stdin)["runs"] if x["manual"]][0];p=r["people"];print(r["summary"].startswith("Resumen falso"), len(p)>0, all("nada#999" not in x["refs"] and not x["findings"] for x in p))')" "True True True"
+chk ">>> a member does not read the lead summaries" "$(code "$API/api/watcher/leads?team=$TI" -H "Authorization: $A")" 403
+chk "...the global lead does: one per stretch, newest first" \
+  "$(gm "$API/api/watcher/leads?team=$TI" -H "Authorization: $C" | j "['summaries'][0]['body']")" "Resumen para leads."
+chk "...and without a team, the newest of each team they lead" \
+  "$(gm "$API/api/watcher/leads" -H "Authorization: $C" | python3 -c 'import sys,json;print([s["team"] for s in json.load(sys.stdin)["summaries"]]==["'"$TI"'"])')" True
+feat "$C" "$TI" '{"key":"watcher","value":""}' >/dev/null; feat "$C" "$TI" '{"key":"fury","value":""}' >/dev/null
+chk ">>> with the Watcher off, no wrap-up by hand" "$(code -X POST "$API/api/watcher/run" -H "Authorization: $C" -H "$JS" -d "{\"team\":\"$TI\"}")" 400
+
+# POSTs: an unknown GET is the app's index.html (the SPA fallback), not a 404.
+chk ">>> without \`just dev\`, the demo kit does not exist" \
+  "$(code -X POST "$API/api/dev/demo/persona" -H "Authorization: $C" -H "$JS" -d '{"key":"member"}')$(code -X POST "$API/api/dev/fakeai/v1/chat/completions" -H "Authorization: Bearer demo-key" -H "$JS" -d '{}')" 404404
 
 gm -X POST "$API/api/ai/config" -H "Authorization: $C" -d '{"api_key":"mala"}' >/dev/null
 code -X POST "$API/api/grillme/sessions/$GSID/messages" -H "Authorization: $A" -H "$JS" -d '{"text":"sigue"}' >/dev/null

@@ -85,6 +85,34 @@ func cycleDefaults(t *core.Record, now time.Time) {
 	}
 }
 
+// flowMoves are the logged state changes of the threads in these workspaces,
+// oldest first, as internal/flow reads them.
+func flowMoves(app core.App, workspaces []any) ([]flow.Move, error) {
+	var rows []struct {
+		Target string         `db:"target"`
+		At     types.DateTime `db:"at"`
+		Meta   string         `db:"meta"`
+	}
+	if err := app.DB().Select("target", "at", "meta").From("events").
+		Where(dbx.HashExp{"kind": EvStateChanged, "target_type": "thread", "workspace": workspaces}).
+		OrderBy("at").All(&rows); err != nil {
+		return nil, err
+	}
+	moves := make([]flow.Move, 0, len(rows))
+	for _, r := range rows {
+		var meta struct {
+			From   string `json:"from_group"`
+			To     string `json:"to_group"`
+			Reason string `json:"reason"`
+		}
+		_ = json.Unmarshal([]byte(r.Meta), &meta)
+		moves = append(moves, flow.Move{
+			Thread: r.Target, At: r.At.Time(), From: meta.From, To: meta.To, Baseline: meta.Reason == "baseline",
+		})
+	}
+	return moves, nil
+}
+
 // TeamFlow measures the periods of a team's last n cycles, up to now.
 func TeamFlow(app core.App, auth *core.Record, teamID string, n int, now time.Time) (FlowView, error) {
 	if !InTeam(app, auth, teamID) {
@@ -122,27 +150,9 @@ func TeamFlow(app core.App, auth *core.Record, teamID string, n int, now time.Ti
 		ids = append(ids, w.Id)
 	}
 
-	var rows []struct {
-		Target string         `db:"target"`
-		At     types.DateTime `db:"at"`
-		Meta   string         `db:"meta"`
-	}
-	if err := app.DB().Select("target", "at", "meta").From("events").
-		Where(dbx.HashExp{"kind": EvStateChanged, "target_type": "thread", "workspace": ids}).
-		OrderBy("at").All(&rows); err != nil {
+	moves, err := flowMoves(app, ids)
+	if err != nil {
 		return out, err
-	}
-	moves := make([]flow.Move, 0, len(rows))
-	for _, r := range rows {
-		var meta struct {
-			From   string `json:"from_group"`
-			To     string `json:"to_group"`
-			Reason string `json:"reason"`
-		}
-		_ = json.Unmarshal([]byte(r.Meta), &meta)
-		moves = append(moves, flow.Move{
-			Thread: r.Target, At: r.At.Time(), From: meta.From, To: meta.To, Baseline: meta.Reason == "baseline",
-		})
 	}
 
 	var failed []struct {
@@ -203,4 +213,14 @@ func registerFlow(app core.App) {
 		}).Bind(person)
 		return se.Next()
 	})
+}
+
+// FlowMoves are the logged state changes of the threads in these workspaces,
+// oldest first (for the Watcher, which measures a window's plan).
+func FlowMoves(app core.App, workspaces []string) ([]flow.Move, error) {
+	ids := make([]any, len(workspaces))
+	for i, w := range workspaces {
+		ids[i] = w
+	}
+	return flowMoves(app, ids)
 }

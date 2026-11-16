@@ -79,7 +79,7 @@ No fabriques actividad para mantener algo caliente: no funciona, y un módulo qu
 <!-- if:fury -->
 ## Furia de IA: lo importante que se está rompiendo
 
-Si el departamento la tiene encendida, `project_board`, `thread_get` y `sequence_next` traen `fury` en lo que está en problemas: el nivel (1 😤 Irritada, 2 😡 Furiosa, 3 🔥 Desatada) y las razones (`reasons`): vencida con prioridad alta, burbuja inflada, olvidada, sin dueño. Sin `fury`, está en calma. Se calcula sola con reglas que define el lead global: no se pone ni se quita a mano, y no cambia el calor ni la prioridad.
+Si el departamento la tiene encendida, `project_board`, `thread_get` y `sequence_next` traen `fury` en lo que está en problemas: el nivel (1 😤 Irritada, 2 😡 Furiosa, 3 🔥 Desatada) y las razones (`reasons`): vencida con prioridad alta, burbuja inflada, olvidada, sin dueño, planeada para el ciclo y sin empezar cuando termina, trabajo del ciclo aún en curso en el cooldown. Sin `fury`, está en calma. Se calcula sola con reglas que define el lead global: no se pone ni se quita a mano, y no cambia el calor ni la prioridad.
 
 - **Lo furioso de tu persona va primero.** Al empezar, si algo suyo tiene furia 2 o 3, díselo antes de proponer otra cosa.
 - **Se apaga arreglando la causa, no el síntoma.** Terminar el trabajo, reasignarlo o acordar un plazo nuevo con quien orquesta sí; mover la fecha por tu cuenta o escribir por escribir para «calentarlo», no.

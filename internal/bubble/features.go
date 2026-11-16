@@ -6,6 +6,7 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 
 	"github.com/AngelMaldonado/bubble-work/internal/i18n"
+	"github.com/AngelMaldonado/bubble-work/internal/llm"
 )
 
 // Feature tiers. Core features are always on and have no switch: that includes
@@ -17,10 +18,10 @@ import (
 // on (mcpapi).
 
 // TeamFeatureKeys are the features a team decides for itself.
-var TeamFeatureKeys = []string{"code", "fury", "grillme"}
+var TeamFeatureKeys = []string{"code", "fury", "grillme", "watcher"}
 
 // ExperimentalFeatures are switched per team like the others, and labelled.
-var ExperimentalFeatures = []string{"fury", "grillme"}
+var ExperimentalFeatures = []string{"fury", "grillme", "watcher"}
 
 func isTeamFeature(key string) bool {
 	for _, k := range TeamFeatureKeys {
@@ -92,6 +93,16 @@ func SetTeamFeature(app core.App, auth *core.Record, team, key, value string) (m
 	if value != "" && value != "on" && value != "off" {
 		return nil, errFeatureValue
 	}
+	// The Watcher adds to the fury and talks to the instance's model: it needs
+	// both. Inheriting is allowed; the Watcher then waits for them.
+	if key == "watcher" && value == "on" {
+		if !FeatureOn(app, team, "fury") {
+			return nil, errWatcherNeedsFury
+		}
+		if c, _ := llm.LoadConfig(app); !c.Ready() {
+			return nil, errWatcherNeedsAI
+		}
+	}
 	r := teamFeatureRow(app, team)
 	if r == nil {
 		col, err := app.FindCollectionByNameOrId("team_features")
@@ -118,7 +129,9 @@ func (e *featureError) Error() string { return e.msg.Error() }
 func (e *featureError) Unwrap() error { return e.msg }
 
 var (
-	errNotTeamLead    = &featureError{i18n.Errorf("only a lead of the team decides its features"), http.StatusForbidden}
-	errUnknownFeature = &featureError{i18n.Errorf("a team decides Code, AI fury and Grill Me; everything else is always on"), http.StatusBadRequest}
-	errFeatureValue   = &featureError{i18n.Errorf("the value is on, off or empty (inherits the department's)"), http.StatusBadRequest}
+	errNotTeamLead      = &featureError{i18n.Errorf("only a lead of the team decides its features"), http.StatusForbidden}
+	errUnknownFeature   = &featureError{i18n.Errorf("a team decides Code, AI fury, Grill Me and the Watcher; everything else is always on"), http.StatusBadRequest}
+	errWatcherNeedsFury = &featureError{i18n.Errorf("the Watcher adds to the AI fury: turn AI fury on for the team first"), http.StatusBadRequest}
+	errWatcherNeedsAI   = &featureError{i18n.Errorf("the Watcher needs the instance's AI proxy: a global lead sets it in Settings → AI"), http.StatusBadRequest}
+	errFeatureValue     = &featureError{i18n.Errorf("the value is on, off or empty (inherits the department's)"), http.StatusBadRequest}
 )

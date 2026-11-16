@@ -5,7 +5,9 @@
    * flow log on the server; nobody types a number. The current period is
    * measured up to now. Every team has a cycle, so there is always one.
    */
-  import { api, type FlowPeriod, type FlowSummary, type TeamFlow } from '../lib/api';
+  import { api, type FlowPeriod, type FlowSummary, type LeadSummary, type TeamFlow } from '../lib/api';
+  import MarkdownText from './MarkdownText.svelte';
+  import { span, when } from '../lib/when';
   import { teams } from '../lib/teams.svelte';
   import { i18n, t } from '../lib/i18n';
 
@@ -14,6 +16,8 @@
   let data = $state<TeamFlow | null>(null);
   let error = $state('');
   let loading = $state(false);
+  // The Watcher's wrap-ups of each stretch, for the team's leads.
+  let wraps = $state<LeadSummary[]>([]);
 
   $effect(() => {
     const team = teams.current;
@@ -28,7 +32,15 @@
       .then((d) => (data = d))
       .catch((e) => (error = (e as Error).message))
       .finally(() => (loading = false));
+    wraps = [];
+    if (teams.leads(team)) {
+      api.watcherLeads(team, 100).then((r) => teams.current === team && (wraps = r.summaries)).catch(() => {});
+    }
   });
+
+  /** The wrap-ups whose stretch began inside a period, oldest first. */
+  const wrapsIn = (it: FlowPeriod) =>
+    wraps.filter((w) => when(w.window_start) >= when(it.start) && when(w.window_start) < when(it.end)).reverse();
 
   const day = (iso: string) =>
     new Date(iso).toLocaleDateString(i18n.lang, { day: 'numeric', month: 'short', timeZone: 'UTC' });
@@ -107,6 +119,17 @@
             </li>
           {/each}
         </ul>
+        {#if wrapsIn(it).length}
+          <details class="wraps">
+            <summary>{t('Watcher wrap-ups')} ({wrapsIn(it).length})</summary>
+            {#each wrapsIn(it) as w (w.window_start)}
+              <article class="wrap">
+                <p class="wrap-when">{span(w.window_start, w.window_end, i18n.lang)}</p>
+                <MarkdownText compact markdown={w.body} />
+              </article>
+            {/each}
+          </details>
+        {/if}
         {#each [...(it.kind === 'cycle' ? [{ k: 'plan', label: t('Plan'), ids: it.plan }, { k: 'interruptions', label: t('Interruptions'), ids: it.interruptions }] : []), { k: 'finished', label: t('Finished'), ids: it.completed }] as list (list.k)}
           {#if list.ids.length}
             <details>
@@ -207,6 +230,8 @@
     cursor: pointer;
     color: var(--muted);
   }
+  .wraps .wrap { margin: 0.5rem 0 0.8rem; padding: 0.6rem 0.8rem; border-left: 3px solid var(--line); }
+  .wrap-when { margin: 0 0 0.3rem; font-size: 0.78rem; color: var(--muted); }
   .threads li button {
     text-align: left;
     padding: 0.2rem 0;

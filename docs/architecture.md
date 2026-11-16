@@ -32,6 +32,8 @@ model is mounted on top of it, and the web app is embedded in the binary.
 | `internal/heat` | Heat, bands and priority as pure functions; `now` is a parameter |
 | `internal/fury` | The AI fury classifier |
 | `internal/grillme` | The server-side planning chat, through an OpenAI-compatible proxy |
+| `internal/watcher` | The Watcher: on a schedule, gathers each team's window of work and wraps it up through the model (`watch_runs`, `watch_reports`) |
+| `internal/llm` | The one model client: the instance's OpenAI-compatible proxy (Settings → AI), a forced-tool `Call` for structured answers, and a `Fake` for tests |
 | `internal/channels` | Inbox channels compiled into the binary (WhatsApp; build with `-tags nowhatsapp` to leave it out) |
 | `internal/boot`, `internal/release` | Launch, health check, rollback; download and SHA256 check of a release |
 | `migrations/` | Versioned PocketBase migrations: the schema and every API rule |
@@ -47,6 +49,9 @@ model is mounted on top of it, and the web app is embedded in the binary.
   function in `internal/bubble`. A rule or a log entry goes there, once.
 - **Derived, never stored.** Heat, priority, lifecycle and fury are computed
   from rows plus `now`. No column lets anyone write the verdict over its inputs.
+  The Watcher's assessment is a row like any other input: it expires
+  (`valid_until`), and a person's light reads it on top of the rules
+  (`internal/bubble/watchfactor.go`).
 - **Events are the record of what happened.** Every write appends to `events`;
   heat and webhooks read that table instead of keeping their own count.
 - **Groups, not names.** Thread states are matched by group (`backlog`,

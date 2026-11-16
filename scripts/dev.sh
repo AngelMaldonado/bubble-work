@@ -114,7 +114,7 @@ if ! command -v tmux >/dev/null 2>&1; then
   echo "  Ctrl-C stops it."; echo
   # Not `exec`: when it stops, the simulated people go with it (simulated.sh).
   trap : INT
-  "$BUBBLE_BIN" serve --http "$BUBBLE_HTTP" --dir "$BUBBLE_DATA" --dev || true
+  BUBBLE_DEV_DEMO=1 "$BUBBLE_BIN" serve --http "$BUBBLE_HTTP" --dir "$BUBBLE_DATA" --dev || true
   purge_simulated
   exit 0
 fi
@@ -134,7 +134,7 @@ purge_simulated
 # gets the signal). Killing the session skips this; stop.sh and the purge above
 # cover that.
 tmux new-session -d -s "$BUBBLE_TMUX" -n server \
-  "trap : INT; BUBBLE_REPOS=$BUBBLE_REPOS $BUBBLE_BIN serve --http $BUBBLE_HTTP --dir $BUBBLE_DATA --dev; $BUBBLE_BIN simulated purge --dir $BUBBLE_DATA"
+  "trap : INT; BUBBLE_DEV_DEMO=1 BUBBLE_HTTP=$BUBBLE_HTTP BUBBLE_REPOS=$BUBBLE_REPOS $BUBBLE_BIN serve --http $BUBBLE_HTTP --dir $BUBBLE_DATA --dev; $BUBBLE_BIN simulated purge --dir $BUBBLE_DATA"
 tmux set-option -t "$BUBBLE_TMUX" -w remain-on-exit on >/dev/null
 
 # vite, in its own window. It proxies /api and /mcp back to the server, so there

@@ -20,10 +20,12 @@ import (
 	"github.com/AngelMaldonado/bubble-work/internal/boot"
 	"github.com/AngelMaldonado/bubble-work/internal/bubble"
 	"github.com/AngelMaldonado/bubble-work/internal/channels"
+	"github.com/AngelMaldonado/bubble-work/internal/devdemo"
 	"github.com/AngelMaldonado/bubble-work/internal/grillme"
 	"github.com/AngelMaldonado/bubble-work/internal/mcpapi"
 	"github.com/AngelMaldonado/bubble-work/internal/release"
 	"github.com/AngelMaldonado/bubble-work/internal/tree"
+	"github.com/AngelMaldonado/bubble-work/internal/watcher"
 	"github.com/AngelMaldonado/bubble-work/web"
 
 	// Registers the schema migrations by side effect. Without this import the
@@ -74,6 +76,10 @@ func main() {
 	// so the two cannot drift and neither can bypass what the other enforces.
 	mcpapi.Register(app, t)
 	grillme.Register(app, t)
+	// The Watcher: wraps up each team's window of work on a schedule.
+	runner := watcher.Register(app, t)
+	// The dev demo kit, only under `just dev` (BUBBLE_DEV_DEMO=1).
+	devdemo.Register(app, t, runner)
 
 	// Where what is not written in the app enters the inbox. Each channel is a
 	// compiled plugin that registers itself (see `whatsapp.go`); here only the

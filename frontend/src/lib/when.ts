@@ -16,6 +16,14 @@ export function when(iso: string): number {
   return Date.parse(/[Zz]|[+-]\d\d:?\d\d$/.test(s) ? s : s + 'Z');
 }
 
+/** A stretch of time as people read it, in UTC like the Watcher's schedule:
+ *  "Nov 14, 18:00 – Nov 15, 18:00 UTC". */
+export function span(start: string, end: string, lang?: string): string {
+  const f = (iso: string) =>
+    new Date(when(iso)).toLocaleString(lang, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' });
+  return `${f(start)} – ${f(end)} UTC`;
+}
+
 /** "now", "3 h ago", "12 d ago". Coarse on purpose: the question a row
  *  answers is whether this is stale, and minutes past the first hour are noise. */
 export function ago(iso: string, now = Date.now()): string {

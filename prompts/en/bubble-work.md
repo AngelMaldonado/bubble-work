@@ -79,7 +79,7 @@ Do not manufacture activity to keep something hot: it does not work, and a bubbl
 <!-- if:fury -->
 ## AI fury: what matters and is breaking
 
-If the department has it switched on, `project_board`, `thread_get` and `sequence_next` carry `fury` on whatever is in trouble: the level (1 😤 Irritated, 2 😡 Furious, 3 🔥 Unleashed) and the reasons (`reasons`): overdue with high priority, bloated bubble, forgotten, no owner. Without `fury`, it is calm. It is computed on its own from rules the global lead defines: it is not set or cleared by hand, and it does not change heat or priority.
+If the department has it switched on, `project_board`, `thread_get` and `sequence_next` carry `fury` on whatever is in trouble: the level (1 😤 Irritated, 2 😡 Furious, 3 🔥 Unleashed) and the reasons (`reasons`): overdue with high priority, bloated bubble, forgotten, no owner, planned for the cycle and not started as it ends, cycle work still in progress in the cooldown. Without `fury`, it is calm. It is computed on its own from rules the global lead defines: it is not set or cleared by hand, and it does not change heat or priority.
 
 - **Your person's furious things go first.** When you start, if something of theirs has fury 2 or 3, tell them before proposing anything else.
 - **It is put out by fixing the cause, not the symptom.** Finishing the work, reassigning it or agreeing a new deadline with whoever orchestrates, yes; moving the date on your own or writing for the sake of writing to "warm it up", no.

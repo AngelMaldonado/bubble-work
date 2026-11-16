@@ -25,6 +25,7 @@
   import SettingsTeams from './SettingsTeams.svelte';
   import SettingsFury from './SettingsFury.svelte';
   import SettingsAI from './SettingsAI.svelte';
+  import SettingsWatcher from './SettingsWatcher.svelte';
   import { teams } from '../lib/teams.svelte';
   import { t } from '../lib/i18n';
 
@@ -92,6 +93,8 @@
           { id: 'fury', label: t('Fury'), face: '😡' },
           // The instance's AI, the one Grill Me uses: one key for everyone.
           ...(isLead ? [{ id: 'ai', label: t('AI'), face: '🧠' }] : []),
+          // The AI that wraps up each stretch of work: the global lead's.
+          ...(isLead ? [{ id: 'watcher', label: t('Watcher'), face: '👀' }] : []),
         ],
       },
       {
@@ -213,6 +216,7 @@
         {:else if current === 'ai'}<SettingsAI />
         {:else if current === 'teams'}<SettingsTeams {me} {features} />
         {:else if current === 'fury'}<SettingsFury {me} />
+        {:else if current === 'watcher'}<SettingsWatcher {features} />
         {:else if current === 'channels'}<SettingsChannels />
         {:else if current === 'me'}<SettingsMe {me} {onme} />
         {:else}<SettingsTokens {me} />{/if}

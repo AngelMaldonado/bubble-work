@@ -55,9 +55,37 @@ type FuryLight struct {
 	At      string   `json:"at"`
 }
 
-// furyLights computes the light of every active person, with one computation
-// of all the boards. With fury off, all Zen.
+// FuryLights is every active person's light: the rules' fury of what is
+// theirs, with the Watcher's factor on top (watchfactor.go).
+func FuryLights(app core.App, now time.Time) []FuryLight { return furyLights(app, now) }
+
+// RuleLights is every active person's light from the rules alone, without the
+// Watcher: what the Watcher itself is told, so it does not count twice.
+func RuleLights(app core.App, now time.Time) []FuryLight { return ruleLights(app, now) }
+
 func furyLights(app core.App, now time.Time) []FuryLight {
+	lights := ruleLights(app, now)
+	notes := watcherNotes(app, now)
+	lang := InstanceLang(app)
+	for i := range lights {
+		l := &lights[i]
+		n, ok := notes[l.Person]
+		if !ok {
+			continue
+		}
+		lv := fury.Levels[withFactor(l.Level, n.Factor)].In(lang)
+		l.Level, l.Mood, l.Color, l.Blink = lv.Level, lv.Name, lv.Color, lv.Blink
+		l.Reasons = append([]string{i18n.Sprintf(lang, "the Watcher (%+d): %s", n.Factor, n.Reason)}, l.Reasons...)
+		if len(l.Reasons) > 5 {
+			l.Reasons = l.Reasons[:5]
+		}
+	}
+	return lights
+}
+
+// ruleLights computes the light of every active person, with one computation
+// of all the boards. With fury off, all Zen.
+func ruleLights(app core.App, now time.Time) []FuryLight {
 	people, err := app.FindRecordsByFilter("users", "deleted_at = ''", "email", 0, 0)
 	if err != nil {
 		return nil
@@ -244,7 +272,7 @@ func hookJSON(r *core.Record) map[string]any {
 
 func registerFuryHook(app core.App) {
 	// What changes someone's fury: whoever changed is notified.
-	for _, col := range []string{"threads", "bubbles", "features", "fury_rules", "events", "users"} {
+	for _, col := range []string{"threads", "bubbles", "features", "fury_rules", "events", "users", "watch_reports"} {
 		changed := func(e *core.RecordEvent) error { furySent.soon(e.App); return e.Next() }
 		app.OnRecordAfterCreateSuccess(col).BindFunc(changed)
 		app.OnRecordAfterUpdateSuccess(col).BindFunc(changed)

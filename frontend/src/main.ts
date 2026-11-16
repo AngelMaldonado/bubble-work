@@ -46,7 +46,20 @@ addEventListener(
   { capture: false },
 );
 
-mount(App, { target: document.getElementById('app')! });
+// The demo bubble, only under `vite dev` (a build drops this branch): its
+// hook goes in before the app's first request, so a forced state holds from
+// the start (lib/demo.svelte.ts).
+const demo = import.meta.env.DEV
+  ? Promise.all([import('./lib/demo.svelte'), import('./components/DemoBubble.svelte')]).then(([, m]) => m.default)
+  : Promise.resolve(null);
 
-// Scrollbar thumbs drawn by the app, so they carry its cursors (lib/scrollbars.ts).
-installScrollbars();
+demo.then((DemoBubble) => {
+  mount(App, { target: document.getElementById('app')! });
+  if (DemoBubble) {
+    const host = document.createElement('div');
+    document.body.append(host);
+    mount(DemoBubble, { target: host });
+  }
+  // Scrollbar thumbs drawn by the app, so they carry its cursors (lib/scrollbars.ts).
+  installScrollbars();
+});

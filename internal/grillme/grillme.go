@@ -52,38 +52,6 @@ const (
 	turnLimit = 8 * time.Minute
 )
 
-// Config is the `ai_config` row.
-type Config struct {
-	BaseURL string
-	Key     string
-	Model   string
-	Updated string
-}
-
-func (c Config) ready() bool { return c.BaseURL != "" && c.Key != "" && c.Model != "" }
-
-func loadConfig(app core.App) (Config, *core.Record) {
-	r, err := app.FindFirstRecordByFilter("ai_config", "id != ''")
-	if err != nil {
-		return Config{}, nil
-	}
-	return Config{
-		BaseURL: r.GetString("base_url"), Key: r.GetString("api_key"),
-		Model: r.GetString("model"), Updated: r.GetString("updated"),
-	}, r
-}
-
-func hint(key string) string {
-	if key == "" {
-		return ""
-	}
-	r := []rune(key)
-	if len(r) <= 4 {
-		return "••••"
-	}
-	return "••••" + string(r[len(r)-4:])
-}
-
 // runner carries the turns in progress: one per session at a time.
 type runner struct {
 	app  core.App
@@ -144,7 +112,7 @@ func Register(app core.App, t *tree.Tree) {
 
 		se.Router.GET("/api/ai/config", func(e *core.RequestEvent) error {
 			c, _ := loadConfig(e.App)
-			out := map[string]any{"configured": c.ready(), "model": c.Model}
+			out := map[string]any{"configured": c.Ready(), "model": c.Model}
 			if bubble.IsGlobalLead(e.Auth) {
 				out["base_url"], out["key_hint"], out["updated"] = c.BaseURL, hint(c.Key), c.Updated
 			}
@@ -195,7 +163,7 @@ func Register(app core.App, t *tree.Tree) {
 				return e.BadRequestError(err.Error(), err)
 			}
 			c, _ := loadConfig(e.App)
-			return e.JSON(http.StatusOK, map[string]any{"configured": c.ready(), "model": c.Model,
+			return e.JSON(http.StatusOK, map[string]any{"configured": c.Ready(), "model": c.Model,
 				"base_url": c.BaseURL, "key_hint": hint(c.Key), "updated": c.Updated})
 		}).Bind(person)
 
@@ -248,7 +216,7 @@ func Register(app core.App, t *tree.Tree) {
 				out = append(out, sessionView(s))
 			}
 			c, _ := loadConfig(e.App)
-			return e.JSON(http.StatusOK, map[string]any{"sessions": out, "configured": c.ready()})
+			return e.JSON(http.StatusOK, map[string]any{"sessions": out, "configured": c.Ready()})
 		}).Bind(person)
 
 		// Create with the first message: an empty session is a history row that
@@ -279,7 +247,7 @@ func Register(app core.App, t *tree.Tree) {
 			if err != nil || !bubble.InTeam(e.App, e.Auth, team) {
 				return answer(e, http.StatusBadRequest, i18n.Errorf("you are not part of that team"))
 			}
-			if c, _ := loadConfig(e.App); !c.ready() {
+			if c, _ := loadConfig(e.App); !c.Ready() {
 				return answer(e, http.StatusBadRequest, i18n.Errorf("the AI is not configured: the global lead sets it in Settings → AI"))
 			}
 			col, err := e.App.FindCollectionByNameOrId("grillme_sessions")
@@ -338,7 +306,7 @@ func Register(app core.App, t *tree.Tree) {
 			if text == "" && len(body.Files) == 0 && len(comments) == 0 {
 				return answer(e, http.StatusBadRequest, i18n.Errorf("the message is empty"))
 			}
-			if c, _ := loadConfig(e.App); !c.ready() {
+			if c, _ := loadConfig(e.App); !c.Ready() {
 				return answer(e, http.StatusBadRequest, i18n.Errorf("the AI is not configured: the global lead sets it in Settings → AI"))
 			}
 			if err := r.start(s, e.Auth, bubble.BaseURL(e.App, e.Request), text, body.Files, body.Refs, comments); err != nil {
@@ -961,7 +929,7 @@ func (r *runner) turn(session string, auth *core.Record, base string) error {
 	defer cancel()
 	lang := bubble.InstanceLang(r.app)
 	cfg, _ := loadConfig(r.app)
-	if !cfg.ready() {
+	if !cfg.Ready() {
 		return i18n.Errorf("the AI is not configured: the global lead sets it in Settings → AI")
 	}
 	client := Client{BaseURL: cfg.BaseURL, Key: cfg.Key, HTTP: r.http}

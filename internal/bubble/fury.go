@@ -2,6 +2,7 @@ package bubble
 
 import (
 	"encoding/json"
+	"math"
 	"net/http"
 	"sort"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
 
+	"github.com/AngelMaldonado/bubble-work/internal/flow"
 	"github.com/AngelMaldonado/bubble-work/internal/fury"
 	"github.com/AngelMaldonado/bubble-work/internal/i18n"
 )
@@ -93,6 +95,47 @@ func activeDays(app core.App, ws string) map[string]int {
 	return out
 }
 
+// cycleNow is where `now` falls in a team's cycle, for the cycle rules: the
+// kind of period, the whole days left in a cycle, and the plan the work is
+// measured against (the current cycle's or, in a cooldown, that of the cycle
+// it follows). Zero when the team has no cycle.
+type cycleNow struct {
+	period   string
+	daysLeft int
+	plan     map[string]bool
+}
+
+// teamCycleNow reads the cycle of the workspace's team and this workspace's
+// flow log: the plan is per thread, so the project's moves are enough.
+func teamCycleNow(app core.App, ws *core.Record, now time.Time) cycleNow {
+	team, err := app.FindRecordById("teams", ws.GetString("team"))
+	if err != nil {
+		return cycleNow{}
+	}
+	anchor := team.GetDateTime("cycle_start")
+	if anchor.IsZero() {
+		return cycleNow{}
+	}
+	// With n = 1: [cycle], or [cooldown, the cycle it follows].
+	ps := flow.Cycles(anchor.Time(), team.GetInt("cycle_weeks"), team.GetInt("cooldown_weeks"), now, 1)
+	if len(ps) == 0 {
+		return cycleNow{}
+	}
+	cycle := ps[len(ps)-1]
+	out := cycleNow{period: ps[0].Kind, plan: map[string]bool{}}
+	if ps[0].Kind == flow.KindCycle {
+		out.daysLeft = int(math.Ceil(cycle.End.Sub(now).Hours() / 24))
+	}
+	moves, err := flowMoves(app, []any{ws.Id})
+	if err != nil {
+		return out
+	}
+	for _, id := range flow.Measure(moves, cycle, now, nil).Plan {
+		out.plan[id] = true
+	}
+	return out
+}
+
 // applyFury puts the fury on the threads and bubbles of a project's board.
 func applyFury(app core.App, ws *core.Record, rules fury.Rules, now time.Time, threads []ThreadHeat, bubbles []BubbleHeat) {
 	type acc struct {
@@ -102,12 +145,17 @@ func applyFury(app core.App, ws *core.Record, rules fury.Rules, now time.Time, t
 	}
 	per := map[string]*acc{}
 	lang := InstanceLang(app)
+	var cyc cycleNow
+	if rules.Late.On || rules.Spill.On {
+		cyc = teamCycleNow(app, ws, now)
+	}
 	for i := range threads {
 		t := &threads[i]
 		done := t.Heat.Lifecycle == "closed"
 		v := fury.Evaluate(fury.Facts{
 			Kind: fury.Thread, Priority: t.Priority, Due: t.Due, Done: done,
 			People: len(t.Assignees), Lifecycle: string(t.Heat.Lifecycle), Lang: lang,
+			Group: t.StateGroup, Period: cyc.period, InPlan: cyc.plan[t.ID], DaysLeft: cyc.daysLeft,
 		}, rules, now)
 		if v.Level.Level > fury.Zen {
 			vv := v.In(lang)
@@ -225,6 +273,9 @@ type MyFury struct {
 	On    bool              `json:"on"`
 	Level fury.Level        `json:"level"`
 	Items []FuryPreviewItem `json:"items"`
+	// The Watcher's factor on top of the items, and why: always shown to the
+	// person it moves.
+	Watcher *WatcherNote `json:"watcher,omitempty"`
 }
 
 func myFury(e *core.RequestEvent) (MyFury, error) {
@@ -263,6 +314,10 @@ func myFury(e *core.RequestEvent) (MyFury, error) {
 	sort.SliceStable(out.Items, func(i, j int) bool { return out.Items[i].Fury.Level.Level > out.Items[j].Fury.Level.Level })
 	if len(out.Items) > 0 {
 		out.Level = out.Items[0].Fury.Level
+	}
+	if n, ok := WatcherNoteOf(e.App, me, time.Now()); ok {
+		out.Watcher = &n
+		out.Level = fury.Levels[withFactor(out.Level.Level, n.Factor)].In(RequestLang(e))
 	}
 	return out, nil
 }

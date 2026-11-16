@@ -919,5 +919,5 @@ export default {
   'Shall we write it in Bubble?': '¿Lo escribimos en Bubble?',
   'Shall we bubble it?': '¿Lo bubbleamos?',
   Sidebar: 'Barra lateral',
-  'Everything, Dump and Focus view are always there. Turn on the other places you want in the column; a hidden one still opens from its link and from search.': 'Todo, Dump y la vista de foco siempre están. Enciende los demás lugares que quieras en la columna; uno oculto se sigue abriendo desde su enlace y desde la búsqueda.',
+  'Everything, Inbox, Dump and Focus view are always there. Turn on the other places you want in the column; a hidden one still opens from its link and from search.': 'Todo, Inbox, Dump y la vista de foco siempre están. Enciende los demás lugares que quieras en la columna; uno oculto se sigue abriendo desde su enlace y desde la búsqueda.',
 } as Record<string, string>;

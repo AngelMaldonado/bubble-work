@@ -134,6 +134,30 @@ export type BubbleHeat = {
   heat: Heat;
   /** AI fury: its own and its open threads', the most serious */
   fury?: Fury;
+  /** a bet: the pitch it carries, the cycle it was bet for, its appetite */
+  pitch?: string;
+  bet_cycle?: number;
+  appetite?: Appetite;
+  /** its cycle ended with it open (derived) */
+  over_appetite?: boolean;
+};
+
+/** Shape Up's appetite: a small batch (up to two weeks) or a big one (the cycle). */
+export type Appetite = 'small' | 'big';
+/** A shaped idea a team's leads bet on (internal/bubble/pitches.go). */
+export type Pitch = {
+  id: string; team: string; team_name: string; title: string; body?: string;
+  appetite: Appetite; status: 'draft' | 'ready' | 'bet';
+  author?: string; author_name?: string; ideas?: string[]; bubble?: string;
+  passed_at?: string; created: string; updated: string;
+};
+export type CyclePeriod = { kind: 'cycle' | 'cooldown'; number: number; start: string; end: string };
+/** A bet as the Inbox shows it: its bubble, its pitch, its cycle. */
+export type BetCard = {
+  bubble: string; name: string; workspace: string; workspace_name: string;
+  team: string; team_name: string; pitch: Pitch; cycle: CyclePeriod;
+  when: 'current' | 'next' | 'past'; owners: { id: string; name: string }[];
+  mine: boolean; closed: boolean; over_appetite: boolean;
 };
 
 /** AI fury (internal/fury): a level from 1 to 3 and the rules that fired.
@@ -807,6 +831,27 @@ class Api {
   deleteTemplate(id: string) {
     return this.call<unknown>(`/api/templates/${id}`, { method: 'DELETE' });
   }
+  // ---- pitches, the betting table and the Inbox ----
+  pitches(team: string) {
+    return this.call<{ pitches: Pitch[]; cycles?: { current?: CyclePeriod; next: CyclePeriod } }>(
+      `/api/pitches?team=${encodeURIComponent(team)}`);
+  }
+  pitch(id: string) { return this.call<Pitch>(`/api/pitches/${id}`); }
+  createPitch(body: { team?: string; title?: string; idea?: string }) {
+    return this.call<Pitch>('/api/pitches', { method: 'POST', body: JSON.stringify(body) });
+  }
+  savePitch(id: string, body: Partial<Pick<Pitch, 'title' | 'body' | 'appetite'>> & { status?: 'draft' | 'ready' }) {
+    return this.call<Pitch>(`/api/pitches/${id}`, { method: 'PATCH', body: JSON.stringify(body) });
+  }
+  async deletePitch(id: string) { await this.call<unknown>(`/api/pitches/${id}`, { method: 'DELETE' }); }
+  bet(id: string, body: { workspace: string; owners: string[]; cycle: number }) {
+    return this.call<Pitch>(`/api/pitches/${id}/bet`, { method: 'POST', body: JSON.stringify(body) });
+  }
+  pass(id: string) { return this.call<Pitch>(`/api/pitches/${id}/pass`, { method: 'POST' }); }
+  inbox() { return this.call<{ bets: BetCard[] }>('/api/inbox'); }
+  /** A bubble's own row: where it lives. */
+  bubbleRecord(id: string) { return this.call<{ id: string; workspace: string }>(`/api/collections/bubbles/records/${id}`); }
+
   teamFlow(id: string, n = 6) {
     return this.call<TeamFlow>(`/api/teams/${id}/flow?n=${n}`);
   }

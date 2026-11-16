@@ -11,11 +11,6 @@ the other docs.
 
 ## Inputs, Shape Up style
 
-- **Pitches and the betting table.** Leads shape a pitch (problem, appetite,
-  solution, rabbit holes, no-gos); the global lead and team leads bet on it
-  for a team's next cycle or pass. A bet is a bubble carrying its pitch; past
-  its cycle it shows as over appetite.
-- **Inbox.** The bets a person owns, as cards they break down into threads.
 - **Voice and 💡.** WhatsApp voice notes transcribed; a 💡 reaction captures a
   message from any chat.
 - **The Dumper.** An AI that labels each Dump item, groups repeats into

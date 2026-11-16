@@ -172,6 +172,12 @@ type BubbleHeat struct {
 	Heat   heat.Result `json:"heat"`
 	// The AI fury: its own and its open threads', the most severe.
 	Fury *fury.Verdict `json:"fury,omitempty"`
+	// A bet: the pitch it carries, the cycle it was bet for and its appetite.
+	// Over its appetite once that cycle ended with it open (derived).
+	Pitch        string `json:"pitch,omitempty"`
+	BetCycle     int    `json:"bet_cycle,omitempty"`
+	Appetite     string `json:"appetite,omitempty"`
+	OverAppetite bool   `json:"over_appetite,omitempty"`
 }
 
 // Board is the whole answer, including the calibration it was computed against —
@@ -409,7 +415,11 @@ func boardFor(app core.App, ws *core.Record, rules *fury.Rules) (Board, error) {
 			Sequence:  b.GetInt("sequence"),
 			Priority:  prio[b.Id],
 			Closure:   b.GetString("closure"), WarmAt: stamp(warmest[b.Id]), Heat: res,
+			Pitch: b.GetString("pitch"), BetCycle: b.GetInt("bet_cycle"), Appetite: b.GetString("appetite"),
 		})
+		if b.GetString("pitch") != "" {
+			_, out[len(out)-1].OverAppetite = overAppetite(app, b, ws.GetString("team"), now)
+		}
 	}
 	sort.SliceStable(out, func(i, j int) bool { return floats(out[i].Heat) > floats(out[j].Heat) })
 

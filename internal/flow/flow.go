@@ -252,3 +252,28 @@ func Measure(moves []Move, it Period, now time.Time, failures []time.Time) Metri
 	}
 	return out
 }
+
+// Cycle returns cycle number n (counted from 1 at `anchor`), past or future.
+func Cycle(anchor time.Time, weeks, cooldown, n int) Period {
+	week := 7 * 24 * time.Hour
+	period := time.Duration(weeks+cooldown) * week
+	start := anchor.Add(time.Duration(n-1) * period)
+	return Period{Kind: KindCycle, Number: n, Start: start, End: start.Add(time.Duration(weeks) * week)}
+}
+
+// Betting says which cycles a bet can be placed on at `now`: the cycle under
+// way, if one is (zero Period otherwise), and the next one to start.
+func Betting(anchor time.Time, weeks, cooldown int, now time.Time) (current, next Period) {
+	if weeks <= 0 {
+		return Period{}, Period{}
+	}
+	if now.Before(anchor) {
+		return Period{}, Cycle(anchor, weeks, cooldown, 1)
+	}
+	ps := Cycles(anchor, weeks, cooldown, now, 1)
+	last := ps[len(ps)-1] // the cycle, or the one a cooldown follows
+	if ps[0].Kind == KindCycle {
+		current = last
+	}
+	return current, Cycle(anchor, weeks, cooldown, last.Number+1)
+}

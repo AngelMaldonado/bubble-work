@@ -10,8 +10,9 @@
   import { span, when } from '../lib/when';
   import { teams } from '../lib/teams.svelte';
   import { i18n, t } from '../lib/i18n';
+  import BettingTable from './BettingTable.svelte';
 
-  let { onopen }: { onopen?: (slug: string, seq: number) => void } = $props();
+  let { onopen, onopenbubble }: { onopen?: (slug: string, seq: number) => void; onopenbubble?: (bubble: string) => void } = $props();
 
   let data = $state<TeamFlow | null>(null);
   let error = $state('');
@@ -100,6 +101,9 @@
         {data.cycle_weeks === 1 ? t('1-week cycles') : t('{n}-week cycles', { n: data.cycle_weeks })} + {data.cooldown_weeks === 1 ? t('1 week of cooldown') : t('{n} weeks of cooldown', { n: data.cooldown_weeks })}
       </span>
     </header>
+    {#if teams.team && teams.leads(teams.team.id)}
+      <BettingTable team={teams.team} {onopenbubble} />
+    {/if}
     {#if !data.periods.length}
       <p class="faint">{t('The first cycle has not started yet: it starts on {day}.', { day: data.cycle_start ?? '' })}</p>
     {/if}

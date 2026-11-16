@@ -105,3 +105,25 @@ func TestMeasureCurrentIterationStopsAtNow(t *testing.T) {
 		t.Errorf("measured past now: completed %v, age %+v", m.Completed, m.ActiveAge)
 	}
 }
+
+func TestBetting(t *testing.T) {
+	anchor := time.Date(2026, 1, 5, 0, 0, 0, 0, time.UTC) // a Monday
+	day := 24 * time.Hour
+	// Week 2 of cycle 1 (6 + 2): bets go on cycle 1 (under way) or cycle 2.
+	cur, next := Betting(anchor, 6, 2, anchor.Add(10*day))
+	if cur.Number != 1 || next.Number != 2 || !next.Start.Equal(anchor.Add(56*day)) {
+		t.Errorf("in a cycle: current %+v, next %+v", cur, next)
+	}
+	// In the cooldown after cycle 1: nothing under way, next is cycle 2.
+	cur, next = Betting(anchor, 6, 2, anchor.Add(45*day))
+	if cur.Number != 0 || next.Number != 2 {
+		t.Errorf("in a cooldown: current %+v, next %+v", cur, next)
+	}
+	// Before the first cycle: next is cycle 1.
+	if cur, next = Betting(anchor, 6, 2, anchor.Add(-day)); cur.Number != 0 || next.Number != 1 {
+		t.Errorf("before the anchor: current %+v, next %+v", cur, next)
+	}
+	if c := Cycle(anchor, 6, 2, 3); !c.Start.Equal(anchor.Add(112*day)) || !c.End.Equal(anchor.Add(154*day)) {
+		t.Errorf("cycle 3: %+v", c)
+	}
+}

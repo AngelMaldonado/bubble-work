@@ -172,7 +172,7 @@ type toolEntry struct {
 // toolGroups is the order of the categories in the table (English; rendered
 // with i18n.T).
 var toolGroups = []string{"Guide", "Teams", "People and changes", "Projects", "Modules (bubbles)", "Threads",
-	"Documents", "Attachments", "Comments", "Dump (ideas)", "Temporary artifacts", "Plan and sequence",
+	"Documents", "Attachments", "Comments", "Dump (ideas)", "Pitches", "Temporary artifacts", "Plan and sequence",
 	"My space", "Pins", "Infrastructure"}
 
 // toolbox gathers what is registered on a server.
@@ -381,6 +381,7 @@ func build(on map[string]bool, lang string) (*mcp.Server, *toolbox) {
 	addPeopleTools(tb)
 	addThreadCardTools(tb)
 	addDumpTools(tb)
+	addPitchTools(tb)
 	addSpaceTools(tb)
 	addPinTools(tb)
 	addRepoTools(tb)

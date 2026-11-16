@@ -5,7 +5,7 @@
   import { api, type Board as BoardData, type Features, type Person, type Prefs, type ThreadHeat, type ThreadTemplate, type Version, type Workspace } from './lib/api';
   import { i18n, t } from './lib/i18n';
   import { isEditable } from './lib/keys';
-  import { promptsUrl, allUrl, artifactUrl, boardUrl, inventoryUrl, parse, plannerUrl, dumpUrl, roadmapUrl, flowUrl, sequenceUrl, settingsUrl, spaceUrl, threadUrl, wikiUrl } from './lib/routes';
+  import { promptsUrl, allUrl, artifactUrl, boardUrl, inventoryUrl, parse, plannerUrl, dumpUrl, inboxUrl, roadmapUrl, flowUrl, sequenceUrl, settingsUrl, spaceUrl, threadUrl, wikiUrl } from './lib/routes';
   import SignIn from './components/SignIn.svelte';
   import Confirm, { type Doom } from './components/Confirm.svelte';
   import Board from './components/Board.svelte';
@@ -38,6 +38,8 @@
   import { boardView, LAYOUTS, type Layout } from './lib/boardView.svelte';
   import CycleBadge from './components/CycleBadge.svelte';
   import BrainPanel, { type BrainTab } from './components/BrainPanel.svelte';
+  import Inbox from './components/Inbox.svelte';
+  import { pitchJump } from './lib/pitchJump.svelte';
   import { focusBoard } from './lib/focus';
   import { sidebar, type OptionalPlace, type SidebarEntry } from './lib/sidebar.svelte';
   import { backdrops, applyBackdrop } from './lib/backdrop.svelte';
@@ -96,7 +98,7 @@
   const isAll = $derived(route.kind === 'all');
   const readPlanning = $derived(route.kind === 'sequence' || ((route.kind === 'planner' || route.kind === 'dump') && me?.role !== 'lead'));
   /** the screens the shell draws, and so have a corner */
-  const onShell = $derived(route.kind === 'board' || route.kind === 'all' || route.kind === 'sequence' || route.kind === 'roadmap' || route.kind === 'flow' || route.kind === 'space');
+  const onShell = $derived(route.kind === 'board' || route.kind === 'all' || route.kind === 'sequence' || route.kind === 'roadmap' || route.kind === 'flow' || route.kind === 'space' || route.kind === 'inbox');
   const current = $derived(
     isAll
       ? null
@@ -334,6 +336,19 @@
     else {
       lastOpenBubble.set(it.id);
       attentionGo(boardUrl(it.workspace));
+    }
+  }
+
+  // A bubble by its id, on its board with its drawer open (a bet, from Flow).
+  async function openBubble(id: string) {
+    try {
+      const rec = await api.bubbleRecord(id);
+      const ws = workspaces.find((w) => w.id === rec.workspace);
+      if (!ws) return;
+      lastOpenBubble.set(id);
+      go(boardUrl(ws.slug));
+    } catch (e) {
+      error = (e as Error).message;
     }
   }
 
@@ -831,6 +846,11 @@
   <Planner
     inboxOnly={route.kind === 'dump'}
     onopenartifact={(id) => attentionGo(artifactUrl(id))}
+    onpitch={async (id) => {
+      // A draft from the note, opened at the betting table.
+      try { pitchJump.id = (await api.createPitch({ idea: id })).id; backTo.set(dumpUrl); go(flowUrl); }
+      catch (e) { error = (e as Error).message; }
+    }}
     grillme={!!features.grillme}
     onback={back}
     onsearch={() => (omni = true)}
@@ -927,6 +947,8 @@
       { id: 'all', name: t('Everything'), face: '∗', href: allUrl, top: true },
       // The Dump works in "All teams" too: it shows every shared team's, and
       // what is captured there goes to the team picked for new items.
+      // The bets one owns, as cards; then what came in and is not work yet.
+      { id: 'inbox', name: t('Inbox'), face: '🃏', href: inboxUrl, top: true },
       { id: 'dump', name: t('Dump'), face: '🗃', href: dumpUrl, top: true },
       // The rest are opt-in, per person (Settings → Me): only those they
       // turned on, and only while they exist for them.
@@ -953,6 +975,8 @@
         ? 'roadmap'
         : route.kind === 'flow'
         ? 'flow'
+        : route.kind === 'inbox'
+        ? 'inbox'
         : route.kind === 'inventory'
         ? 'inventory'
         : route.kind === 'prompts'
@@ -968,6 +992,8 @@
             ? sequenceUrl
           : id === 'roadmap'
             ? roadmapUrl
+          : id === 'inbox'
+            ? inboxUrl
           : id === 'flow'
             ? flowUrl
           : id === 'space'
@@ -990,7 +1016,7 @@
     onsearch={() => (omni = true)}
     {focus}
     onfocus={toggleFocus}
-    current={route.kind === 'sequence' || route.kind === 'roadmap' || route.kind === 'flow' || route.kind === 'space' ? '' : (current?.id ?? '')}
+    current={route.kind === 'sequence' || route.kind === 'roadmap' || route.kind === 'flow' || route.kind === 'space' || route.kind === 'inbox' ? '' : (current?.id ?? '')}
     label={t('Projects')}
     newLabel={t('New project')}
     version={updating || versionLabel}
@@ -1021,8 +1047,10 @@
     onmove={me?.role === 'lead' ? moveWorkspace : undefined}>
     {#if route.kind === 'space' && me}
       {#key me.id}<PersonalSpace workspaces={sorted} />{/key}
+    {:else if route.kind === 'inbox' && me}
+      <Inbox onopenbubble={(slug, id) => { backTo.set(inboxUrl); lastOpenBubble.set(id); go(boardUrl(slug)); }} />
     {:else if route.kind === 'flow' && me}
-      <Flow onopen={(slug, seq) => { backTo.set(flowUrl); go(threadUrl(slug, seq)); }} />
+      <Flow onopen={(slug, seq) => { backTo.set(flowUrl); go(threadUrl(slug, seq)); }} onopenbubble={openBubble} />
     {:else if route.kind === 'roadmap' && me}
       <Roadmap
         onTeams={teams.viewing ? teams.sharedTeams.map((tm) => tm.id) : undefined}
@@ -1066,7 +1094,7 @@
          one, and in ALL there is none to show. -->
     {#snippet corner()}
       <div class="corner-dock">
-        {#if current && route.kind !== 'sequence' && route.kind !== 'roadmap' && route.kind !== 'flow' && route.kind !== 'space'}
+        {#if current && route.kind !== 'sequence' && route.kind !== 'roadmap' && route.kind !== 'flow' && route.kind !== 'space' && route.kind !== 'inbox'}
           {#if features.code}<Repos workspace={current} canWrite={hereLead} />{/if}
         {/if}
         <ArtifactOrb docked onopen={(id) => attentionGo(artifactUrl(id))} onmore={(tab) => (brainTab = tab ?? 'dump')} ondeleted={artifactDeleted} />

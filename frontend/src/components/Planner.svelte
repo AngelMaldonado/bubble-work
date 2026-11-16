@@ -64,6 +64,7 @@
     grillme = false,
     inboxOnly = false,
     onopenartifact,
+    onpitch,
   }: {
     onback?: () => void;
     onsearch?: () => void;
@@ -78,6 +79,8 @@
     inboxOnly?: boolean;
     /** open an ephemeral artifact linked from an idea */
     onopenartifact?: (id: string) => void;
+    /** shape a pitch from a Dump note */
+    onpitch?: (id: string) => void;
   } = $props();
 
   // The planner has NO workspace. Not a default one, not the one you came from:
@@ -1424,6 +1427,7 @@
   onpromote={promote}
   onsavenote={saveNote}
   ondeletenote={deleteNote}
+  onpitchnote={onpitch}
   onpatchobjective={(n, fields) => {
     const row = objectiveAt(n);
     if (row) write(() => api.update('objectives', row.id, fields));

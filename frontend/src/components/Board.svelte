@@ -446,6 +446,7 @@
     owners={shown?.owners ?? []}
     closed={shown?.closed ?? false}
     closure={shown?.closure ?? ''}
+    bet={shown?.pitch ? { cycle: shown.bet_cycle ?? 0, appetite: shown.appetite ?? 'big', over: !!shown.over_appetite } : null}
     people={roster}
     ondelete={canDelete ? () => removeBubble(shown) : undefined}
     threads={threadsOf(shown?.id ?? '').map((t) => ({

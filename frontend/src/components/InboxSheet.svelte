@@ -38,6 +38,7 @@
     onattach,
     onsave,
     onpromote,
+    onpitch,
     ondelete,
     readonly = false,
     onopenartifact,
@@ -54,6 +55,8 @@
     onsave?: (patch: { text: string; body: string }) => void;
     /** send it to the board, where it acquires an objective and a priority */
     onpromote?: (note: Note) => void;
+    /** shape a pitch from it, for the betting table (leads) */
+    onpitch?: (note: Note) => void;
     ondelete?: (id: string) => void;
     readonly?: boolean;
     onopenartifact?: (id: string) => void;
@@ -206,6 +209,11 @@
               <button class="promote" disabled={!!blocked} onclick={() => { if (!leave()) return; onpromote?.(note); open = false; }}>
                 {t('→ organise')}
               </button>
+              {#if onpitch}
+                <button class="promote" disabled={!!blocked} onclick={() => { if (!leave()) return; onpitch?.(note); open = false; }}>
+                  <Icon of="cards" tint /> {t('Shape a pitch')}
+                </button>
+              {/if}
             {/if}
             {#if ondelete && note.deletable !== false}
               <button class="danger" onclick={() => { ondelete?.(note.id); open = false; }}>

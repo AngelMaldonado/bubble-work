@@ -58,6 +58,7 @@
     onpromote,
     onsavenote,
     ondeletenote,
+    onpitchnote,
     onaddobjective,
     ondeleteobjective,
     onpatchobjective,
@@ -130,6 +131,8 @@
      *  the list's object and nobody sends it to the server. */
     onsavenote?: (id: string, patch: { text: string; body: string }) => void;
     ondeletenote?: (id: string) => void;
+    /** shape a pitch from a Dump note (leads) */
+    onpitchnote?: (id: string) => void;
     onaddobjective?: (name: string) => void;
     ondeleteobjective?: (n: number) => void;
     /** an objective edited in place — its name, or the outcome it claims */
@@ -471,6 +474,7 @@
   render={render ? (md) => render(md) : undefined}
   onattach={onattachnote}
   onpromote={promote}
+  onpitch={onpitchnote ? (n) => onpitchnote(n.id) : undefined}
   onsave={(patch) => note && onsavenote?.(note.id, patch)}
   ondelete={ondeletenote ?? (readonly ? undefined : (id) => (inbox = inbox.filter((x) => x.id !== id)))} />
 {/if}

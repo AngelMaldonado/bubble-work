@@ -14,7 +14,7 @@
  *     /w/alpha/wiki/docs/adr.md    a page in its wiki
  *     /planner                     the department's planner — no workspace
  *     /dump                        the team's Dump: a lead triages it, a member reads it
- *     /inbox                       the bets I own (until they exist: the Dump)
+ *     /inbox                       the bets I own: cards to break down into threads
  *     /sequence                    the execution sequence, as the viewer sees it
  *     /flow                        a team's iterations and flow metrics
  *     /prompts/agents/operators    what the AI is told: AGENTS.md, the system prompts, the tools
@@ -32,6 +32,7 @@ export type Route =
   | { kind: 'wiki'; slug: string; page: string }
   | { kind: 'planner' }
   | { kind: 'dump' }
+  | { kind: 'inbox' }
   | { kind: 'inventory' }
   | { kind: 'sequence' }
   | { kind: 'roadmap' }
@@ -44,7 +45,8 @@ export type Route =
 export function parse(pathname: string): Route {
   const p = pathname.replace(/\/+$/, '') || '/';
   if (p === '/planner') return { kind: 'planner' };
-  if (p === '/dump' || p === '/inbox') return { kind: 'dump' };
+  if (p === '/dump') return { kind: 'dump' };
+  if (p === '/inbox') return { kind: 'inbox' };
   if (p === '/inventory') return { kind: 'inventory' };
   if (p === '/sequence') return { kind: 'sequence' };
   if (p === '/roadmap') return { kind: 'roadmap' };
@@ -82,6 +84,7 @@ export const wikiUrl = (slug: string, page = '') =>
   `/w/${slug}/wiki${page ? '/' + page.split('/').map(encodeURIComponent).join('/') : ''}`;
 export const plannerUrl = '/planner';
 export const dumpUrl = '/dump';
+export const inboxUrl = '/inbox';
 export const inventoryUrl = '/inventory';
 export const sequenceUrl = '/sequence';
 /** The calendar as a road: the past above, the future below. */

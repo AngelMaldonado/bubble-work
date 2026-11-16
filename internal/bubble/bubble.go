@@ -44,6 +44,7 @@ func Register(app core.App, t *tree.Tree) {
 
 	registerDocuments(app, t)
 	registerDump(app)
+	registerPitches(app)
 	registerEvidence(app)
 	registerLanguage(app)
 	registerFlowLog(app)

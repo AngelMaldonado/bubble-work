@@ -1000,7 +1000,7 @@ chk ">>> agents_md carries the Bubble guide" \
 chk ">>> ...the entities, with wiki, artifacts and pins" \
   "$(mcptext "$A" agents_md '{}' | grep -cE '^- \*\*(Proyecto|Módulo|Hilo|Artefactos temporales|Pines)\*\*')" 5
 chk ">>> ...and the tools table, generated from the registry" \
-  "$(mcptext "$A" agents_md '{}' | grep -cE '^\| `[a-z_]+` \|')" 69
+  "$(mcptext "$A" agents_md '{}' | grep -cE '^\| `[a-z_]+` \|')" 72
 chk ">>> ...by category" \
   "$(mcptext "$A" agents_md '{}' | grep -c '^### Módulos (burbujas)$')" 1
 chk ">>> ...and the grilling protocol does NOT: it arrives when the artifact is created" \
@@ -2505,6 +2505,41 @@ chk "...that nobody else reads, not even the global lead" "$(code "$API/api/coll
 chk "...and that is not in the Dump" \
   "$(mcptext "$A" dump_list '{}' | grep -c 'Algo sólo mío')" 0
 code -X DELETE "$API/api/collections/personal_notes/records/$BRNID" -H "Authorization: $A" >/dev/null
+
+# ------------------------------------- pitches, the table, the Inbox ----
+# A team's leads shape pitches and bet on them for a cycle: a bet is a bubble
+# carrying its pitch, owned by people of the team, in their Inbox. A draft is
+# the leads'; the team reads it once it is at the table. No tool bets.
+echo
+PT=$(mcptext "$C" pitch_write '{"team":"'$TI'","title":"Cobro en cuotas"}')
+PTID=$(echo "$PT" | j "['id']")
+chk ">>> a lead shapes a pitch: a draft with the five ingredients" \
+  "$(echo "$PT" | python3 -c 'import sys,json;p=json.load(sys.stdin);print(p["status"], "## Madrigueras" in p["body"])')" "draft True"
+chk "...a member does not" "$(mcptext "$A" pitch_write '{"title":"x"}' | grep -c 'leads del equipo')" 1
+chk ">>> the team does not read a draft" "$(code "$API/api/collections/pitches/records/$PTID" -H "Authorization: $A")" 404
+chk "...nor through the REST door" "$(code "$API/api/pitches/$PTID" -H "Authorization: $A")" 404
+ARG='{"pitch":"'$PTID'","status":"ready","appetite":"small"}'
+chk ">>> to the betting table" "$(mcptext "$C" pitch_write "$ARG" | j "['status']")" ready
+chk "...where the team reads it" "$(curl -s "$API/api/pitches/$PTID" -H "Authorization: $A" | j "['appetite']")" small
+chk ">>> a member does not bet" \
+  "$(code -X POST "$API/api/pitches/$PTID/bet" -H "Authorization: $A" -H "$JS" -d '{"workspace":"'$ALPHA'","owners":["'$AID'"]}')" 400
+BET=$(curl -s -X POST "$API/api/pitches/$PTID/bet" -H "Authorization: $C" -H "$JS" -d '{"workspace":"'$ALPHA'","owners":["'$AID'"]}')
+BETB=$(echo "$BET" | j "['bubble']")
+chk ">>> the lead bets: the pitch carries its bubble" "$(echo "$BET" | j "['status']")" bet
+chk "...a bubble with its pitch, its cycle and its appetite" \
+  "$(curl -s "$API/api/collections/bubbles/records/$BETB" -H "Authorization: $A" | python3 -c 'import sys,json;b=json.load(sys.stdin);print(b["pitch"]=="'$PTID'", b["bet_cycle"]>0, b["appetite"], b["owners"]==["'$AID'"], bool(b["due_date"]))')" "True True small True True"
+chk ">>> it lands in its owner's Inbox" \
+  "$(curl -s "$API/api/inbox" -H "Authorization: $A" | python3 -c 'import sys,json;d=[b for b in json.load(sys.stdin)["bets"] if b["bubble"]=="'$BETB'"];print(len(d), d[0]["mine"], d[0]["over_appetite"])')" "1 True False"
+chk "...and not in the Inbox of someone who neither owns it nor leads the team" \
+  "$(curl -s "$API/api/inbox" -H "Authorization: $ER" | python3 -c 'import sys,json;print(any(b["bubble"]=="'$BETB'" for b in json.load(sys.stdin)["bets"]))')" False
+chk ">>> nobody rewrites a bubble's bet through the records API" \
+  "$(code -X PATCH "$API/api/collections/bubbles/records/$BETB" -H "Authorization: $C" -H "$JS" -d '{"bet_cycle":99}')" 403
+chk ">>> a bet pitch is not deleted" "$(code -X DELETE "$API/api/pitches/$PTID" -H "Authorization: $C")" 400
+PT2=$(mcptext "$C" pitch_write '{"team":"'$TI'","title":"Portal de proveedores","status":"ready"}' | j "['id']")
+chk ">>> passing sends it back to draft: nothing waits in a queue" \
+  "$(curl -s -X POST "$API/api/pitches/$PT2/pass" -H "Authorization: $C" | python3 -c 'import sys,json;p=json.load(sys.stdin);print(p["status"], bool(p["passed_at"]))')" "draft True"
+chk ">>> there is no tool to bet" \
+  "$(mcp "$C" "tools/list" "{}" | python3 -c 'import sys,json;print(any("bet" in t["name"] for t in json.load(sys.stdin)["result"]["tools"]))')" False
 
 # ----------------------------------------------- my space: private ----
 # Personal notes and files. Private even from the global lead, and outside

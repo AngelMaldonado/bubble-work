@@ -42,6 +42,7 @@
     threads = [],
     closed = false,
     closure = '',
+    bet = null,
     people = [],
     onopenthread,
     onnewthread,
@@ -72,6 +73,9 @@
     /** and the same thing as 0..100, for the bar. `null` draws no bar: a bar
      *  filled with a number nobody computed is worse than no bar. */
     cyclePct?: number | null;
+    /** a bet: the cycle it was bet for, its appetite, and whether that cycle
+     *  ended with it open (derived on the server) */
+    bet?: { cycle: number; appetite: string; over: boolean } | null;
     /** whether it has already been closed. The band says so too, but the panel
      *  offers a different verb depending on the answer. */
     closed?: boolean;
@@ -276,6 +280,13 @@
 
       {#if closed && closure}
         <p class="closed-note mt-2"><Icon of="trophy" /> {closure}</p>
+      {/if}
+      {#if bet}
+        <p class="bet-note mt-2" class:over={bet.over}>
+          <Icon of="chips" tint />
+          {bet.appetite === 'small' ? t('Bet for cycle {n} · small batch', { n: bet.cycle }) : t('Bet for cycle {n} · big batch', { n: bet.cycle })}
+          {#if bet.over && !closed}· <b>{t('over appetite: the cycle ended. Continuing it is a new bet.')}</b>{/if}
+        </p>
       {/if}
 
       {#if reading}
@@ -792,4 +803,7 @@
   @media (prefers-reduced-motion: reduce) {
     :global(.drawer) { animation: none; }
   }
+  .bet-note { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; padding: 0.4rem 0.6rem; border-radius: 10px; background: color-mix(in oklab, var(--accent) 8%, transparent); font-size: 0.85rem; }
+  .bet-note.over { background: color-mix(in oklab, var(--color-error-500) 12%, transparent); }
+  .bet-note.over b { color: var(--color-error-500); }
 </style>

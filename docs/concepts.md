@@ -123,6 +123,10 @@ one; otherwise it completes directly.
 | **Priority** | A bubble's is derived from impact × urgency. A thread's (P1–P4) is set by a team lead. |
 | **Sequence** | The team's execution order, one line per team; equal numbers run in parallel. Completing a thread advances it. |
 | **Dump** | Ideas nobody has decided to do, per team, including messages from the team's WhatsApp, what agents dump (`dump_capture`) and ⌘K captures. The whole team sees it; who sent a WhatsApp message, only its leads. A global lead also dumps into the **global bucket**, ideas that still have to find their team. An idea becomes work only when a person triages it into a thread or bubble of the same team. |
+| **Pitch** | A shaped idea, Shape Up style: problem, appetite (a **small batch** of up to two weeks, or a **big batch**, the whole cycle), solution, rabbit holes, no-gos. A team's leads write it, often from Dump ideas ("Shape a pitch"). A draft is the leads'; a **ready** one is at the betting table and the whole team reads it. |
+| **Betting table** | In Flow, for the team's leads (the global lead among them): a ready pitch is **bet** on for the cycle under way or the next one, or **passed**, back to draft. Nothing is queued. |
+| **Bet** | A bubble carrying its pitch, the cycle it was bet for and its appetite, in a project of the team, owned by one or more people of it and due at the cycle's end. Past its cycle and still open it is **over appetite** (derived): nothing closes it by itself, and continuing is betting again. |
+| **Inbox** | The bets you own, as cards (a lead also sees their team's). A card reads its pitch; *Break it down* opens its bubble, where its owners plan the threads. A view: nothing is stored for it. |
 | **Grill Me** | A planning chat with an AI that runs on the server and reads the team's work. It proposes bubbles and threads; nothing is written until the person accepts. |
 | **Roadmap** | A per-team view of bubbles over time. |
 | **Everything** | Every bubble and thread of the projects you can see, in the team you are in. Anyone in two or more shared teams can also open it over **All teams**. |
@@ -190,7 +194,7 @@ instance must be reachable from GitHub for the webhook to arrive.
 | **Experimental**, per team, labelled | AI fury, Grill Me, the Watcher |
 
 Views have no switch: each person turns on the ones they want in their sidebar
-(**Settings → My user**); Everything, Dump and Focus view are always there.
+(**Settings → My user**); Everything, Inbox, Dump and Focus view are always there.
 For the switched ones, a global lead sets the default in **Settings →
 Features** and a team lead overrides it for the team in **Settings → Teams**. A
 switch that is off hides the screen **and** its MCP tools: an agent is only

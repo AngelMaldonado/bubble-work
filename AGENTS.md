@@ -58,6 +58,8 @@ grepping.
 - **Prompts:** `prompts/*.md` are embedded defaults; a lead may have edited them
   in the app, so the file is not always what agents receive.
 - **UI:** `frontend/`. `web/dist` is built, never committed.
+- **3D icons** (`frontend/public/i3d`): follow the `i3d-icon` skill
+  (`.agents/skills/i3d-icon`): Codex generates, its scripts verify and install.
 - **Instances:** never touch a live instance from here. Production work happens
   in a tmux pane the owner can see.
 

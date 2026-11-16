@@ -26,6 +26,7 @@
   import { lastOpenBubble } from '../lib/filters.svelte';
   import { named } from '../lib/people';
   import { teams } from '../lib/teams.svelte';
+  import { boardView } from '../lib/boardView.svelte';
   import { limited } from '../lib/limits.svelte';
   import { t } from '../lib/i18n';
 
@@ -81,28 +82,21 @@
   //
   // Two independent axes (§10 of the design): WHAT each point is —Bubbles or
   // Threads— and HOW it is arranged —Buoyancy, by evidence, or Blobs, by the
-  // tags of their documents—, in the bar at the bottom. Remembered per person
-  // in this browser. Buoyancy is the usual one and the default.
-  type Layout = 'flotation' | 'blobs' | '3d';
-  const viewKey = () => `bubble.board.view.${api.me?.id ?? 'local'}`;
-  function readView(): { level: MapKind; layout: Layout; closed: boolean } {
-    try {
-      const v = JSON.parse(localStorage.getItem(viewKey()) ?? '{}');
-      // "contexts" was the old name of the same layout.
-      return { level: v.level === 'threads' ? 'threads' : 'bubbles',
-        layout: v.layout === 'blobs' || v.layout === 'contexts' ? 'blobs' : v.layout === '3d' ? '3d' : 'flotation', closed: v.closed === true };
-    } catch {
-      return { level: 'bubbles', layout: 'flotation', closed: false };
-    }
-  }
-  const savedView = readView();
-  let level = $state<MapKind>(savedView.level);
-  let layout = $state<Layout>(savedView.layout);
-  /** closed ones only when asked for: they do not dominate the start */
-  let showClosed = $state(savedView.closed);
+  // tags of their documents—, or 3D. Switched by the HUD's buttons (App) and
+  // remembered per person in this browser (lib/boardView). Buoyancy is the
+  // usual one and the default.
+  boardView.load(api.me?.id ?? '');
+  const level = $derived(boardView.level);
+  const layout = $derived(boardView.layout);
+  const showClosed = $derived(boardView.closed);
+  // A point of another level is another entity: changing level, from here or
+  // from the HUD, does not drag an open drawer along.
+  let seenLevel = boardView.level;
   $effect(() => {
-    const v = JSON.stringify({ level, layout, closed: showClosed });
-    try { localStorage.setItem(viewKey(), v); } catch { /* no storage: lasts for the tab */ }
+    if (boardView.level === seenLevel) return;
+    seenLevel = boardView.level;
+    drawer = false;
+    open = null;
   });
 
   // Blobs come from the tags the board carries: nothing else to read.
@@ -126,15 +120,6 @@
   const shownNodes = $derived(encoding.mode === 'hide' && filtering ? levelNodes.filter((n) => encoded.looks.get(n.id)?.match) : levelNodes);
   const links = $derived(graph ? projectLinks(level, shownNodes, graph.threads, graph.relations) : []);
   const graphGroups = $derived(graph ? groupsFor(universe, graph.groups) : []);
-
-  function changeLevel(next: string) {
-    if (next !== 'bubbles' && next !== 'threads') return;
-    if (next === level) return;
-    level = next;
-    // A point of another level is another entity: it does not drag an open drawer along.
-    drawer = false;
-    open = null;
-  }
 
   function openNode(n: GraphNode) {
     if (n.kind === 'bubbles') {
@@ -429,26 +414,16 @@
     {/key}
   </div>
 
-  <!-- The board's controls, bottom centre and shaped like the sequence's: what
-       is shown, how it is arranged and whether closed ones come in. They sit in
+  <!-- The board's controls, bottom centre and shaped like the sequence's:
+       size and color in Blobs and 3D. What is shown, how it is arranged and
+       whether closed ones come in are the HUD's buttons (App, lib/boardView).
+       They sit in
        the HUD strip, level with the corners: mounted in the pane's column (like
        the brain), not inside it, so they neither scroll nor fade under the
        pane's edge mask. -->
   <span class="hud-anchor" aria-hidden="true" bind:this={hudAnchor}></span>
   {#snippet hud()}
   <div class="board-hud">
-    <div class="seg" role="group" aria-label={t('What to show on the board')}>
-      <button class:on={level === 'bubbles'} aria-pressed={level === 'bubbles'} onclick={() => changeLevel('bubbles')}>{t('Bubbles')}</button>
-      <button class:on={level === 'threads'} aria-pressed={level === 'threads'} onclick={() => changeLevel('threads')}>{t('Threads')}</button>
-    </div>
-    <div class="seg" role="group" aria-label={t('Board layout')}>
-      <button class:on={layout === 'blobs'} aria-pressed={layout === 'blobs'} onclick={() => (layout = 'blobs')}>Blobs</button>
-      <button class:on={layout === '3d'} aria-pressed={layout === '3d'} onclick={() => (layout = '3d')}>3D</button>
-      <button class:on={layout === 'flotation'} aria-pressed={layout === 'flotation'} onclick={() => (layout = 'flotation')}>{t('Buoyancy')}</button>
-    </div>
-    <div class="seg">
-      <button class:on={showClosed} aria-pressed={showClosed} onclick={() => (showClosed = !showClosed)}>{t('Include closed')}</button>
-    </div>
     {#if layout !== 'flotation'}
       <div class="seg">
         <button class:on={encOpen || filtering || !encoding.size.includes('uniform') || encoding.color !== 'state'} aria-expanded={encOpen}

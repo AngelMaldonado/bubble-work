@@ -13,6 +13,7 @@
     tint = false,
     clay = false,
     danger = false,
+    glow = 'color',
   }: {
     /** a name (`fire`) or an emoji (`🔥`) */
     of: string;
@@ -27,6 +28,9 @@
     clay?: boolean;
     /** Destructive actions keep the theme's danger color, including hover. */
     danger?: boolean;
+    /** What the clay turns into on hover: the brand gradient (`color`) or the
+     *  object's natural colours (`tint`), for a control whose "on" is tint. */
+    glow?: 'color' | 'tint';
   } = $props();
 
   const filterId = $props.id();
@@ -66,7 +70,7 @@
   <span class="icon" class:lit data-icon={name} style:--icon-size={size}
     role={label ? 'img' : undefined} aria-label={label || undefined} aria-hidden={label ? undefined : 'true'}>
     <img class="still" src={iconSrc(name, 'clay')} alt="" loading="lazy" decoding="async" onerror={() => (broken = true)} />
-    <img class="glow" src={iconSrc(name, 'color')} alt="" loading="lazy" decoding="async" />
+    <img class="glow" src={iconSrc(name, glow)} alt="" loading="lazy" decoding="async" />
   </span>
 {:else}
   <span aria-hidden={label ? undefined : 'true'} aria-label={label || undefined}>{of}</span>

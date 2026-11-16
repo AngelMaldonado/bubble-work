@@ -507,6 +507,9 @@ html:root:has([data-cursor='grabbing']) *::after { cursor: var(--cur-grabbing) !
   transition: transform 0.15s ease, background 0.15s ease;
 }
 .float-btn:hover { background: var(--hover); transform: translateY(-1px); }
+/* A floating toggle that is on: ringed in the accent, so on and off read apart
+   without the tooltip. */
+.float-btn.toggle-btn.on { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in oklab, var(--accent) 45%, transparent), 0 6px 20px rgb(0 0 0 / 0.18); }
 .float-btn:active { transform: translateY(0); }
 
 /* A row that PACKS, for screens that carry a different number of these. Fixed

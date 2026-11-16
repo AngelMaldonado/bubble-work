@@ -18,6 +18,11 @@ export const ICONS = [
   'target', 'numbers', 'image', 'link', 'brain', 'prompt',
   // AI fury: the robot's head in four moods (internal/fury).
   'zen', 'irritated', 'furious', 'unleashed',
+  // The cycle badge: the week of a cycle (warm) and of a cooldown (frosted).
+  'cycle-1', 'cycle-2', 'cycle-3', 'cycle-4', 'cycle-5', 'cycle-6', 'cycle-7', 'cycle-8',
+  'cooldown-1', 'cooldown-2',
+  // The board's layouts, for the HUD button that cycles through them.
+  'buoyancy', 'blobs', 'graph3d',
 ] as const;
 export type IconName = (typeof ICONS)[number];
 

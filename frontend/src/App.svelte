@@ -35,6 +35,8 @@
   import Onboarding from './components/Onboarding.svelte';
   import { onboarding } from './lib/onboarding.svelte';
   import { teams, ALL_TEAMS } from './lib/teams.svelte';
+  import { boardView, LAYOUTS, type Layout } from './lib/boardView.svelte';
+  import CycleBadge from './components/CycleBadge.svelte';
   import { focusBoard } from './lib/focus';
   import { sidebar, type OptionalPlace, type SidebarEntry } from './lib/sidebar.svelte';
   import { backdrops, applyBackdrop } from './lib/backdrop.svelte';
@@ -508,6 +510,11 @@
 
 
   const isLead = $derived(me?.role === 'lead');
+  // The board's layouts as the HUD button names and draws them.
+  const LAYOUT_NAME: Record<Layout, string> = { flotation: t('Buoyancy'), blobs: 'Blobs', '3d': '3D' };
+  const LAYOUT_ICON: Record<Layout, 'buoyancy' | 'blobs' | 'graph3d'> = { flotation: 'buoyancy', blobs: 'blobs', '3d': 'graph3d' };
+  // The HUD's view buttons read the person's view before the board mounts.
+  $effect(() => { if (me) boardView.load(me.id); });
 
   // Updating, from the label.
   //
@@ -1055,7 +1062,64 @@
 
 
   <div class="floats">
+  <!-- The team's cycle: the week it is in, and how far it has gone. -->
+  {#if !teams.viewing && teams.team}
+    <CycleBadge team={teams.team} onopen={teams.leads(teams.team.id) ? () => go(flowUrl) : undefined} />
+  {/if}
   {#if current}<People hover bind:open={crew} workspace={current} onchanged={loadBoard} />{/if}
+
+  <!-- How the board is looked at, one click each (lib/boardView): the layout
+       goes round Buoyancy → Blobs → 3D, and the points switch between bubbles
+       and threads. The board's own bar changes the same thing. -->
+  {#if route.kind === 'board' || route.kind === 'all'}
+    {@const nextLayout = LAYOUTS[(LAYOUTS.indexOf(boardView.layout) + 1) % LAYOUTS.length]}
+    <Tooltip positioning={{ placement: 'top' }} openDelay={120} closeDelay={60}>
+      <Tooltip.Trigger>
+        {#snippet element(attributes: Record<string, unknown>)}
+          <button class="float-btn" {...attributes} onclick={() => boardView.nextLayout()}
+            aria-label={t('{now} · click for {next}', { now: LAYOUT_NAME[boardView.layout], next: LAYOUT_NAME[nextLayout] })}>
+            <Icon of={LAYOUT_ICON[boardView.layout]} size="1.6rem" tint />
+          </button>
+        {/snippet}
+      </Tooltip.Trigger>
+      <Portal>
+        <Tooltip.Positioner><Tooltip.Content>{t('{now} · click for {next}', { now: LAYOUT_NAME[boardView.layout], next: LAYOUT_NAME[nextLayout] })}</Tooltip.Content></Tooltip.Positioner>
+      </Portal>
+    </Tooltip>
+    <Tooltip positioning={{ placement: 'top' }} openDelay={120} closeDelay={60}>
+      <Tooltip.Trigger>
+        {#snippet element(attributes: Record<string, unknown>)}
+          <button class="float-btn" {...attributes} onclick={() => boardView.toggleLevel()}
+            aria-label={boardView.level === 'bubbles' ? t('Showing bubbles · click for threads') : t('Showing threads · click for bubbles')}>
+            <Icon of={boardView.level === 'bubbles' ? 'bubble' : 'thread'} size="1.6rem" tint />
+          </button>
+        {/snippet}
+      </Tooltip.Trigger>
+      <Portal>
+        <Tooltip.Positioner>
+          <Tooltip.Content>{boardView.level === 'bubbles' ? t('Showing bubbles · click for threads') : t('Showing threads · click for bubbles')}</Tooltip.Content>
+        </Tooltip.Positioner>
+      </Portal>
+    </Tooltip>
+    <!-- Closed ones, on or off: a toggle, so it says its state. Off, the
+         cabinet rests in clay (colour on hover); on, it is lit and ringed. -->
+    <Tooltip positioning={{ placement: 'top' }} openDelay={120} closeDelay={60}>
+      <Tooltip.Trigger>
+        {#snippet element(attributes: Record<string, unknown>)}
+          <button class="float-btn toggle-btn" class:on={boardView.closed} {...attributes} aria-pressed={boardView.closed}
+            onclick={() => boardView.setClosed(!boardView.closed)}
+            aria-label={boardView.closed ? t('Closed ones included · click to hide them') : t('Closed ones hidden · click to include them')}>
+            <Icon of="cabinet" size="1.6rem" tint={boardView.closed} glow="tint" />
+          </button>
+        {/snippet}
+      </Tooltip.Trigger>
+      <Portal>
+        <Tooltip.Positioner>
+          <Tooltip.Content>{boardView.closed ? t('Closed ones included · click to hide them') : t('Closed ones hidden · click to include them')}</Tooltip.Content>
+        </Tooltip.Positioner>
+      </Portal>
+    </Tooltip>
+  {/if}
 
 
   <Tooltip positioning={{ placement: 'top' }} openDelay={120} closeDelay={60}>

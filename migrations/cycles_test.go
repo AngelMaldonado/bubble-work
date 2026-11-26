@@ -1,6 +1,7 @@
 package migrations
 
 import (
+	"github.com/AngelMaldonado/bubble-work/internal/testapp"
 	"slices"
 	"testing"
 	"time"
@@ -16,7 +17,7 @@ func TestCyclesMigration(t *testing.T) {
 	if err := app.Bootstrap(); err != nil {
 		t.Fatal(err)
 	}
-	defer app.ResetBootstrapState()
+	defer testapp.Close(app)
 	runner := core.NewMigrationsRunner(app, core.AppMigrations)
 	if _, err := runner.Up(); err != nil {
 		t.Fatal(err)

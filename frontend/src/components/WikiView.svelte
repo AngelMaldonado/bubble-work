@@ -54,7 +54,7 @@
     onback?: () => void;
     onopen?: (id: string) => void;
     /** hand the edited markdown back; the caller owns the write and its hash */
-    onsave?: (markdown: string) => void | boolean | Promise<void | boolean>;
+    onsave?: (markdown: string, key: string) => void | boolean | Promise<void | boolean>;
     ontodo?: (index: number, done: boolean) => void | Promise<void>;
     scrollKey?: string;
     /** attach an image to the workspace, from the editor */
@@ -199,7 +199,7 @@
            — so they are read and written by the same component rather than by
            two that drift. -->
       {#if loading}<Loading label={t('Reading page')} />{:else}
-      <DocEditor
+      <DocEditor aiWhat="a page of a project's wiki"
     {onattach}
     {ondiff}
         {markdown}
@@ -207,7 +207,7 @@
         {ontodo}
         {scrollKey}
         bind:editing
-        onsave={(md) => onsave?.(md)}
+        onsave={(md, key) => onsave?.(md, key)}
         onheadings={(h) => (headings = h)} />
       {/if}
     </main>

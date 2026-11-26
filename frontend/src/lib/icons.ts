@@ -26,6 +26,12 @@ export const ICONS = [
   // Inputs: the Dump (raw captures), the Inbox's bet cards, the betting
   // table's chips and an idea (💡 capture).
   'dump', 'cards', 'chips', 'idea',
+  // The Cycles page (Flow): work in repeating cycles.
+  'cycles',
+  // The AIs as characters, one pose per mood (Mascot): the Dumper, a
+  // raccoon; the Watcher, an owl.
+  'dumper-working', 'dumper-asleep', 'dumper-error',
+  'watcher-working', 'watcher-asleep', 'watcher-error',
 ] as const;
 export type IconName = (typeof ICONS)[number];
 

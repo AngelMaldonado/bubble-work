@@ -106,6 +106,11 @@ func (rn *Runner) Label(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
+	// Labelled already: the capture hook, a transcription and the cron may
+	// all ask; a relabel clears `labeled_at` first.
+	if r.GetString("labeled_at") != "" {
+		return nil
+	}
 	team := r.GetString("team")
 	if !on(rn.App, team) {
 		return nil
@@ -118,6 +123,7 @@ func (rn *Runner) Label(ctx context.Context, id string) error {
 	if !ai.Ready() {
 		return nil
 	}
+	defer rn.Work(team)()
 	cfg := LoadConfig(rn.App)
 	lang := bubble.InstanceLang(rn.App)
 
@@ -189,6 +195,7 @@ func (rn *Runner) Label(ctx context.Context, id string) error {
 		{Role: "user", Content: string(input)},
 	}, labelTool, &out)
 	r.Set("label_tries", r.GetInt("label_tries")+1)
+	rn.done(team, err)
 	if err != nil {
 		_ = rn.App.Save(r)
 		rn.App.Logger().Warn("dumper: could not label", "idea", r.Id, "tries", r.GetInt("label_tries"), "error", err)

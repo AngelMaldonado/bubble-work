@@ -2,6 +2,13 @@
 // the editors, the wiki and the small shared components. Keys are the English
 // source text exactly as written in t('…').
 export default {
+  // Edit with AI (AiEditBar)
+  'Edit with AI': 'Editar con IA',
+  'Working…': 'Trabajando…',
+  'Nothing to change.': 'Nada que cambiar.',
+  'Done.': 'Listo.',
+  Revert: 'Revertir',
+  Apply: 'Aplicar',
   // Crumbs, Confirm, Loading
   'where you are': 'dónde estás',
   Cancel: 'Cancelar',
@@ -443,6 +450,8 @@ export default {
   'Could not read the clipboard.': 'No se pudo leer el portapapeles.',
   Saving: 'Guardando',
   'Saving…': 'Guardando…',
+  'Unsaved changes': 'Cambios sin guardar',
+  'a pitch needs a title': 'un pitch necesita un título',
   Saved: 'Guardado',
   Unsaved: 'Sin guardar',
   'Not saved': 'No se guardó',
@@ -547,4 +556,24 @@ export default {
   'See {n} more artifacts in your Brain': 'Ver {n} artefactos más en tu Cerebro',
   'Open your Brain': 'Abrir tu Cerebro',
   'Your Brain · dumps, grills and notes': 'Tu Cerebro · volcados, interrogatorios y notas',
+  // The demo bubble: the Dump's use cases
+  'The Dump': 'El Dump',
+  'Use case': 'Caso de uso',
+  'busy': 'lleno',
+  'raw': 'crudo',
+  'real Dumper': 'Dumper real',
+  'clear': 'limpiar',
+  '{n} demo captures in the Dump now.': '{n} capturas de demostración en el Dump ahora.',
+  'Seeds the Dump of {team} and opens it; another use case replaces the demo captures, never yours.': 'Llena el Dump de {team} y lo abre; otro caso de uso reemplaza las capturas de demostración, nunca las tuyas.',
+  'labelled as the Dumper leaves it: themes, repeats, every kind, fresh, faint and archived, a pinned theme, unread items, the global bucket': 'etiquetado como lo deja el Dumper: temas, repeticiones, todos los tipos, frescos, tenues y archivados, un tema fijado, elementos sin leer, la bolsa global',
+  'the same captures with the Dumper off: all unsorted': 'las mismas capturas con el Dumper apagado: todo sin tema',
+  'the same captures labelled live by the demo AI, embeddings included': 'las mismas capturas etiquetadas en vivo por la IA de demostración, con embeddings',
+  'takes the demo captures away': 'quita las capturas de demostración',
+  'deal a game': 'repartir una partida',
+  'switches the betting table on: drafts in your hand (one passed), pitches on the felt, bets in the pot and in the cycle in play': 'enciende la mesa de apuestas: borradores en tu mano (uno pasado), pitches en el tapete, apuestas en el bote y en el ciclo en juego',
+  'seed a real Dump': 'sembrar un Dump real',
+  'resets the game and fills the Dump with a company’s real-looking brain dump, labelled: strong signals, dreams, projects, old ideas, voice notes. Then craft your hand from it': 'reinicia la partida y llena el Dump con el brain dump realista de una empresa, ya etiquetado: señales fuertes, sueños, proyectos, ideas viejas, notas de voz. Luego arma tu mano con él',
+  reset: 'reiniciar',
+  'takes every demo pitch, crafted card, bet and demo capture away, and forgets what was thrown to the bottom of the deck. Never yours': 'quita todos los pitches de demostración, cartas armadas, apuestas y capturas de demostración, y olvida lo que se mandó al fondo de la baraja. Nunca lo tuyo',
+  Cycles: 'Ciclos',
 } as Record<string, string>;

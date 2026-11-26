@@ -24,6 +24,8 @@
   import MarkdownField from './MarkdownField.svelte';
   import Crumbs from './Crumbs.svelte';
   import { t } from '../lib/i18n';
+  import SaveState from './SaveState.svelte';
+  import { Autosave } from '../lib/autosave.svelte';
 
   let {
     open = $bindable(false),
@@ -208,22 +210,37 @@
     editingPlan = true;
   }
 
-  /** Saves if it changed and reads it again. `false` if it could not be saved. */
+  /** Saves the description if it changed, and renders it again. */
+  async function persist(): Promise<boolean> {
+    if (md === null || draft === md || !saveBrief) return true;
+    const text = draft, of = editingOf;
+    try {
+      await saveBrief(of, text);
+      if (editingOf === of) {
+        md = text;
+        html = text.trim() && renderBrief ? await renderBrief(text) : '';
+      }
+      failed = '';
+      return true;
+    } catch (e) {
+      failed = t('Not saved: {error}', { error: (e as Error).message });
+      return false;
+    }
+  }
+  // It saves on its own a moment after typing stops, like a thread's document.
+  const auto = new Autosave(persist);
+  $effect(() => {
+    void draft;
+    if (editingPlan && md !== null && untrack(() => draft !== md)) auto.touch();
+  });
+
+  /** Saves what is pending and stops editing. `false` if it could not be saved. */
   async function finishEdit(): Promise<boolean> {
     if (!editingPlan) return true;
-    if (md !== null && draft !== md && saveBrief) {
-      saving = true;
-      try {
-        await saveBrief(editingOf, draft);
-        md = draft;
-        html = draft.trim() && renderBrief ? await renderBrief(draft) : '';
-      } catch (e) {
-        failed = t('Not saved: {error}', { error: (e as Error).message });
-        return false;
-      } finally {
-        saving = false;
-      }
-    }
+    saving = true;
+    const ok = await auto.flush();
+    saving = false;
+    if (!ok) return false;
     editingPlan = false;
     return true;
   }
@@ -294,7 +311,7 @@
           <button class="back" onclick={backToThreads} disabled={saving}>← {t('threads')}</button>
           <span class="flex-1"></span>
           {#if editingPlan}
-            <button class="back" onclick={() => (editingPlan = false)} disabled={saving}>{t('Cancel')}</button>
+            <SaveState state={auto.state} />
             <button class="btn btn-sm preset-filled-primary-500" onclick={finishEdit} disabled={saving}>
               {#if saving}<Loading compact label={t('Saving bubble')} />{:else}{t('Done')}{/if}
             </button>
@@ -305,7 +322,7 @@
         {#if failed}<p class="failed mt-2" role="alert">{failed}</p>{/if}
         <div class="brief mt-2" class:editing={editingPlan}>
           {#if editingPlan}
-            <MarkdownField
+            <MarkdownField aiWhat="the description of a module of work"
               bind:value={draft}
               bind:editing={writing}
               limit="bubbles.brief"

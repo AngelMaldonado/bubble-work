@@ -16,8 +16,9 @@ import (
 // or to the global bucket (no team), where the global lead dumps what still has
 // to find its team.
 //
-// The whole team sees its Dump; only the author and the team's leads change or
-// delete an item. Capturing is NOT evidence: nothing here warms anything.
+// A member sees and changes what they captured; the team's leads see and
+// change the whole Dump (the global lead, the bucket too). Capturing is NOT
+// evidence: nothing here warms anything.
 
 // Bucket is how a caller names the global bucket instead of a team.
 const Bucket = "global"
@@ -160,7 +161,7 @@ func mayEditIdea(app core.App, auth, r *core.Record) bool {
 	return LeadsTeam(app, auth, r.GetString("team"))
 }
 
-// ideaFor mirrors `dump_items.ViewRule`: the author, anyone in its team, or
+// ideaFor mirrors `dump_items.ViewRule`: the author, a lead of its team, or
 // the global lead for the bucket. What comes in through a team's WhatsApp is
 // captured by whoever turned that channel on, and belongs to that team.
 func ideaFor(app core.App, auth *core.Record, id string) (*core.Record, error) {
@@ -168,16 +169,10 @@ func ideaFor(app core.App, auth *core.Record, id string) (*core.Record, error) {
 		return nil, ErrNotAPerson
 	}
 	r, err := app.FindRecordById("dump_items", id)
-	if err != nil {
+	if err != nil || !mayEditIdea(app, auth, r) {
 		return nil, ErrDenied
 	}
-	if r.GetString("captured_by") == auth.Id {
-		return r, nil
-	}
-	if t := r.GetString("team"); (t == "" && isGlobalLead(auth)) || (t != "" && InTeam(app, auth, t)) {
-		return r, nil
-	}
-	return nil, ErrDenied
+	return r, nil
 }
 
 // ideaEdit is ideaFor for a change.
@@ -192,8 +187,8 @@ func ideaEdit(app core.App, auth *core.Record, id string) (*core.Record, error) 
 	return r, nil
 }
 
-// Ideas lists the Dump the person can see: their own items, those of every
-// team they are in, and the bucket for the global lead. `team` limits to one
+// Ideas lists the Dump the person can see: their own items, the whole Dump of
+// the teams they lead, and the bucket for the global lead. `team` limits to one
 // team (`global`: the bucket); `source` filters (`whatsapp`, `app`); `decided`
 // includes those already turned into work.
 func Ideas(app core.App, auth *core.Record, team, source string, decided bool) ([]Idea, error) {
@@ -202,10 +197,9 @@ func Ideas(app core.App, auth *core.Record, team, source string, decided bool) (
 	}
 	params := dbx.Params{"me": auth.Id}
 	scope := []string{"captured_by = {:me}"}
-	ts, _ := TeamsOf(app, auth)
-	for i, t := range ts {
+	for i, t := range LedTeams(app, auth) {
 		k := fmt.Sprintf("t%d", i)
-		params[k] = t.ID
+		params[k] = t
 		scope = append(scope, "team = {:"+k+"}")
 	}
 	if isGlobalLead(auth) {
@@ -381,6 +375,9 @@ func IdeaDelete(app core.App, auth *core.Record, id string) error {
 	}
 	return app.Delete(r)
 }
+
+// MayEditIdea is mayEditIdea for other packages (the Dumper's routes).
+func MayEditIdea(app core.App, auth, r *core.Record) bool { return mayEditIdea(app, auth, r) }
 
 // mayMoveIdea says whether `auth`, who may already change the item, moves it
 // from one team to another ("" is the bucket): into a team they are part of,

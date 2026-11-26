@@ -23,7 +23,7 @@ func init() {
 		"a note needs a title":                          "una nota necesita un título",
 		"the title is over 150 characters":              "el título pasa de 150 caracteres",
 		"`notes` is empty: there is nothing to arrange": "`notes` está vacío: no hay nada que acomodar",
-		"note %q: %v": "nota %q: %v",
+		"note %q: %v":                                   "nota %q: %v",
 		"only a lead of the project (or the global lead) links repositories":                    "sólo un lead del proyecto (o el lead global) enlaza repositorios",
 		"%q is not a repository URL":                                                            "%q no es la URL de un repositorio",
 		"only a lead of the project (or the global lead) removes repositories":                  "sólo un lead del proyecto (o el lead global) quita repositorios",

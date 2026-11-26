@@ -32,8 +32,13 @@ if [[ "$before" != "$after" ]]; then
 fi
 
 echo "==> gofmt"
-# Tracked files only: agent worktrees under .claude/ are not this tree.
-unformatted="$(git ls-files -z '*.go' | xargs -0 gofmt -l || true)"
+# go.mod's toolchain's own gofmt, not whichever is on the PATH: its output
+# changes between patch releases. The tree's Go files: tracked or new, not
+# ignored (agent worktrees under .claude/ are not this tree), and still on
+# disk (a deleted one is not checked).
+unformatted="$(git ls-files -z --cached --others --exclude-standard -- '*.go' |
+  while IFS= read -r -d '' f; do [[ -e "$f" ]] && printf '%s\0' "$f"; done |
+  xargs -0 "$(go env GOROOT)/bin/gofmt" -l || true)"
 if [[ -n "$unformatted" ]]; then
   echo "not gofmt'd:"; echo "$unformatted"; exit 1
 fi

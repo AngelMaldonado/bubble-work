@@ -18,9 +18,10 @@ dev *args:
 reset *args:
     @scripts/reset.sh "$@"
 
-# Fast checks, as the pre-commit hook runs them. `all`: plus build and live suite, as CI. `live`: the live suite alone.
-test mode="fast":
-    @scripts/check.sh "$@"
+# Every check, on reko-5 in a container (BUBBLE_TEST_HOST), as CI runs them.
+# `fast`: without the build and the live suite, as the pre-commit hook runs them. `live`: the live suite alone. `local …`: the same here.
+test *args:
+    @scripts/remote-test.sh "$@"
 
 # Publish wip: PR to main, wait for green, fast-forward main. Also `preview` and `hotfix start|ship`.
 release *args:

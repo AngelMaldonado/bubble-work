@@ -17,6 +17,7 @@ import (
 	"github.com/pocketbase/pocketbase/plugins/migratecmd"
 	"github.com/pocketbase/pocketbase/tools/osutils"
 
+	"github.com/AngelMaldonado/bubble-work/internal/aiedit"
 	"github.com/AngelMaldonado/bubble-work/internal/boot"
 	"github.com/AngelMaldonado/bubble-work/internal/bubble"
 	"github.com/AngelMaldonado/bubble-work/internal/channels"
@@ -77,12 +78,14 @@ func main() {
 	// so the two cannot drift and neither can bypass what the other enforces.
 	mcpapi.Register(app, t)
 	grillme.Register(app, t)
+	// Edit with AI: a proposal for a document's text, applied by the person.
+	aiedit.Register(app)
 	// The Watcher: wraps up each team's window of work on a schedule.
 	runner := watcher.Register(app, t)
 	// The Dumper: labels what lands in the Dump and keeps its themes.
-	dumper.Register(app)
+	sorter := dumper.Register(app)
 	// The dev demo kit, only under `just dev` (BUBBLE_DEV_DEMO=1).
-	devdemo.Register(app, t, runner)
+	devdemo.Register(app, t, runner, sorter)
 
 	// Where what is not written in the app enters the Dump. Each channel is a
 	// compiled plugin that registers itself (see `whatsapp.go`); here only the

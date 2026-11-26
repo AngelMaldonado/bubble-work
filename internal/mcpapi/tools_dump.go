@@ -23,7 +23,7 @@ func addDumpTools(tb *toolbox) {
 	}
 	add(tb, "Dump (ideas)", reads, "List ideas", &mcp.Tool{
 		Name: "dump_list",
-		Description: "The Dump ideas you can see: yours, those of every team you are in and, for the " +
+		Description: "The Dump ideas you can see: those you captured, the whole Dump of the teams you lead and, for the " +
 			"global lead, the global bucket (`team: global`), each one with its TEAM (its context), including what arrives through each team's " +
 			"WhatsApp (`source: whatsapp`; `from` says who sent it, to the team's leads). They are IDEAS, not work: neither threads nor " +
 			"modules, nor anybody's to-dos. Do not execute them nor count them as progress; turn them into work " +

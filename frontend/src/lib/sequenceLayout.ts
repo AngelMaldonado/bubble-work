@@ -79,3 +79,26 @@ export function parallelFrames<T>(layers: T[][], at: (t: T) => Point, width: num
       width: right - left + 40, height: bottom - top + 80 }];
   });
 }
+
+/** Where each node goes when nobody placed it by hand (`position`): a step
+ *  per row (`height` + 90 apart), its parallel tasks side by side and centred;
+ *  the unordered ones in a grid of `looseCols` (at least three) starting at
+ *  `looseTop`, below the last step. Anything else, at the origin. */
+export function autoLayout(layers: { id: string }[][], unordered: { id: string }[], width: number, height: number) {
+  const layerOf = new Map(layers.flatMap((l, i) => l.map((t) => [t.id, i] as [string, number])));
+  const looseCols = Math.max(3, ...layers.map((l) => l.length));
+  const looseTop = layers.length ? layers.length * (height + 90) + 50 : 0;
+  const position = (id: string): Point => {
+    const li = layerOf.get(id);
+    const u = li === undefined ? unordered.findIndex((x) => x.id === id) : -1;
+    if (u >= 0) {
+      const cols = Math.min(looseCols, unordered.length);
+      return { x: ((u % cols) - (cols - 1) / 2) * (width + 40), y: looseTop + Math.floor(u / cols) * (height + 40) };
+    }
+    if (li === undefined) return { x: 0, y: 0 };
+    const row = layers[li];
+    const i = row.findIndex((x) => x.id === id);
+    return { x: (i - (row.length - 1) / 2) * (width + 40), y: li * (height + 90) };
+  };
+  return { position, looseCols, looseTop };
+}

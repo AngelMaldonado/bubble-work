@@ -222,7 +222,7 @@
                 <Tooltip.Positioner>
                   <Tooltip.Content class="iter-help">
                     <p>{t('Every team works in cycles, as in Shape Up: some weeks to build (1 to 8), then a cooldown (1 or 2 weeks) to fix, explore and decide what comes next.')}</p>
-                    <p>{t('Flow measures each cycle and each cooldown: what was committed when it started, what got done, what slipped and how long reviews waited. Cycles change nothing about buoyancy: heat keeps its own heat window.')}</p>
+                    <p>{t('Cycles measures each cycle and each cooldown: what was committed when it started, what got done, what slipped and how long reviews waited. Cycles change nothing about buoyancy: heat keeps its own heat window.')}</p>
                   </Tooltip.Content>
                 </Tooltip.Positioner>
               </Portal>

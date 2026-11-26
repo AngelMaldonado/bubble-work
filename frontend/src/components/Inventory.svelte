@@ -20,6 +20,7 @@
   import Confirm, { type Doom } from './Confirm.svelte';
   import { ago } from '../lib/when';
   import Prose from './Prose.svelte';
+  import MarkdownField from './MarkdownField.svelte';
   import ThemeToggle from './ThemeToggle.svelte';
   import { limited } from '../lib/limits.svelte';
   import { i18n, t } from '../lib/i18n';
@@ -54,6 +55,9 @@
   // Creating and editing a THING. One form for both: they are the same
   // fields, and two forms would be two places to forget one.
   let thing = $state<Partial<InvItem> | null>(null);
+  // Writing its notes in the editor: Escape leaves the editor (or vim's insert
+  // mode), not the form.
+  let notesEditing = $state(false);
   let pickingFor = $state<'group' | 'item'>('group');
   let hunting = $state('');
   let catalog = $state<{ slug: string; title: string }[]>([]);
@@ -476,7 +480,7 @@
 {#if thing}
   <!-- Creating and editing a thing, in the same form: they are the same
        fields, and two forms would be two places to forget one. -->
-  <Dialog open onOpenChange={() => (thing = null)}>
+  <Dialog open closeOnEscape={!notesEditing} onOpenChange={() => { thing = null; notesEditing = false; }}>
     <Portal>
       <Dialog.Backdrop class="scrim" style="z-index: var(--z-drawer-scrim)" />
       <Dialog.Positioner
@@ -567,8 +571,9 @@
             <input class="input" placeholder={t('Link to the vault — NEVER the password')}
               autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
               bind:value={thing.vault} />
-            <textarea class="input" rows="3" placeholder={t('Notes (markdown): what runs here, what depends on this…')}
-              bind:value={thing.notes} {@attach limited('inventory_items.notes')}></textarea>
+            <MarkdownField bind:value={thing.notes} bind:editing={notesEditing} minHeight="6rem" limit="inventory_items.notes"
+              aiWhat="the notes of an item of infrastructure (a server, a domain, a service)"
+              placeholder={t('Notes (markdown): what runs here, what depends on this…')} render={(md) => api.renderMarkdown(md)} />
 
             <!-- Only brands. A THING belongs to someone —a VPS is at Hetzner,
                  a domain at Namecheap— and its logo says that faster than any

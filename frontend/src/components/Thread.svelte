@@ -14,12 +14,13 @@
   import ThreadView from './ThreadView.svelte';
   import Confirm, { type Doom } from './Confirm.svelte';
   import Comments from './Comments.svelte';
-  import { live } from '../lib/live.svelte';
+  import { resource } from '../lib/resource.svelte';
   import { Dialog, Portal } from '@skeletonlabs/skeleton-svelte';
   import Crumbs from './Crumbs.svelte';
   import { lastOpenBubble } from '../lib/filters.svelte';
   import { boardUrl } from '../lib/routes';
   import { t } from '../lib/i18n';
+  import { DocBases, docKey } from '../lib/docTarget';
 
   let {
     thread,
@@ -42,14 +43,21 @@
   // when the thread opens rather than kept in a store: they are small, they are
   // the workspace's configuration, and a copy that lives longer than the screen
   // is a copy that goes out of date.
-  let states = $state<State[]>([]);
-  let bubbles = $state<{ id: string; name: string }[]>([]);
+  // Each read on its own: a failure keeps what was shown.
+  const statesR = resource(() => api.states(workspace.id), { key: () => workspace.id, keep: true, initial: [] as State[] });
+  const bubblesR = resource(() => api.bubbles(workspace.id), { key: () => workspace.id, keep: true, initial: [] as { id: string; name: string }[] });
+  const states = $derived(statesR.data);
+  const bubbles = $derived(bubblesR.data);
 
   // The priority shown at the top is its BUBBLE's. A thread no longer has its
   // own: whoever orchestrates decides it, and repeating it per piece would say
   // each is worth something different inside the same body of work. Empty if
   // the thread is in no bubble, which is an answer and not a gap.
-  let prios = $state<Record<string, string>>({});
+  const priosR = resource(
+    () => api.priorities(workspace.id).then((rows) => Object.fromEntries(rows.map((r) => [r.id, r.priority])) as Record<string, string>),
+    { key: () => workspace.id, keep: true, initial: {} as Record<string, string> },
+  );
+  const prios = $derived(priosR.data);
   const bubblePriority = $derived(thread.bubble ? (prios[thread.bubble] ?? '') : '');
 
   // Where this thread lives, for the header of every modal opened from here.
@@ -59,39 +67,27 @@
     thread.bubble ? (bubbles.find((b) => b.id === thread.bubble)?.name ?? '') : '',
   );
   const where = $derived([workspace.name, bubbleName]);
-  $effect(() => {
-    workspace.id;
-    api.states(workspace.id).then((x) => (states = x)).catch(() => {});
-    api.bubbles(workspace.id).then((x) => (bubbles = x)).catch(() => {});
-    api
-      .priorities(workspace.id)
-      .then((rows) => (prios = Object.fromEntries(rows.map((r) => [r.id, r.priority]))))
-      .catch(() => {});
-  });
 
   // The comments. The count is read when the thread opens so it can go on the
   // verb: making you open the drawer to learn whether there is anything to read
   // is exactly what a counter avoids.
   let talking = $state(false);
-  let talk = $state(0);
-  async function countTalk() {
-    try {
-      talk = (await api.comments(thread.id)).length;
-    } catch {
-      talk = 0;
-    }
-  }
-  $effect(() => {
-    thread.id;
-    countTalk();
-    // The counter moves even with the drawer closed: knowing there is something
-    // new to read is half of a counter's value.
-    return live.watch('comments', (data) => {
-      const rec = (data as { record?: { thread?: string } } | null)?.record;
-      if (rec?.thread && rec.thread !== thread.id) return;
-      countTalk();
-    });
+  // The counter moves even with the drawer closed: knowing there is something
+  // new to read is half of a counter's value.
+  const talkR = resource(() => api.comments(thread.id).then((c) => c.length).catch(() => 0), {
+    key: () => thread.id,
+    keep: true,
+    initial: 0,
+    watch: [{
+      topic: 'comments',
+      // Another thread is talking; not this one.
+      when: (data) => {
+        const rec = (data as { record?: { thread?: string } } | null)?.record;
+        return !(rec?.thread && rec.thread !== thread.id);
+      },
+    }],
   });
+  const talk = $derived(talkR.data);
 
   let moving = $state(false);
   let doomed = $state(false);
@@ -205,6 +201,7 @@
     const generation = ++readGeneration, selected = openPage, who = thread.id, owner = workspace.id;
     try {
       const next = selected ? await api.readPath(owner, selected) : await api.readThread(who);
+      bases.seen(next);
       if (generation !== readGeneration || selected !== openPage || who !== thread.id || owner !== workspace.id) return;
       doc = next;
       // The thread's own path is what names its folder, so it is remembered
@@ -308,6 +305,7 @@
     try {
       const patch = { base: before.hash, todo: { index, done } };
       const next = page ? await api.patchPath(workspace.id, page, patch) : await api.patchThread(who, patch);
+      bases.seen(next);
       if (thread.id === who && openPage === page) { readGeneration++; doc = next; }
       onchanged?.();
     } catch (e) {
@@ -316,34 +314,49 @@
     } finally { saving = false; }
   }
 
-  async function save(markdown: string): Promise<boolean> {
-    if (!doc || saving) return false;
+  // Every save goes to the document its text was READ from (`key`), with the
+  // hash this screen last read or wrote that document at. Never to `openPage`
+  // and `doc.hash`: the selection moves the moment another file is picked,
+  // and `doc` once it has loaded, while a page's text may still be on its way
+  // — which is how a page's text was written over the thread's own document.
+  // A document this screen never read is never written.
+  const bases = new DocBases();
+  const showing = (key: string) => !!doc && docKey(doc.workspace, doc.path) === key && doc.path === (openPage || mainPath);
+  async function save(markdown: string, key: string): Promise<boolean> {
+    const to = bases.target(key);
+    if (!to) return false;
+    const mine = showing(key);
     // With a conflict standing, the base we hold is old and every write is
     // another 409 — including the blur-save that fires when the pointer leaves
     // the editor to press "recargar", which raced the reload it was answering.
-    if (elsewhere) return false;
-    saving = true;
+    if (mine && (saving || elsewhere)) return false;
+    if (mine) saving = true;
     try {
-      // The base is the hash we READ, not the one we hold: they differ exactly
-      // when somebody else wrote, which is the case this exists for.
-      doc = openPage
-        ? await api.patchPath(workspace.id, openPage, { base: doc.hash, content: markdown })
-        : await api.patchThread(thread.id, { base: doc.hash, content: markdown });
-      elsewhere = false;
-      error = '';
+      // The base is the hash we READ, not the one on disk: they differ exactly
+      // when somebody else wrote, which is the case this exists for. By path
+      // for the thread's own document too: the server treats both doors alike.
+      const next = await api.patchPath(to.workspace, to.path, { base: to.base, content: markdown });
+      bases.seen(next);
+      if (showing(key)) {
+        doc = next;
+        elsewhere = false;
+        error = '';
+      }
       return true;
     } catch (e) {
-      if (e instanceof ApiError && e.conflict) {
-        // Not an error to apologise for. Somebody wrote first; the edit is
-        // still in the editor, and reloading is a choice offered rather than a
-        // save silently lost.
-        elsewhere = true;
-      } else {
-        error = (e as Error).message;
+      if (showing(key)) {
+        if (e instanceof ApiError && e.conflict) {
+          // Not an error to apologise for. Somebody wrote first; the edit is
+          // still in the editor, and reloading is a choice offered rather than
+          // a save silently lost.
+          elsewhere = true;
+        } else {
+          error = (e as Error).message;
+        }
       }
       return false;
     } finally {
-      saving = false;
+      if (mine) saving = false;
     }
   }
 </script>
@@ -425,7 +438,7 @@
     workspace={workspace.id}
     crumbs={where}
     title="#{thread.seq} · {thread.name}"
-    onposted={() => { countTalk(); onchanged?.(); }} />
+    onposted={() => { void talkR.reload(); onchanged?.(); }} />
 
   {#if renamingPage}
     <Dialog open onOpenChange={() => (renamingPage = '')}>

@@ -28,3 +28,18 @@ export const priorityMap = {
     [t('Low impact'), 'P3', 'P3', 'P4'],
   ],
 };
+
+/** The map's levels, in the words the server stores for `impact` and
+ *  `urgency`, in the map's order (rows top to bottom, columns left to right).
+ *  Read by POSITION, not by label: the labels are display text and change with
+ *  the language. */
+export const LEVELS = ['high', 'mid', 'low'] as const;
+
+/** The priority impact × urgency gives on the map; empty without both. */
+export function priorityOf(impact?: string, urgency?: string): string {
+  if (!impact || !urgency) return '';
+  const r = LEVELS.indexOf(impact as (typeof LEVELS)[number]);
+  const c = LEVELS.indexOf(urgency as (typeof LEVELS)[number]);
+  if (r < 0 || c < 0) return '';
+  return priorityMap.rows[r][c + 1];
+}

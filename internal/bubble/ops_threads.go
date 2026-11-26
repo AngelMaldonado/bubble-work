@@ -195,8 +195,8 @@ func SetThread(app core.App, auth *core.Record, id string, in ThreadEdit) (*core
 		th.Set("bubble", *in.Bubble)
 	}
 	if in.Priority != nil {
-		if !LeadsTeam(app, auth, ws.GetString("team")) {
-			return nil, fmt.Errorf("only a lead of the project's team sets a thread's priority")
+		if err := Act(app, auth).On(ws.GetString("team")).Lead(i18n.Errorf("only a lead of the project's team sets a thread's priority")).Err(); err != nil {
+			return nil, err
 		}
 		p := strings.ToUpper(strings.TrimSpace(*in.Priority))
 		switch p {

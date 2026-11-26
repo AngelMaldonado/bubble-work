@@ -58,3 +58,20 @@ test('moving nodes to different heights does not change that they share a step',
     { step: 0, count: 2, x: 0, y: 56, width: 530, height: 492 },
   ]);
 });
+
+test('nodes nobody placed: a step per row, parallel ones centred, the unordered in a grid below', async () => {
+  const { autoLayout } = await import('../src/lib/sequenceLayout');
+  const layers = [[{ id: 'a' }], [{ id: 'b' }, { id: 'c' }]];
+  const unordered = [{ id: 'u1' }, { id: 'u2' }, { id: 'u3' }, { id: 'u4' }];
+  const l = autoLayout(layers, unordered, 200, 60);
+  expect(l.looseCols).toBe(3);
+  expect(l.looseTop).toBe(2 * 150 + 50);
+  expect(l.position('a')).toEqual({ x: 0, y: 0 });
+  expect(l.position('b')).toEqual({ x: -120, y: 150 });
+  expect(l.position('c')).toEqual({ x: 120, y: 150 });
+  expect(l.position('u1')).toEqual({ x: -240, y: 350 });
+  expect(l.position('u4')).toEqual({ x: -240, y: 450 });
+  expect(l.position('nobody')).toEqual({ x: 0, y: 0 });
+  // Without steps, the loose grid starts at the top.
+  expect(autoLayout([], [{ id: 'x' }], 200, 60).position('x')).toEqual({ x: 0, y: 0 });
+});

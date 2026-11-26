@@ -108,7 +108,7 @@
     onback?: () => void;
     /** hand the edited markdown back. The caller owns the write, the hash and
      *  what to do when somebody else got there first. */
-    onsave?: (markdown: string) => void | boolean | Promise<void | boolean>;
+    onsave?: (markdown: string, key: string) => void | boolean | Promise<void | boolean>;
     /** attach an image to the workspace, from the editor */
     onattach?: (file: File) => Promise<{ path: string } | null | void>;
     /** what changed in this document — computed by git, server-side */
@@ -319,6 +319,7 @@
                 {#if node.id.startsWith('page:') && onrenamepage}
                   <button
                     class="pin-x"
+                    {@attach (el) => rowSquare(el, '.row')}
                     aria-label={t('rename {name}', { name: node.name })}
                     title={t('Rename')}
                     onclick={() => onrenamepage?.(node.id.slice(5))}>✏</button>
@@ -408,7 +409,7 @@
     </div>
 
     <main class="content">
-      <DocEditor
+      <DocEditor aiDock="hud" aiWhat={openPage ? "a page of a work thread" : "the document of a work thread: its plan, progress and evidence"}
     {onattach}
     {ondiff}
         {markdown}
@@ -655,8 +656,14 @@
     color: var(--text);
     font-size: 0.82rem;
   }
-  .pin-x { flex: none; border: none; background: none; color: var(--faint); cursor: pointer; padding: 0 0.4rem; }
-  .pin-x:hover { color: var(--text); }
+  /* A row's own buttons: small square icon buttons, each with its own hover,
+     inside the row's tile. */
+  .pin-x {
+    flex: none; display: grid; place-items: center; padding: 0; min-width: 1.6rem; min-height: 1.6rem;
+    border: none; border-radius: 6px; background: none; color: var(--faint); cursor: pointer; font-size: 0.85rem;
+    transition: background 0.12s ease, color 0.12s ease;
+  }
+  .pin-x:hover, .pin-x:focus-visible { color: var(--text); background: color-mix(in oklab, var(--text) 10%, transparent); outline: none; }
 
   .content { flex: 1; min-width: 0; overflow-y: auto; padding: 1rem 1.5rem 4rem; }
 

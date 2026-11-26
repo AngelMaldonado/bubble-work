@@ -47,8 +47,8 @@
   import { projectColors } from '../lib/projectColors.svelte';
   import { teams } from '../lib/teams.svelte';
   import { ago } from '../lib/when';
-  import { untrack, onDestroy } from 'svelte';
-  import { live } from '../lib/live.svelte';
+  import { untrack } from 'svelte';
+  import { resource } from '../lib/resource.svelte';
   import DueDate from './DueDate.svelte';
   import FilterPick from './FilterPick.svelte';
   import { plannerFilters, NO_FILTERS, lastOpenBubble, type PlannerFilters } from '../lib/filters.svelte';
@@ -56,6 +56,7 @@
   import Crumbs from './Crumbs.svelte';
   import { occurrences, isoDay } from '../lib/repeat';
   import { t } from '../lib/i18n';
+  import { filterBubbles, filterThreads, objectiveShare, piecesOf, sortBubbles as byBubblePriority, sortTasks } from '../lib/planner';
 
   let {
     onback,
@@ -64,8 +65,13 @@
     onopenboard,
     grillme = false,
     inboxOnly = false,
+    startView,
+    onview,
     onopenartifact,
     onpitch,
+    onpitchtheme,
+    betting = false,
+    onopenbubble,
   }: {
     onback?: () => void;
     onsearch?: () => void;
@@ -78,10 +84,17 @@
     grillme?: boolean;
     /** only the inbox, with triage: the /inbox page */
     inboxOnly?: boolean;
+    startView?: 'inbox' | 'cal' | 'sequence' | 'grill' | 'betting';
+    onview?: (v: 'inbox' | 'cal' | 'sequence' | 'grill' | 'betting') => void;
     /** open an ephemeral artifact linked from an idea */
     onopenartifact?: (id: string) => void;
     /** shape a pitch from a Dump note */
     onpitch?: (id: string) => void;
+    /** shape a pitch from a whole theme of the Dump */
+    onpitchtheme?: (theme: string) => void;
+    /** the betting table's tab (a lead of a team that works with it) */
+    betting?: boolean;
+    onopenbubble?: (bubble: string) => void;
   } = $props();
 
   // The planner has NO workspace. Not a default one, not the one you came from:
@@ -145,18 +158,46 @@
   let objectiveRows = $state<ObjectiveRecord[]>([]);
   let notes = $state<DumpItem[]>([]);
   // What the Dumper says of each note, and how faded it is (derived).
-  let labels = $state<Record<string, DumpLabels>>({});
-  async function loadLabels() {
-    try { labels = Object.fromEntries((await api.dumpLabels()).items.map((l) => [l.id, l])); } catch { /* the notes still read */ }
-  }
+  // Read after the notes (`load`); a failure keeps them as they were: the notes still read.
+  const labelsR = resource(
+    () => api.dumpLabels().then((r) => Object.fromEntries(r.items.map((l) => [l.id, l])) as Record<string, DumpLabels>),
+    { lazy: true, initial: {} as Record<string, DumpLabels> },
+  );
+  const labels = $derived(labelsR.data);
+  const loadLabels = () => labelsR.reload();
   // What is finished or enters the line from elsewhere — an agent, another
   // tab, the thread open on the phone — is heard here. Only the heat: the
   // "unsequenced" box is filtered against it, and reloading the paged queue
   // would empty it for an instant on every event.
-  let heatTimer: ReturnType<typeof setTimeout> | undefined;
-  const offRows = ['threads', 'bubbles'].map((c) =>
-    live.watch(c, () => { clearTimeout(heatTimer); heatTimer = setTimeout(loadHeat, 400); }));
-  onDestroy(() => { offRows.forEach((off) => off()); clearTimeout(heatTimer); });
+  //
+  // Threads with their heat, priority and step in the sequence: those of
+  // EVERYONE's board, which the server composes in a single instant. The
+  // `threads` records carry no band, and a card's threads face and the
+  // sequence need it. Read after the rows (`load`), whose projects it is
+  // filtered by when it lands.
+  const heat = resource(async () => {
+    const [all, ps] = await Promise.all([api.allBoard(), api.people()]);
+    const inT = (ws: string) => !teams.current || ws in places;
+    all.threads = all.threads.filter((t) => inT(t.workspace));
+    all.bubbles = all.bubbles.filter((b) => inT(b.workspace));
+    return {
+      threads: all.threads,
+      bubbles: all.bubbles,
+      // Each bubble's band, which already came in the same call and was thrown
+      // away. It is all the band filter needs: `allBubbles()` brings the row,
+      // not the heat, and heat is not stored — it is computed.
+      bands: Object.fromEntries(all.bubbles.map((b) => [b.id, b.heat.lifecycle])) as Record<string, string>,
+      people: Object.fromEntries(
+        ps.map((p) => [p.id, { name: p.display_name || p.email, avatar: avatarUrl(p, '64x64') }]),
+      ) as Record<string, { name: string; avatar: string }>,
+    };
+  }, {
+    lazy: true,
+    watch: ['threads', 'bubbles'],
+    debounce: 400,
+    onerror: (message) => (error = message),
+  });
+  const loadHeat = () => heat.reload();
   // Priority is DERIVED, so it is read like any other server answer rather than
   // recomputed here from the same square the server used.
   let prios = $state<Record<string, string>>({});
@@ -165,14 +206,10 @@
   // pieces of work.
   let places = $state<Record<string, string>>({});
   let slugs = $state<Record<string, string>>({});
-  // Threads with their heat, priority and step in the sequence: those of
-  // EVERYONE's board, which the server composes in a single instant. The
-  // `threads` records carry no band, and a card's threads face and the
-  // sequence need it.
-  let heated = $state<ThreadHeat[]>([]);
-  let people = $state<Record<string, { name: string; avatar: string }>>({});
-  let heatedBubbles = $state<BubbleHeat[]>([]);
-  let bands = $state<Record<string, string>>({});
+  const heated = $derived<ThreadHeat[]>(heat.data?.threads ?? []);
+  const people = $derived<Record<string, { name: string; avatar: string }>>(heat.data?.people ?? {});
+  const heatedBubbles = $derived<BubbleHeat[]>(heat.data?.bubbles ?? []);
+  const bands = $derived<Record<string, string>>(heat.data?.bands ?? {});
 
   // No filter bar (it was removed): everything in view. Whatever somebody left
   // filtered before is forgotten, or it would hide things with no way to undo it.
@@ -182,21 +219,7 @@
   /** The bubbles that pass the filter. On the client, over what was already
    *  fetched: `allBubbles()` comes whole at once, and asking the server for the
    *  same again on every keystroke would be slower and no truer. */
-  const shownBubbles = $derived.by(() => {
-    const q = filters.q.trim().toLowerCase();
-    return bubbles.filter(
-      (b) =>
-        (!q || b.name.toLowerCase().includes(q)) &&
-        (!filters.project || b.workspace === filters.project) &&
-        (!filters.owner || (b.owners ?? []).includes(filters.owner)) &&
-        (!filters.objective ||
-          (filters.objective === 'none' ? !b.objective : b.objective === filters.objective)) &&
-        // The band arrives with the heat and may take an instant longer than
-        // the row. While unknown, nothing is hidden: a board that flickers to
-        // empty on load is worse than one that filters half a second late.
-        (!filters.band || !bands[b.id] || bands[b.id] === filters.band),
-    );
-  });
+  const shownBubbles = $derived(filterBubbles(bubbles, filters, bands));
   let error = $state('');
   // Nothing is destroyed without being asked first, and the question is asked
   // HERE — the writer knows the name of what is about to go and what goes with
@@ -207,7 +230,11 @@
   // inbox and sequence— or, in "All teams", every shared team at once. What
   // is created here goes to the chosen team (in "All teams", the one picked as
   // "new items go to").
+  // Only the newest read lands: switching team during a slow read must not
+  // apply the previous team's rows.
+  let loadTurn = 0;
   async function load() {
+    const mine = ++loadTurn;
     try {
       const T = teams.current;
       const [bu0, ce0, th0, ob0, inb0, pr, ws0] = await Promise.all([
@@ -219,16 +246,21 @@
         api.allPriorities(),
         api.workspaces(),
       ]);
+      if (mine !== loadTurn) return;
       // Without teams (an old database) everything is shown, as before.
       // `inScope` keeps out what was shared with you from another team: the
-      // planner is the team's, not yours.
-      const ws = T ? ws0.filter((w) => !w.team || (teams.mine(w.team) && teams.inScope(w))) : ws0;
+      // planner is the team's, not yours. In "All teams" it gathers the teams
+      // this lead leads (all of them, for the global lead), not those they
+      // are only a member of (`ledInView`).
+      const ws = T ? ws0.filter((w) => !w.team || (teams.mine(w.team) && teams.inScope(w) && (!teams.viewing || teams.leads(w.team)))) : ws0;
       const inT = new Set(ws.map((w) => w.id));
       const bu = bu0.filter((b) => inT.has(b.workspace));
       const th = th0.filter((t) => inT.has(t.workspace));
-      const ce = T ? ce0.filter((e) => !e.team || teams.inView(e.team)) : ce0;
-      const ob = T ? ob0.filter((o) => !o.team || teams.inView(o.team)) : ob0;
-      const inb = T ? inb0.filter((n) => !n.team || teams.inView(n.team)) : inb0;
+      const ce = T ? ce0.filter((e) => !e.team || teams.ledInView(e.team)) : ce0;
+      const ob = T ? ob0.filter((o) => !o.team || teams.ledInView(o.team)) : ob0;
+      // An item with no team is in the global bucket: only the global lead
+      // receives those.
+      const inb = T ? inb0.filter((n) => !n.team || teams.ledInView(n.team)) : inb0;
       bubbles = bu;
       dates = ce;
       threads = th;
@@ -251,26 +283,6 @@
     .tuning()
     .then((t) => (tuning = t))
     .catch(() => {});
-
-  async function loadHeat() {
-    try {
-      const [all, ps] = await Promise.all([api.allBoard(), api.people()]);
-      const inT = (ws: string) => !teams.current || ws in places;
-      all.threads = all.threads.filter((t) => inT(t.workspace));
-      all.bubbles = all.bubbles.filter((b) => inT(b.workspace));
-      heated = all.threads;
-      // Each bubble's band, which already came in the same call and was thrown
-      // away. It is all the band filter needs: `allBubbles()` brings the row,
-      // not the heat, and heat is not stored — it is computed.
-      heatedBubbles = all.bubbles;
-      bands = Object.fromEntries(all.bubbles.map((b) => [b.id, b.heat.lifecycle]));
-      people = Object.fromEntries(
-        ps.map((p) => [p.id, { name: p.display_name || p.email, avatar: avatarUrl(p, '64x64') }]),
-      );
-    } catch (e) {
-      error = (e as Error).message;
-    }
-  }
 
   const bubbleName = (id?: string) => (id ? (bubbles.find((b) => b.id === id)?.name ?? '') : '');
 
@@ -520,71 +532,33 @@
       // what an objective groups — counting threads said "fourteen" where there
       // are three things under way. And counted, not stored: a number that
       // lives in two places is a number that drifts.
-      share: bubbles.length
-        ? Math.round((bubbles.filter((b) => b.objective === o.id).length / bubbles.length) * 100)
-        : 0,
+      share: objectiveShare(bubbles, o.id),
     })),
   );
 
-  /** Bubbles in the order their priority derives, and by name on a tie, so
-   *  two equals do not swap places between reloads. */
-  function sortBubbles(rows: BubbleRecord[]): BubbleRecord[] {
-    return [...rows].sort((a, b) => {
-      const pa = prios[a.id] || 'P9';
-      const pb = prios[b.id] || 'P9';
-      if (pa !== pb) return pa < pb ? -1 : 1;
-      return a.name.localeCompare(b.name);
-    });
-  }
+  /** Bubbles in the order their priority derives, and by name on a tie. */
+  const sortBubbles = (rows: BubbleRecord[]) => byBubblePriority(rows, prios);
 
   /** The threads that pass the filter, for the board in tasks mode.
    *
    *  The SAME filters as bubbles, read on a thread: its project is its own,
    *  its owner is whoever it is assigned to, and its objective is its
    *  bubble's — a thread has no objective of its own, on purpose. */
-  const shownThreads = $derived.by(() => {
-    const q = filters.q.trim().toLowerCase();
-    const objOf = (id?: string) => (id ? (bubbles.find((b) => b.id === id)?.objective ?? '') : '');
-    return heated.filter(
-      (t) =>
-        (!q || t.name.toLowerCase().includes(q)) &&
-        (!filters.project || t.workspace === filters.project) &&
-        (!filters.owner || (t.assignees ?? []).includes(filters.owner)) &&
-        (!filters.objective ||
-          (filters.objective === 'none' ? !objOf(t.bubble) : objOf(t.bubble) === filters.objective)) &&
-        (!filters.band || t.heat.lifecycle === filters.band),
-    );
-  });
+  const shownThreads = $derived(filterThreads(heated, bubbles, filters));
 
   /** How a TASKS column is ordered.
    *
    *  Derived, and without `rank`: first the priority the lead already gave,
    *  then the sequence step — the two things that exist precisely to say what
-   *  goes first — and last the name, so two equals do not swap between
-   *  reloads. Adding a manual order here would be a third system saying the
-   *  same thing. */
-  function sortTasks(rows: ThreadHeat[]): ThreadHeat[] {
-    return [...rows].sort((a, b) => {
-      const pa = a.priority || 'P9';
-      const pb = b.priority || 'P9';
-      if (pa !== pb) return pa < pb ? -1 : 1;
-      const sa = a.sequence || Number.MAX_SAFE_INTEGER;
-      const sb = b.sequence || Number.MAX_SAFE_INTEGER;
-      if (sa !== sb) return sa - sb;
-      return a.name.localeCompare(b.name);
-    });
-  }
+   *  goes first — and last the name (`sortTasks`, lib/planner). Adding a
+   *  manual order here would be a third system saying the same thing. */
 
   /** How many threads each bubble has: what a card says without opening.
    *
    *  Not the detail — that lives in the threads and belongs to whoever
    *  operates — but its size: "this is eight pieces" and "this is one" are
    *  planned differently. */
-  const pieces = $derived.by(() => {
-    const n: Record<string, number> = {};
-    for (const t of threads) if (t.bubble) n[t.bubble] = (n[t.bubble] ?? 0) + 1;
-    return n;
-  });
+  const pieces = $derived(piecesOf(threads));
 
   /** What the planner can open: the tasks, or the modules. There are no
    *  columns any more; this is what the calendar and the sequence open by id. */
@@ -744,7 +718,8 @@
   // A meeting, a close, a visit: it happens on a date and is NOT work. It is
   // not completed, produces no evidence and warms nothing — which is why it is
   // a row of its own and not a thread with a date.
-  const isLead = $derived(api.me?.role === 'lead');
+  // Dates and priorities are set by the leads of the team in view.
+  const isLead = $derived(teams.leadsHere);
   let datesOpen = $state(false);
   let dateDraft = $state({ name: '', start: '', repeat: '' as '' | 'daily' | 'weekly' | 'biweekly' | 'monthly' });
 
@@ -1399,6 +1374,8 @@
 <PlannerView
   {grillme}
   {inboxOnly}
+  {startView}
+  {onview}
   title={inboxOnly ? t('Dump') : t('Planner')}
   {onopenartifact}
   {cards}
@@ -1422,7 +1399,7 @@
   onpatchcard={patchCard}
   loadPeople={(card) => (card.ws ? api.roster(card.ws) : Promise.resolve([]))}
   {threadsOf}
-  canPrioritize={api.me?.role === 'lead'}
+  canPrioritize={teams.leadsHere}
   onthreadpriority={(id, p) => heatWrite(() => api.setThreadPriority(id, p))}
   onnewthread={(card, name) =>
     card.ws
@@ -1438,6 +1415,9 @@
   ondeletenote={deleteNote}
   onpitchnote={onpitch}
   onlabelsnote={loadLabels}
+  {onpitchtheme}
+  {betting}
+  {onopenbubble}
   onpatchobjective={(n, fields) => {
     const row = objectiveAt(n);
     if (row) write(() => api.update('objectives', row.id, fields));

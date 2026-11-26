@@ -241,4 +241,5 @@
   .summary { margin: 0.3rem 0 0; white-space: pre-wrap; color: var(--muted); }
   summary { cursor: pointer; color: var(--muted); font-size: 0.88rem; }
   .set-note { margin: 0; padding: 0.5rem 0.75rem; border-radius: 8px; background: var(--hover); font-size: 0.92rem; }
+  .grow { flex: 1; }
 </style>

@@ -4,7 +4,7 @@
 </script>
 
 <script lang="ts">
-  // The sequence as a canvas: an infinite dotted canvas, a collapsible toolbox
+  // The sequence as a canvas: an infinite canvas on the backdrop, a collapsible toolbox
   // with what is still unsequenced, and nodes connected by dragging from their «+».
   //
   // The model does NOT change: the sequence is still one number per row
@@ -26,7 +26,8 @@
   import Loading from './Loading.svelte';
   import { api } from '../lib/api';
   import { sequenceLayers, connectSequence, insertStep, sequenceChanges } from '../lib/sequencePlan';
-  import { linkPath, parallelFrames, sequenceLinks, type Point } from '../lib/sequenceLayout';
+  import { autoLayout, linkPath, parallelFrames, sequenceLinks, type Point } from '../lib/sequenceLayout';
+  import { bounds, fitView, toWorld as worldAt, zoomAround } from '../lib/canvas';
   import { projectColors } from '../lib/projectColors.svelte';
 
   let {
@@ -146,20 +147,11 @@
   );
 
   /** Where a node goes: where it was left, or where its step puts it. */
-  const looseCols = $derived(Math.max(3, ...layers.map((l) => l.length)));
-  const looseTop = $derived(layers.length ? layers.length * (H + 90) + 50 : 0);
+  const auto = $derived(autoLayout(layers, unordered, W, H));
+  const looseCols = $derived(auto.looseCols);
+  const looseTop = $derived(auto.looseTop);
   function at(t: SeqThread): { x: number; y: number } {
-    if (pos[t.id]) return pos[t.id];
-    const li = layerOf.get(t.id);
-    const u = li === undefined ? unordered.findIndex((x) => x.id === t.id) : -1;
-    if (u >= 0) {
-      const cols = Math.min(looseCols, unordered.length);
-      return { x: ((u % cols) - (cols - 1) / 2) * (W + 40), y: looseTop + Math.floor(u / cols) * (H + 40) };
-    }
-    if (li === undefined) return { x: 0, y: 0 };
-    const row = layers[li];
-    const i = row.findIndex((x) => x.id === t.id);
-    return { x: (i - (row.length - 1) / 2) * (W + 40), y: li * (H + 90) };
+    return pos[t.id] || auto.position(t.id);
   }
   const nodes = $derived(readonly ? [...live, ...unordered] : [...live, ...staged]);
   const parallel = $derived(parallelFrames(layers, at, W, H));
@@ -311,7 +303,7 @@
 
   function toWorld(cx: number, cy: number) {
     const r = canvas!.getBoundingClientRect();
-    return { x: (cx - r.left - view.x) / view.z, y: (cy - r.top - view.y) / view.z };
+    return worldAt(view, cx, cy, r.left, r.top);
   }
 
   function wheel(e: WheelEvent) {
@@ -322,7 +314,7 @@
       const r = canvas!.getBoundingClientRect();
       const px = e.clientX - r.left, py = e.clientY - r.top;
       const z = Math.min(1.8, Math.max(0.35, view.z * Math.exp(-e.deltaY * 0.01)));
-      view = { x: px - ((px - view.x) * z) / view.z, y: py - ((py - view.y) * z) / view.z, z };
+      view = zoomAround(view, px, py, z);
     } else {
       view = { ...view, x: view.x - e.deltaX, y: view.y - e.deltaY };
     }
@@ -331,7 +323,7 @@
     const r = canvas!.getBoundingClientRect();
     const px = r.width / 2, py = r.height / 2;
     const z = Math.min(1.8, Math.max(0.35, view.z * f));
-    view = { x: px - ((px - view.x) * z) / view.z, y: py - ((py - view.y) * z) / view.z, z };
+    view = zoomAround(view, px, py, z);
   }
   // With no steps, the message lives at the canvas origin (as in My space):
   // fitting means centring it.
@@ -343,16 +335,13 @@
   function fit() {
     if (!canvas) return;
     if (!nodes.length) { centerOrigin(); return; }
-    const ps = nodes.map(at);
-    const x0 = Math.min(...ps.map((p) => p.x)), x1 = Math.max(...ps.map((p) => p.x + W));
-    const y0 = Math.min(...ps.map((p) => p.y - 44)), y1 = Math.max(...ps.map((p) => p.y + H + 36));
+    // Each node with its head above and its foot below.
+    const boxes = nodes.map(at).map((p) => ({ x: p.x, y: p.y - 44, w: W, h: H + 80 }));
     const r = canvas.getBoundingClientRect();
     // Sidebar width (sidebar 17.5rem / rail 4.25rem) plus some air.
     // The sidebar is a separate column, it does not cover the canvas.
     const left = readonly ? 24 : 76; // no sidebar, just the air
-    const available = r.width - left - 60;
-    const z = Math.min(1.4, Math.max(0.35, Math.min(available / (x1 - x0), (r.height - 210) / (y1 - y0))));
-    view = { z, x: left + (available - (x1 - x0) * z) / 2 - x0 * z, y: 100 - y0 * z };
+    view = fitView(bounds(boxes), { width: r.width - left - 60, height: r.height - 210, left, top: 100 }, 0.35, 1.4);
   }
 
   // One gesture at a time: pan the canvas, move a node or connect.
@@ -576,9 +565,6 @@
     data-cursor={gesture ? 'grabbing' : 'grab'}
     class:dropping
     bind:this={canvas}
-    style:--gx="{view.x}px"
-    style:--gy="{view.y}px"
-    style:--gs="{24 * view.z}px"
     onpointerdown={down}
     onpointermove={move}
     onpointerup={up}
@@ -805,17 +791,14 @@
 
   .plus:disabled { opacity: 0.5; cursor: wait; }
 
-  /* The canvas: dots that move and scale with the view, so it reads as
-     infinite. */
+  /* The canvas: no grid of its own. The cards lie on the backdrop's grain,
+     under a soft light, like the Blobs, 3D and Buoyancy views. */
   .canvas {
     position: relative;
     flex: 1;
     min-height: 0;
     overflow: hidden;
-    background-color: color-mix(in oklab, var(--surface-solid) 55%, transparent);
-    background-image: radial-gradient(circle, color-mix(in oklab, var(--text) 22%, transparent) 1.1px, transparent 1.4px);
-    background-size: var(--gs) var(--gs);
-    background-position: var(--gx) var(--gy);
+    background: radial-gradient(ellipse at 50% 45%, color-mix(in oklab, var(--surface-solid) 70%, transparent), transparent 75%);
     cursor: grab;
     touch-action: none;
     /* A trackpad gesture reaching the edge does not bounce the whole pane. */

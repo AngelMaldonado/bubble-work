@@ -10,9 +10,10 @@
   import { span, when } from '../lib/when';
   import { teams } from '../lib/teams.svelte';
   import { i18n, t } from '../lib/i18n';
-  import BettingTable from './BettingTable.svelte';
+  import Icon from './Icon.svelte';
+  import type { IconName } from '../lib/icons';
 
-  let { onopen, onopenbubble }: { onopen?: (slug: string, seq: number) => void; onopenbubble?: (bubble: string) => void } = $props();
+  let { onopen }: { onopen?: (slug: string, seq: number) => void } = $props();
 
   let data = $state<TeamFlow | null>(null);
   let error = $state('');
@@ -96,20 +97,22 @@
     <p class="faint">{t('Measuring…')}</p>
   {:else if data}
     <header>
-      <h2>{t('Flow')}</h2>
+      <h2>{t('Cycles')}</h2>
       <span class="faint">
         {data.cycle_weeks === 1 ? t('1-week cycles') : t('{n}-week cycles', { n: data.cycle_weeks })} + {data.cooldown_weeks === 1 ? t('1 week of cooldown') : t('{n} weeks of cooldown', { n: data.cooldown_weeks })}
       </span>
     </header>
-    {#if teams.team && teams.leads(teams.team.id)}
-      <BettingTable team={teams.team} {onopenbubble} />
-    {/if}
     {#if !data.periods.length}
       <p class="faint">{t('The first cycle has not started yet: it starts on {day}.', { day: data.cycle_start ?? '' })}</p>
     {/if}
     {#each data.periods as it, i (it.kind + it.start)}
-      <section class="period" class:cooldown={it.kind === 'cooldown'}>
+      <section class="period" class:cycle={it.kind === 'cycle'} class:cooldown={it.kind === 'cooldown'} class:live={i === 0}>
         <h3>
+          {#if it.kind === 'cycle'}
+            <Icon of={(it.number <= 8 ? `cycle-${it.number}` : 'cycles') as IconName} size="1.45rem" tint />
+          {:else}
+            <span class="flake" aria-hidden="true">❄</span>
+          {/if}
           {it.kind === 'cycle' ? t('Cycle {n}', { n: it.number }) : t('Cooldown after cycle {n}', { n: it.number })}
           <span class="dates">{day(it.start)} – {lastDay(it.end)}</span>
           {#if i === 0}<span class="now">{t('current')}</span>{/if}
@@ -158,6 +161,7 @@
   .flow {
     padding: 1.2rem 1.4rem 3rem;
     max-width: 64rem;
+    margin-inline: auto;
   }
   header {
     display: flex;
@@ -173,13 +177,62 @@
     border: 1px solid var(--line);
     border-radius: 12px;
     background: var(--surface);
-    padding: 0.9rem 1rem;
-    margin-bottom: 1rem;
+    padding: 1.1rem 1.15rem;
+    margin-bottom: 1.75rem;
   }
-  /* A cooldown is the gap between cycles: quieter, dashed. */
-  .period.cooldown {
-    border-style: dashed;
-    background: color-mix(in oklab, var(--surface) 50%, transparent);
+  /* Each period wears its season, on a layer of its own inside the box (so
+     the live border can paint the box itself): the content sits above it. */
+  .period { position: relative; --tone: var(--accent); }
+  .period::before { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; }
+  .period > :global(*) { position: relative; }
+  /* A cycle is building time: warm, a low sun from the corner. */
+  .period.cycle { --tone: #f5a524; border-color: color-mix(in oklab, #f5a524 28%, var(--line)); }
+  .period.cycle::before {
+    background:
+      radial-gradient(130% 90% at 0% 0%, color-mix(in oklab, #f5a524 16%, transparent), transparent 60%),
+      radial-gradient(60% 50% at 100% 100%, color-mix(in oklab, #ff7a45 7%, transparent), transparent 70%);
+  }
+  .period.cycle .tiles li { border-color: color-mix(in oklab, #f5a524 18%, var(--line)); }
+  /* A cooldown is the gap between cycles: winter. Frost, and snow falling
+     slowly (still with reduced motion). */
+  .period.cooldown { --tone: #8fb7ff; border-style: dashed; border-color: color-mix(in oklab, #8fb7ff 45%, var(--line)); }
+  .period.cooldown::before {
+    background:
+      radial-gradient(circle, rgb(255 255 255 / 0.55) 0 1px, transparent 1.6px) 0 0 / 38px 38px,
+      radial-gradient(circle, rgb(255 255 255 / 0.35) 0 1.2px, transparent 1.8px) 19px 23px / 57px 57px,
+      radial-gradient(circle, rgb(220 235 255 / 0.4) 0 0.8px, transparent 1.3px) 9px 31px / 29px 29px,
+      linear-gradient(165deg, color-mix(in oklab, #8fb7ff 18%, transparent), color-mix(in oklab, #8fb7ff 4%, transparent));
+    animation: snow 28s linear infinite;
+  }
+  @keyframes snow {
+    to { background-position: 0 380px, 19px 593px, 9px 321px, 0 0; }
+  }
+  .period.cooldown .tiles li {
+    border-color: color-mix(in oklab, #8fb7ff 28%, var(--line));
+    background: color-mix(in oklab, var(--bg) 88%, #8fb7ff);
+  }
+  .flake {
+    display: inline-grid; place-items: center; width: 1.45rem; height: 1.45rem; border-radius: 999px;
+    background: color-mix(in oklab, #8fb7ff 22%, transparent); color: #cfe2ff; font-size: 0.9rem;
+    box-shadow: inset 0 0 0 1px color-mix(in oklab, #8fb7ff 45%, transparent);
+  }
+  /* The period under way: a light running round its edge, on the border
+     only. The light IS the border: a turning conic gradient painted on the
+     border box under the solid background of the padding box, so it follows
+     the box's own shape, corners included. The angle turns through
+     @property; still with reduced motion. (Not `.now`: that is the "current"
+     pill's class, and its rules would shape this box too.) */
+  @property --spin { syntax: '<angle>'; initial-value: 0deg; inherits: false; }
+  .period.live {
+    border: 1.5px solid transparent;
+    background:
+      linear-gradient(var(--surface-solid), var(--surface-solid)) padding-box,
+      conic-gradient(from var(--spin), var(--line) 0deg 200deg, color-mix(in oklab, var(--tone) 55%, var(--line)) 255deg, var(--tone) 300deg, white 318deg, var(--tone) 334deg, var(--line) 360deg) border-box;
+    animation: period-spin 4.5s linear infinite;
+  }
+  @keyframes period-spin { to { --spin: 360deg; } }
+  @media (prefers-reduced-motion: reduce) {
+    .period.live, .period.cooldown::before { animation: none; }
   }
   h3 {
     display: flex;

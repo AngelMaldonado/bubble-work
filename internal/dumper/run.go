@@ -2,6 +2,7 @@ package dumper
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	"github.com/pocketbase/dbx"
@@ -17,6 +18,59 @@ type Runner struct {
 	Chat  llm.Chatter
 	Embed llm.Embedder
 	Now   func() time.Time
+
+	// What it is doing now, per team, for its avatar: how many labels or
+	// tidyings are under way, and the last error (cleared by a success).
+	// In memory: a restart finds it asleep.
+	mu   sync.Mutex
+	busy map[string]int
+	errs map[string]Failure
+}
+
+// Failure is the last thing that went wrong for a team.
+type Failure struct {
+	Err error // translatable (i18n.Errorf) or raw
+	At  time.Time
+}
+
+// Work marks the Dumper busy on a team until the returned func is called.
+func (rn *Runner) Work(team string) func() {
+	rn.mu.Lock()
+	if rn.busy == nil {
+		rn.busy = map[string]int{}
+	}
+	rn.busy[team]++
+	rn.mu.Unlock()
+	return func() {
+		rn.mu.Lock()
+		rn.busy[team]--
+		rn.mu.Unlock()
+	}
+}
+
+// done records how a step for a team ended.
+func (rn *Runner) done(team string, err error) {
+	rn.mu.Lock()
+	defer rn.mu.Unlock()
+	if rn.errs == nil {
+		rn.errs = map[string]Failure{}
+	}
+	if err != nil {
+		rn.errs[team] = Failure{Err: err, At: rn.now().UTC()}
+	} else {
+		delete(rn.errs, team)
+	}
+}
+
+// State is what the avatar shows for a team: how much is under way, and the
+// last error if nothing has worked since.
+func (rn *Runner) State(team string) (working int, failure *Failure) {
+	rn.mu.Lock()
+	defer rn.mu.Unlock()
+	if f, ok := rn.errs[team]; ok {
+		failure = &f
+	}
+	return rn.busy[team], failure
 }
 
 func (rn *Runner) chat(ai llm.Config) llm.Chatter {

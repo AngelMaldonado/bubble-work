@@ -150,8 +150,21 @@ export type Pitch = {
   appetite: Appetite; status: 'draft' | 'ready' | 'bet';
   author?: string; author_name?: string; ideas?: string[]; bubble?: string;
   passed_at?: string; created: string; updated: string;
+  /** once bet, read from its bubble */
+  bet_cycle?: number; owners?: { id: string; name: string }[]; bet_at?: string; closed?: boolean;
+  /** its card, derived from its Dump notes: the kind that weighs most (the
+   *  suit) and how strongly the Dump says it (A…2); none = a lead's own */
+  kind?: string; rank?: string;
+  /** crafted from the Dump and untouched since: crafting may throw it away */
+  crafted?: boolean;
 };
 export type CyclePeriod = { kind: 'cycle' | 'cooldown'; number: number; start: string; end: string };
+/** A thread assigned to you and not opened yet (a team without the betting table). */
+export type TaskCard = {
+  id: string; seq: number; name: string; workspace: string; workspace_name: string;
+  team: string; team_name: string; bubble_name?: string; priority?: string; due?: string;
+  group: string; updated: string;
+};
 /** A bet as the Inbox shows it: its bubble, its pitch, its cycle. */
 export type BetCard = {
   bubble: string; name: string; workspace: string; workspace_name: string;
@@ -176,6 +189,12 @@ export type FuryRules = {
   cooldown_spill: { on: boolean; level: number };
 };
 /** How the Watcher runs (internal/watcher). Set by the global lead. */
+/** The Watcher for a team: on, running now, whether its last run failed (the
+ *  error only to the team's leads), and its schedule. */
+export type WatcherStatus = {
+  on: boolean; working: boolean; failed: boolean; error?: string;
+  last_status?: string; last_at?: string; every_days: number; at: string;
+};
 export type WatcherConfig = {
   every_days: 1 | 2 | 7; at: string; strictness: number; lead_summary: boolean;
   model_wrap: string; model_assess: string; model_member: string; updated?: string;
@@ -300,7 +319,7 @@ export type TeamFlow = {
 };
 
 /** The features a team can decide on its own. */
-export type TeamFeatureKey = 'code' | 'fury' | 'grillme' | 'watcher' | 'dumper';
+export type TeamFeatureKey = 'code' | 'fury' | 'grillme' | 'watcher' | 'dumper' | 'betting';
 export type TeamFeatureValue = 'on' | 'off' | '';
 
 
@@ -400,6 +419,16 @@ export type DumpTheme = {
   id: string; team: string; label: string; summary?: string; pinned: boolean; human: boolean;
   items: number; signals: number; last?: string;
 };
+/** What the Dumper is doing for a team: its avatar's state. */
+export type DumperStatus = {
+  on: boolean; labeled: number; waiting: number; failed: number; last_tidy?: string;
+  /** labels or tidyings under way now */
+  working?: number;
+  /** the last error, if nothing has worked since */
+  error?: string; error_at?: string;
+  /** when it tidies (HH:MM UTC) */
+  at?: string;
+};
 export type DumperConfig = { at: string; model: string; embed_model: string; embed_dims: number; updated?: string };
 
 /** How an inbox channel is doing. `extra` is each channel's own. */
@@ -426,7 +455,7 @@ export type Person = {
 };
 
 /** Which parts of the product the department has switched on. One row. */
-export type Features = { id: string; /** AI fury */ fury?: boolean; /** linked repos, GitHub, BW-n */ code?: boolean; /** server-side AI planning */ grillme?: boolean; /** the AI that wraps up each window of work */ watcher?: boolean; /** the AI that keeps the Dump in order */ dumper?: boolean; /** the instance's language */ language?: 'en' | 'es'; updated?: string };
+export type Features = { id: string; /** AI fury */ fury?: boolean; /** linked repos, GitHub, BW-n */ code?: boolean; /** server-side AI planning */ grillme?: boolean; /** the AI that wraps up each window of work */ watcher?: boolean; /** the AI that keeps the Dump in order */ dumper?: boolean; /** pitches, bets and the Inbox of bets */ betting?: boolean; /** the instance's language */ language?: 'en' | 'es'; updated?: string };
 
 /** What a person chose and has to follow them across devices.
  *
@@ -873,17 +902,17 @@ class Api {
   }
   dumperRun(team: string) { return this.call<{ started: boolean }>('/api/dumper/run', { method: 'POST', body: JSON.stringify({ team }) }); }
   dumperStatus(team: string) {
-    return this.call<{ on: boolean; labeled: number; waiting: number; failed: number; last_tidy?: string }>(
+    return this.call<DumperStatus>(
       `/api/dumper/status?team=${encodeURIComponent(team)}`);
   }
 
   // ---- pitches, the betting table and the Inbox ----
   pitches(team: string) {
-    return this.call<{ pitches: Pitch[]; cycles?: { current?: CyclePeriod; next: CyclePeriod } }>(
+    return this.call<{ pitches: Pitch[]; cycles?: { current?: CyclePeriod; next: CyclePeriod }; deck?: number }>(
       `/api/pitches?team=${encodeURIComponent(team)}`);
   }
   pitch(id: string) { return this.call<Pitch>(`/api/pitches/${id}`); }
-  createPitch(body: { team?: string; title?: string; idea?: string }) {
+  createPitch(body: { team?: string; title?: string; idea?: string; theme?: string }) {
     return this.call<Pitch>('/api/pitches', { method: 'POST', body: JSON.stringify(body) });
   }
   savePitch(id: string, body: Partial<Pick<Pitch, 'title' | 'body' | 'appetite'>> & { status?: 'draft' | 'ready' }) {
@@ -894,7 +923,18 @@ class Api {
     return this.call<Pitch>(`/api/pitches/${id}/bet`, { method: 'POST', body: JSON.stringify(body) });
   }
   pass(id: string) { return this.call<Pitch>(`/api/pitches/${id}/pass`, { method: 'POST' }); }
-  inbox() { return this.call<{ bets: BetCard[] }>('/api/inbox'); }
+  /** Takes a bet back, while its bubble has no threads: the pitch goes back on the table. */
+  unbet(id: string) { return this.call<Pitch>(`/api/pitches/${id}/unbet`, { method: 'POST' }); }
+  /** Crafts the leads' hand from the Dump: the crafted drafts not held go to
+   *  the bottom of the deck, and the hand is filled up to 10. */
+  craftHand(team: string, hold: string[]) {
+    return this.call<{ hand: Pitch[]; dealt: string[]; thrown: string[]; deck: number }>('/api/pitches/craft', { method: 'POST', body: JSON.stringify({ team, hold }) });
+  }
+  /** The Inbox: the bets one owns (teams with the betting table) and the
+   *  threads assigned and not opened yet (teams without it). */
+  inbox() { return this.call<{ bets: BetCard[]; tasks: TaskCard[] }>('/api/inbox'); }
+  /** The person opened a thread: it leaves their Inbox of unseen tasks. */
+  async markSeen(thread: string) { await this.call<unknown>(`/api/threads/${thread}/seen`, { method: 'POST' }); }
   /** A bubble's own row: where it lives. */
   bubbleRecord(id: string) { return this.call<{ id: string; workspace: string }>(`/api/collections/bubbles/records/${id}`); }
 
@@ -1253,13 +1293,18 @@ class Api {
   aiConfig() {
     return this.call<AiConfig>('/api/ai/config');
   }
+  /** Edit with AI: the model's proposal for a Markdown text (or the passage
+   *  `from`–`to` of it). Nothing is written: the screen applies it, or not. */
+  aiEdit(body: { markdown: string; instruction: string; from?: number; to?: number; what?: string }) {
+    return this.call<{ markdown: string; message: string }>('/api/ai/edit', { method: 'POST', body: JSON.stringify(body) });
+  }
   /** Global lead only. An empty key keeps the saved one. */
   saveAiConfig(body: { base_url?: string; api_key?: string; model?: string; transcribe_model?: string; clear?: boolean }) {
     return this.call<AiConfig>('/api/ai/config', { method: 'POST', body: JSON.stringify(body) });
   }
   /** Lists the proxy's models: with what was typed, or with what is saved. */
   testAi(body: { base_url?: string; api_key?: string } = {}) {
-    return this.call<{ models: string[]; ms: number }>('/api/ai/test', { method: 'POST', body: JSON.stringify(body) });
+    return this.call<{ models: string[]; ms: number; base_url?: string }>('/api/ai/test', { method: 'POST', body: JSON.stringify(body) });
   }
   grillSessions(team = '') {
     return this.call<{ sessions: GrillSession[]; configured: boolean }>(
@@ -1359,6 +1404,10 @@ class Api {
     return this.call<{ summaries: LeadSummary[] }>(`/api/watcher/leads?${q}`);
   }
   /** Global lead only: the latest runs, with each one's team summary. */
+  /** What the Watcher is doing for a team: its avatar's mood. */
+  watcherStatus(team: string) {
+    return this.call<WatcherStatus>(`/api/watcher/status?team=${encodeURIComponent(team)}`);
+  }
   watcherRuns(team = '', limit = 20) {
     const q = new URLSearchParams({ limit: String(limit), ...(team ? { team } : {}) });
     return this.call<{ runs: WatchRun[] }>(`/api/watcher/runs?${q}`);

@@ -15,23 +15,25 @@
   // Fixed rather than in the pane: presence is about now, and it should not
   // scroll away with the board.
   import { Portal, Tooltip } from '@skeletonlabs/skeleton-svelte';
+  import type { Snippet } from 'svelte';
   import { t } from '../lib/i18n';
+  import { hueOf } from '../lib/people';
 
-  let { people = [], me = '' }: { people?: Around[]; me?: string } = $props();
+  // `ais`: the AIs at work for the team in view (the Watcher, the Dumper),
+  // first in the row. The row is anchored on the right, so the people stay
+  // exactly where they were.
+  let { people = [], me = '', ais }: { people?: Around[]; me?: string; ais?: Snippet } = $props();
 
   // The colour is DERIVED from the id, not stored: a hue column is a column
   // somebody has to pick, migrate and keep unique, to answer a question that a
   // hash answers for free and identically on every screen.
-  const hue = (id: string) => {
-    let h = 0;
-    for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) % 360;
-    return h;
-  };
+  const hue = hueOf;
   const initial = (name: string) => (name[0] ?? '?').toUpperCase();
 </script>
 
-{#if people.length}
+{#if people.length || ais}
   <div class="presence" aria-label={t('online')}>
+    {#if ais}<span class="ais">{@render ais()}</span>{/if}
     {#each people as who, i (who.id)}
       <!-- A real tooltip rather than `title`: the browser's takes a second to
            appear, is drawn by the OS where no stylesheet reaches it, and cannot
@@ -70,7 +72,14 @@
     right: 1rem;
     z-index: var(--z-chrome);
     display: flex;
+    align-items: center;
   }
+  /* The AIs, a little apart from the people, on the same centre line. Their
+     cards open below, right-aligned like the row. */
+  /* The first person still overlaps by 8 px (the stack's rule): the margin
+     absorbs it. */
+  .ais { display: inline-flex; align-items: center; gap: 0.15rem; margin-right: calc(0.6rem + 8px); }
+  .ais:empty { display: none; }
   .who {
     /* Overlapped, and stacked so the leftmost — you — sits on top. */
     margin-left: -8px;

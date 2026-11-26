@@ -7,7 +7,7 @@ tmux, git and Python 3 (for the seed and lab scripts).
 
 ```sh
 just dev install   # frontend toolchain
-just dev hooks     # once per clone: pre-commit runs `just test`
+just dev hooks     # once per clone: pre-commit runs `just test fast`
 just dev
 ```
 
@@ -34,11 +34,18 @@ Four verbs; everything else is a sub-verb.
 |---|---|
 | `just dev` | Build and run the dev session |
 | `just dev stop \| seed \| person \| superuser \| migrate` | Manage the local instance (`just dev help` lists them) |
+| `just dev users` | List existing seeded/demo users and the configured dev account, with roles, deleted status and passwords or credential locations (read-only; server not required) |
 | `just reset [dummy] [yes]` | Delete the local data and start over; `dummy` seeds the whole sample |
 | `just dev build \| bundle \| install \| clean \| hooks \| fury` | Build, toolchain, hooks, the fury lab |
-| `just test` | Fast checks: tidy, gofmt, vet, Go tests, svelte-check, frontend tests. The pre-commit hook. |
-| `just test all` | Fast checks, then build and the live suite. What CI runs. |
+| `just test` | Everything: the fast checks, then build and the live suite. What CI runs. |
+| `just test fast` | Fast checks: tidy, gofmt, vet, Go tests, svelte-check, frontend tests. The pre-commit hook. |
 | `just test live` | Build and run the live suite alone |
+| `just test local [fast\|live]` | The same, on this machine instead of the test host |
+
+`just test` runs on the test host (reko-5, or `BUBBLE_TEST_HOST`): it copies
+the working tree there, committed or not, and runs `scripts/check.sh` in a
+container built from `scripts/testenv/Dockerfile`. What git ignores stays
+here, and `.env` always does. `BUBBLE_TEST_HOST=local` runs everything here.
 | `just release` | Publish `wip` (below) |
 | `just release preview` | The next version and its notes; publishes nothing |
 | `just release hotfix start \| ship` | Fix what is released in a separate worktree (below) |
@@ -66,6 +73,12 @@ app in different use cases without setting them up by hand.
 | | The AI head at any level, a Watcher adjustment, a wrap-up in any personality, sample lead summaries | Forced in the browser |
 | Edge states | A slow server, server errors, offline, the newcomer, a team with long names | Forced in the browser, except the long-names team (real) |
 
+Demo accounts can also sign in at the normal app login with password
+`demo1234` (`@simulado.test` accounts use `simulado1234`). Run `just dev users`
+to list existing accounts. Older demo accounts had random passwords; the
+command prints the `just dev person` commands to reset them. Deleted accounts
+cannot sign in, and the PocketBase dashboard requires a separate superuser.
+
 The real part is `internal/devdemo`, mounted only when `just dev` sets
 `BUBBLE_DEV_DEMO=1`, and it answers only to a global lead. The forced part is
 `frontend/src/lib/demo.svelte.ts`, a hook in `api.call` that a build never
@@ -76,9 +89,9 @@ the badge counts them.
 
 | Command | Scope |
 |---|---|
-| `just test` | Everything except the live suite, in seconds |
+| `just test fast` | Everything except the live suite |
 | `just test live` | The live suite, after a build |
-| `BUBBLE_TEST_PORT=8197 just test live` | The same on another port |
+| `BUBBLE_TEST_PORT=8197 just test local live` | The live suite here, on another port (on the test host each run has its own container) |
 
 The live suite starts a throwaway server and proves API rules, MCP tools and
 heat over HTTP. Called directly, `scripts/test.sh` uses `dist/bubble` as it

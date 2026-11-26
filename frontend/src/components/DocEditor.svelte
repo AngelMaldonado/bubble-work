@@ -29,6 +29,11 @@
   import { rememberMarkdownScroll, scrollParent } from '../lib/markdownScroll';
   import { blocksOf, lineAt, topOf } from '../lib/docPosition';
   import { t } from '../lib/i18n';
+  import AiEditBar, { type AiProposal } from './AiEditBar.svelte';
+  import InlineDiff from './InlineDiff.svelte';
+  import { ai, checkAi } from '../lib/aiReady.svelte';
+  import { api } from '../lib/api';
+  import { locate } from '../lib/textDiff';
 
   let {
     markdown = '',
@@ -46,16 +51,27 @@
     autosave = true,
     diffWindow = true,
     onmode,
+    aiWhat = '',
+    aiDock = 'inline',
   }: {
+    /** where the "Edit with AI" bar sits: under the document, or floating in
+     *  the HUD at the bottom centre (a full page, such as a thread's) */
+    aiDock?: 'inline' | 'hud';
+    /** what this document is, for "Edit with AI" ("a thread's document"…) */
+    aiWhat?: string;
     markdown?: string;
+    /** Which document `markdown` is (`workspace/path` where there is one). It
+     *  keys the remembered scroll, and it is what every save names: a text is
+     *  written to the document it came from, whatever is open by then. */
     scrollKey?: string;
     ontodo?: (index: number, done: boolean) => void | Promise<void>;
     html?: string;
     editing?: boolean;
     elsewhere?: boolean;
-    /** Save. `false` (or an error) means «not saved»: the indicator says so
+    /** Save `markdown` into the document `key` (the `scrollKey` it was read
+     *  under). `false` (or an error) means «not saved»: the indicator says so
      *  instead of showing a ✓ that is not true. */
-    onsave?: (markdown: string) => void | boolean | Promise<void | boolean>;
+    onsave?: (markdown: string, key: string) => void | boolean | Promise<void | boolean>;
     /** Save on its own while typing, with the indicator. False where saving is
      *  a separate step (Prompts has its own button). */
     autosave?: boolean;
@@ -100,6 +116,33 @@
   });
 
   let editor = $state<MarkdownEditor | null>(null);
+
+  // ---- Edit with AI ----
+  // The bar under the document (AiEditBar). While a proposal stands, it is
+  // shown against the text instead of the read or write view (both stay
+  // mounted underneath: the editor keeps its undo); applying it puts the text
+  // in the draft and saves it the way typing does.
+  checkAi();
+  let aiProposal = $state<AiProposal | null>(null);
+  const aiText = () => (editor && editorKey === draftKey ? editor.value() : draft);
+  function aiSelection() {
+    if (mode === 'write' && editor) return editor.selection();
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || !readBox || !readBox.contains(sel.anchorNode)) return null;
+    return locate(aiText(), sel.toString());
+  }
+  async function applyAi(md: string) {
+    draft = md;
+    if (editor && editorKey === draftKey) editor.setDoc(md);
+    if (autosave) await save();
+    else saveState = 'dirty';
+  }
+  // Another document: a proposal for the one that left does not apply here.
+  $effect(() => {
+    void scrollKey;
+    untrack(() => (aiProposal = null));
+  });
+
   let attaching = $state(false);
   let picker = $state<HTMLInputElement | null>(null);
   let editorBox = $state<HTMLElement | null>(null);
@@ -112,22 +155,44 @@
   // while it travels, and rewriting the document with what was sent erased
   // what was typed meanwhile.
   let sentText: string | null = null;
+  // Which document the draft is, and that document's text as the server last
+  // gave it. One editor serves several documents (a thread's pages, the wiki),
+  // so "unsaved" is the draft against ITS document, never against whatever
+  // `markdown` holds now: comparing against the new one, and saving to it, is
+  // how a page's text landed on the thread's own document.
+  let draftKey = '';
+  let loaded = '';
+  // The document the open editor was built with.
+  let editorKey = '';
   $effect(() => {
-    const m = markdown;
+    const m = markdown, key = scrollKey ?? '';
     untrack(() => {
-      if (m === sentText) return;
+      if (key !== draftKey) {
+        // Another document. What was not saved belongs to the one leaving, so
+        // it goes there; the new one starts from what the server says.
+        flushTo(draftKey);
+        draftKey = key;
+        sentText = null;
+      } else if (m === sentText) {
+        loaded = m;
+        return;
+      }
+      loaded = m;
       draft = m;
       // And into the editor, if one is open. The editor is built ONCE (it reads
       // `draft` untracked, or every keystroke would rebuild it), so without this
       // a reload after a conflict changed the document underneath and left the
       // old text on screen — the reload appeared to do nothing.
-      editor?.setDoc(m);
+      if (editor) {
+        editor.setDoc(m);
+        editorKey = key;
+      }
       if (!inflight) saveState = 'saved';
     });
   });
 
   async function tickFromMarkdown(index: number, done: boolean) {
-    await onsave?.(toggleMarkdownTodo(markdown, index, done));
+    await onsave?.(toggleMarkdownTodo(markdown, index, done), scrollKey ?? '');
   }
 
   // ---- saving ----
@@ -157,17 +222,26 @@
     clearTimeout(autoTimer);
     // What the editor holds, not what it last reported: a touch keyboard may
     // still have a half word not yet delivered.
-    if (editor) draft = editor.value();
+    // Only when it holds THIS document: an editor built for another one is
+    // not this draft.
+    if (editor && editorKey === draftKey) draft = editor.value();
     if (inflight) { again = true; return inflight; }
-    if (draft === markdown) { saveState = 'saved'; return Promise.resolve(); }
-    const sent = draft;
+    if (draft === loaded) { saveState = 'saved'; return Promise.resolve(); }
+    const sent = draft, key = draftKey;
     sentText = sent;
     saveState = 'saving';
     const run = (async () => {
       let ok = false;
-      try { ok = (await onsave?.(sent)) !== false; } catch { ok = false; }
+      try { ok = (await onsave?.(sent, key)) !== false; } catch { ok = false; }
       inflight = null;
-      if (!ok) { saveState = 'failed'; again = false; if (draft !== markdown) schedule(); return; }
+      if (key !== draftKey) {
+        // Another document opened meanwhile: this result was the old one's.
+        again = false;
+        saveState = draft === loaded ? 'saved' : 'dirty';
+        if (draft !== loaded) schedule();
+        return;
+      }
+      if (!ok) { saveState = 'failed'; again = false; if (draft !== loaded) schedule(); return; }
       if (draft === sent) { saveState = 'saved'; again = false; return; }
       saveState = 'dirty';
       if (again) { again = false; void save(); } else schedule();
@@ -175,10 +249,24 @@
     inflight = run;
     return run;
   }
+
+  /** What is unsaved of document `key`, to `key`, when another document
+   *  takes its place in this editor. After any save in flight, since the two
+   *  go to the same file. Best effort: the indicator is the new document's. */
+  function flushTo(key: string) {
+    clearTimeout(autoTimer);
+    again = false;
+    if (!key || draft === loaded) return;
+    const text = draft;
+    const send = () => { void onsave?.(text, key); };
+    if (inflight) void inflight.then(send);
+    else send();
+  }
+
   onDestroy(() => {
     clearTimeout(autoTimer);
     // Leaving for another screen is also stopping writing.
-    if (draft !== markdown && !inflight) void save();
+    if (draft !== loaded && !inflight) void save();
   });
 
   // ---- the same place in both views ----
@@ -350,7 +438,13 @@
     // editor down and build a new one per character.
     const useVim = vimPref.on;
     const identity = scrollKey || location.pathname;
-    const doc = untrack(() => draft);
+    // Switching document rebuilds the editor (the scroll identity changed),
+    // and this can run before the draft has been moved to the new document:
+    // then the draft is still the old one's, and the new document is
+    // `markdown`. Building with the old draft put a page's text in the
+    // thread's own document, and the next save wrote it there.
+    const key = scrollKey ?? '';
+    const doc = untrack(() => (draftKey === key ? draft : markdown));
     let releaseScroll: (() => void) | undefined;
 
     let live = true;
@@ -370,8 +464,8 @@
           onChange: (next) => {
             if (next !== draft) {
               draft = next;
-              if (!inflight && saveState !== 'failed') saveState = next === markdown ? 'saved' : 'dirty';
-              if (next !== markdown) schedule();
+              if (!inflight && saveState !== 'failed') saveState = next === loaded ? 'saved' : 'dirty';
+              if (next !== loaded) schedule();
             }
             slash.detect(made, next);
           },
@@ -392,6 +486,7 @@
         if (!live) return made_.destroy();
         made = made_;
         editor = made_;
+        editorKey = key;
         made_.focus();
         const target = writeTarget;
         writeTarget = null;
@@ -530,7 +625,7 @@
        editor's own box clips its overflow (that is what keeps CodeMirror inside
        its rounded corner), and a menu inside it would be cut off the moment the
        caret was near an edge. -->
-  <div class="editors-wrap">
+  <div class="editors-wrap" style:display={aiProposal ? 'none' : undefined}>
     <!-- `role="group"`: the box receives drops and CodeMirror puts its own
          textbox inside, so the role describing the box is the group's, not the
          field's — the editor already brings that one. -->
@@ -545,13 +640,34 @@
     <SlashMenu menu={slash} field={editorBox} onpick={(c) => slash.run(editor, draft, c)} />
   </div>
 {:else}
-  <div bind:this={readBox}>
+  <div bind:this={readBox} style:display={aiProposal ? 'none' : undefined}>
     <Prose {html} {onheadings} {scrollKey} restore={!switched} onrendered={placeRead}
       ontodo={ontodo || (onsave ? tickFromMarkdown : undefined)} />
   </div>
 {/if}
+{#if aiProposal && mode !== 'diff'}
+  <div class="ai-diff"><InlineDiff before={aiProposal.before} after={aiProposal.after} mode={mode === 'write' ? 'source' : 'rendered'} render={(md) => api.renderMarkdown(md)} /></div>
+{/if}
+{#if ai.ready && onsave && mode !== 'diff'}
+  <div class="ai-dock" class:hud={aiDock === 'hud'}>
+    <AiEditBar text={aiText} selection={aiSelection} what={aiWhat} bind:proposal={aiProposal} onapply={applyAi} />
+  </div>
+{/if}
 
 <style>
+  /* The bar stays at the foot of what is in view while the document scrolls. */
+  .ai-dock { position: sticky; bottom: 1rem; z-index: 6; margin-top: 1.5rem; }
+  /* In the HUD: floating at the bottom centre of the screen, as wide as it can
+     be without reaching the HUD's buttons in the bottom-right corner (about
+     22rem of them); on a narrow screen, just above them. */
+  .ai-dock.hud {
+    position: fixed; left: 50%; bottom: 1rem; z-index: var(--z-chrome); margin: 0;
+    width: min(38rem, calc(100vw - 48rem)); transform: translateX(-50%);
+  }
+  @media (max-width: 68rem) {
+    .ai-dock.hud { width: min(38rem, calc(100vw - 2rem)); bottom: calc(1rem + 42px + 0.75rem); }
+  }
+  .ai-diff { padding: 0.25rem 0; }
   .doc-bar {
     position: sticky;
     /* Whoever puts it under another sticky bar says at what height. */

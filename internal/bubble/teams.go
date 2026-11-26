@@ -618,8 +618,11 @@ func CreateTeam(app core.App, auth *core.Record, name string, personal bool) (*c
 // team. A lead of the team does it. Nobody else joins a personal one.
 func SetTeamMember(app core.App, auth *core.Record, teamID, user, role string) error {
 	t, err := app.FindRecordById("teams", teamID)
-	if err != nil || !LeadsTeam(app, auth, teamID) {
+	if err != nil {
 		return ErrDenied
+	}
+	if err := ActOrRoot(app, auth).On(teamID).LeadOrDenied().Err(); err != nil {
+		return err
 	}
 	if t.GetBool("personal") {
 		return i18n.Errorf("nobody else joins a personal team: invite the person to a PROJECT of the team")

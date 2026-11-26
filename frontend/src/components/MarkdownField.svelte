@@ -23,6 +23,9 @@
   import { annotate } from '../lib/annotate';
   import { fit, overText } from '../lib/limits.svelte';
   import { i18n, t } from '../lib/i18n';
+  import AiEditBar, { type AiProposal } from './AiEditBar.svelte';
+  import InlineDiff from './InlineDiff.svelte';
+  import { ai, checkAi } from '../lib/aiReady.svelte';
 
   let {
     value = $bindable(''),
@@ -36,7 +39,17 @@
     onattach,
     limit = '',
     fill = false,
+    aiWhat = '',
+    modes = true,
+    ai: aiOn = true,
   }: {
+    /** offer the rendered/markdown switch; false where the host has its own
+     *  tabs (the vim button stays) */
+    modes?: boolean;
+    /** the "Edit with AI" bar; false where the host draws its own */
+    ai?: boolean;
+    /** what this text is, for "Edit with AI" ("a module's description"…) */
+    aiWhat?: string;
     value?: string;
     editing?: boolean;
     placeholder?: string;
@@ -59,6 +72,26 @@
   } = $props();
 
   const room = $derived(limit ? fit(limit, value) : null);
+
+  // Edit with AI, while writing in markdown: the proposal shows against the
+  // text in the editor's place (the editor stays mounted, with its undo), and
+  // applying it is as if it had been typed: the host saves it as it saves
+  // what is typed.
+  checkAi();
+  let aiProposal = $state<AiProposal | null>(null);
+  // While a proposal stands, the switch shows it rendered or as Markdown
+  // without leaving the editor (leaving would drop it).
+  let aiView = $state<'rendered' | 'source'>('source');
+  $effect(() => {
+    if (!aiProposal) untrack(() => (aiView = 'source'));
+  });
+  function applyAi(md: string) {
+    editor?.setDoc(md);
+    value = md;
+  }
+  $effect(() => {
+    if (!editing) untrack(() => (aiProposal = null));
+  });
 
   let attaching = $state(false);
   async function attach(file: File | null) {
@@ -126,14 +159,25 @@
 <div class="field" class:fill style="--min: {minHeight}">
   {#if chrome}
   <div class="bar">
+    {#if modes}
     <div class="seg" role="group" aria-label={t('mode')}>
-      <button class:on={!editing} aria-pressed={!editing} onclick={() => (editing = false)}>
-        {t('rendered')}
-      </button>
-      <button class:on={editing} aria-pressed={editing} onclick={() => (editing = true)}>
-        markdown
-      </button>
+      {#if aiProposal}
+        <button class:on={aiView === 'rendered'} aria-pressed={aiView === 'rendered'} onclick={() => (aiView = 'rendered')}>
+          {t('rendered')}
+        </button>
+        <button class:on={aiView === 'source'} aria-pressed={aiView === 'source'} onclick={() => (aiView = 'source')}>
+          markdown
+        </button>
+      {:else}
+        <button class:on={!editing} aria-pressed={!editing} onclick={() => (editing = false)}>
+          {t('rendered')}
+        </button>
+        <button class:on={editing} aria-pressed={editing} onclick={() => (editing = true)}>
+          markdown
+        </button>
+      {/if}
     </div>
+    {/if}
     {#if editing}
       <button
         class="vim"
@@ -157,9 +201,13 @@
     <!-- `role="group"`: the box receives pastes and drops, and CodeMirror puts
          its own `textbox` inside. Same arrangement as a thread's editor, for the
          same reason: an image is pasted over what is being written. -->
+    {#if aiProposal}
+      <div class="ai-diff"><InlineDiff before={aiProposal.before} after={aiProposal.after} mode={aiView} {render} /></div>
+    {/if}
     <div
       class="editor-wrap"
       class:attaching
+      style:display={aiProposal ? 'none' : undefined}
       role="group"
       onpastecapture={(e) => {
         // In CAPTURE, before CodeMirror: in the bubble phase the editor had
@@ -190,6 +238,10 @@
 
       <SlashMenu menu={slash} field={fieldEl} onpick={(c) => slash.run(editor, value, c)} />
     </div>
+    {#if ai.ready && aiOn}
+      <AiEditBar text={() => editor?.value() ?? value} selection={() => editor?.selection() ?? null} what={aiWhat}
+        bind:proposal={aiProposal} onapply={applyAi} />
+    {/if}
   {:else if value.trim()}
     <!-- svelte-ignore a11y_click_events_have_key_events -->
     <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -211,6 +263,7 @@
 
 <style>
   .field { display: flex; flex-direction: column; gap: 0.35rem; }
+  .ai-diff { min-height: var(--min); padding: 0.4rem 0.8rem; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
   /* Only a positioning box: it takes the editor's place in the column and the
      editor fills it, so the menu's coordinates and the editor's rectangle are
      the same rectangle. */

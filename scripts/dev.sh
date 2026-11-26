@@ -19,6 +19,7 @@ usage() {
 usage: just dev                      build and run everything in tmux
        just dev stop                 stop the session
        just dev seed [what]          example data (flow | tags | docs | fury | agents | artifacts)
+       just dev users                list existing test accounts and sign-in hints
        just dev person <email> <password> [lead|member]
        just dev superuser upsert <email> <password>
        just dev migrate up | down 1 | history-sync
@@ -31,6 +32,7 @@ case "${1:-}" in
   "") ;;
   stop) exec scripts/stop.sh ;;
   seed) shift; exec scripts/seed/seed.sh "$@" ;;
+  users) exec python3 scripts/users.py ;;
   person) shift; exec scripts/person.sh "$@" ;;
   superuser | migrate)
     cmd="$1"; shift

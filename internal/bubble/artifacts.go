@@ -801,13 +801,6 @@ func registerArtifacts(app core.App) {
 		}
 	})
 
-	fail := func(e *core.RequestEvent, err error) error {
-		if errors.Is(err, ErrDenied) {
-			return e.NotFoundError("not found", nil)
-		}
-		return e.BadRequestError(err.Error(), err)
-	}
-
 	app.OnServe().BindFunc(func(se *core.ServeEvent) error {
 		// The Brain lists mine; nobody lists anyone else's.
 		se.Router.GET("/api/artifacts", func(e *core.RequestEvent) error {
@@ -857,14 +850,14 @@ func registerArtifacts(app core.App) {
 		se.Router.GET("/api/artifacts/{id}", func(e *core.RequestEvent) error {
 			v, err := ArtifactRead(e.App, e.Auth, e.Request.PathValue("id"), 0)
 			if err != nil {
-				return fail(e, err)
+				return Fail(e, err)
 			}
 			return e.JSON(http.StatusOK, withHTML(v))
 		}).Bind(apis.RequireAuth())
 
 		se.Router.DELETE("/api/artifacts/{id}", func(e *core.RequestEvent) error {
 			if err := ArtifactDelete(e.App, e.Auth, e.Request.PathValue("id")); err != nil {
-				return fail(e, err)
+				return Fail(e, err)
 			}
 			return e.NoContent(http.StatusNoContent)
 		}).Bind(apis.RequireAuth())
@@ -888,11 +881,11 @@ func registerArtifacts(app core.App) {
 				}})
 			}
 			if _, err := ArtifactAppend(e.App, e.Auth, e.Request.PathValue("id"), entries, "app"); err != nil {
-				return fail(e, err)
+				return Fail(e, err)
 			}
 			v, err := ArtifactRead(e.App, e.Auth, e.Request.PathValue("id"), 0)
 			if err != nil {
-				return fail(e, err)
+				return Fail(e, err)
 			}
 			return e.JSON(http.StatusOK, withHTML(v))
 		}).Bind(apis.RequireAuth())
@@ -905,11 +898,11 @@ func registerArtifacts(app core.App) {
 				return e.BadRequestError("could not read the body", err)
 			}
 			if err := ArtifactPin(e.App, e.Auth, e.Request.PathValue("id"), body.Pinned); err != nil {
-				return fail(e, err)
+				return Fail(e, err)
 			}
 			v, err := ArtifactRead(e.App, e.Auth, e.Request.PathValue("id"), 0)
 			if err != nil {
-				return fail(e, err)
+				return Fail(e, err)
 			}
 			return e.JSON(http.StatusOK, withHTML(v))
 		}).Bind(apis.RequireAuth())

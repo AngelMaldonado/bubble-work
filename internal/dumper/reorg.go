@@ -63,6 +63,7 @@ func (rn *Runner) Tidy(ctx context.Context, team string) error {
 	if !ai.Ready() {
 		return nil
 	}
+	defer rn.Work(team)()
 	rows, err := rn.App.FindRecordsByFilter("dump_themes", "team = {:t}", "created", 0, 0, dbx.Params{"t": team})
 	if err != nil {
 		return err
@@ -109,8 +110,10 @@ func (rn *Runner) Tidy(ctx context.Context, team string) error {
 		{Role: "system", Content: strings.ReplaceAll(bubble.SystemPrompt(rn.App, "dumper_reorg"), "{{team}}", name)},
 		{Role: "user", Content: string(input)},
 	}, tidyTool, &out); err != nil {
+		rn.done(team, err)
 		return err
 	}
+	rn.done(team, nil)
 	gone := map[string]bool{}
 	for _, m := range out.Merges {
 		from, into := byID[m.From], byID[m.Into]

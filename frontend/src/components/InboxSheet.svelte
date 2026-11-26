@@ -170,7 +170,7 @@
     <Dialog.Positioner
       class="fixed inset-0 flex items-center justify-center p-4"
       style="z-index: var(--z-drawer)">
-      <Dialog.Content class="card bg-surface-100-900 w-full max-w-3xl space-y-4 p-4 shadow-xl {anim}">
+      <Dialog.Content class="card bg-surface-100-900 w-full max-w-3xl p-4 shadow-xl dump-sheet {anim}">
         {#if note}
           <header class="flex items-center justify-between gap-3">
             <Dialog.Title class="min-w-0 flex-1 text-lg font-bold">
@@ -181,6 +181,8 @@
             </Dialog.CloseTrigger>
           </header>
 
+          <!-- The middle scrolls; the title and the actions stay in view. -->
+          <div class="sheet-body">
           <p class="who">{note.from} · {note.when}</p>
           {#if note.labels}
             <DumpLabelsBar id={note.id} team={note.team ?? ''} labels={note.labels} onchanged={onlabels} />
@@ -198,13 +200,13 @@
             {#if readError}<p role="alert">{readError}</p>{/if}
             <Prose html={readHTML} scrollKey={`inbox.${note.id}`} />
           {:else}
-          <MarkdownField
+          <MarkdownField aiWhat="an idea in the team's Dump"
             bind:value={body}
             onattach={onattach && note ? (f) => onattach(note!.id, f) : undefined}
             bind:editing={editingBody}
             limit="dump_items.body"
             {render}
-            minHeight="22rem"
+            minHeight="min(22rem, 40dvh)"
             placeholder={t('what exactly was asked? who does it affect? whatever you know, even half of it…')} />
 
           {/if}
@@ -218,6 +220,7 @@
               {/each}
             </nav>
           {/if}
+          </div>
           <!-- Read-only cannot organise, but can discard: the read-only inbox
                shows what you captured and what belongs to the teams you lead,
                which is exactly what the delete rule lets you throw away. -->
@@ -299,4 +302,7 @@
   .voice { display: flex; align-items: center; gap: 0.7rem; flex-wrap: wrap; }
   .voice audio { height: 2.2rem; max-width: 100%; }
   .voice .faint { color: var(--muted); font-size: 0.85rem; }
+  /* Never taller than the screen: the sheet is a column whose middle scrolls. */
+  :global(.dump-sheet) { display: flex; flex-direction: column; gap: 1rem; max-height: calc(100dvh - 2rem); }
+  .sheet-body { display: flex; flex-direction: column; gap: 1rem; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 0.15rem; }
 </style>

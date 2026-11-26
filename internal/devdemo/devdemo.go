@@ -12,8 +12,6 @@ package devdemo
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -27,6 +25,7 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 
 	"github.com/AngelMaldonado/bubble-work/internal/bubble"
+	"github.com/AngelMaldonado/bubble-work/internal/dumper"
 	"github.com/AngelMaldonado/bubble-work/internal/i18n"
 	"github.com/AngelMaldonado/bubble-work/internal/llm"
 	"github.com/AngelMaldonado/bubble-work/internal/tree"
@@ -58,17 +57,18 @@ type kit struct {
 	app    core.App
 	tree   *tree.Tree
 	runner *watcher.Runner
+	dumper *dumper.Runner
 	mu     sync.Mutex
 	// The AI configuration the demo AI replaced, to put it back.
 	prevAI map[string]string
 }
 
 // Register mounts the demo kit when it is enabled; otherwise it does nothing.
-func Register(app core.App, t *tree.Tree, runner *watcher.Runner) {
+func Register(app core.App, t *tree.Tree, runner *watcher.Runner, sorter *dumper.Runner) {
 	if !Enabled() {
 		return
 	}
-	k := &kit{app: app, tree: t, runner: runner}
+	k := &kit{app: app, tree: t, runner: runner, dumper: sorter}
 	app.OnServe().BindFunc(func(se *core.ServeEvent) error {
 		slog.Warn("demo kit on (BUBBLE_DEV_DEMO=1): /api/dev/* is mounted. Never in production.")
 		se.Router.GET("/api/dev/fakeai/v1/models", fakeModels)
@@ -92,6 +92,8 @@ func Register(app core.App, t *tree.Tree, runner *watcher.Runner) {
 		se.Router.POST("/api/dev/demo/ai", lead(k.ai)).Bind(person)
 		se.Router.POST("/api/dev/demo/wrap", lead(k.wrap)).Bind(person)
 		se.Router.POST("/api/dev/demo/long", lead(k.long)).Bind(person)
+		se.Router.POST("/api/dev/demo/dump", lead(k.dump)).Bind(person)
+		se.Router.POST("/api/dev/demo/betting", lead(k.betting)).Bind(person)
 		return se.Next()
 	})
 }
@@ -124,7 +126,9 @@ func (k *kit) state(e *core.RequestEvent) error {
 		out = append(out, map[string]any{"key": p.Key, "name": p.Name, "email": p.Email, "exists": err == nil})
 	}
 	_, long := e.App.FindFirstRecordByData("teams", "name", longTeam)
-	return e.JSON(http.StatusOK, map[string]any{"personas": out, "ai": aiIsDemo(e.App), "long": long == nil})
+	var dump int
+	_ = e.App.DB().NewQuery("SELECT COUNT(*) FROM dump_items WHERE source_ref LIKE {:p}").Bind(dbx.Params{"p": dumpRef + "%"}).Row(&dump)
+	return e.JSON(http.StatusOK, map[string]any{"personas": out, "ai": aiIsDemo(e.App), "long": long == nil, "dump": dump})
 }
 
 // teamFor is the team the demo works on: the one asked for if it is shared,
@@ -156,11 +160,9 @@ func (k *kit) otherTeam(home *core.Record, not string) (*core.Record, error) {
 	return bubble.CreateTeam(k.app, home, "Demo Second Team", false)
 }
 
-func randomPassword() string {
-	b := make([]byte, 18)
-	_, _ = rand.Read(b)
-	return hex.EncodeToString(b)
-}
+// Demo accounts exist only in local development and support password sign-in
+// as well as the demo bubble's token-based switcher.
+const demoPassword = "demo1234"
 
 // persona makes sure the person exists, with their teams, and gives a token
 // to look at the app as them. Made once; asking again only signs in.
@@ -206,7 +208,7 @@ func (k *kit) create(home *core.Record, p persona, teamID string) (*core.Record,
 	u.Set("name", p.Name)
 	u.Set("role", "member")
 	u.Set("verified", true)
-	u.SetPassword(randomPassword())
+	u.SetPassword(demoPassword)
 	if err := k.app.Save(u); err != nil {
 		return nil, err
 	}

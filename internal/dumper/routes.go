@@ -58,13 +58,6 @@ func Register(app core.App) *Runner {
 		})
 
 		person := apis.RequireAuth("users")
-		fail := func(e *core.RequestEvent, err error) error {
-			if err == bubble.ErrDenied {
-				return e.NotFoundError("not found", nil)
-			}
-			return e.BadRequestError(err.Error(), err)
-		}
-
 		se.Router.GET("/api/dumper/config", func(e *core.RequestEvent) error {
 			ai, _ := llm.LoadConfig(e.App)
 			return e.JSON(http.StatusOK, map[string]any{"config": LoadConfig(e.App), "defaults": Defaults(), "ai_ready": ai.Ready()})
@@ -88,7 +81,7 @@ func Register(app core.App) *Runner {
 			}
 			out, err := SaveConfig(e.App, c)
 			if err != nil {
-				return fail(e, err)
+				return bubble.Fail(e, err)
 			}
 			return e.JSON(http.StatusOK, map[string]any{"config": out})
 		}).Bind(person)
@@ -105,7 +98,7 @@ func Register(app core.App) *Runner {
 				return e.ForbiddenError(err.Error(), err)
 			}
 			if !on(e.App, body.Team) {
-				return fail(e, i18n.Errorf("the Dumper is off for that team"))
+				return bubble.Fail(e, i18n.Errorf("the Dumper is off for that team"))
 			}
 			go func() {
 				ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
@@ -129,14 +122,21 @@ func Register(app core.App) *Runner {
 				"COUNT(CASE WHEN labeled_at = '' AND label_tries >= 3 THEN 1 END) FROM dump_items WHERE team = {:t}").
 				Bind(dbx.Params{"t": team}).Row(&labeled, &waiting, &failed)
 			last := lastRun(e.App, team)
-			out := map[string]any{"on": on(e.App, team), "labeled": labeled, "waiting": waiting, "failed": failed}
+			working, failure := rn.State(team)
+			out := map[string]any{"on": on(e.App, team), "labeled": labeled, "waiting": waiting, "failed": failed,
+				"working": working, "at": LoadConfig(e.App).At}
+			if failure != nil {
+				out["error"] = i18n.Render(failure.Err, bubble.RequestLang(e))
+				out["error_at"] = failure.At.Format(time.RFC3339)
+			}
 			if !last.IsZero() {
 				out["last_tidy"] = last.Format(time.RFC3339)
 			}
 			return e.JSON(http.StatusOK, out)
 		}).Bind(person)
 
-		// ---- themes: the team reads them; anyone in it renames or pins ----
+		// ---- themes: the team reads them (to put its own items in one); its
+		// leads rename, pin and merge them ----
 		se.Router.GET("/api/dump/themes", func(e *core.RequestEvent) error {
 			team := e.Request.URL.Query().Get("team")
 			if !bubble.InTeam(e.App, e.Auth, team) {
@@ -144,7 +144,7 @@ func Register(app core.App) *Runner {
 			}
 			list, err := Themes(e.App, team)
 			if err != nil {
-				return fail(e, err)
+				return bubble.Fail(e, err)
 			}
 			return e.JSON(http.StatusOK, map[string]any{"themes": list})
 		}).Bind(person)
@@ -160,7 +160,11 @@ func Register(app core.App) *Runner {
 		se.Router.PATCH("/api/dump/themes/{id}", func(e *core.RequestEvent) error {
 			t, err := themeFor(e)
 			if err != nil {
-				return fail(e, err)
+				return bubble.Fail(e, err)
+			}
+			if !bubble.LeadsTeam(e.App, e.Auth, t.GetString("team")) {
+				err := i18n.Errorf("a theme is named and pinned by the team's leads")
+				return e.ForbiddenError(err.Error(), err)
 			}
 			var body struct {
 				Label   *string `json:"label"`
@@ -173,7 +177,7 @@ func Register(app core.App) *Runner {
 			if body.Label != nil {
 				l := strings.TrimSpace(*body.Label)
 				if l == "" {
-					return fail(e, i18n.Errorf("a theme needs a label"))
+					return bubble.Fail(e, i18n.Errorf("a theme needs a label"))
 				}
 				t.Set("label", firstRunes(l, 80))
 				t.Set("human", true)
@@ -186,7 +190,7 @@ func Register(app core.App) *Runner {
 				t.Set("pinned", *body.Pinned)
 			}
 			if err := e.App.Save(t); err != nil {
-				return fail(e, err)
+				return bubble.Fail(e, err)
 			}
 			return e.JSON(http.StatusOK, map[string]any{"id": t.Id, "label": t.GetString("label"), "pinned": t.GetBool("pinned")})
 		}).Bind(person)
@@ -195,7 +199,7 @@ func Register(app core.App) *Runner {
 		se.Router.POST("/api/dump/themes/{id}/merge", func(e *core.RequestEvent) error {
 			from, err := themeFor(e)
 			if err != nil {
-				return fail(e, err)
+				return bubble.Fail(e, err)
 			}
 			var body struct {
 				Into string `json:"into"`
@@ -203,7 +207,7 @@ func Register(app core.App) *Runner {
 			_ = e.BindBody(&body)
 			into, err := e.App.FindRecordById("dump_themes", body.Into)
 			if err != nil || into.GetString("team") != from.GetString("team") || into.Id == from.Id {
-				return fail(e, i18n.Errorf("a theme merges into another theme of the same team"))
+				return bubble.Fail(e, i18n.Errorf("a theme merges into another theme of the same team"))
 			}
 			if !bubble.LeadsTeam(e.App, e.Auth, from.GetString("team")) {
 				err := i18n.Errorf("merging themes is for the team's leads")
@@ -211,28 +215,28 @@ func Register(app core.App) *Runner {
 			}
 			if _, err := e.App.DB().NewQuery("UPDATE {{dump_items}} SET [[theme]] = {:into} WHERE [[theme]] = {:from}").
 				Bind(dbx.Params{"into": into.Id, "from": from.Id}).Execute(); err != nil {
-				return fail(e, err)
+				return bubble.Fail(e, err)
 			}
 			if err := e.App.Delete(from); err != nil {
-				return fail(e, err)
+				return bubble.Fail(e, err)
 			}
 			into.Set("human", true)
 			if err := e.App.Save(into); err != nil {
-				return fail(e, err)
+				return bubble.Fail(e, err)
 			}
 			return e.JSON(http.StatusOK, map[string]any{"into": into.Id})
 		}).Bind(person)
 
 		// A person says what an item is: its kind, its theme (an existing one,
 		// a new one by label, or none), or that it is not a repeat. From then
-		// on the Dumper leaves those alone.
+		// on the Dumper leaves those alone. Its author, or a lead of its team.
 		se.Router.POST("/api/dump/items/{id}/label", func(e *core.RequestEvent) error {
 			r, err := e.App.FindRecordById("dump_items", e.Request.PathValue("id"))
 			team := ""
 			if err == nil {
 				team = r.GetString("team")
 			}
-			if err != nil || team == "" || !bubble.InTeam(e.App, e.Auth, team) {
+			if err != nil || team == "" || !bubble.MayEditIdea(e.App, e.Auth, r) {
 				return e.NotFoundError("not found", nil)
 			}
 			var body struct {
@@ -246,15 +250,18 @@ func Register(app core.App) *Runner {
 			}
 			if body.Kind != nil {
 				if *body.Kind != "" && !contains(Kinds, *body.Kind) {
-					return fail(e, i18n.Errorf("a kind is bug, request, idea, question or chore"))
+					return bubble.Fail(e, i18n.Errorf("a kind is bug, request, idea, question or chore"))
 				}
 				r.Set("kind", *body.Kind)
 			}
 			switch {
+			case strings.TrimSpace(body.NewTheme) != "" && !bubble.LeadsTeam(e.App, e.Auth, team):
+				err := i18n.Errorf("a theme is named and pinned by the team's leads")
+				return e.ForbiddenError(err.Error(), err)
 			case strings.TrimSpace(body.NewTheme) != "":
 				t, err := newTheme(e.App, team, body.NewTheme, "")
 				if err != nil {
-					return fail(e, err)
+					return bubble.Fail(e, err)
 				}
 				t.Set("human", true)
 				_ = e.App.Save(t)
@@ -263,7 +270,7 @@ func Register(app core.App) *Runner {
 				if *body.Theme != "" {
 					t, err := e.App.FindRecordById("dump_themes", *body.Theme)
 					if err != nil || t.GetString("team") != team {
-						return fail(e, i18n.Errorf("that theme is not in this item's team"))
+						return bubble.Fail(e, i18n.Errorf("that theme is not in this item's team"))
 					}
 				}
 				r.Set("theme", *body.Theme)
@@ -273,7 +280,7 @@ func Register(app core.App) *Runner {
 			}
 			r.Set("label_human", true)
 			if err := e.App.Save(r); err != nil {
-				return fail(e, err)
+				return bubble.Fail(e, err)
 			}
 			return e.JSON(http.StatusOK, map[string]any{"id": r.Id, "kind": r.GetString("kind"), "theme": r.GetString("theme")})
 		}).Bind(person)

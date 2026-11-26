@@ -1,5 +1,5 @@
 <script lang="ts" generics="N extends GraphNode">
-  import { onMount, untrack } from 'svelte';
+  import { onMount, untrack, type Snippet } from 'svelte';
   // The Blobs view: one blob per tag, one point per bubble or thread, and only
   // the declared relations as edges. The position is fixed (`graphLayout`);
   // dragging moves the reading, it classifies nothing.
@@ -9,7 +9,7 @@
   import { STATE_SPHERE, type Look, type Sphere } from '../lib/encoding';
   import { t } from '../lib/i18n';
 
-  let { nodes, universe, groups: blobs, links, kind, resetKey, onopen, onfury, fury: showFury = true, height = 'clamp(30rem, 62dvh, 48rem)', canvas = false, title = '', empty = '', looks }: {
+  let { nodes, universe, groups: blobs, links, kind, resetKey, onopen, onfury, fury: showFury = true, height = 'clamp(30rem, 62dvh, 48rem)', canvas = false, title = '', empty = '', looks, ongroup, groupMeta, legend, padTop = 0 }: {
     nodes: N[]; universe: N[]; groups: GraphGroup[]; links: GraphLink[];
     kind: MapKind; resetKey: string; onopen: (node: N) => void;
     /** the fury ring; without it, opens the node */
@@ -17,8 +17,8 @@
     /** is there fury to show? Without an evaluator, no: the legend does not promise it */
     fury?: boolean;
     height?: string;
-    /** Full-screen canvas, like the sequence: fills its container, dotted
-     *  background that follows the camera, zoom in a pill at the top left and
+    /** Full-screen canvas: fills its container over the backdrop's grain,
+     *  zoom in a pill at the top left and
      *  the title in a badge at the top centre. */
     canvas?: boolean;
     /** the badge title (only in `canvas`) */
@@ -27,6 +27,15 @@
     empty?: string;
     /** size, colour and filter of each point (lib/encoding); without it, the state */
     looks?: Map<string, Look>;
+    /** a click on a blob's name or its empty inside (the Dump: its theme's panel) */
+    ongroup?: (id: string) => void;
+    /** what a blob says under its name; without it, how many are open */
+    groupMeta?: (group: { id: string; members: N[]; open: number }) => string;
+    /** the legend, which places itself; without it, the board's bar */
+    legend?: Snippet;
+    /** room at the top taken by what floats over the canvas (a header, a
+     *  toolbar), in px: framing and the zoom pill keep clear of it */
+    padTop?: number;
   } = $props();
   const fury = (node: N) => (onfury ?? onopen)(node);
   // The spheres in use: by default the Buoyancy colours (Orb.svelte) per band;
@@ -55,6 +64,7 @@
   const prefix = `model-graph-${Math.random().toString(36).slice(2)}`;
   let gesture: { pointer: number; id?: string; fury: boolean; x: number; y: number; origin: Point; moved: boolean } | undefined;
   let clickCandidate: { id: string; fury: boolean } | undefined;
+  let groupCandidate = '';
   // The closed hand (the canvases' cursor family, app.css) only once the
   // gesture is a drag: a click to open does not make it flicker.
   let grabbing = $state(false);
@@ -68,7 +78,7 @@
     if (!canvas) { camera = fitCamera(points, size.width, size.height); return; }
     // On the canvas, the title floats on top and the legend and HUD below: it
     // frames in the free band between them, not the whole height.
-    const top = size.width < 650 ? 130 : 80, bottom = size.width < 1320 ? 170 : 115;
+    const top = (size.width < 650 ? 130 : 80) + padTop, bottom = size.width < 1320 ? 170 : 115;
     const c = fitCamera(points, size.width, Math.max(120, size.height - top - bottom));
     camera = { ...c, y: c.y - (top - bottom) / 2 / c.scale };
   }
@@ -83,15 +93,6 @@
   $effect(() => {
     void resetKey; void size;
     untrack(fit);
-  });
-  // The canvas grid, on screen: one dot every 40 world units, doubling the
-  // step when the zoom would bring them too close.
-  const grid = $derived.by(() => {
-    let step = 40 * camera.scale;
-    while (step < 14) step *= 2;
-    const ox = size.width / 2 - camera.x * camera.scale, oy = size.height / 2 - camera.y * camera.scale;
-    const mod = (v: number) => ((v % step) + step) % step;
-    return { step, x: mod(ox), y: mod(oy) };
   });
   const openCount = $derived(nodes.filter((n) => n.life !== 'closed').length);
   // The lens: where the cursor passes, the map grows like the macOS dock.
@@ -231,10 +232,25 @@
     if (current.moved) hover = '';
     if (svg.hasPointerCapture(event.pointerId)) svg.releasePointerCapture(event.pointerId);
     clickCandidate = event.type === 'pointerup' && !current.moved && current.id ? { id: current.id, fury: current.fury } : undefined;
+    // A click on a blob, not on a point: its name or its empty inside.
+    groupCandidate = '';
+    if (ongroup && event.type === 'pointerup' && !current.moved && !current.id) {
+      const rect = svg.getBoundingClientRect();
+      const wx = camera.x + (event.clientX - rect.left - rect.width / 2) / camera.scale;
+      const wy = camera.y + (event.clientY - rect.top - rect.height / 2) / camera.scale;
+      for (const [id, g] of layout.groups) {
+        if (Math.hypot(g.x - wx, g.y - wy) <= g.radius + BLOB_MARGIN_PX / camera.scale
+          || (Math.abs(wx - g.x) < 140 / camera.scale && wy < g.y - g.radius && wy > g.y - g.radius - 60 / camera.scale)) {
+          groupCandidate = id;
+          break;
+        }
+      }
+    }
   }
   function click() {
     const hit = clickCandidate;
     clickCandidate = undefined;
+    if (!hit && groupCandidate) { const id = groupCandidate; groupCandidate = ''; ongroup?.(id); return; }
     const node = nodes.find((n) => n.id === hit?.id);
     if (node) (hit!.fury ? fury : onopen)(node);
   }
@@ -250,8 +266,7 @@
   }
 </script>
 
-<div class="graph" class:canvas bind:this={wrapper} data-map-kind={kind} style:--graph-height={height}
-  style:--gs={`${grid.step}px`} style:--gx={`${grid.x}px`} style:--gy={`${grid.y}px`}>
+<div class="graph" class:canvas bind:this={wrapper} data-map-kind={kind} style:--graph-height={height} style:--pad-top={`${padTop}px`}>
   {#if canvas}
     <!-- On top, as in the sequence: the zoom on the left edge and the title in
          the centre. -->
@@ -317,7 +332,7 @@
           {@const k = f?.s ?? 1}
           {@const isHover = hover === node.id}
           <g role="group" aria-label={node.name} class="node band-{node.life}" class:emphasized={hover === node.id} class:faded={!look.match} data-piece={node.id} transform={`translate(${p.x} ${p.y})`}
->
+            style:opacity={look.match && look.fade !== undefined && look.fade < 1 && hover !== node.id ? look.fade : undefined}>
             <g class="shift" style:transform={f ? `translate(${f.x}px, ${f.y}px)` : undefined}>
             <circle class="hit" r={radius + 8} role="button" tabindex="0" aria-label={t('Open {name}', { name: node.name })} onfocus={() => focused = node.id} onblur={() => { if (focused === node.id) focused = ''; }} onkeydown={(e) => keyboard(e, node)} onclick={(e) => { if (!e.detail) onopen(node); }}>
               <title>{node.name} · {node.bubbleName ? `${node.bubbleName} · ` : ''}{node.project} · {bandName(node.life)}{showFury ? ` · ${levels[node.level]}` : ''}</title>
@@ -347,7 +362,7 @@
            cover its own name. -->
       {#each groups as group (group.id)}
         <text class="group-name" style={`font-size:${groupFontSize(camera.scale)}px`} x={group.anchor.x} y={group.anchor.y - group.anchor.radius - 38 / camera.scale} text-anchor="middle">{group.name}</text>
-        <text class="group-meta" style={`font-size:${12 / camera.scale}px`} x={group.anchor.x} y={group.anchor.y - group.anchor.radius - 18 / camera.scale} text-anchor="middle">{kind === 'bubbles' ? (group.open === 1 ? t('1 bubble open') : t('{n} bubbles open', { n: group.open })) : (group.open === 1 ? t('1 thread open') : t('{n} threads open', { n: group.open }))}{showFury ? t(' · max. {level}', { level: levels[group.max] }) : ''}</text>
+        <text class="group-meta" style={`font-size:${12 / camera.scale}px`} x={group.anchor.x} y={group.anchor.y - group.anchor.radius - 18 / camera.scale} text-anchor="middle">{groupMeta ? groupMeta(group) : kind === 'bubbles' ? (group.open === 1 ? t('1 bubble open') : t('{n} bubbles open', { n: group.open })) : (group.open === 1 ? t('1 thread open') : t('{n} threads open', { n: group.open }))}{showFury ? t(' · max. {level}', { level: levels[group.max] }) : ''}</text>
       {/each}
       {#each groups as group (group.id)}
         {#each group.members as node (node.id)}
@@ -377,7 +392,8 @@
       <p>{empty}</p>
     </div>
   {/if}
-  <div class="graph-legend"><span>● {t('Colour: heat')}{showFury ? t(' · ring: fury') : ''}</span><span>→ {t('Dependency')} <i aria-hidden="true">┄</i> {t('Relation')}</span><span>{t('Drag to move · wheel to zoom')}</span></div>
+  {#if legend}{@render legend()}
+  {:else}<div class="graph-legend"><span>● {t('Colour: heat')}{showFury ? t(' · ring: fury') : ''}</span><span>→ {t('Dependency')} <i aria-hidden="true">┄</i> {t('Relation')}</span><span>{t('Drag to move · wheel to zoom')}</span></div>{/if}
 </div>
 
 <style>
@@ -417,16 +433,14 @@
   .graph-legend { position: absolute; bottom: 0.3rem; left: 0; right: 0; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0.3rem 1rem; color: var(--faint); font-size: 0.68rem; pointer-events: none; }
   .graph-legend i { margin: 0 0.4rem; font-style: normal; }
 
-  /* The canvas: fills its container and carries the sequence's background. */
+  /* The canvas: fills its container. No grid of its own: the bubbles lie on
+     the backdrop's grain, under a soft light, like the 3D and Buoyancy views. */
   .graph.canvas {
     height: 100%;
-    background-color: color-mix(in oklab, var(--surface-solid) 55%, transparent);
-    background-image: radial-gradient(circle, color-mix(in oklab, var(--text) 22%, transparent) 1.1px, transparent 1.4px);
-    background-size: var(--gs) var(--gs);
-    background-position: var(--gx) var(--gy);
+    background: radial-gradient(ellipse at 50% 45%, color-mix(in oklab, var(--surface-solid) 70%, transparent), transparent 75%);
   }
   .topbar {
-    position: absolute; z-index: 2; top: 1rem; left: 1rem; right: 1rem;
+    position: absolute; z-index: 2; top: var(--controls-top, calc(1rem + var(--pad-top, 0px))); left: 1rem; right: 1rem;
     display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 0.6rem;
     pointer-events: none;
   }

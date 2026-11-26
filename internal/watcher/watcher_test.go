@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/AngelMaldonado/bubble-work/internal/testapp"
 	"strings"
 	"testing"
 	"time"
@@ -37,7 +38,7 @@ func newWorld(t *testing.T) world {
 	}
 	t.Cleanup(func() {
 		time.Sleep(2100 * time.Millisecond) // the fury hook's timer (furyhook.go)
-		_ = app.ResetBootstrapState()
+		_ = testapp.Close(app)
 	})
 	if _, err := core.NewMigrationsRunner(app, core.AppMigrations).Up(); err != nil {
 		t.Fatal(err)

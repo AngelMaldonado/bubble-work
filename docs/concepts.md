@@ -122,11 +122,13 @@ one; otherwise it completes directly.
 | **Objective** | What the work is for. Belongs to a team; bubbles from any of its workspaces hang from it. |
 | **Priority** | A bubble's is derived from impact × urgency. A thread's (P1–P4) is set by a team lead. |
 | **Sequence** | The team's execution order, one line per team; equal numbers run in parallel. Completing a thread advances it. |
-| **Dump** | Ideas nobody has decided to do, per team, including messages from the team's WhatsApp group, what agents dump (`dump_capture`) and ⌘K captures. A WhatsApp **voice note** is kept and transcribed in the background when the instance's AI has a voice model (Settings → AI); a message in **any** chat that the linked account reacts to with 💡 (configurable) is captured too, quietly. For that the channel keeps what arrives, in memory, for two days. The whole team sees it; who sent a WhatsApp message, only its leads. A global lead also dumps into the **global bucket**, ideas that still have to find their team. An idea becomes work only when a person triages it into a thread or bubble of the same team. |
+| **Dump** | Ideas nobody has decided to do, per team, including messages from the team's WhatsApp group, what agents dump (`dump_capture`) and ⌘K captures. A WhatsApp **voice note** is kept and transcribed in the background when the instance's AI has a voice model (Settings → AI); a message in **any** chat that the linked account reacts to with 💡 (configurable) is captured too, quietly. For that the channel keeps what arrives, in memory, for two days. Each member sees what they captured; the team's leads see the whole Dump (and who sent each WhatsApp message). A global lead also dumps into the **global bucket**, ideas that still have to find their team. An idea becomes work only when a person triages it into a thread or bubble of the same team. |
 | **Pitch** | A shaped idea, Shape Up style: problem, appetite (a **small batch** of up to two weeks, or a **big batch**, the whole cycle), solution, rabbit holes, no-gos. A team's leads write it, often from Dump ideas ("Shape a pitch"). A draft is the leads'; a **ready** one is at the betting table and the whole team reads it. |
-| **Betting table** | In Flow, for the team's leads (the global lead among them): a ready pitch is **bet** on for the cycle under way or the next one, or **passed**, back to draft. Nothing is queued. |
+| **Betting table** | A tab of the Planner, for the team's leads (the global lead among them): a ready pitch is **bet** on for the cycle under way or the next one, or **passed**, back to draft. Nothing is queued. |
+| **Hand** | The leads' drafts at the betting table, at most 10. **Craft hand** fills it from the Dump, deterministically: the deck is the team's themes with open notes and its notes said twice or more, strongest signal first (kind × fade × repeats); the crafted drafts not held are thrown to the bottom of the deck, and come up again once the rest was drawn. A draft a person wrote or edited is never thrown away. A card's suit is what its notes mostly are (♥ bugs, ♦ requests, ♣ ideas, ♠ chores and questions; ★ a lead's own) and its rank how strongly the Dump says it, both derived. |
 | **Bet** | A bubble carrying its pitch, the cycle it was bet for and its appetite, in a project of the team, owned by one or more people of it and due at the cycle's end. Past its cycle and still open it is **over appetite** (derived): nothing closes it by itself, and continuing is betting again. |
-| **Inbox** | The bets you own, as cards (a lead also sees their team's). A card reads its pitch; *Break it down* opens its bubble, where its owners plan the threads. A view: nothing is stored for it. |
+| **Inbox** | What is yours and new, as cards. In a team with the **betting table** (a per-team switch, on by default): the bets you own (a lead also sees their team's); a card reads its pitch and *Break it down* opens its bubble. In a team without it, which plans by hand in Sequence: the threads assigned to you that you have not opened yet; opening one takes it out, being assigned again brings it back. |
+| **Edit with AI** | A one-line request under every Markdown editor (a thread's document and pages, the wiki, prompts, a pitch, a module's description, notes): the instance's AI proposes the edit (of what is selected, or the whole text), shown in place against the text, and the person reverts it or applies it. Applying it is saving it as if it had been typed; the AI itself writes nothing. |
 | **Grill Me** | A planning chat with an AI that runs on the server and reads the team's work. It proposes bubbles and threads; nothing is written until the person accepts. |
 | **Roadmap** | A per-team view of bubbles over time. |
 | **Everything** | Every bubble and thread of the projects you can see, in the team you are in. Anyone in two or more shared teams can also open it over **All teams**. |
@@ -135,7 +137,7 @@ one; otherwise it completes directly.
 
 ## Flow metrics
 
-**Flow** (`/flow`) measures each cycle, and each cooldown after it, from the
+**Cycles** (`/flow`) measures each cycle, and each cooldown after it, from the
 flow log; nobody types a number.
 
 - **The plan** is every thread committed, started or in review when the
@@ -191,6 +193,7 @@ instance must be reachable from GitHub for the webhook to arrive.
 | **Core**, always on | teams, projects, bubbles, threads, documents, comments, evidence, Dump, people, objectives, personal pins, cycles, flow, thinking artifacts (grills, ephemeral markdown), the Brain |
 | **Views**, opt-in per person | planner and flow (leads only), sequence, roadmap, inventory (with a lead's invitation), My space |
 | **Per-team switch** | code (repos, GitHub, `BW-n`) |
+| **Ways of working**, per team | the betting table (pitches, bets, the Inbox of bets); on by default |
 | **Experimental**, per team, labelled | AI fury, Grill Me, the Watcher, the Dumper |
 
 Views have no switch: each person turns on the ones they want in their sidebar
@@ -222,7 +225,7 @@ the instance's AI proxy. Three steps, each a call to the model:
    A factor needs a reason and the threads that show it; it lasts until the
    next wrap-up, and in a cooldown it is always 0. With **Summary for leads**
    on, the same call writes an overview for the team's leads and the global
-   leads, shown in their AI head and in Flow.
+   leads, shown in their AI head and in Cycles.
 3. **Member message**, per person: their wrap-up across their teams, in their
    language and tone. The tone is their **SOUL.md**: a style from the
    personality catalogue or their own text, in **Settings → My user**. It never
@@ -242,6 +245,13 @@ tidies them once a day (merges what is one topic, renames what drifted).
 Repeats are found by meaning when the instance has an embedding model, among
 the latest items otherwise. Anyone in the team can change a kind or a theme,
 or rename or pin a theme; from then on the Dumper leaves it alone.
+
+The Dump is drawn as a **map**: a region per theme, sized by what is in it,
+and a dot per signal, ringed with its count when it came back. Dragging a dot
+onto another region moves it there; a region's panel renames, pins or (for
+leads) merges it, and **shapes a pitch** from the whole theme: each signal
+once, with its repeats, and its ideas attached. The floating pool is still one
+click away.
 
 What nobody repeats **fades**, derived from the team's cycle: faint after one
 cycle (building plus cooldown), archived after two, unless its theme is pinned

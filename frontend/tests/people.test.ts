@@ -62,3 +62,22 @@ test('case-insensitive search, Unicode and empty lists', () => {
   expect(matchingPeople(people, 'nadie')).toEqual([]);
   expect(matchingPeople([], '')).toEqual([]);
 });
+
+test('a hue is derived from the id: stable, and within the wheel', async () => {
+  const { hueOf } = await import('../src/lib/people');
+  expect(hueOf('')).toBe(0);
+  expect(hueOf('a')).toBe(97);
+  expect(hueOf('person123456789')).toBe(hueOf('person123456789'));
+  for (const id of ['x', 'abc', 'zzzzzzzzzzzzzzz']) {
+    expect(hueOf(id)).toBeGreaterThanOrEqual(0);
+    expect(hueOf(id)).toBeLessThan(360);
+  }
+});
+
+test('initials and first name', async () => {
+  const { initials, firstName } = await import('../src/lib/people');
+  expect(initials('ana maría lópez')).toBe('AM');
+  expect(initials('Bo')).toBe('B');
+  expect(firstName('Ana María')).toBe('Ana');
+  expect(firstName('Solo')).toBe('Solo');
+});

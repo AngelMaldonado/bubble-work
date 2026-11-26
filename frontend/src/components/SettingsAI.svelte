@@ -28,9 +28,6 @@
       baseUrl = cfg.base_url ?? '';
       model = cfg.model ?? '';
       transcribe = cfg.transcribe_model ?? '';
-      // With a saved proxy, the model list arrives by itself: picking should
-      // not first require "Test connection".
-      if (cfg.base_url && cfg.key_hint) test(true);
     } catch (e) {
       msg = (e as Error).message;
     }
@@ -60,18 +57,52 @@
     return [...makers.map(([n]) => n), others].filter((n) => out.has(n)).map((n) => [n, out.get(n)!] as const);
   });
 
+  // The model list arrives by itself: once there is a URL and a key (typed
+  // or saved), a moment after typing stops. Picking never waits for "Test
+  // connection". Only the newest answer counts.
+  let listing = $state(false);
+  let listError = $state('');
+  let fixedUrl = $state('');
+  let seq = 0;
+  let timer = 0;
+  $effect(() => {
+    const u = baseUrl.trim();
+    const k = key.trim();
+    if (!cfg || !/^https?:\/\/[^/\s]+/.test(u) || (!k && !cfg.key_hint)) return;
+    clearTimeout(timer);
+    timer = window.setTimeout(() => test(true), 600);
+    return () => clearTimeout(timer);
+  });
+
   async function test(quiet = false) {
-    busy = quiet ? '' : 'test';
-    if (!quiet) msg = tested = '';
+    const mine = ++seq;
+    if (quiet) listing = true;
+    else {
+      busy = 'test';
+      msg = '';
+    }
+    tested = listError = '';
     try {
       const r = await api.testAi({ base_url: baseUrl.trim(), api_key: key.trim() });
+      if (mine !== seq) return;
       models = r.models;
+      // The proxy answered under /v1: the field takes the URL that works.
+      if (r.base_url && r.base_url !== baseUrl.trim()) {
+        fixedUrl = r.base_url;
+        baseUrl = r.base_url;
+      }
       tested = r.models.length === 1 ? t('✓ 1 model, {ms} ms', { ms: r.ms }) : t('✓ {n} models, {ms} ms', { n: r.models.length, ms: r.ms });
       if (!model && r.models.length) model = r.models[0];
     } catch (e) {
-      if (!quiet) msg = (e as Error).message;
+      if (mine !== seq) return;
+      models = [];
+      if (quiet) listError = (e as Error).message;
+      else msg = (e as Error).message;
     } finally {
-      busy = '';
+      if (mine === seq) {
+        listing = false;
+        if (busy === 'test') busy = '';
+      }
     }
   }
 
@@ -126,6 +157,7 @@
         <input class="input" type="url" placeholder="http://cliproxy:8317/v1" bind:value={baseUrl}
           autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" />
         <small class="help">{t('Up to')} <code>/v1</code>{t(': Bubble appends')} <code>/chat/completions</code> {t('and')} <code>/models</code>.</small>
+        {#if fixedUrl && fixedUrl === baseUrl.trim()}<small class="help ok">{t('The proxy answers under /v1: the URL was completed. Save to keep it.')}</small>{/if}
       </label>
       <label class="field">
         <span>API key</span>
@@ -145,6 +177,9 @@
             autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" />
         {/if}
         <small class="help">{t('One that can call tools (function calling).')}</small>
+        {#if listing}<small class="help">{t('Listing the proxy’s models…')}</small>
+        {:else if listError}<small class="help err">{t('Could not list the models: {error}', { error: listError })}</small>
+        {:else if models.length && model && !models.includes(model)}<small class="help err">{t('This proxy does not offer {model}: pick one of its models.', { model })}</small>{/if}
       </label>
       <label class="field">
         <span>{t('Voice notes')}</span>
@@ -186,4 +221,6 @@
   .state { font-size: 0.84rem; padding: 0.15rem 0.55rem; border-radius: 999px; background: var(--hover); color: var(--faint); }
   .state.on { color: var(--color-success-500); }
   .ok { font-size: 0.88rem; color: var(--color-success-500); }
+  .help.err { color: var(--color-error-500, #c33); }
+  .help.ok { color: var(--color-success-500); }
 </style>

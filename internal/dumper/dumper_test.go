@@ -3,6 +3,8 @@ package dumper
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"github.com/AngelMaldonado/bubble-work/internal/testapp"
 	"strings"
 	"testing"
 	"time"
@@ -30,7 +32,7 @@ func newWorld(t *testing.T) world {
 	}
 	t.Cleanup(func() {
 		time.Sleep(2100 * time.Millisecond) // the fury hook's timer
-		_ = app.ResetBootstrapState()
+		_ = testapp.Close(app)
 	})
 	if _, err := core.NewMigrationsRunner(app, core.AppMigrations).Up(); err != nil {
 		t.Fatal(err)
@@ -320,4 +322,56 @@ func TestFade(t *testing.T) {
 	if f := fade(); f != bubble.FadeFaint {
 		t.Errorf("in a pinned theme: %s", f)
 	}
+}
+
+// A pitch shaped from a theme lists each signal once, with its repeats, and
+// is shaped from all the theme's ideas.
+func TestPitchFromTheme(t *testing.T) {
+	w := newWorld(t)
+	rn, _ := runner(w, true)
+	ctx := context.Background()
+	a := w.capture(t, "export is slow")
+	b := w.capture(t, "export slow again")
+	_ = rn.Label(ctx, a.ID)
+	_ = rn.Label(ctx, b.ID)
+	th := item(t, w.app, a.ID).GetString("theme")
+	p, err := bubble.PitchFromTheme(w.app, w.lead, th)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Title != "export" || len(p.Ideas) != 2 || p.Status != "draft" {
+		t.Errorf("pitch: %+v", p)
+	}
+	if strings.Count(p.Body, "> - About export") != 1 || !strings.Contains(p.Body, "1") {
+		t.Errorf("each signal once, with its repeats:\n%s", p.Body)
+	}
+}
+
+// The avatar's state: a failed label is the team's error until something
+// works again; nothing is left "working" after.
+func TestStateForTheAvatar(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	failing := &llm.Fake{Answer: func(string, []llm.Message, llm.Tool) (any, error) { return nil, errors.New("proxy down") }}
+	rn := &Runner{App: w.app, Chat: failing}
+	a := w.capture(t, "export is slow")
+	if err := rn.Label(ctx, a.ID); err == nil {
+		t.Fatal("the failing model labelled")
+	}
+	if working, f := rn.State(w.team); working != 0 || f == nil || !strings.Contains(f.Err.Error(), "proxy down") {
+		t.Errorf("after a failure: working %d, failure %+v", working, f)
+	}
+	rn.Chat = model()
+	b := w.capture(t, "login fails")
+	if err := rn.Label(ctx, b.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, f := rn.State(w.team); f != nil {
+		t.Errorf("a success did not clear the error: %+v", f)
+	}
+	done := rn.Work(w.team)
+	if working, _ := rn.State(w.team); working != 1 {
+		t.Errorf("a run in progress: working %d", working)
+	}
+	done()
 }

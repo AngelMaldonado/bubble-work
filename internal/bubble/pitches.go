@@ -1,15 +1,12 @@
 package bubble
 
 import (
-	"errors"
 	"fmt"
-	"net/http"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/pocketbase/dbx"
-	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
 
 	"github.com/AngelMaldonado/bubble-work/internal/flow"
@@ -57,6 +54,21 @@ type Pitch struct {
 	PassedAt   string   `json:"passed_at,omitempty"`
 	Created    string   `json:"created"`
 	Updated    string   `json:"updated"`
+	// Once bet: the cycle, the owners, when, and whether its bubble closed
+	// (read from the bubble, never stored on the pitch).
+	BetCycle int         `json:"bet_cycle,omitempty"`
+	Owners   []PersonRef `json:"owners,omitempty"`
+	BetAt    string      `json:"bet_at,omitempty"`
+	Closed   bool        `json:"closed,omitempty"`
+	// Its card (derived from its notes, never stored): the suit is the kind
+	// that weighs most among them (bug, request, idea, chore or question), the
+	// rank how strongly the Dump says it (A down to 2). A pitch with no notes
+	// has neither: a wild card, a lead's own.
+	Kind string `json:"kind,omitempty"`
+	Rank string `json:"rank,omitempty"`
+	// Crafted from the Dump and untouched by a person since: crafting may
+	// throw it away (craft.go).
+	Crafted bool `json:"crafted,omitempty"`
 }
 
 func pitchOf(app core.App, r *core.Record, full bool) Pitch {
@@ -75,7 +87,79 @@ func pitchOf(app core.App, r *core.Record, full bool) Pitch {
 	if full {
 		p.Body = r.GetString("body")
 	}
+	p.Crafted = r.GetString("crafted") != ""
+	p.Kind, p.Rank = cardOf(app, p.Ideas)
+	if p.Bubble != "" {
+		if b, err := app.FindRecordById("bubbles", p.Bubble); err == nil {
+			p.BetCycle = b.GetInt("bet_cycle")
+			p.BetAt = b.GetDateTime("created").String()
+			p.Closed = !b.GetDateTime("closed_at").IsZero()
+			for _, o := range b.GetStringSlice("owners") {
+				if u, err := app.FindRecordById("users", o); err == nil {
+					p.Owners = append(p.Owners, PersonRef{ID: u.Id, Name: personName(u)})
+				}
+			}
+		}
+	}
 	return p
+}
+
+// rankAt are the score thresholds of the ranks, A first.
+var rankAt = []struct {
+	min  float64
+	rank string
+}{{24, "A"}, {18, "K"}, {14, "Q"}, {11, "J"}, {9, "10"}, {7, "9"}, {6, "8"}, {5, "7"}, {4, "6"}, {3, "5"}, {2, "4"}, {1.5, "3"}}
+
+// cardOf is a pitch's suit and rank from its notes: each original note
+// weighs its kind × (1 + its repeats) (the deck's score without the fade).
+func cardOf(app core.App, ideas []string) (string, string) {
+	if len(ideas) == 0 {
+		return "", ""
+	}
+	rows, err := app.FindRecordsByIds("dump_items", ideas)
+	if err != nil || len(rows) == 0 {
+		return "", ""
+	}
+	type cnt struct {
+		Signal string `db:"signal"`
+		N      int    `db:"n"`
+	}
+	counts := map[string]int{}
+	in := make([]any, len(ideas))
+	for i, id := range ideas {
+		in[i] = id
+	}
+	got := []cnt{}
+	_ = app.DB().Select("signal", "COUNT(*) AS n").From("dump_items").Where(dbx.In("signal", in...)).GroupBy("signal").All(&got)
+	for _, c := range got {
+		counts[c.Signal] = c.N
+	}
+	by := map[string]float64{}
+	score := 0.0
+	for _, r := range rows {
+		if r.GetString("signal") != "" {
+			continue
+		}
+		w := noteWeight(r.GetString("kind")) * float64(1+counts[r.Id])
+		score += w
+		if k := r.GetString("kind"); k != "" {
+			by[k] += w
+		}
+	}
+	kind := ""
+	for _, k := range []string{"bug", "request", "idea", "chore", "question"} {
+		if by[k] > by[kind] {
+			kind = k
+		}
+	}
+	rank := "2"
+	for _, r := range rankAt {
+		if score >= r.min {
+			rank = r.rank
+			break
+		}
+	}
+	return kind, rank
 }
 
 // mayReadPitch mirrors `pitches.ViewRule`: the team's leads always; the team
@@ -101,11 +185,19 @@ func pitchShape(app core.App, auth *core.Record, id string) (*core.Record, error
 	if err != nil {
 		return nil, err
 	}
-	if !LeadsTeam(app, auth, r.GetString("team")) {
-		return nil, i18n.Errorf("pitches are shaped and bet on by the team's leads")
+	if err := Act(app, auth).On(r.GetString("team")).Lead(errShapedByLeads()).Feature("betting").Err(); err != nil {
+		return nil, err
 	}
 	return r, nil
 }
+
+// errShapedByLeads is why a person who does not lead the team is refused.
+func errShapedByLeads() error {
+	return i18n.Errorf("pitches are shaped and bet on by the team's leads")
+}
+
+// bettingOn refuses what belongs to the betting table in a team that works
+// without it (the switch `betting`): it plans by hand, in Sequence.
 
 // Pitches lists what the person can read, newest first: one team's (empty:
 // every team they are in) and one status (empty: all).
@@ -164,6 +256,8 @@ type PitchEdit struct {
 	Appetite *string   `json:"appetite,omitempty"`
 	Status   *string   `json:"status,omitempty"`
 	Ideas    *[]string `json:"ideas,omitempty"`
+	// the deck's candidate it was crafted from (craft.go); never from a door
+	crafted string
 }
 
 // PitchWrite creates a pitch (empty id) or changes one. Only the team's leads
@@ -175,12 +269,13 @@ func PitchWrite(app core.App, auth *core.Record, id string, in PitchEdit) (Pitch
 	}
 	var r *core.Record
 	if id == "" {
-		team, err := ResolveTeam(app, auth, in.Team)
-		if err != nil {
+		g := Act(app, auth).Team(in.Team).Lead(errShapedByLeads()).Feature("betting")
+		if err := g.Err(); err != nil {
 			return Pitch{}, err
 		}
-		if !LeadsTeam(app, auth, team) {
-			return Pitch{}, i18n.Errorf("pitches are shaped and bet on by the team's leads")
+		team := g.TeamID()
+		if n, _ := app.CountRecords("pitches", dbx.HashExp{"team": team, "status": "draft"}); n >= HandSize {
+			return Pitch{}, i18n.Errorf("the hand is full (%d drafts): bring one to the table, pass or delete one first", HandSize)
 		}
 		col, err := app.FindCollectionByNameOrId("pitches")
 		if err != nil {
@@ -192,10 +287,17 @@ func PitchWrite(app core.App, auth *core.Record, id string, in PitchEdit) (Pitch
 		r.Set("status", "draft")
 		r.Set("appetite", "big")
 		r.Set("body", PitchTemplate(InstanceLang(app)))
+		r.Set("crafted", in.crafted)
 	} else {
 		var err error
 		if r, err = pitchShape(app, auth, id); err != nil {
 			return Pitch{}, err
+		}
+		// A person's edit makes a crafted draft theirs: crafting keeps it.
+		if (in.Title != nil && strings.TrimSpace(*in.Title) != r.GetString("title")) ||
+			(in.Body != nil && *in.Body != r.GetString("body")) ||
+			(in.Appetite != nil && *in.Appetite != r.GetString("appetite")) {
+			r.Set("crafted", "")
 		}
 	}
 	if in.Title != nil {
@@ -248,6 +350,14 @@ func PitchFromIdea(app core.App, auth *core.Record, idea string) (Pitch, error) 
 	if it.GetString("team") == "" {
 		return Pitch{}, i18n.Errorf("an idea in the global bucket finds its team before it is pitched")
 	}
+	title, text := ideaPitchText(app, it)
+	ideas := []string{it.Id}
+	return PitchWrite(app, auth, "", PitchEdit{Team: it.GetString("team"), Title: &title, Body: &text, Ideas: &ideas})
+}
+
+// ideaPitchText is a pitch from one note: its text is the title, quoted
+// under the problem.
+func ideaPitchText(app core.App, it *core.Record) (string, string) {
 	lang := InstanceLang(app)
 	note, body := it.GetString("note"), strings.TrimSpace(it.GetString("body"))
 	quote := "> " + strings.ReplaceAll(note, "\n", "\n> ")
@@ -261,8 +371,62 @@ func PitchFromIdea(app core.App, auth *core.Record, idea string) (Pitch, error) 
 	if len([]rune(title)) > 200 {
 		title = string([]rune(title)[:199]) + "…"
 	}
-	ideas := []string{it.Id}
-	return PitchWrite(app, auth, "", PitchEdit{Team: it.GetString("team"), Title: &title, Body: &text, Ideas: &ideas})
+	return title, text
+}
+
+// PitchFromTheme shapes a draft pitch from a theme of the Dump: its label is
+// the title, and the problem lists what was said in it — each signal once,
+// with how many times it came back. Its undecided ideas are what it is shaped
+// from (fifty at most).
+func PitchFromTheme(app core.App, auth *core.Record, theme string) (Pitch, error) {
+	t, err := app.FindRecordById("dump_themes", theme)
+	if err != nil || !InTeam(app, auth, t.GetString("team")) {
+		return Pitch{}, ErrDenied
+	}
+	rows, err := app.FindRecordsByFilter("dump_items", "theme = {:t} && thread = '' && bubble = ''", "created", 50, 0,
+		dbx.Params{"t": theme})
+	if err != nil {
+		return Pitch{}, err
+	}
+	title, text := themePitchText(app, t, rows)
+	ideas := []string{}
+	for _, r := range rows {
+		ideas = append(ideas, r.Id)
+	}
+	return PitchWrite(app, auth, "", PitchEdit{Team: t.GetString("team"), Title: &title, Body: &text, Ideas: &ideas})
+}
+
+// themePitchText is a pitch from a theme: its summary and its notes (with
+// how many times each was said) under the problem; its label is the title.
+func themePitchText(app core.App, t *core.Record, rows []*core.Record) (string, string) {
+	counts := map[string]int{}
+	for _, r := range rows {
+		if s := r.GetString("signal"); s != "" {
+			counts[s]++
+		}
+	}
+	lang := InstanceLang(app)
+	var b strings.Builder
+	if s := strings.TrimSpace(t.GetString("summary")); s != "" {
+		b.WriteString(s + "\n\n")
+	}
+	for _, r := range rows {
+		if r.GetString("signal") != "" {
+			continue
+		}
+		line := r.GetString("title")
+		if line == "" {
+			line = r.GetString("note")
+		}
+		if n := counts[r.Id]; n > 0 {
+			line += " " + i18n.Sprintf(lang, "(said %d more times)", n)
+		}
+		b.WriteString("> - " + line + "\n")
+	}
+	tpl := PitchTemplate(lang)
+	problem := "## " + i18n.T(lang, "Problem") + "\n\n"
+	text := strings.Replace(tpl, problem, problem+b.String()+"\n", 1)
+	return t.GetString("label"), text
 }
 
 // PitchDelete discards a pitch nobody bet on.
@@ -405,6 +569,53 @@ func Bet(app core.App, auth *core.Record, id string, in BetIn, now time.Time) (P
 
 // Pass sends a ready pitch back to draft: nothing waits in a queue. It can be
 // reshaped and brought to another table.
+// Unbet takes a bet back: its pitch returns to the table (ready) and the
+// bubble the bet made goes, with the Dump ideas it carried back in the Dump.
+// Only before its owners broke it down: a bubble with threads is work, and
+// work is closed, not undone.
+func Unbet(app core.App, auth *core.Record, id string) (Pitch, error) {
+	p, err := pitchShape(app, auth, id)
+	if err != nil {
+		return Pitch{}, err
+	}
+	if p.GetString("status") != "bet" {
+		return Pitch{}, Invalid(i18n.Errorf("that pitch is not bet on"))
+	}
+	bid := p.GetString("bubble")
+	if bid != "" {
+		if n, _ := app.CountRecords("threads", dbx.HashExp{"bubble": bid}); n > 0 {
+			return Pitch{}, Invalid(i18n.Errorf("its owners already broke it down into threads: close its bubble instead"))
+		}
+	}
+	var out Pitch
+	err = app.RunInTransaction(func(tx core.App) error {
+		if bid != "" {
+			items, _ := tx.FindAllRecords("dump_items", dbx.HashExp{"bubble": bid})
+			for _, it := range items {
+				it.Set("bubble", "")
+				if err := tx.Save(it); err != nil {
+					return err
+				}
+			}
+		}
+		p.Set("status", "ready")
+		p.Set("bubble", "")
+		if err := tx.Save(p); err != nil {
+			return err
+		}
+		if bid != "" {
+			if b, err := tx.FindRecordById("bubbles", bid); err == nil {
+				if err := tx.Delete(b); err != nil {
+					return err
+				}
+			}
+		}
+		out = pitchOf(tx, p, true)
+		return nil
+	})
+	return out, err
+}
+
 func Pass(app core.App, auth *core.Record, id string, now time.Time) (Pitch, error) {
 	p, err := pitchShape(app, auth, id)
 	if err != nil {
@@ -473,6 +684,9 @@ func Inbox(app core.App, auth *core.Record, now time.Time) ([]BetCard, error) {
 			continue
 		}
 		team := ws.GetString("team")
+		if !FeatureOn(app, team, "betting") {
+			continue // a team without the betting table has no Inbox of bets
+		}
 		mine := false
 		for _, o := range b.GetStringSlice("owners") {
 			mine = mine || o == auth.Id
@@ -538,102 +752,8 @@ func betFieldsOnRequest(e *core.RecordRequestEvent) error {
 }
 
 func registerPitches(app core.App) {
+	// The routes are declared with their tools (pitch_ops.go); here, the hook
+	// that keeps a bubble's bet in the table's hands.
 	app.OnRecordCreateRequest("bubbles").BindFunc(betFieldsOnRequest)
 	app.OnRecordUpdateRequest("bubbles").BindFunc(betFieldsOnRequest)
-
-	fail := func(e *core.RequestEvent, err error) error {
-		if errors.Is(err, ErrDenied) {
-			return e.NotFoundError("not found", nil)
-		}
-		return e.BadRequestError(err.Error(), err)
-	}
-	app.OnServe().BindFunc(func(se *core.ServeEvent) error {
-		g := se.Router.Group("/api").Bind(apis.RequireAuth("users"))
-		g.GET("/pitches", func(e *core.RequestEvent) error {
-			q := e.Request.URL.Query()
-			list, err := Pitches(e.App, e.Auth, q.Get("team"), q.Get("status"))
-			if err != nil {
-				return fail(e, err)
-			}
-			out := map[string]any{"pitches": list}
-			if t := q.Get("team"); t != "" {
-				if id, err := ResolveTeam(e.App, e.Auth, t); err == nil {
-					if bc, err := TeamBetCycles(e.App, id, time.Now()); err == nil {
-						out["cycles"] = bc
-					}
-				}
-			}
-			return e.JSON(http.StatusOK, out)
-		})
-		g.GET("/pitches/{id}", func(e *core.RequestEvent) error {
-			p, err := PitchRead(e.App, e.Auth, e.Request.PathValue("id"))
-			if err != nil {
-				return fail(e, err)
-			}
-			return e.JSON(http.StatusOK, p)
-		})
-		g.POST("/pitches", func(e *core.RequestEvent) error {
-			var in struct {
-				PitchEdit
-				Idea string `json:"idea"`
-			}
-			if err := e.BindBody(&in); err != nil {
-				return e.BadRequestError("bad body", err)
-			}
-			var p Pitch
-			var err error
-			if in.Idea != "" {
-				p, err = PitchFromIdea(e.App, e.Auth, in.Idea)
-			} else {
-				p, err = PitchWrite(e.App, e.Auth, "", in.PitchEdit)
-			}
-			if err != nil {
-				return fail(e, err)
-			}
-			return e.JSON(http.StatusOK, p)
-		})
-		g.PATCH("/pitches/{id}", func(e *core.RequestEvent) error {
-			var in PitchEdit
-			if err := e.BindBody(&in); err != nil {
-				return e.BadRequestError("bad body", err)
-			}
-			p, err := PitchWrite(e.App, e.Auth, e.Request.PathValue("id"), in)
-			if err != nil {
-				return fail(e, err)
-			}
-			return e.JSON(http.StatusOK, p)
-		})
-		g.DELETE("/pitches/{id}", func(e *core.RequestEvent) error {
-			if err := PitchDelete(e.App, e.Auth, e.Request.PathValue("id")); err != nil {
-				return fail(e, err)
-			}
-			return e.NoContent(http.StatusNoContent)
-		})
-		g.POST("/pitches/{id}/bet", func(e *core.RequestEvent) error {
-			var in BetIn
-			if err := e.BindBody(&in); err != nil {
-				return e.BadRequestError("bad body", err)
-			}
-			p, err := Bet(e.App, e.Auth, e.Request.PathValue("id"), in, time.Now())
-			if err != nil {
-				return fail(e, err)
-			}
-			return e.JSON(http.StatusOK, p)
-		})
-		g.POST("/pitches/{id}/pass", func(e *core.RequestEvent) error {
-			p, err := Pass(e.App, e.Auth, e.Request.PathValue("id"), time.Now())
-			if err != nil {
-				return fail(e, err)
-			}
-			return e.JSON(http.StatusOK, p)
-		})
-		g.GET("/inbox", func(e *core.RequestEvent) error {
-			cards, err := Inbox(e.App, e.Auth, time.Now())
-			if err != nil {
-				return fail(e, err)
-			}
-			return e.JSON(http.StatusOK, map[string]any{"bets": cards})
-		})
-		return se.Next()
-	})
 }

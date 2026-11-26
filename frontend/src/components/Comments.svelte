@@ -20,6 +20,7 @@
   import Crumbs from './Crumbs.svelte';
   import { limited } from '../lib/limits.svelte';
   import { t } from '../lib/i18n';
+  import { hueOf } from '../lib/people';
 
   let {
     open = $bindable(false),
@@ -51,16 +52,17 @@
 
   // The same hue as presence, derived from the id: two screens draw the same
   // person the same way, without storing a colour anywhere.
-  const hue = (id: string) => {
-    let h = 0;
-    for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) % 360;
-    return h;
-  };
+  const hue = hueOf;
 
+  // Only the newest read lands: an older one that answers late is dropped.
+  let commentsTurn = 0;
   async function load() {
     if (!thread) return;
+    const mine = ++commentsTurn;
     try {
-      items = await api.comments(thread);
+      const got = await api.comments(thread);
+      if (mine !== commentsTurn) return;
+      items = got;
       error = '';
       // The body is markdown and the SERVER renders it, like the document: two
       // renderers agree until they don't, and then two screens show the same
@@ -68,6 +70,7 @@
       const missing = items.filter((c) => html[c.id] === undefined);
       if (missing.length) {
         const done = await Promise.all(missing.map((c) => api.renderMarkdown(c.body, workspace)));
+        if (mine !== commentsTurn) return;
         const next = { ...html };
         missing.forEach((c, i) => (next[c.id] = done[i]));
         html = next;

@@ -13,6 +13,15 @@
   import Prose from './Prose.svelte';
   import { api, type Appetite, type CyclePeriod, type Pitch, type Team, type Workspace } from '../lib/api';
   import { t } from '../lib/i18n';
+  import SaveState from './SaveState.svelte';
+  import Chips from './Chips.svelte';
+  import { chipStack } from '../lib/betting';
+  import MarkdownField from './MarkdownField.svelte';
+  import { Autosave } from '../lib/autosave.svelte';
+  import { untrack } from 'svelte';
+  import AiEditBar, { type AiProposal } from './AiEditBar.svelte';
+  import InlineDiff from './InlineDiff.svelte';
+  import { ai, checkAi } from '../lib/aiReady.svelte';
 
   let {
     pitch,
@@ -43,6 +52,15 @@
   // svelte-ignore state_referenced_locally
   let tab = $state<'render' | 'markdown'>(lead && pitch.status === 'draft' && !(pitch.body ?? '').replace(/^#+ .*$/gm, '').trim() ? 'markdown' : 'render');
   let rendered = $state('');
+  // The Markdown tab is the editor; finishing in it (Escape, ⌘S) goes back to
+  // the rendered tab.
+  let writingBody = $state(true);
+  $effect(() => {
+    if (tab === 'markdown') untrack(() => (writingBody = true));
+  });
+  $effect(() => {
+    if (!writingBody) untrack(() => (tab = 'render'));
+  });
   let busy = $state(false);
   let error = $state('');
   let betting = $state(false);
@@ -59,7 +77,33 @@
     }, 150);
   });
 
-  const dirty = $derived(draft.title !== pitch.title || draft.body !== (pitch.body ?? '') || draft.appetite !== pitch.appetite);
+  // Edit with AI, while the pitch can be shaped: the proposal shows in the
+  // body's place; applying it puts it in the draft, which saves on its own.
+  checkAi();
+  let aiProposal = $state<AiProposal | null>(null);
+
+  // It saves on its own a moment after typing stops (title, appetite and the
+  // document), like a thread's document. Every step that changes the pitch's
+  // place (to the table, pass, bet) and closing save what is pending first.
+  // svelte-ignore state_referenced_locally
+  let saved = $state({ title: pitch.title, body: pitch.body ?? '', appetite: pitch.appetite as Appetite });
+  const dirty = $derived(draft.title !== saved.title || draft.body !== saved.body || draft.appetite !== saved.appetite);
+  const auto = new Autosave(async () => {
+    if (!draft.title.trim()) throw new Error(t('a pitch needs a title'));
+    const sent = { title: draft.title.trim(), body: draft.body, appetite: draft.appetite };
+    const p = await api.savePitch(pitch.id, sent);
+    saved = sent;
+    onchanged?.(p);
+  });
+  $effect(() => {
+    void draft.title, draft.body, draft.appetite;
+    if (untrack(() => editable && dirty)) auto.touch();
+  });
+  /** Closing saves what is pending first. */
+  async function close() {
+    if (editable) await auto.flush();
+    onclose();
+  }
   const members = $derived(team?.members ?? []);
 
   async function run(go: () => Promise<Pitch | null>, close = false) {
@@ -75,10 +119,12 @@
       busy = false;
     }
   }
-  const save = (status?: 'draft' | 'ready') =>
-    run(() => api.savePitch(pitch.id, { title: draft.title.trim(), body: draft.body, appetite: draft.appetite, ...(status ? { status } : {}) }), !!status);
-  const remove = () => run(async () => { await api.deletePitch(pitch.id); return null; }, true);
-  const pass = () => run(() => api.pass(pitch.id), true);
+  const save = async (status?: 'draft' | 'ready') => {
+    if (!(await auto.flush())) return;
+    return run(() => api.savePitch(pitch.id, { title: draft.title.trim(), body: draft.body, appetite: draft.appetite, ...(status ? { status } : {}) }), !!status);
+  };
+  const remove = () => { auto.cancel(); return run(async () => { await api.deletePitch(pitch.id); return null; }, true); };
+  const pass = async () => { if (await auto.flush()) return run(() => api.pass(pitch.id), true); };
 
   function openBet() {
     betting = true;
@@ -88,7 +134,20 @@
       cycle: cycles?.next.number ?? 0,
     };
   }
-  const place = () => run(() => api.bet(pitch.id, bet), true);
+  // Taking the bet back (while its bubble has no threads) asks twice.
+  let unbetArmed = $state(false);
+  let unbetTimer: ReturnType<typeof setTimeout> | undefined;
+  function unbet() {
+    if (!unbetArmed) {
+      unbetArmed = true;
+      clearTimeout(unbetTimer);
+      unbetTimer = setTimeout(() => (unbetArmed = false), 3500);
+      return;
+    }
+    unbetArmed = false;
+    return run(() => api.unbet(pitch.id), true);
+  }
+  const place = async () => { if (await auto.flush()) return run(() => api.bet(pitch.id, bet), true); };
   const toggleOwner = (id: string) =>
     (bet.owners = bet.owners.includes(id) ? bet.owners.filter((x) => x !== id) : [...bet.owners, id]);
 
@@ -100,7 +159,8 @@
   );
 </script>
 
-<Dialog open onOpenChange={(e: { open: boolean }) => { if (!e.open) onclose(); }}>
+<!-- Escape does not close it while the editor is open: in vim it leaves insert mode. -->
+<Dialog open closeOnEscape={!(editable && tab === 'markdown')} onOpenChange={(e: { open: boolean }) => { if (!e.open) void close(); }}>
   <Portal>
     <Dialog.Backdrop class="scrim" style="z-index: var(--z-drawer-scrim)" />
     <Dialog.Positioner class="fixed inset-0 flex items-center justify-center p-4" style="z-index: var(--z-drawer)">
@@ -114,12 +174,7 @@
           <span class="status {pitch.status}">{statusLabel}</span>
         </header>
         <div class="meta">
-          <div class="appetite" role="radiogroup" aria-label={t('Appetite')}>
-            {#each [['small', t('Small batch · up to 2 weeks')], ['big', t('Big batch · the whole cycle')]] as [k, label] (k)}
-              <button type="button" role="radio" aria-checked={draft.appetite === k} class:on={draft.appetite === k}
-                disabled={!editable} onclick={() => (draft.appetite = k as Appetite)}>{label}</button>
-            {/each}
-          </div>
+          <!-- The size (appetite) is chosen at the table, when betting. -->
           {#if pitch.author_name}<span class="faint text-sm">{t('shaped by {name}', { name: pitch.author_name })}</span>{/if}
           {#if pitch.team_name}<span class="faint text-sm">· {pitch.team_name}</span>{/if}
           {#if editable}
@@ -131,12 +186,21 @@
         </div>
 
         <div class="body">
-          {#if editable && tab === 'markdown'}
-            <textarea class="md" bind:value={draft.body} spellcheck="false" aria-label={t('The pitch')}></textarea>
+          {#if aiProposal}
+            <div class="page"><InlineDiff before={aiProposal.before} after={aiProposal.after} mode={tab === 'markdown' ? 'source' : 'rendered'} render={(md) => api.renderMarkdown(md)} /></div>
+          {:else if editable && tab === 'markdown'}
+            <!-- The app's Markdown editor: vim keys and the "/" menu, like a thread's. -->
+            <div class="md"><MarkdownField bind:value={draft.body} bind:editing={writingBody} modes={false} ai={false} fill
+              placeholder={t('The pitch')} render={(md) => api.renderMarkdown(md)} /></div>
           {:else}
             <div class="page"><Prose html={rendered} /></div>
           {/if}
         </div>
+
+        {#if editable && ai.ready && !betting}
+          <AiEditBar text={() => draft.body} what="a Shape Up pitch (problem, appetite, solution, rabbit holes, no-gos)"
+            bind:proposal={aiProposal} onapply={(md) => { draft.body = md; }} />
+        {/if}
 
         {#if betting}
           <section class="bet" aria-label={t('Place the bet')}>
@@ -175,23 +239,31 @@
             <button type="button" class="btn btn-sm preset-tonal-error" disabled={busy} onclick={remove}>{t('Delete')}</button>
           {/if}
           <span class="grow"></span>
+          {#if editable}<SaveState state={auto.state} />{/if}
+          {#if lead && pitch.status === 'bet'}
+            <button type="button" class="btn btn-sm {unbetArmed ? 'preset-filled-error-500' : 'preset-tonal-surface'}" disabled={busy} onclick={unbet}>
+              {unbetArmed ? t('Sure? Take it back') : t('Take the bet back')}
+            </button>
+          {/if}
           {#if pitch.status === 'bet' && pitch.bubble && onopenbubble}
             <button type="button" class="btn btn-sm preset-filled-primary-500" onclick={() => onopenbubble?.(pitch.bubble!)}>{t('Break it down')}</button>
           {/if}
           {#if editable}
             {#if betting}
               <button type="button" class="btn btn-sm preset-tonal-surface" disabled={busy} onclick={() => (betting = false)}>{t('Cancel')}</button>
-              <button type="button" class="btn btn-sm preset-filled-primary-500" disabled={busy || !bet.workspace || !bet.owners.length || !bet.cycle} onclick={place}>{t('Bet')}</button>
+              <button type="button" class="bet-raise" disabled={busy || !bet.workspace || !bet.owners.length || !bet.cycle} onclick={place}>
+                <Chips chips={chipStack(draft.appetite)} w="1.1rem" /> {t('Bet')}
+              </button>
             {:else if pitch.status === 'ready'}
-              <button type="button" class="btn btn-sm preset-tonal-surface" disabled={busy} onclick={pass}>{t('Pass')}</button>
-              <button type="button" class="btn btn-sm preset-tonal-surface" disabled={busy || !dirty} onclick={() => save()}>{t('Save')}</button>
-              <button type="button" class="btn btn-sm preset-filled-primary-500" disabled={busy || !workspaces.length} onclick={openBet}>{t('Bet…')}</button>
+              <button type="button" class="bet-fold" disabled={busy} onclick={pass}>{t('Pass')}</button>
+              <button type="button" class="bet-raise" disabled={busy || !workspaces.length} onclick={openBet}>
+                <Chips chips={chipStack(draft.appetite)} w="1.1rem" /> {t('Bet…')}
+              </button>
             {:else}
-              <button type="button" class="btn btn-sm preset-tonal-surface" disabled={busy || !dirty || !draft.title.trim()} onclick={() => save()}>{t('Save')}</button>
               <button type="button" class="btn btn-sm preset-filled-primary-500" disabled={busy || !draft.title.trim()} onclick={() => save('ready')}>{t('To the betting table')}</button>
             {/if}
           {:else}
-            <button type="button" class="btn btn-sm preset-tonal-surface" onclick={onclose}>{t('Close')}</button>
+            <button type="button" class="btn btn-sm preset-tonal-surface" onclick={close}>{t('Close')}</button>
           {/if}
         </footer>
       </Dialog.Content>
@@ -212,15 +284,13 @@
   .status.ready { color: var(--accent); border-color: color-mix(in oklab, var(--accent) 50%, var(--line)); }
   .status.bet { background: var(--accent); border-color: var(--accent); color: var(--color-primary-contrast-500); }
   .meta { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
-  .appetite, .tabs { display: inline-flex; padding: 0.2rem; gap: 0.2rem; border: 1px solid var(--line); border-radius: 999px; }
+  .tabs { display: inline-flex; padding: 0.2rem; gap: 0.2rem; border: 1px solid var(--line); border-radius: 999px; }
   .tabs { margin-left: auto; }
-  .appetite button, .tabs button { padding: 0.2rem 0.75rem; border: 0; border-radius: 999px; background: transparent; color: var(--muted); font-size: 0.85rem; font-weight: 600; }
-  .appetite button.on, .tabs button.on { background: var(--accent); color: var(--color-primary-contrast-500); }
-  .appetite button:disabled:not(.on) { opacity: 0.55; }
+  .tabs button { padding: 0.2rem 0.75rem; border: 0; border-radius: 999px; background: transparent; color: var(--muted); font-size: 0.85rem; font-weight: 600; }
+  .tabs button.on { background: var(--accent); color: var(--color-primary-contrast-500); }
   .body { flex: 1; min-height: 0; display: flex; }
   .page { flex: 1; overflow-y: auto; padding: 1.1rem 1.4rem; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-solid); }
-  .md { flex: 1; resize: none; padding: 1rem 1.1rem; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-solid); color: var(--text); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.92rem; line-height: 1.6; }
-  .md:focus { outline: none; border-color: color-mix(in oklab, var(--accent) 55%, var(--line)); }
+  .md { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .bet { display: grid; gap: 0.55rem; padding: 0.8rem 0.9rem; border: 1px solid color-mix(in oklab, var(--accent) 40%, var(--line)); border-radius: 12px; background: color-mix(in oklab, var(--accent) 6%, var(--surface-solid)); }
   .bet h3 { display: flex; align-items: center; gap: 0.4rem; margin: 0; font-size: 1rem; }
   .bet label, .bet .row { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; font-size: 0.9rem; }

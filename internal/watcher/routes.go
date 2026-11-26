@@ -169,6 +169,34 @@ func Register(app core.App, t *tree.Tree) *Runner {
 
 		// The runs, newest first, with each one's team summary: for the global
 		// lead, to see that it works and what it read.
+		// What the Watcher is doing for a team, for its avatar: anyone in the
+		// team. Working while a run is under way; failed if its last run did
+		// (the error itself, only to the team's leads).
+		se.Router.GET("/api/watcher/status", func(e *core.RequestEvent) error {
+			team := e.Request.URL.Query().Get("team")
+			if !bubble.InTeam(e.App, e.Auth, team) {
+				return e.NotFoundError("not found", nil)
+			}
+			ai, _ := llm.LoadConfig(e.App)
+			cfg := LoadConfig(e.App)
+			out := map[string]any{"on": Active(e.App, team) && ai.Ready(), "every_days": cfg.EveryDays, "at": cfg.At, "working": false, "failed": false}
+			if _, err := e.App.FindFirstRecordByFilter("watch_runs", "team = {:t} && status = 'running'", dbx.Params{"t": team}); err == nil {
+				out["working"] = true
+			}
+			last, err := e.App.FindRecordsByFilter("watch_runs", "team = {:t} && status != 'running'", "-finished_at", 1, 0, dbx.Params{"t": team})
+			if err == nil && len(last) == 1 {
+				out["last_status"] = last[0].GetString("status")
+				out["last_at"] = last[0].GetString("finished_at")
+				if last[0].GetString("status") == StatusFailed {
+					out["failed"] = true
+					if bubble.LeadsTeam(e.App, e.Auth, team) {
+						out["error"] = last[0].GetString("error")
+					}
+				}
+			}
+			return e.JSON(http.StatusOK, out)
+		}).Bind(person)
+
 		se.Router.GET("/api/watcher/runs", func(e *core.RequestEvent) error {
 			if !bubble.IsGlobalLead(e.Auth) {
 				return forbidden(e)

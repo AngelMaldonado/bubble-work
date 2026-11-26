@@ -33,6 +33,10 @@ export type Overrides = {
   slow?: number;
   /** every request fails like this */
   fail?: 'errors' | 'offline';
+  /** the Dumper's avatar, whatever it is really doing */
+  dumper?: 'working' | 'asleep' | 'error';
+  /** the Watcher's avatar, likewise */
+  watcherMood?: 'working' | 'asleep' | 'error';
 };
 
 function read<T>(key: string, fallback: T): T {
@@ -192,5 +196,21 @@ devHook.run = async (path, init, go) => {
   if (get && path === '/api/fury/me' && (o.fury !== undefined || o.watcher !== undefined)) return furyMe((await go()) as MyFury);
   if (get && path === '/api/watcher/me' && o.style) return wrapUp(o.style);
   if (get && path.startsWith('/api/watcher/leads') && o.leads) return leadSamples((await go()) as { summaries: LeadSummary[] });
+  if (get && path.startsWith('/api/watcher/status') && o.watcherMood) {
+    const real = (await go()) as Record<string, unknown>;
+    return {
+      ...real, on: true, working: o.watcherMood === 'working', failed: o.watcherMood === 'error',
+      error: o.watcherMood === 'error' ? t('the proxy answered 401: invalid api key') : undefined,
+    };
+  }
+  if (get && path.startsWith('/api/dumper/status') && o.dumper) {
+    const real = (await go()) as Record<string, unknown>;
+    return {
+      ...real, on: true,
+      working: o.dumper === 'working' ? 3 : 0,
+      error: o.dumper === 'error' ? t('the proxy answered 401: invalid api key') : undefined,
+      error_at: o.dumper === 'error' ? new Date().toISOString() : undefined,
+    };
+  }
   return go();
 };

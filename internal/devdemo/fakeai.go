@@ -85,6 +85,8 @@ func fakeChat(e *core.RequestEvent) error {
 		call("team_assessment", assess(last, es))
 	case req.ToolChoice != nil && req.ToolChoice.Function.Name == "label_item":
 		call("label_item", labelItem(last))
+	case req.ToolChoice != nil && req.ToolChoice.Function.Name == "edit_text":
+		call("edit_text", editText(last, es))
 	case req.ToolChoice != nil && req.ToolChoice.Function.Name == "reorganize":
 		call("reorganize", map[string]any{}) // the demo leaves the themes as they are
 	case strings.Contains(system, "{{soul}}") || strings.Contains(system, "SOUL") || strings.Contains(system, "Cómo le hablas") || strings.Contains(system, "How you talk to them"):
@@ -282,4 +284,23 @@ func involved(assignees, events, comments []string, name string) bool {
 		}
 	}
 	return false
+}
+
+// editText answers "Edit with AI": it does not understand the request, so
+// it keeps the text and adds a visible line, enough to see the proposal, the
+// diff and the apply/revert buttons work. A marked passage (⟦…⟧) is what
+// gets the line; otherwise the whole document.
+func editText(input string, es bool) map[string]any {
+	doc := input
+	if _, rest, ok := strings.Cut(input, "<document>\n"); ok {
+		doc, _, _ = strings.Cut(rest, "\n</document>")
+	}
+	note := say(es, "Edited by the demo AI: it does not really understand, it only shows how a proposal looks.",
+		"Editado por la IA demo: no entiende de verdad, sólo muestra cómo se ve una propuesta.")
+	text := strings.TrimRight(doc, "\n") + "\n\n" + note
+	if _, rest, ok := strings.Cut(doc, "⟦"); ok {
+		passage, _, _ := strings.Cut(rest, "⟧")
+		text = strings.TrimRight(passage, " ") + " ✨ " + say(es, "(the demo AI was here)", "(la IA demo pasó por aquí)")
+	}
+	return map[string]any{"text": text, "message": say(es, "Done! The demo AI marked the text so you can see the change.", "¡Listo! La IA demo marcó el texto para que veas el cambio.")}
 }

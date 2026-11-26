@@ -9,7 +9,6 @@
   //
   // It is recomputed when a thread or a bubble changes (the PocketBase stream)
   // and every minute, because fury also changes on its own with time: overdue.
-  import { onDestroy } from 'svelte';
   import Icon from './Icon.svelte';
   import FuryFlames from './FuryFlames.svelte';
   import { api, type FuryLevel, type FuryPreview, type LeadSummary, type MemberWrapUp, type WatcherNote } from '../lib/api';
@@ -18,49 +17,37 @@
   import { ago, span } from '../lib/when';
   import { i18n } from '../lib/i18n';
   import { furyIcon } from '../lib/icons';
-  import { live } from '../lib/live.svelte';
+  import { resource } from '../lib/resource.svelte';
   import { t } from '../lib/i18n';
 
   let { onopen }: { onopen: (it: { kind: string; id: string; workspace: string; seq?: number }) => void } = $props();
 
-  let on = $state(false);
-  let level = $state<FuryLevel | null>(null);
-  let items = $state<FuryPreview['items']>([]);
   let open = $state(false);
-  // The Watcher's factor over the rules, and why (internal/watcher).
-  let watcher = $state<WatcherNote | null>(null);
   // For leads: the newest wrap-up of each team they lead.
   let leads = $state<LeadSummary[]>([]);
   let reading = $state(false);
-  // My own wrap-up: what a click on the head opens, when there is one.
-  let mine = $state<MemberWrapUp | null>(null);
   let readingMine = $state(false);
   const leadsSomething = $derived(teams.list.some((tm) => tm.role === 'lead'));
-  let stopped = false;
-  let gen = 0;
 
-  async function load() {
-    if (stopped) return;
-    const turn = ++gen;
-    try {
-      const r = await api.myFury();
-      if (stopped || turn !== gen) return;
-      on = r.on;
-      level = r.level;
-      items = r.items;
-      watcher = r.watcher ?? null;
-      mine = (await api.watcherMe().catch(() => ({ message: null }))).message;
-      if (leadsSomething) leads = (await api.watcherLeads().catch(() => ({ summaries: [] as LeadSummary[] }))).summaries;
-    } catch {
-      // No network: it stays as it was.
-    }
-  }
-  load();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const soon = () => { clearTimeout(timer); timer = setTimeout(load, 400); };
-  const offs = ['threads', 'bubbles', 'features', 'fury_rules'].map((c) => live.watch(c, soon));
-  const tick = setInterval(load, 60_000);
-  onDestroy(() => { stopped = true; clearTimeout(timer); clearInterval(tick); offs.forEach((off) => off()); });
+  // No network: it stays as it was.
+  const fury = resource(async () => {
+    const r = await api.myFury();
+    const mine = (await api.watcherMe().catch(() => ({ message: null }))).message;
+    const leads = leadsSomething ? (await api.watcherLeads().catch(() => ({ summaries: [] as LeadSummary[] }))).summaries : undefined;
+    return { r, mine, leads };
+  }, {
+    watch: ['threads', 'bubbles', 'features', 'fury_rules'],
+    debounce: 400,
+    every: 60_000,
+    onload: (now) => { if (now.leads) leads = now.leads; },
+  });
+  const on = $derived(fury.data?.r.on ?? false);
+  const level = $derived<FuryLevel | null>(fury.data?.r.level ?? null);
+  const items = $derived<FuryPreview['items']>(fury.data?.r.items ?? []);
+  // The Watcher's factor over the rules, and why (internal/watcher).
+  const watcher = $derived<WatcherNote | null>(fury.data?.r.watcher ?? null);
+  // My own wrap-up: what a click on the head opens, when there is one.
+  const mine = $derived<MemberWrapUp | null>(fury.data?.mine ?? null);
 
   const LIGHT = ['green light', 'yellow light', 'red light', 'flashing red light'];
   const lvl = $derived(level?.level ?? 0);

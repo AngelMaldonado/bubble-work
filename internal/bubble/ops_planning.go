@@ -99,8 +99,11 @@ func SetObjective(app core.App, auth *core.Record, id, team, name, outcome, due 
 	var r *core.Record
 	if id != "" {
 		found, err := app.FindRecordById("objectives", id)
-		if err != nil || !LeadsTeam(app, auth, found.GetString("team")) {
+		if err != nil {
 			return nil, ErrDenied
+		}
+		if err := Act(app, auth).On(found.GetString("team")).LeadOrDenied().Err(); err != nil {
+			return nil, err
 		}
 		r = found
 	} else {
@@ -109,15 +112,12 @@ func SetObjective(app core.App, auth *core.Record, id, team, name, outcome, due 
 			return nil, err
 		}
 		r = core.NewRecord(col)
-		t, err := ResolveTeam(app, auth, team)
-		if err != nil {
+		// Objectives belong to a team, and a lead of the team shapes them.
+		g := Act(app, auth).Team(team).LeadOrDenied()
+		if err := g.Err(); err != nil {
 			return nil, err
 		}
-		// Objectives belong to a team, and a lead of the team shapes them.
-		if !LeadsTeam(app, auth, t) {
-			return nil, ErrDenied
-		}
-		r.Set("team", t)
+		r.Set("team", g.TeamID())
 	}
 	if name != "" {
 		r.Set("name", strings.TrimSpace(name))

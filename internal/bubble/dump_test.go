@@ -77,9 +77,9 @@ func TestDumpAndBrainWarmNothing(t *testing.T) {
 	}
 }
 
-// The whole team reads its Dump; the bucket is the global lead's until an idea
-// moves to a team; who sent a WhatsApp message is for the author and the
-// leads; the Brain is its owner's alone, global lead included.
+// A member reads what they captured; the team's leads read the whole Dump; the
+// bucket is the global lead's until an idea moves to a team; the Brain is its
+// owner's alone, global lead included.
 func TestDumpAndBrainVisibility(t *testing.T) {
 	w := newWorld(t)
 	team := w.ws.GetString("team")
@@ -100,12 +100,18 @@ func TestDumpAndBrainVisibility(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := bubble.IdeaRead(w.app, bea, mine.ID)
-	if err != nil {
-		t.Fatalf("a teammate reads the team's Dump: %v", err)
+	if _, err := bubble.IdeaRead(w.app, bea, mine.ID); err == nil {
+		t.Error("a member read someone else's capture")
 	}
-	if got.From != "" {
-		t.Errorf("a member reads who sent it: %q", got.From)
+	hers, err := bubble.IdeaCapture(w.app, bea, team, "Saved cards", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if list, _ := bubble.Ideas(w.app, bea, "", "", false); len(list) != 1 || list[0].ID != hers.ID {
+		t.Errorf("a member's Dump is their own captures: %d items", len(list))
+	}
+	if list, _ := bubble.Ideas(w.app, w.person, "", "", false); len(list) != 2 {
+		t.Errorf("the lead reads the whole Dump: %d items", len(list))
 	}
 	if lead, _ := bubble.IdeaRead(w.app, w.person, mine.ID); lead.From != "Ana Sales" {
 		t.Errorf("the lead lost who sent it: %q", lead.From)
@@ -136,8 +142,8 @@ func TestDumpAndBrainVisibility(t *testing.T) {
 	if _, err := bubble.IdeaUpdate(w.app, w.person, global.ID, nil, nil, &team); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := bubble.IdeaRead(w.app, bea, global.ID); err != nil {
-		t.Errorf("moved to the team, the member still does not read it: %v", err)
+	if _, err := bubble.IdeaRead(w.app, bea, global.ID); err == nil {
+		t.Error("moved to the team, a member reads a capture that is not theirs")
 	}
 	// A bucket idea that becomes work finds its team there.
 	other, _ := bubble.IdeaCapture(w.app, w.person, bubble.Bucket, "A second portal", "")

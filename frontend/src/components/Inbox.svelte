@@ -1,7 +1,9 @@
 <script lang="ts">
   /**
-   * The Inbox: the bets you own, as playing cards laid out in a masonry. A
-   * lead also sees their team's bets; in "All teams" a card says its team.
+   * The Inbox, in a masonry. In a team with the betting table: the bets you
+   * own, as playing cards (a lead also sees their team's). In a team without
+   * it: the threads assigned to you that you have not opened yet; opening one
+   * takes it out. In "All teams" a card says its team.
    * Each card is a bubble the betting table created from a pitch: the cycle
    * under way, the next one, and older ones still open (over their appetite).
    *
@@ -10,52 +12,44 @@
    */
   import Icon from './Icon.svelte';
   import PitchDialog from './PitchDialog.svelte';
-  import { api, type BetCard, type Pitch } from '../lib/api';
+  import { api, type BetCard, type Pitch, type TaskCard } from '../lib/api';
   import { t } from '../lib/i18n';
   import { live } from '../lib/live.svelte';
+  import { suitOf } from '../lib/suits';
+  import { resource } from '../lib/resource.svelte';
   import { teams } from '../lib/teams.svelte';
-  import { onDestroy } from 'svelte';
+  import { initials } from '../lib/people';
+  import { pitchGist } from '../lib/betting';
 
-  let { onopenbubble }: { onopenbubble: (slug: string, bubble: string) => void } = $props();
+  let { onopenbubble, onopenthread }: {
+    onopenbubble: (slug: string, bubble: string) => void;
+    /** a task card: opening it is seeing it */
+    onopenthread: (slug: string, seq: number) => void;
+  } = $props();
 
-  let bets = $state<BetCard[]>([]);
-  let loaded = $state(false);
-  let error = $state('');
   let open = $state<BetCard | null>(null);
 
-  async function load() {
-    try {
-      bets = (await api.inbox()).bets;
-      error = '';
-    } catch (e) {
-      error = (e as Error).message;
-    } finally {
-      loaded = true;
-    }
-  }
-  load();
-  const offs = ['bubbles', 'pitches'].map((c) => live.watch(c, load));
-  onDestroy(() => offs.forEach((off) => off()));
+  const inbox = resource(() => api.inbox(), { watch: ['bubbles', 'pitches', 'threads'] });
+  const bets = $derived<BetCard[]>(inbox.data?.bets ?? []);
+  const tasks = $derived<TaskCard[]>(inbox.data?.tasks ?? []);
+  const loaded = $derived(inbox.loaded);
+  const error = $derived(inbox.error);
 
   // One team at a time, unless "All teams" is being viewed.
-  const shown = $derived(bets.filter((b) => teams.viewing ? teams.inView(b.team) : !teams.current || b.team === teams.current));
+  const here = (team: string) => (teams.viewing ? teams.inView(team) : !teams.current || team === teams.current);
+  const shown = $derived(bets.filter((b) => here(b.team)));
   const mine = $derived(shown.filter((b) => b.mine));
   const theirs = $derived(shown.filter((b) => !b.mine));
+  const shownTasks = $derived(tasks.filter((x) => here(x.team)));
+  const due = (d?: string) => (d ? new Date(d.slice(0, 10) + 'T12:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : '');
 
   /** The pitch's problem, a few lines: what the card says at a glance. */
-  function gist(p: Pitch) {
-    const body = (p.body ?? '').replace(/\r/g, '');
-    const sections = body.split(/^## /m).filter(Boolean);
-    const first = sections.find((s) => s.split('\n').slice(1).join('\n').trim()) ?? '';
-    return first.split('\n').slice(1).join(' ').replace(/[>#*_`]/g, '').replace(/\s+/g, ' ').trim().slice(0, 220);
-  }
+  const gist = (p: Pitch) => pitchGist(p.body);
   const weeks = (b: BetCard) => (b.pitch.appetite === 'small' ? '2w' : t('cycle'));
   const when = (b: BetCard) =>
     b.over_appetite ? t('over appetite') : b.when === 'current' ? t('cycle {n} · now', { n: b.cycle.number }) : b.when === 'next' ? t('cycle {n} · next', { n: b.cycle.number }) : t('cycle {n}', { n: b.cycle.number });
-  const initials = (name: string) => name.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
-  // The suit is the card's identity: stable per bet, not meaningful.
-  const SUITS = ['♠', '♥', '♦', '♣'];
-  const suit = (b: BetCard) => SUITS[[...b.bubble].reduce((n, c) => n + c.charCodeAt(0), 0) % 4];
+  // The suit is what its Dump notes mostly are (lib/suits).
+  const suit = (b: BetCard) => suitOf(b.pitch);
 </script>
 
 <div class="inbox">
@@ -63,7 +57,7 @@
     <Icon of="cards" tint size="2.2rem" />
     <div>
       <h2>{t('Inbox')}</h2>
-      <p class="faint">{t('What was bet and is yours to plan: break each bet down into threads, your way.')}</p>
+      <p class="faint">{t('What is yours and new: the bets you own, and what was assigned to you that you have not opened yet.')}</p>
     </div>
   </header>
 
@@ -90,10 +84,28 @@
     </div>
   {/snippet}
 
-  {#if loaded && !shown.length}
+  {#if shownTasks.length}
+    {#if shown.length}<h3>{t('Assigned to you, not opened yet')}</h3>{/if}
+    <div class="masonry">
+      {#each shownTasks as x (x.id)}
+        <button type="button" class="task" onclick={() => onopenthread(x.workspace, x.seq)}>
+          <span class="tmeta">
+            {#if x.priority}<b class="prio p{x.priority.slice(1)}">{x.priority}</b>{/if}
+            <span>#{x.seq}</span>
+            {#if x.due}<span>· {t('due {day}', { day: due(x.due) })}</span>{/if}
+          </span>
+          <span class="tname">{x.name}</span>
+          {#if x.bubble_name}<span class="tbub">{x.bubble_name}</span>{/if}
+          <span class="where">{x.workspace_name}{#if teams.viewing} · <b>{x.team_name}</b>{/if}</span>
+        </button>
+      {/each}
+    </div>
+  {/if}
+
+  {#if loaded && !shown.length && !shownTasks.length}
     <div class="empty">
       <Icon of="chips" tint size="3rem" />
-      <p>{t('Nothing bet for you yet. When the betting table bets on a pitch and makes you an owner, its card lands here.')}</p>
+      <p>{t('Nothing new for you. Bets you own and threads assigned to you that you have not opened land here.')}</p>
     </div>
   {/if}
   {#if mine.length}
@@ -137,6 +149,7 @@
   .card:hover, .card:focus-visible { transform: translateY(-4px) rotate(0deg); box-shadow: 0 2px 4px rgb(0 0 0 / 0.08), 0 18px 36px -16px rgb(0 0 0 / 0.5); outline: none; }
   .card[data-suit='♥'], .card[data-suit='♦'] { --suit: #d9485f; }
   .card[data-suit='♠'], .card[data-suit='♣'] { --suit: #1d2a44; }
+  .card[data-suit='★'] { --suit: #b8862a; }
   .corner { position: absolute; display: grid; justify-items: center; line-height: 1; color: var(--suit); }
   .corner b { font-size: 0.85rem; font-weight: 800; }
   .corner i { font-style: normal; font-size: 1.05rem; }
@@ -154,4 +167,19 @@
   .card.over { border-color: #d9485f; }
   .card.closed { opacity: 0.6; }
   @media (prefers-reduced-motion: reduce) { .card { transition: none; transform: none; } }
+  /* A task: a plain card (no suit: it was assigned, not bet). Opening it is
+     seeing it, and it leaves. */
+  .task {
+    display: grid; gap: 0.45rem; width: 100%; margin: 0 0 1.1rem; break-inside: avoid; padding: 0.9rem 1rem;
+    border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 14px;
+    background: var(--surface-solid); color: inherit; text-align: left; box-shadow: 0 8px 22px -14px rgb(0 0 0 / 0.5);
+    transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.3, 1);
+  }
+  .task:hover, .task:focus-visible { transform: translateY(-3px); outline: none; }
+  .tmeta { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; color: var(--muted); font-size: 0.78rem; }
+  .prio { padding: 0 0.4rem; border-radius: 999px; background: var(--hover); color: var(--text); font-size: 0.72rem; }
+  .prio.p1 { background: #e5484d; color: white; }
+  .prio.p2 { background: #f5a524; color: #1d1d1d; }
+  .tname { font-weight: 650; font-size: 1.02rem; line-height: 1.3; overflow-wrap: anywhere; }
+  .tbub { color: var(--muted); font-size: 0.82rem; }
 </style>

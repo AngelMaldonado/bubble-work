@@ -12,6 +12,7 @@
   import Crumbs from './Crumbs.svelte';
   import { readTreeSelection, saveTreeSelection } from '../lib/treeSelection';
   import { t } from '../lib/i18n';
+  import { DocBases, docKey } from '../lib/docTarget';
 
   let {
     workspace,
@@ -120,6 +121,7 @@
     const generation = ++readGeneration, selected = path, owner = workspace.id;
     try {
       const doc = await api.readPath(owner, selected);
+      bases.seen(doc);
       if (generation !== readGeneration || owner !== workspace.id || selected !== path) return;
       html = doc.html;
       content = doc.content;
@@ -139,21 +141,32 @@
     const at = loadedPath, owner = workspace.id;
     try {
       const out = await api.patchPath(owner, at, { base: hash, todo: { index, done } });
+      bases.seen(out);
       if (path === at && workspace.id === owner) { readGeneration++; html = out.html; content = out.content; hash = out.hash; }
     } finally { ticking = false; }
   }
 
-  async function save(markdown: string): Promise<boolean> {
+  // To the page the text was read from, with that page's hash. Not `path`:
+  // it moves the moment another page is picked, while the text it would be
+  // given is still the old page's.
+  const bases = new DocBases();
+  const onScreen = (key: string) => docKey(loadedOwner, loadedPath) === key && loadedPath === path && loadedOwner === workspace.id;
+  async function save(markdown: string, key: string): Promise<boolean> {
+    const to = bases.target(key);
+    if (!to) return false;
     try {
-      const out = await api.patchPath(workspace.id, path, { base: hash, content: markdown });
-      html = out.html;
-      content = out.content;
-      hash = out.hash;
-      error = '';
+      const out = await api.patchPath(to.workspace, to.path, { base: to.base, content: markdown });
+      bases.seen(out);
+      if (onScreen(key)) {
+        html = out.html;
+        content = out.content;
+        hash = out.hash;
+        error = '';
+      }
       await loadTree(); // a page that did not exist does now
       return true;
     } catch (e) {
-      error =
+      if (onScreen(key)) error =
         e instanceof ApiError && e.conflict
           ? t('This page changed elsewhere, so your writing was not saved. Reload it to see what is there.')
           : (e as Error).message;

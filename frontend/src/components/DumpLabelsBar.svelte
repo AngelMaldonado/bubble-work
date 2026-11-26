@@ -66,7 +66,7 @@
           <select value={labels.theme ?? ''} onchange={(e) => { const v = e.currentTarget.value; if (v === '+') naming = true; else label({ theme: v }); }}>
             <option value="">{labels.theme_label && !labels.theme ? labels.theme_label : '—'}</option>
             {#each themes as th (th.id)}<option value={th.id}>{th.label}{th.pinned ? ' 📌' : ''}</option>{/each}
-            <option value="+">{t('+ New theme…')}</option>
+            {#if teams.leads(team)}<option value="+">{t('+ New theme…')}</option>{/if}
           </select>
         {/if}
       </label>

@@ -27,6 +27,8 @@
   import SettingsAI from './SettingsAI.svelte';
   import SettingsWatcher from './SettingsWatcher.svelte';
   import SettingsDumper from './SettingsDumper.svelte';
+  import WatcherAvatar from './WatcherAvatar.svelte';
+  import DumperAvatar from './DumperAvatar.svelte';
   import { teams } from '../lib/teams.svelte';
   import { t } from '../lib/i18n';
 
@@ -95,8 +97,8 @@
           // The instance's AI, the one Grill Me uses: one key for everyone.
           ...(isLead ? [{ id: 'ai', label: t('AI'), face: '🧠' }] : []),
           // The AI that wraps up each stretch of work: the global lead's.
-          ...(isLead ? [{ id: 'watcher', label: t('Watcher'), face: '👀' }] : []),
-          ...(isLead ? [{ id: 'dumper', label: t('Dumper'), face: '🗃' }] : []),
+          ...(isLead ? [{ id: 'watcher', label: t('Watcher'), face: 'watcher-working' }] : []),
+          ...(isLead ? [{ id: 'dumper', label: t('Dumper'), face: 'dumper-working' }] : []),
         ],
       },
       {
@@ -188,6 +190,9 @@
         <!-- The section's title, like any screen's: in display. -->
         <header class="sec-head">
           <h1 class="display sec-title">{tabs.find((tb) => tb.id === current)?.label}</h1>
+          <!-- The AI itself, as it is right now, next to its own page's name. -->
+          {#if current === 'watcher'}<WatcherAvatar teams={teams.sharedTeams.map((tm) => tm.id)} size={44} />
+          {:else if current === 'dumper'}<DumperAvatar teams={teams.sharedTeams.map((tm) => tm.id)} size={44} />{/if}
           {#if current === 'teams'}
             <!-- What a team is, one click away: whoever already read it does not
                  carry it above the list every time they come in. -->

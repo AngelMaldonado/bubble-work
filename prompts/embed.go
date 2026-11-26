@@ -56,3 +56,4 @@ func WatcherAssess() string     { return Text(Lang(), "watcher-assess.md") }
 func WatcherMember() string     { return Text(Lang(), "watcher-member.md") }
 func DumperLabel() string       { return Text(Lang(), "dumper-label.md") }
 func DumperReorg() string       { return Text(Lang(), "dumper-reorg.md") }
+func AiEdit() string            { return Text(Lang(), "ai-edit.md") }

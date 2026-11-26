@@ -100,6 +100,8 @@ func init() {
 			Hint: "What the Dumper reads to describe a new Dump item: its title, kind, summary, team, whether it repeats a neighbour and its theme. Carries `{{team}}`; the item, its neighbours, the themes and the teams come as JSON after it."},
 		{Key: "dumper_reorg", Title: "Dumper · tidy the themes", Group: "sistema", def: func() string { return prompts.DumperReorg() },
 			Hint: "What the Dumper reads once a day to merge and rename a team's themes. Carries `{{team}}`; the themes and their items' titles come as JSON after it. Themes a person named or pinned are never touched."},
+		{Key: "ai_edit", Title: "Edit with AI", Group: "sistema", def: func() string { return prompts.AiEdit() },
+			Hint: "What the model reads when a person edits a document with AI (the bar under every Markdown editor). Carries `{{scope}}` (the whole document, or only a marked passage) and `{{target}}` (what `text` holds); the request and the document come after it."},
 		{Key: "connect", Title: "Connect prompt", Group: "sistema", def: func() string { return prompts.Connect() },
 			Hint: "What a person copies to connect their AI. Carries `{{url}}`, `{{token}}` and `{{version}}`, and the section the agent installs in its CLAUDE.md / AGENTS.md (the ```markdown block). Changing that section ages the installations; changing the rest does not."},
 	} {

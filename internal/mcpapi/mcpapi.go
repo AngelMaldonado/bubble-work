@@ -186,9 +186,14 @@ type toolbox struct {
 }
 
 // toolFeature is the switch a tool belongs to; empty is core, always listed.
-// Only Code has tools behind a switch: the views (sequence, inventory, My
+// A declared operation says its own (the pitches: the betting table); of the
+// others only Code's are behind one. The views (sequence, inventory, My
 // space) and thinking artifacts are core.
 func toolFeature(name string) string {
+	// A declared operation says its own switch.
+	if f, ok := bubble.OperationFeature(name); ok {
+		return f
+	}
 	if strings.HasPrefix(name, "repo_") {
 		return "code"
 	}
@@ -381,7 +386,7 @@ func build(on map[string]bool, lang string) (*mcp.Server, *toolbox) {
 	addPeopleTools(tb)
 	addThreadCardTools(tb)
 	addDumpTools(tb)
-	addPitchTools(tb)
+	addOps(tb)
 	addSpaceTools(tb)
 	addPinTools(tb)
 	addRepoTools(tb)

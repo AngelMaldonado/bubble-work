@@ -18,6 +18,11 @@
   import type { SheetThread } from './CardSheet.svelte';
   import { plannerReturn } from '../lib/filters.svelte';
   import CardSheet from './CardSheet.svelte';
+  import DumpMap from './DumpMap.svelte';
+  import BettingTable from './BettingTable.svelte';
+  import TableToasts from './TableToasts.svelte';
+  import { searchDump, shown } from '../lib/dumpMap';
+  import { dropNumbered } from '../lib/planner';
   import InboxSheet, { type Note } from './InboxSheet.svelte';
   import type { Snippet } from 'svelte';
   import PlannerCalendar, { type CalEvent } from './PlannerCalendar.svelte';
@@ -60,6 +65,9 @@
     ondeletenote,
     onpitchnote,
     onlabelsnote,
+    onpitchtheme,
+    betting = false,
+    onopenbubble,
     onaddobjective,
     ondeleteobjective,
     onpatchobjective,
@@ -73,6 +81,8 @@
     choosePriority = true,
     readonly = false,
     inboxOnly = false,
+    startView,
+    onview,
     onopenartifact,
     title = t('Planner'),
     onpickevent,
@@ -136,6 +146,12 @@
     onpitchnote?: (id: string) => void;
     /** a person changed the Dumper's labels of a note */
     onlabelsnote?: () => void;
+    /** shape a pitch from a whole theme of the Dump (leads) */
+    onpitchtheme?: (theme: string) => void;
+    /** the betting table's tab: a lead of a team that works with it */
+    betting?: boolean;
+    /** open a bet's bubble, from the betting table */
+    onopenbubble?: (bubble: string) => void;
     onaddobjective?: (name: string) => void;
     ondeleteobjective?: (n: number) => void;
     /** an objective edited in place — its name, or the outcome it claims */
@@ -160,6 +176,10 @@
      *  able to look at it in the same place. */
     readonly?: boolean;
     inboxOnly?: boolean;
+    /** the tab it opens on (the Dump tile opens the Dump), over the remembered one */
+    startView?: 'inbox' | 'cal' | 'sequence' | 'grill' | 'betting';
+    /** the tab changed: the address follows (/dump for the Dump, /planner else) */
+    onview?: (v: 'inbox' | 'cal' | 'sequence' | 'grill' | 'betting') => void;
     /** Grill Me is on for this team (experimental switch) */
     grillme?: boolean;
     onopenartifact?: (id: string) => void;
@@ -175,24 +195,28 @@
   // nobody looks at at once.
   //
   // Remembered per browser: it is a work habit, not a setting.
-  type View = 'inbox' | 'cal' | 'sequence' | 'grill';
+  type View = 'inbox' | 'cal' | 'sequence' | 'grill' | 'betting';
   const VIEW = 'bubble.planner.view';
   // svelte-ignore state_referenced_locally
   let view = $state<View>(
-    readonly
+    startView ?? (readonly
       ? 'inbox'
       : (() => {
           try {
             const v = localStorage.getItem(VIEW);
-            return v === 'cal' || v === 'sequence' || v === 'grill' ? v : 'inbox';
+            return v === 'cal' || v === 'sequence' || v === 'grill' || v === 'betting' ? v : 'inbox';
           } catch {
             return 'inbox';
           }
-        })(),
+        })()),
   );
+  // Arriving through the Dump tile opens the Dump, whatever tab was last.
+  $effect(() => {
+    if (startView) view = startView;
+  });
   // The sequence shows only where the caller gives its pane.
   const shownView = $derived<View>(
-    inboxOnly || (view === 'sequence' && !boardPane) || (view === 'grill' && !grillme) ? 'inbox' : view,
+    inboxOnly || (view === 'sequence' && !boardPane) || (view === 'grill' && !grillme) || (view === 'betting' && !betting) ? 'inbox' : view,
   );
   $effect(() => {
     if (readonly) return;
@@ -303,12 +327,31 @@
     inbox = [{ id: 'i' + Date.now(), text, from: t('you'), when: t('now') }, ...inbox];
   }
 
+  // The Dump's toolbar, shared by the map and the pool: search, and "Include
+  // faded" (remembered in this browser).
+  let dumpQ = $state('');
+  let dumpFaded = $state(false);
+  try { dumpFaded = localStorage.getItem('bubble.dump.faded') === '1'; } catch { /* private window */ }
+  $effect(() => { try { localStorage.setItem('bubble.dump.faded', dumpFaded ? '1' : '0'); } catch { /* ignore */ } });
+  const dumpShown = $derived(shown(inbox, dumpFaded));
+  const poolNotes = $derived(searchDump(dumpShown.visible, dumpQ));
+
+  // The Dump as a map of themes, or as the floating pool: remembered here.
+  let dumpView = $state<'map' | 'pool'>('map');
+  try { if (localStorage.getItem('bubble.dump.view') === 'pool') dumpView = 'pool'; } catch { /* private window */ }
+  function setDumpView(v: 'map' | 'pool') {
+    dumpView = v;
+    try { localStorage.setItem('bubble.dump.view', v); } catch { /* ignore */ }
+  }
+
   const views = $derived(
     inboxOnly
       ? []
       : [
           { k: 'inbox' as const, face: '🗃', label: 'Dump' },
           { k: 'cal' as const, face: '🗓', label: t('Calendar') },
+          // Shape Up's table, where the team works with it: pitches, bets, passes.
+          ...(betting ? [{ k: 'betting' as const, face: 'chips', label: t('Betting table') }] : []),
           ...(boardPane ? [{ k: 'sequence' as const, face: '🧭', label: t('Sequence') }] : []),
           // For everyone, also in the read-only planner: planning with the AI
           // writes nothing until "Bubble it", and then under the rules of whoever presses.
@@ -339,14 +382,14 @@
     if (ondeleteobjective) return ondeleteobjective(n);
     // Renumbered on removal: the number IS the priority order, so a gap in it
     // would be a claim nobody made.
-    objectives = objectives.filter((o) => o.n !== n).map((o, i) => ({ ...o, n: i + 1 }));
+    objectives = dropNumbered(objectives, n);
   }
   function addPriority() {
     priorities = [...priorities, ['P' + (priorities.length + 1), '', '', '']];
   }
 </script>
 
-<div class="screen" class:full-canvas={shownView === 'sequence'} aria-label={t('planner')}>
+<div class="screen" class:full-canvas={shownView === 'sequence'} class:under-header={shownView === 'inbox'} aria-label={t('planner')}>
   <div class="topbar">
     <!-- A real link, intercepted: a plain click is handled by the app,
          ⌘/ctrl/middle is left to the browser, and if the handler did not run,
@@ -375,10 +418,30 @@
 
   <div class="panes">
     {#if shownView === 'inbox'}
-      <section class="pane board inbox">
-        <div class="board-wrap">
-          <InboxPool notes={inbox} {readonly} onopen={(n) => { note = n; noteOpen = true; }} />
+      <section class="pane board inbox" class:map={dumpView === 'map'}>
+        <!-- One toolbar for both views, centred in the same place: switching
+             between Map and Pool moves nothing. -->
+        <div class="dump-tools">
+          <div class="dump-switch pill" role="radiogroup" aria-label={t('How the Dump is drawn')}>
+            {#each [['map', t('Map')], ['pool', t('Pool')]] as [k, label] (k)}
+              <button type="button" role="radio" aria-checked={dumpView === k} class:on={dumpView === k} onclick={() => setDumpView(k as 'map' | 'pool')}>{label}</button>
+            {/each}
+          </div>
+          <span class="pill search"><Icon of="search" size="1rem" /><input bind:value={dumpQ} placeholder={t('Search the Dump…')} aria-label={t('Search the Dump')} /></span>
+          <label class="pill toggle"><input type="checkbox" bind:checked={dumpFaded} /> {t('Include faded')}{#if !dumpFaded && dumpShown.hidden} <span class="faint">({dumpShown.hidden})</span>{/if}</label>
         </div>
+        {#if dumpView === 'map'}
+          <!-- The whole screen: the map runs under the blurred header. -->
+          <DumpMap notes={inbox} global={teams.global} q={dumpQ} faded={dumpFaded}
+            teams={readonly ? (teams.viewing ? teams.sharedTeams.map((tm) => tm.id) : [teams.current]) : teams.ledTeams}
+            lead={!readonly && teams.leadsHere}
+            onopen={(n) => { note = n; noteOpen = true; }}
+            onchanged={onlabelsnote} onpitch={onpitchtheme} />
+        {:else}
+          <div class="board-wrap">
+            <InboxPool notes={poolNotes} {readonly} onopen={(n) => { note = n; noteOpen = true; }} />
+          </div>
+        {/if}
       </section>
     {:else if shownView === 'cal'}
       <section class="pane cal">
@@ -391,6 +454,14 @@
       </section>
     {:else if shownView === 'grill'}
       <section class="pane grill"><GrillMe team={teams.current} lead={!readonly} /></section>
+    {:else if shownView === 'betting'}
+      <!-- One table per team this lead leads in view (in "All teams", each). -->
+      <section class="pane betting">
+        {#each teams.ledTeams.map((id) => teams.list.find((tm) => tm.id === id)).filter((tm) => !!tm) as tm (tm!.id)}
+          <BettingTable team={tm!} named={teams.ledTeams.length > 1} {onopenbubble} />
+        {/each}
+        <TableToasts />
+      </section>
     {:else if boardPane}
       <section class="pane board">{@render boardPane()}</section>
     {/if}
@@ -407,7 +478,7 @@
           <Tooltip.Trigger>
             {#snippet element(attributes: Record<string, unknown>)}
               <button class="hud-btn" class:on={shownView === t.k} role="radio"
-                aria-checked={shownView === t.k} aria-label={t.label} {...attributes} onclick={() => (view = t.k)}>
+                aria-checked={shownView === t.k} aria-label={t.label} {...attributes} onclick={() => { view = t.k; onview?.(t.k); }}>
                 <Icon of={t.face} size="1.35rem" tint />
               </button>
             {/snippet}
@@ -701,6 +772,8 @@
   /* Full height: Grill Me decides where the HUD is in its way. */
   .pane.grill { flex: 1 1 0; padding: 0; }
   .board-wrap { flex: 1; min-height: 0; }
+  /* The Dump: its Map | Pool switch, then the view filling the rest. */
+  .pane.board.inbox .board-wrap { display: flex; flex-direction: column; }
   .empty { margin: auto; color: var(--faint); font-size: 0.85rem; }
 
   .hud {
@@ -801,4 +874,31 @@
   .team { margin-left: auto; flex: none; }
   .all-teams { display: flex; align-items: center; gap: 0.5rem; font-size: 0.85rem; }
   .all-teams .muted { color: var(--muted); }
+  /* The Dump's toolbar: one row, centred, floating 0.75 rem below the header
+     (both views run under it). Every pill 36 px tall, like the map's zoom pill
+     on the left. */
+  .pane.board.inbox { position: relative; }
+  .dump-tools {
+    position: absolute; z-index: 5; top: calc(var(--topbar-h, 46px) + 0.75rem); left: 50%; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 0.6rem; flex-wrap: nowrap; white-space: nowrap; pointer-events: none;
+  }
+  .dump-tools > * { pointer-events: auto; }
+  .pill {
+    box-sizing: border-box; height: 36px; display: inline-flex; align-items: center; gap: 0.35rem;
+    border: 1px solid var(--line); border-radius: 999px; background: var(--surface-solid); box-shadow: 0 4px 16px rgb(0 0 0 / 0.16);
+  }
+  .dump-switch { padding: 0.2rem; gap: 0.2rem; }
+  .pill.search { padding: 0 0.75rem; }
+  .pill.search input { width: 14rem; max-width: 30vw; border: 0; background: transparent; color: var(--text); outline: none; font-size: 0.9rem; }
+  .pill.toggle { padding: 0 0.8rem; font-size: 0.88rem; }
+  .dump-tools .faint { color: var(--muted); }
+  /* The Dump takes the whole screen, map or pool: the header floats over it,
+     and its blur shows what moves beneath. */
+  .screen.under-header { position: relative; }
+  .screen.under-header .topbar { position: absolute; top: 0; left: 0; right: 0; z-index: 4; }
+  .pane.board.inbox { flex: 1; padding: 0; border: 0; }
+  .dump-switch button { height: 100%; padding: 0 0.8rem; border: 0; border-radius: 999px; background: transparent; color: var(--muted); font-size: 0.85rem; font-weight: 600; }
+  .dump-switch button.on { background: var(--accent); color: var(--color-primary-contrast-500); }
+  /* The betting table: its own scroll, its tables stacked, clear of the header. */
+  .pane.betting { flex: 1; overflow-y: auto; padding: 1rem clamp(1rem, 3vw, 2rem) 6rem; display: grid; align-content: start; gap: 1.2rem; }
 </style>

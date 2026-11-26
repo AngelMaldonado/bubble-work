@@ -94,3 +94,67 @@ export const spaceUrl = '/space';
 export const artifactUrl = (id: string) => `/artifact/${id}`;
 export const promptsUrl = (key = '') => (key ? `/prompts/${key}` : '/prompts');
 export const settingsUrl = (tab = '') => (tab ? `/settings/${tab}` : '/settings');
+
+// ---- What each route shows, and to whom ----------------------------------
+//
+// One table instead of conditions spread over App.svelte: for each kind of
+// route, the screen it draws for whoever is looking, the sidebar entry it
+// lights, whether the shell draws it (and so whether it has a project in
+// view), and where a person who may not see it goes instead. Being a lead is
+// per team in view (`teams.leadsHere`), never the global role.
+
+/** The screens App draws; `shell` is the board and the views inside it. */
+export type Screen = 'planner' | 'readPlanner' | 'settings' | 'inventory' | 'prompts' | 'artifact' | 'thread' | 'wiki' | 'shell';
+
+/** Who is looking: what the table needs to know about them. */
+export type Who = {
+  signedIn: boolean;
+  /** their profile is loaded */
+  me: boolean;
+  /** they lead the team in view */
+  leadsHere: boolean;
+  /** a project is in view */
+  hasProject: boolean;
+};
+
+export type RouteRule = {
+  /** the screen drawn for this person */
+  screen: (w: Who) => Screen;
+  /** the sidebar entry it lights */
+  pin?: string;
+  /** drawn inside the shell (the board's frame, with its corner) */
+  shell?: boolean;
+  /** a view of the team, not of a project: no project is in view */
+  projectless?: boolean;
+  /** a page of its own: the floating HUD does not show over it */
+  ownPage?: boolean;
+  /** reads the planner read-only */
+  readPlanning?: (w: Who) => boolean;
+  /** only the team's leads: anyone else is sent here */
+  leadsOnly?: string;
+};
+
+const planning = (w: Who): Screen => (w.leadsHere ? 'planner' : w.signedIn ? 'readPlanner' : 'shell');
+const signedIn = (s: Screen) => (w: Who): Screen => (w.signedIn ? s : 'shell');
+
+export const ROUTES: Record<Route['kind'], RouteRule> = {
+  board: { screen: () => 'shell', shell: true },
+  all: { screen: () => 'shell', shell: true, pin: 'all' },
+  thread: { screen: () => 'thread', ownPage: true },
+  wiki: { screen: (w) => (w.hasProject ? 'wiki' : 'shell'), ownPage: true },
+  // The planner is the leads'; anyone else reaches the Dump, read-only.
+  planner: { screen: planning, pin: 'planner', ownPage: true, readPlanning: (w) => !w.leadsHere, leadsOnly: '/dump' },
+  dump: { screen: planning, pin: 'dump', ownPage: true, readPlanning: (w) => !w.leadsHere },
+  inbox: { screen: () => 'shell', shell: true, projectless: true, pin: 'inbox' },
+  inventory: { screen: signedIn('inventory'), pin: 'inventory' },
+  sequence: { screen: () => 'shell', shell: true, projectless: true, pin: 'sequence', readPlanning: () => true },
+  roadmap: { screen: () => 'shell', shell: true, projectless: true, pin: 'roadmap' },
+  flow: { screen: () => 'shell', shell: true, projectless: true, pin: 'flow' },
+  prompts: { screen: signedIn('prompts'), pin: 'prompts', ownPage: true },
+  settings: { screen: (w) => (w.signedIn && w.me ? 'settings' : 'shell'), ownPage: true },
+  artifact: { screen: signedIn('artifact'), ownPage: true },
+  space: { screen: () => 'shell', shell: true, projectless: true, pin: 'space' },
+};
+
+/** A route's rule. */
+export const ruleOf = (route: Route): RouteRule => ROUTES[route.kind];

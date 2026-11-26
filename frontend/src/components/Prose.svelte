@@ -140,17 +140,16 @@
      unchanged, every rule that used it resolved to nothing: links, quotes,
      inline code and — the one that mattered — a TICKED checkbox, which was
      drawn exactly like an empty one. */
-  /* ---- prose: matches the mds tool's render (serif body, sans headings) ---- */
+  /* ---- prose: the app's own faces: its paragraph face for what is read,
+     the display face for headings ---- */
   .prose {
     --code-bg: color-mix(in oklab, var(--text) 7%, transparent);
-    --sans:
-      Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --sans: var(--typo-base--font-family);
     width: 100%;
     max-width: 1200px;
     margin: 0 auto;
-    font-family: 'Iowan Old Style', 'Palatino Linotype', Palatino, ui-serif, Georgia, Cambria,
-      'Times New Roman', serif;
-    font-size: 18px;
+    font-family: var(--typo-base--font-family);
+    font-size: 17px;
     line-height: 1.72;
     color: var(--text);
     overflow-wrap: break-word;
@@ -165,15 +164,16 @@
   .prose :global(h5),
   .prose :global(h6) {
     color: var(--text);
-    font-family: var(--sans);
-    font-weight: 750;
-    line-height: 1.2;
+    /* Boogaloo has one weight: asking for bold would smear it (app.css .display). */
+    font-family: var(--font-display);
+    font-weight: 400;
+    letter-spacing: 0.01em;
+    line-height: 1.15;
     scroll-margin-top: 80px;
   }
   .prose :global(h1) {
     margin: 0 0 28px;
-    font-size: clamp(2rem, 4vw, 3.1rem);
-    letter-spacing: -0.04em;
+    font-size: clamp(2.1rem, 4vw, 3.2rem);
   }
   .prose :global(h2) {
     margin: 2.3em 0 0.7em;

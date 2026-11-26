@@ -85,9 +85,6 @@
      header, not a fixed bar that takes their height. -->
 <div class="pool" onscroll={() => (hover = null)}>
   <header class="pool-head">
-    <h1 class="display text-2xl">
-      <Icon of="inbox" size="1.1em" tint /> Inbox <span class="count">{notes.length}</span>
-    </h1>
     <p class="hint">{readonly ? t('What the team captured · click a sphere to read it') : t('captured and undecided · click a sphere to open and triage it')}</p>
   </header>
 
@@ -149,17 +146,9 @@
 
 <style>
   .pool { display: flex; flex-direction: column; height: 100%; min-height: 0; overflow-y: auto; }
-  /* Like the bubble board's title: centred, in the display font. */
-  .pool-head { text-align: center; padding: 1.4rem 1rem 0.2rem; }
-  .pool-head h1 { display: inline-flex; align-items: center; gap: 0.5rem; }
-  .count {
-    padding: 0 0.55rem;
-    border-radius: 999px;
-    background: var(--hover);
-    font-family: var(--sans, inherit);
-    font-size: 0.9rem;
-    font-weight: 700;
-  }
+  /* No title. The pool runs under the planner's blurred header and its
+     floating toolbar: it starts below both, and scrolls beneath them. */
+  .pool-head { text-align: center; padding: calc(var(--topbar-h, 0px) + 4rem) 1rem 0.2rem; }
   .hint { margin: 0.3rem 0 0; color: var(--faint); font-size: 0.8rem; }
 
   .water {

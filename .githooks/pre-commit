@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Runs `just test` before every commit: tidy, gofmt, vet, Go tests and the
-# frontend checks. Seconds, not minutes; the live suite runs in CI.
+# Runs `just test fast` before every commit: tidy, gofmt, vet, Go tests and
+# the frontend checks, on the test host (reko-5; BUBBLE_TEST_HOST=local runs
+# them here). The live suite runs in CI and in a plain `just test`.
 #
 # Installed by `just dev hooks`, which points core.hooksPath here.
 # `git commit --no-verify` skips it.
@@ -16,4 +17,4 @@ if ! git diff --quiet; then
   echo "pre-commit: unstaged changes present — checking the working tree, which is not exactly what is being committed" >&2
 fi
 
-just test
+just test fast

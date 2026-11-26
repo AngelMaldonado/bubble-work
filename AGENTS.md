@@ -43,9 +43,9 @@ Threads carry a document, not a template: a name is required, nothing else.
 |---|---|
 | Run everything | `just dev` (tmux session `bubble`; Vite :5173, Go :8090). Re-run after a `.go` change. |
 | Start the local data over | `just reset` (`just reset dummy`: with the whole sample) |
-| Fast checks | `just test` (also the pre-commit hook; seconds) |
-| Live suite | `BUBBLE_TEST_PORT=8197 just test live` (builds first) |
-| Everything CI runs | `just test all` |
+| Everything CI runs | `just test`: on reko-5 in a container (`scripts/remote-test.sh`); `just test local` runs it here |
+| Fast checks | `just test fast` (also the pre-commit hook) |
+| Live suite | `just test live` (builds first; on reko-5 it has its own container, so no port to pick) |
 | Publish | `just release`, only when asked |
 
 The shell may be zsh: quote globs such as `--include='*.go'`. Use bun, never
@@ -56,11 +56,28 @@ grepping.
 
 - **Schema:** a new migration in `migrations/`; never edit an applied one. API
   rules live there and are proved in the live suite.
-- **MCP tools:** `internal/mcpapi`. A tool that writes calls an operation in
-  `internal/bubble`; it never writes rows itself.
+- **A new operation is declared once** (`bubble.Declare(Op[In, Out]{…})`,
+  `internal/bubble/opdecl.go`; see `pitch_ops.go`): its input type, its REST
+  routes and its MCP tool (name, description, switch) in one place, mounted on
+  both doors. Older operations still register by hand in `internal/mcpapi`
+  and their route file; move one when you touch it. A tool never writes rows
+  itself.
+- **Checks go through a guard** (`bubble.Act(app, auth).Team(t).Lead(why).Feature("betting")`,
+  `guard.go`), and **errors carry a kind** (`Forbidden`, `Invalid`,
+  `NotFound`, or the sentinels `ErrDenied`, `ErrConflict`): a route answers
+  `bubble.Fail(e, err)`, which picks the status. Not a lead is 403; a team's
+  own thing hidden from a non-lead is `ErrDenied` (404).
 - **Prompts:** `prompts/*.md` are embedded defaults; a lead may have edited them
   in the app, so the file is not always what agents receive.
-- **UI:** `frontend/`. `web/dist` is built, never committed.
+- **UI:** `frontend/`. `web/dist` is built, never committed. Which screen a
+  route shows, to whom, lives in one table (`ROUTES`, `src/lib/routes.ts`).
+  Pure computation (grouping, layout math, formatting) goes in a
+  `src/lib/*.ts` module with a bun test, not inside a component.
+- **Lead or not is per team in view.** A screen whose shape depends on being
+  a lead (tabs, write controls, whole views) asks `teams.leadsHere` (the team
+  picked in the sidebar; in "All teams", leading all of them), never the
+  global role nor "leads some team": the same person leads one team and is a
+  member of another.
 - **3D icons** (`frontend/public/i3d`): follow the `i3d-icon` skill
   (`.agents/skills/i3d-icon`): Codex generates, its scripts verify and install.
 - **Instances:** never touch a live instance from here. Production work happens

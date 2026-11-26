@@ -21,7 +21,7 @@
   import Confirm, { type Doom } from './Confirm.svelte';
   import Loading from './Loading.svelte';
   import { api, type AgentStatus, type Artifact } from '../lib/api';
-  import { live } from '../lib/live.svelte';
+  import { resource } from '../lib/resource.svelte';
   import { ago, when } from '../lib/when';
 
   let {
@@ -44,31 +44,26 @@
   let still = $state('/brain/clay.png');
   let lit = $state('/brain/tint.png');
 
-  let artifacts = $state<Artifact[]>([]);
-  let agent = $state<AgentStatus>({ live: false, last_used_at: '' });
   let open = $state(false);
   let doom = $state<Doom>(null);
   let deleting = $state('');
   let failed = $state('');
   let brain: HTMLButtonElement | undefined;
-  let readGeneration = 0;
   let stopped = false;
+  onDestroy(() => (stopped = true));
+
+  // Several entries arrive together (a whole round); one re-read is enough.
+  // No session or no network: the box stays as it was instead of emptying.
+  const box = resource(() => api.artifacts(), {
+    watch: ['artifacts', 'artifact_entries'],
+    debounce: 250,
+    every: 30_000,
+  });
+  const artifacts = $derived<Artifact[]>(box.data?.artifacts ?? []);
+  const agent = $derived<AgentStatus>(box.data?.agent ?? { live: false, last_used_at: '' });
 
   const openOnes = $derived(artifacts.filter((a) => a.status === 'open'));
   const waiting = $derived(openOnes.reduce((n, a) => n + a.waiting, 0));
-
-  async function load() {
-    if (stopped) return;
-    const owner=api.me?.id, turn=++readGeneration;
-    try {
-      const out = await api.artifacts();
-      if (stopped || owner!==api.me?.id || turn!==readGeneration) return;
-      artifacts = out.artifacts;
-      agent = out.agent;
-    } catch {
-      // No session or no network: the box stays as it was instead of emptying.
-    }
-  }
 
   function mayDelete(a: Artifact) {
     // The Brain is private: only its owner has anything to delete here.
@@ -85,15 +80,15 @@
       body: t('The artifact and all its publications or questions and answers will be deleted, with no recovery. The durable threads and documents are kept. The unsent answers of this artifact are discarded too.'),
       go: async () => {
         if (stopped || owner!==api.me?.id) return;
-        deleting=a.id; failed=''; ++readGeneration;
+        deleting=a.id; failed=''; box.cancel();
         try {
           await api.deleteArtifact(a.id);
           if (stopped || owner!==api.me?.id) return;
-          ++readGeneration;
-          artifacts=artifacts.filter((x)=>x.id!==a.id);
+          if (box.data) box.set({ ...box.data, artifacts: box.data.artifacts.filter((x)=>x.id!==a.id) });
+          else box.cancel();
           ondeleted?.(a.id);
           await settled();
-          if (!stopped) { brain?.focus(); void load(); }
+          if (!stopped) { brain?.focus(); void box.reload(); }
         } catch (e) {
           if (!stopped && owner===api.me?.id) { failed=(e as Error).message || t('Could not delete'); open=true; }
         } finally {
@@ -102,25 +97,6 @@
       },
     };
   }
-
-  // Several entries arrive together (a whole round); one re-read is enough.
-  let soon: ReturnType<typeof setTimeout> | undefined;
-  function nudge() {
-    clearTimeout(soon);
-    soon = setTimeout(load, 250);
-  }
-
-  load();
-  const tick = setInterval(load, 30_000);
-  const off1 = live.watch('artifacts', nudge);
-  const off2 = live.watch('artifact_entries', nudge);
-  onDestroy(() => {
-    stopped=true; ++readGeneration;
-    clearInterval(tick);
-    clearTimeout(soon);
-    off1();
-    off2();
-  });
 
   function left(a: Artifact) {
     if (a.pinned) return t('pinned');

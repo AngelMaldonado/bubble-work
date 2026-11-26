@@ -16,11 +16,10 @@
    * quick dump on the My space canvas.
    */
   import { Dialog, Portal } from '@skeletonlabs/skeleton-svelte';
-  import { onDestroy } from 'svelte';
   import Icon from './Icon.svelte';
   import { api, type Artifact, type GrillSession, type PersonalNote } from '../lib/api';
   import { t } from '../lib/i18n';
-  import { live } from '../lib/live.svelte';
+  import { resource } from '../lib/resource.svelte';
   import { teams } from '../lib/teams.svelte';
   import { ago } from '../lib/when';
 
@@ -38,10 +37,6 @@
     onopenplanner: () => void;
   } = $props();
 
-  let dumps = $state<PersonalNote[]>([]);
-  let notes = $state<PersonalNote[]>([]);
-  let artifacts = $state<Artifact[]>([]);
-  let sessions = $state<GrillSession[]>([]);
   let draft = $state('');
   let busy = $state('');
   let error = $state('');
@@ -50,22 +45,20 @@
   // lead the global bucket.
   let target = $state(teams.global && teams.viewing ? 'global' : teams.current);
 
-  async function load() {
-    try {
-      const [d, n, a, g] = await Promise.all([
-        api.brainDumps(),
-        api.personalNotes().then((o) => o.items),
-        api.artifacts().then((o) => o.artifacts),
-        api.grillSessions().then((o) => o.sessions).catch(() => [] as GrillSession[]),
-      ]);
-      dumps = d; notes = n; artifacts = a; sessions = g;
-    } catch (e) {
-      error = (e as Error).message;
-    }
-  }
-  load();
-  const offs = ['personal_notes', 'artifacts'].map((c) => live.watch(c, load));
-  onDestroy(() => offs.forEach((off) => off()));
+  const brain = resource(
+    () => Promise.all([
+      api.brainDumps(),
+      api.personalNotes().then((o) => o.items),
+      api.artifacts().then((o) => o.artifacts),
+      api.grillSessions().then((o) => o.sessions).catch(() => [] as GrillSession[]),
+    ]),
+    { watch: ['personal_notes', 'artifacts'] },
+  );
+  const dumps = $derived<PersonalNote[]>(brain.data?.[0] ?? []);
+  const notes = $derived<PersonalNote[]>(brain.data?.[1] ?? []);
+  const artifacts = $derived<Artifact[]>(brain.data?.[2] ?? []);
+  const sessions = $derived<GrillSession[]>(brain.data?.[3] ?? []);
+  const load = () => brain.reload();
 
   async function keep() {
     const text = draft.trim();
@@ -205,7 +198,7 @@
             </ul>
             <button type="button" class="btn btn-sm preset-tonal-surface" onclick={onopenspace}>{t('Open My space')}</button>
           {/if}
-          {#if error}<p class="err" role="alert">{error}</p>{/if}
+          {#if error || brain.error}<p class="err" role="alert">{error || brain.error}</p>{/if}
         </div>
 
         <footer class="foot">

@@ -13,6 +13,10 @@
   import { api, type ThreadTemplate } from '../lib/api';
   import { t } from '../lib/i18n';
   import Prose from './Prose.svelte';
+  import MarkdownField from './MarkdownField.svelte';
+  import SaveState from './SaveState.svelte';
+  import { Autosave } from '../lib/autosave.svelte';
+  import { untrack } from 'svelte';
 
   let { team, lead }: { team: string; lead: boolean } = $props();
 
@@ -47,11 +51,49 @@
     load();
   });
 
+  // A template saves on its own a moment after typing stops, like a thread's
+  // document: an existing one in place, a new one once it has a name (the
+  // first save creates it). «Done» and closing save what is pending.
+  let baseline = '';
+  const shape = (d: Draft) => JSON.stringify({ name: d.name.trim(), body: d.body, is_default: d.is_default });
+  const auto = new Autosave(async () => {
+    const d = editing;
+    if (!d || !d.name.trim()) return false;
+    const sent = shape(d);
+    const saved = await api.saveTemplate(team, d.id, { name: d.name.trim(), body: d.body, is_default: d.is_default });
+    if (editing === d && !d.id) d.id = saved.id;
+    baseline = sent;
+  });
+  $effect(() => {
+    const d = editing;
+    if (!d || !lead) return;
+    void d.name, d.body, d.is_default;
+    if (untrack(() => shape(d) !== baseline)) auto.touch();
+  });
+  /** Saves what is pending, closes and reads the list again. */
+  async function done() {
+    if (editing && editing.name.trim()) await auto.flush();
+    else auto.cancel();
+    editing = null;
+    await load();
+  }
+  // The body is the app's Markdown editor (vim keys, the "/" menu); finishing
+  // in it goes back to the rendered tab.
+  let writingBody = $state(true);
+  $effect(() => {
+    if (tab === 'markdown') untrack(() => (writingBody = true));
+  });
+  $effect(() => {
+    if (!writingBody) untrack(() => (tab = 'render'));
+  });
+
   function open(tp?: ThreadTemplate) {
     error = '';
     editing = tp
       ? { id: tp.id, name: tp.name, body: tp.body, is_default: tp.is_default }
       : { id: '', name: '', body: '# {{name}}\n\n', is_default: !templates.length };
+    baseline = tp ? shape(editing) : '';
+    auto.cancel();
     // A new one is written; an existing one is first read.
     tab = tp && previews[tp.id] ? 'render' : 'markdown';
     rendered = tp ? (previews[tp.id] ?? '') : '';
@@ -67,21 +109,6 @@
       rendered = await api.renderMarkdown(body).catch(() => rendered);
     }, 200);
   });
-
-  async function save() {
-    if (!editing || !editing.name.trim()) return;
-    busy = true;
-    error = '';
-    try {
-      await api.saveTemplate(team, editing.id, { name: editing.name.trim(), body: editing.body, is_default: editing.is_default });
-      editing = null;
-      await load();
-    } catch (e) {
-      error = (e as Error).message;
-    } finally {
-      busy = false;
-    }
-  }
 
   async function remove(id: string) {
     busy = true;
@@ -123,13 +150,13 @@
 </div>
 
 {#if editing}
-  <Dialog open onOpenChange={(e: { open: boolean }) => { if (!e.open) editing = null; }}
+  <Dialog open closeOnEscape={!(lead && tab === 'markdown')} onOpenChange={(e: { open: boolean }) => { if (!e.open) void done(); }}
     initialFocusEl={() => (editing?.id ? firstTab : (nameField ?? firstTab))}>
     <Portal>
       <Dialog.Backdrop class="scrim" style="z-index: var(--z-drawer-scrim)" />
       <Dialog.Positioner class="fixed inset-0 flex items-center justify-center p-4" style="z-index: var(--z-drawer)">
         <Dialog.Content class="card bg-surface-100-900 tpl-dialog shadow-xl">
-          <form class="tpl-form" onsubmit={(e) => { e.preventDefault(); save(); }}>
+          <form class="tpl-form" onsubmit={(e) => { e.preventDefault(); void done(); }}>
             <header class="tpl-head">
               {#if lead}
                 <input class="tpl-name" placeholder={t('Name (Spike, Bug, Feature…)')} bind:value={editing.name} maxlength="80"
@@ -149,7 +176,9 @@
               {#if tab === 'render' || !lead}
                 <div class="page"><Prose html={rendered} /></div>
               {:else}
-                <textarea class="md" bind:value={editing.body} aria-label={t('The document a thread starts with')} spellcheck="false"></textarea>
+                <div class="md"><MarkdownField bind:value={editing.body} bind:editing={writingBody} modes={false} fill
+                  aiWhat="a template a new work thread's document starts from"
+                  placeholder={t('The document a thread starts with')} render={(md) => api.renderMarkdown(md)} /></div>
               {/if}
             </div>
 
@@ -160,11 +189,11 @@
               {#if lead}
                 <label class="text-sm"><input type="checkbox" bind:checked={editing.is_default} /> {t('default for new threads')}</label>
                 <span class="grow"></span>
+                <SaveState state={auto.state} />
                 {#if editing.id}
                   <button type="button" class="btn btn-sm preset-tonal-error" disabled={busy} onclick={() => editing && remove(editing.id)}>{t('Delete')}</button>
                 {/if}
-                <button type="button" class="btn btn-sm preset-tonal-surface" disabled={busy} onclick={() => (editing = null)}>{t('Cancel')}</button>
-                <button class="btn btn-sm preset-filled-primary-500" disabled={busy || !editing.name.trim()}>{t('Save')}</button>
+                <button class="btn btn-sm preset-filled-primary-500" disabled={busy}>{t('Done')}</button>
               {:else}
                 <span class="grow"></span>
                 <button type="button" class="btn btn-sm preset-tonal-surface" onclick={() => (editing = null)}>{t('Close')}</button>
@@ -232,12 +261,7 @@
   .tabs button.on { background: var(--accent); color: var(--color-primary-contrast-500); }
   .tpl-body { flex: 1; min-height: 0; display: flex; }
   .page { flex: 1; overflow-y: auto; padding: 1.25rem 1.5rem; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-solid); }
-  .md {
-    flex: 1; resize: none; padding: 1rem 1.1rem;
-    border: 1px solid var(--line); border-radius: 12px; background: var(--surface-solid); color: var(--text);
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.92rem; line-height: 1.6;
-  }
-  .md:focus { outline: none; border-color: color-mix(in oklab, var(--accent) 55%, var(--line)); }
+  .md { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .tpl-foot { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
   .grow { flex: 1; }
 </style>

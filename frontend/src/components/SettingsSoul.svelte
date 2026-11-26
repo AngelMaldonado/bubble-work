@@ -9,6 +9,10 @@
   import Loading from './Loading.svelte';
   import { api, type Soul } from '../lib/api';
   import { t } from '../lib/i18n';
+  import MarkdownField from './MarkdownField.svelte';
+  import SaveState from './SaveState.svelte';
+  import { Autosave } from '../lib/autosave.svelte';
+  import { untrack } from 'svelte';
 
   /** Each tile's hue: its illustration's background. */
   const HUE: Record<string, number> = {
@@ -35,6 +39,22 @@
     })
     .catch((e) => (error = (e as Error).message));
 
+  // SOUL.md saves on its own a moment after typing stops; «Done» saves what is
+  // pending and closes. Left as its style's text, it stays on the style.
+  let soulEditing = $state(true);
+  const soulAuto = new Autosave(async () => {
+    const text = (editing ?? '').trim();
+    if (!text || text.length > maxChars) return false;
+    return save({ style, soul: text === chosen?.text ? '' : text });
+  });
+  $effect(() => {
+    void editing;
+    if (untrack(() => editing !== null && (editing.trim() === chosen?.text ? '' : editing.trim()) !== soul)) soulAuto.touch();
+  });
+  async function doneSoul() {
+    await soulAuto.flush();
+    editing = null;
+  }
   const chosen = $derived(souls.find((s) => s.key === style) ?? souls.find((s) => s.key === fallback));
 
   async function save(next: { style: string; soul: string }) {
@@ -96,7 +116,7 @@
 </div>
 
 {#if editing !== null}
-  <Dialog open onOpenChange={(e: { open: boolean }) => { if (!e.open) editing = null; }}>
+  <Dialog open closeOnEscape={false} onOpenChange={(e: { open: boolean }) => { if (!e.open) void doneSoul(); }}>
     <Portal>
       <Dialog.Backdrop class="scrim" style="z-index: var(--z-drawer-scrim)" />
       <Dialog.Positioner class="fixed inset-0 flex items-center justify-center p-4" style="z-index: var(--z-drawer)">
@@ -105,16 +125,12 @@
           <Dialog.Description class="faint text-sm">
             {t('Who the Watcher is when it talks to you and how it sounds: tone, what to avoid and, better still, an example. What it says comes from your work, not from here.')}
           </Dialog.Description>
-          <textarea class="md" bind:value={editing} maxlength={maxChars} rows="12" spellcheck="false" aria-label="SOUL.md"></textarea>
+          <div class="md"><MarkdownField bind:value={editing} bind:editing={soulEditing} modes={false} minHeight="16rem"
+            aiWhat="a person's SOUL.md: how the Watcher talks to them" render={(md) => api.renderMarkdown(md)} /></div>
           <p class="faint text-sm">{t('{n} of {max} characters', { n: editing.length, max: maxChars })}</p>
           <footer class="set-row">
-            <button class="btn btn-sm preset-tonal-surface ml-auto" onclick={() => (editing = null)}>{t('Cancel')}</button>
-            <button class="btn btn-sm preset-filled-primary-500" disabled={busy || !editing.trim()}
-              onclick={async () => {
-                const text = (editing ?? '').trim();
-                // Unchanged from its style's text: it stays on the style, not a copy of it.
-                if (await save({ style, soul: text === chosen?.text ? '' : text })) editing = null;
-              }}>{t('Save')}</button>
+            <span class="ml-auto"><SaveState state={soulAuto.state} /></span>
+            <button class="btn btn-sm preset-filled-primary-500" disabled={busy} onclick={doneSoul}>{t('Done')}</button>
           </footer>
         </Dialog.Content>
       </Dialog.Positioner>
@@ -152,11 +168,7 @@
   }
   :global(.soul-dialog) { display: grid; gap: 0.7rem; width: min(44rem, 100%); padding: 1.1rem 1.25rem; }
   :global(.soul-title) { margin: 0; font-family: var(--font-display); font-size: 1.6rem; font-weight: 400; }
-  .md {
-    width: 100%; resize: vertical; padding: 0.9rem 1rem;
-    border: 1px solid var(--line); border-radius: 12px; background: var(--surface-solid); color: var(--text);
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9rem; line-height: 1.55;
-  }
+  .md { width: 100%; display: flex; flex-direction: column; }
   .md:focus { outline: none; border-color: color-mix(in oklab, var(--accent) 55%, var(--line)); }
   .faint { color: var(--muted); }
 </style>

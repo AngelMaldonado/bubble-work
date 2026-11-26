@@ -1,6 +1,7 @@
 package bubble_test
 
 import (
+	"github.com/AngelMaldonado/bubble-work/internal/testapp"
 	"strconv"
 	"strings"
 	"testing"
@@ -33,7 +34,7 @@ func newWorld(t *testing.T) world {
 	// that timer fire while the app is still up, or it queries a closed database.
 	t.Cleanup(func() {
 		time.Sleep(2100 * time.Millisecond)
-		_ = app.ResetBootstrapState()
+		_ = testapp.Close(app)
 	})
 	if _, err := core.NewMigrationsRunner(app, core.AppMigrations).Up(); err != nil {
 		t.Fatal(err)

@@ -199,11 +199,11 @@ func Register(app core.App, t *tree.Tree) {
 			ctx, cancel := context.WithTimeout(e.Request.Context(), 20*time.Second)
 			defer cancel()
 			start := time.Now()
-			models, err := (Client{BaseURL: c.BaseURL, Key: c.Key, HTTP: r.http}).Models(ctx)
+			models, base, err := listModels(ctx, c.BaseURL, c.Key, r.http)
 			if err != nil {
 				return e.BadRequestError(err.Error(), err)
 			}
-			return e.JSON(http.StatusOK, map[string]any{"models": models, "ms": time.Since(start).Milliseconds()})
+			return e.JSON(http.StatusOK, map[string]any{"models": models, "ms": time.Since(start).Milliseconds(), "base_url": base})
 		}).Bind(person)
 
 		// ---- sessions ------------------------------------------------------------
@@ -1257,4 +1257,19 @@ func projectLinks(app core.App, auth *core.Record, done Bubbled) map[string]stri
 		}
 	}
 	return out
+}
+
+// listModels asks a proxy for its models. A proxy's root is often not its
+// API: CLI Proxy API (and most OpenAI-compatible ones) answer under /v1. Asked
+// without it, it tries it too, and says which base URL worked so the settings
+// can keep that one.
+func listModels(ctx context.Context, baseURL, key string, h *http.Client) ([]string, string, error) {
+	base := strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	models, err := (Client{BaseURL: base, Key: key, HTTP: h}).Models(ctx)
+	if (err != nil || len(models) == 0) && !strings.HasSuffix(base, "/v1") {
+		if alt, altErr := (Client{BaseURL: base + "/v1", Key: key, HTTP: h}).Models(ctx); altErr == nil && len(alt) > 0 {
+			return alt, base + "/v1", nil
+		}
+	}
+	return models, base, err
 }

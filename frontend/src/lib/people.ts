@@ -21,3 +21,17 @@ export function matchingPeople<T extends { id: string; name?: string | null }>(
     .map((person) => ({ ...person, name: named({ display_name: person.name }) }))
     .filter((person) => person.name.toLowerCase().includes(needle));
 }
+
+/** A person's hue, DERIVED from their id rather than stored: every screen draws
+ *  the same person the same colour, and nobody has to pick or migrate one. */
+export function hueOf(id: string): number {
+  let h = 0;
+  for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) % 360;
+  return h;
+}
+
+/** Up to two initials, for an avatar without a picture. */
+export const initials = (name: string) => name.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
+
+/** The first word of a name: how a seat or a notice calls someone. */
+export const firstName = (name: string) => name.split(/\s+/)[0];

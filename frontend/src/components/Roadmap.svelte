@@ -30,52 +30,39 @@
   import { onDestroy, tick, untrack } from 'svelte';
   import { fly } from 'svelte/transition';
   import { api, avatarUrl, type Board, type CalendarEvent, type Lifecycle, type Person } from '../lib/api';
-  import { live } from '../lib/live.svelte';
+  import { resource } from '../lib/resource.svelte';
   import { lastOpenBubble } from '../lib/filters.svelte';
   import { bandFace, bandName } from '../lib/bands';
   import { occurrences, isoDay, fromDay } from '../lib/repeat';
   import { teams } from '../lib/teams.svelte';
   import { weekStart } from '../lib/weekStart.svelte';
-  import { dayInWeek, startOfWeek, weekNumber } from '../lib/week';
+  import { startOfWeek, weekNumber } from '../lib/week';
   import Icon from './Icon.svelte';
   import Loading from './Loading.svelte';
   import Glyphs from './Glyphs.svelte';
   import { i18n, t } from '../lib/i18n';
+  import { initials } from '../lib/people';
+  import { FIXED_SLOTS, addDays, daysBetween, fall, laneGrid, lanesOf, lensed as lensAt, roadPath, roadSamples, timeLanes, type Lane, type RoadSample } from '../lib/roadmap';
 
   // `onTeams`: in "All teams", the teams in view; other teams' projects do
   // not enter.
   let { onopen, onopenboard, onTeams }: { onopen?: (slug: string, seq: number) => void; onopenboard?: (slug: string) => void; onTeams?: string[] } = $props();
 
   // ---- data -------------------------------------------------------------------
-  let board = $state<Board | null>(null);
-  let people = $state<Person[]>([]);
-  let dates = $state<CalendarEvent[]>([]);
-  let error = $state('');
-  let stopped = false;
-  let generation = 0;
-  async function load() {
-    const turn = ++generation;
-    try {
-      // In "All teams" personal work does not even travel: the server trims it.
-      const [b, ps, ce] = await Promise.all([api.allBoard(teams.viewing ? 'shared' : ''), api.people(), api.calendarEvents()]);
-      if (stopped || turn !== generation) return;
-      board = b;
-      people = ps;
-      dates = ce;
-      error = '';
-    } catch (e) {
-      if (!stopped && turn === generation) error = (e as Error).message;
-    }
-  }
-  $effect(() => {
-    teams.viewing;
-    untrack(load);
-  });
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const offs = ['threads', 'bubbles', 'calendar_events', 'memberships', 'workspaces'].map((c) =>
-    live.watch(c, () => { clearTimeout(timer); timer = setTimeout(load, 200); }),
+  // In "All teams" personal work does not even travel: the server trims it.
+  const roadmap = resource(
+    () => Promise.all([api.allBoard(teams.viewing ? 'shared' : ''), api.people(), api.calendarEvents()]),
+    {
+      key: () => teams.viewing,
+      keep: true,
+      watch: ['threads', 'bubbles', 'calendar_events', 'memberships', 'workspaces'],
+      debounce: 200,
+    },
   );
-  onDestroy(() => { stopped = true; generation++; clearTimeout(timer); offs.forEach((off) => off()); });
+  const board = $derived<Board | null>(roadmap.data?.[0] ?? null);
+  const people = $derived<Person[]>(roadmap.data?.[1] ?? []);
+  const dates = $derived<CalendarEvent[]>(roadmap.data?.[2] ?? []);
+  const error = $derived(roadmap.error);
 
   // ---- what shows ---------------------------------------------------------------
   let mode = $state<'all' | 'bubbles' | 'threads'>('all');
@@ -151,40 +138,20 @@
   });
 
   // ---- time, in lanes -----------------------------------------------------------
-  const DAY = 86_400_000;
   const todayDay = isoDay(new Date());
   const today = fromDay(todayDay);
-  const addDays = (d: Date, n: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
-  const daysBetween = (a: Date, b: Date) => Math.round((b.getTime() - a.getTime()) / DAY);
   // The week starts on the day the viewer chose (Settings → My user).
   weekStart.load().catch(() => {});
   const first = $derived(weekStart.day);
   const weekOf = (d: Date) => startOfWeek(d, first);
-  const quarterOf = (d: Date) => new Date(d.getFullYear(), Math.floor(d.getMonth() / 3) * 3, 1);
-  const week0 = $derived(weekOf(today));
-  const q0 = quarterOf(today);
-
-  /** where lane `i` starts (0 = the one containing today) */
-  function laneStart(i: number): Date {
-    if (unit === 'day') return addDays(today, i);
-    if (unit === 'week') return addDays(week0, 7 * i);
-    return new Date(q0.getFullYear(), q0.getMonth() + 3 * i, 1);
-  }
+  // Lane 0 is the one containing today (lib/roadmap).
+  const cal = $derived(timeLanes(unit, today, first));
+  /** where lane `i` starts */
+  const laneStart = (i: number) => cal.start(i);
   /** which lane a day falls in */
-  function laneIndex(day: string): number {
-    const d = fromDay(day);
-    if (unit === 'day') return daysBetween(today, d);
-    if (unit === 'week') return Math.round(daysBetween(week0, weekOf(d)) / 7);
-    return d.getFullYear() * 4 + Math.floor(d.getMonth() / 3) - (q0.getFullYear() * 4 + Math.floor(q0.getMonth() / 3));
-  }
+  const laneIndex = (day: string) => cal.index(day);
   /** which place of the lane a day falls in (in "Week" the order decides) */
-  function slotIndex(day: string, lane: number): number {
-    const d = fromDay(day);
-    if (unit === 'week') return dayInWeek(d, first);
-    if (unit === 'quarter') return Math.min(13, Math.floor(daysBetween(laneStart(lane), d) / 7));
-    return 0;
-  }
-  const FIXED_SLOTS = { week: 7, quarter: 14 } as const;
+  const slotIndex = (day: string, lane: number) => cal.slot(day, lane);
 
   // The window of lanes drawn; it grows when nearing an edge.
   let lo = $state(-15);
@@ -237,24 +204,7 @@
   const daySlots = $derived(Math.max(1, Math.floor(span / 150)));
 
   /** lane → places → tiles (work first, signs last) */
-  const grid = $derived.by(() => {
-    const byLane = new Map<number, Tile[]>();
-    for (const t of [...work, ...events]) {
-      const i = laneIndex(t.day);
-      if (i < lo || i > hi) continue;
-      if (!byLane.has(i)) byLane.set(i, []);
-      byLane.get(i)!.push(t);
-    }
-    const g = new Map<number, Tile[][]>();
-    for (const [i, ts] of byLane) {
-      ts.sort((a, b) => a.day.localeCompare(b.day) || Number(a.kind === 'event') - Number(b.kind === 'event') || a.name.localeCompare(b.name));
-      const n = unit === 'day' ? Math.min(daySlots, ts.length) : FIXED_SLOTS[unit];
-      const slots: Tile[][] = Array.from({ length: n }, () => []);
-      ts.forEach((t, j) => slots[unit === 'day' ? j % n : slotIndex(t.day, i)].push(t));
-      g.set(i, slots);
-    }
-    return g;
-  });
+  const grid = $derived(laneGrid([...work, ...events], cal, unit, lo, hi, daySlots));
   const slotsIn = (i: number) => (unit === 'day' ? grid.get(i)?.length ?? 1 : FIXED_SLOTS[unit]);
   const slotW = (i: number) => span / slotsIn(i);
   // Under 120px per place the name gets cut to a few letters and says nothing:
@@ -263,15 +213,7 @@
   const TILE_H = $derived(compact ? 46 : 54);
   const maxStack = $derived(Math.max(1, Math.floor((laneH - 64) / TILE_H)));
 
-  type Lane = { i: number; y: number; mid: number; forward: boolean };
-  const lanes = $derived.by<Lane[]>(() => {
-    const out: Lane[] = [];
-    for (let i = lo; i <= hi; i++) {
-      const y = 24 + (i - lo) * laneH;
-      out.push({ i, y, mid: y + laneH / 2, forward: ((i % 2) + 2) % 2 === 0 });
-    }
-    return out;
-  });
+  const lanes = $derived<Lane[]>(lanesOf(lo, hi, laneH));
   const total = $derived(48 + (hi - lo + 1) * laneH);
   const laneOf = (i: number) => lanes[i - lo];
   const xOf = (lane: Lane, slot: number, n = slotsIn(lane.i)) => {
@@ -280,22 +222,7 @@
   };
 
   /** The road: one lane per stretch and a curve to the next. */
-  const road = $derived.by(() => {
-    if (!lanes.length || !width) return '';
-    const parts: string[] = [];
-    lanes.forEach((ln, k) => {
-      const a = ln.forward ? left : right;
-      const b = ln.forward ? right : left;
-      parts.push(k === 0 ? `M ${a} ${ln.mid}` : `L ${a} ${ln.mid}`);
-      parts.push(`L ${b} ${ln.mid}`);
-      const next = lanes[k + 1];
-      if (next) {
-        const bulge = CURVE * (ln.forward ? 1 : -1);
-        parts.push(`C ${b + bulge} ${ln.mid} ${b + bulge} ${next.mid} ${b} ${next.mid}`);
-      }
-    });
-    return parts.join(' ');
-  });
+  const road = $derived(!lanes.length || !width ? '' : roadPath(lanes, left, right, CURVE));
 
   type Placed = Tile & { x: number; y: number; mid: number; lane: number; group: string; more?: number };
   const placed = $derived.by<Placed[]>(() => {
@@ -330,9 +257,7 @@
   // like the Dock —each gap grows as much as the tiles, so they do not
   // overlap— without leaving the lane. It is only view: nothing's date changes.
   // With a mouse; touch screens have no cursor.
-  const fall = (u: number) => (u >= 1 ? 0 : (1 - u * u) ** 2);
-  /** ∫₀ᵘ fall: how much the lane has opened up to `u` */
-  const spread = (u: number) => (u >= 1 ? 8 / 15 : u - (2 * u ** 3) / 3 + u ** 5 / 5);
+  // (`fall` and `spread`, the lens's falloff and how much a lane opens: lib/roadmap)
   const GROW = 0.45; // how much the tiles grow under the cursor
   const SWELL = 0.45; // how much the road widens (it is already thick: more would close the turn's gap)
   const LR = $derived(Math.max(170, Math.min(300, span * 0.22))); // radius along
@@ -402,54 +327,11 @@
   onDestroy(() => cancelAnimationFrame(raf));
 
   /** where something of a lane shows with the lens over it, and at what scale */
-  function lensed(x: number, y: number, mid: number) {
-    const k = lens.k;
-    const v = k < 0.004 ? 0 : fall(Math.abs(mid - lens.y) / LV) * k;
-    if (v < 0.004) return { x, y, s: 1 };
-    const t = x - lens.x;
-    const u = Math.abs(t) / LR;
-    const s = 1 + GROW * v * fall(u);
-    // It opens sideways, and gives way before reaching the lane's end.
-    const push = GROW * v * LR * spread(u);
-    const room = Math.max(0, t >= 0 ? right - 14 - x : x - left - 14);
-    const moved = room > 0 ? (push * room) / (room + push) : 0;
-    return { x: x + Math.sign(t) * moved, y: mid + (y - mid) * s, s };
-  }
+  const lensed = (x: number, y: number, mid: number) =>
+    lensAt(x, y, mid, lens, { grow: GROW, along: LR, across: LV, left, right });
 
   /** the road's center line, sampled: to widen it under the cursor */
-  type Sample = { x: number; y: number; nx: number; ny: number; curve?: number };
-  const samples = $derived.by<Sample[]>(() => {
-    const out: Sample[] = [];
-    if (!lanes.length || !width) return out;
-    const STEP = 6;
-    lanes.forEach((ln, k) => {
-      const a = ln.forward ? left : right;
-      const b = ln.forward ? right : left;
-      // The normal always comes from the road's direction (−dy, dx), straight
-      // or curved: if one pointed opposite to the other, the shape would twist
-      // at the joint and leave a gap.
-      const ny = b >= a ? 1 : -1;
-      const n = Math.max(1, Math.ceil(Math.abs(b - a) / STEP));
-      for (let j = 0; j < n; j++) out.push({ x: a + ((b - a) * j) / n, y: ln.mid, nx: 0, ny });
-      const next = lanes[k + 1];
-      if (!next) { out.push({ x: b, y: ln.mid, nx: 0, ny }); return; }
-      // The curve: the same cubic `road` draws.
-      const c = b + CURVE * (ln.forward ? 1 : -1);
-      const P = [[b, ln.mid], [c, ln.mid], [c, next.mid], [b, next.mid]];
-      const N = 28;
-      for (let j = 0; j < N; j++) {
-        const t = j / N, m = 1 - t;
-        const x = m ** 3 * P[0][0] + 3 * m * m * t * P[1][0] + 3 * m * t * t * P[2][0] + t ** 3 * P[3][0];
-        const y = m ** 3 * P[0][1] + 3 * m * m * t * P[1][1] + 3 * m * t * t * P[2][1] + t ** 3 * P[3][1];
-        let dx = 3 * m * m * (P[1][0] - P[0][0]) + 6 * m * t * (P[2][0] - P[1][0]) + 3 * t * t * (P[3][0] - P[2][0]);
-        let dy = 3 * m * m * (P[1][1] - P[0][1]) + 6 * m * t * (P[2][1] - P[1][1]) + 3 * t * t * (P[3][1] - P[2][1]);
-        const len = Math.hypot(dx, dy) || 1;
-        dx /= len; dy /= len;
-        out.push({ x, y, nx: -dy, ny: dx, curve: k + 1 });
-      }
-    });
-    return out;
-  });
+  const samples = $derived<RoadSample[]>(!lanes.length || !width ? [] : roadSamples(lanes, left, right, CURVE));
 
   /** how much the lens widens the road at a point: 0 far away, 1 under the cursor */
   const swellAt = (x: number, y: number) => fall(Math.hypot((x - lens.x) / LR, (y - lens.y) / LV)) * lens.k;
@@ -458,7 +340,7 @@
   const swell = $derived.by(() => {
     const none = { shadow: '', side: '', body: '', shine: '', box: null as null | { x: number; y: number; w: number; h: number } };
     if (lens.k < 0.01 || !samples.length) return none;
-    type Pt = Sample & { w: number };
+    type Pt = RoadSample & { w: number };
     const g = samples.map((p) => swellAt(p.x, p.y));
     const on = g.map((v) => v > 0.002);
     // A stretch never ends inside a curve: if it touches one, it takes it whole
@@ -927,7 +809,6 @@
     if (t.kind === 'thread' && t.seq) onopen?.(t.slug, t.seq);
     if (t.kind === 'bubble') { lastOpenBubble.set(t.id); onopenboard?.(t.slug); }
   }
-  const initials = (name: string) => name.split(/\s+/).map((s) => s[0]).join('').slice(0, 2).toUpperCase();
 </script>
 
 <div class="roadmap">
@@ -944,7 +825,7 @@
         </span>
       {/key}
     {/if}
-    {#if error}<span class="err" role="alert">{error} <button onclick={load}>{t('Retry')}</button></span>{/if}
+    {#if error}<span class="err" role="alert">{error} <button onclick={() => roadmap.reload()}>{t('Retry')}</button></span>{/if}
   </header>
 
   <div class="scroller" role="presentation" bind:this={scroller} bind:clientHeight={viewH} onscroll={onscroll} onpointermove={onmove} onpointerleave={onleave}>

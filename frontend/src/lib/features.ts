@@ -14,6 +14,7 @@ export const TEAM_FEATURES: { key: TeamFeatureKey; label: string; icon: string; 
   { key: 'grillme', label: t('Grill Me'), icon: 'search', experimental: true, help: t('planning with an AI on the server') },
   { key: 'watcher', label: t('Watcher'), icon: 'eyes', experimental: true, help: t('wraps up each stretch of work and adds to the fury; needs AI fury') },
   { key: 'dumper', label: t('Dumper'), icon: 'dump', experimental: true, help: t('labels what comes into the Dump and groups it into themes; needs the AI') },
+  { key: 'betting', label: t('Betting table'), icon: 'chips', help: t('Shape Up planning: pitches, bets for a cycle, and an Inbox of bets. Off, the team plans by hand in Sequence and its Inbox is what was assigned and not seen') },
 ];
 
 /** On for this team? Without a team, the department's value. */

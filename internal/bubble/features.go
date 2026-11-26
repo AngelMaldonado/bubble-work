@@ -18,7 +18,7 @@ import (
 // on (mcpapi).
 
 // TeamFeatureKeys are the features a team decides for itself.
-var TeamFeatureKeys = []string{"code", "fury", "grillme", "watcher", "dumper"}
+var TeamFeatureKeys = []string{"code", "fury", "grillme", "watcher", "dumper", "betting"}
 
 // ExperimentalFeatures are switched per team like the others, and labelled.
 var ExperimentalFeatures = []string{"fury", "grillme", "watcher", "dumper"}

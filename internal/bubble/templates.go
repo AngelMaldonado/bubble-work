@@ -59,8 +59,8 @@ type TemplateIn struct {
 // SaveTemplate creates (empty id) or replaces a team template. Only a lead of
 // the team. Making one the default unsets the others.
 func SaveTemplate(app core.App, auth *core.Record, team, id string, in TemplateIn) (Template, error) {
-	if !LeadsTeam(app, auth, team) {
-		return Template{}, ErrDenied
+	if err := ActOrRoot(app, auth).On(team).LeadOrDenied().Err(); err != nil {
+		return Template{}, err
 	}
 	in.Name = strings.TrimSpace(in.Name)
 	if in.Name == "" || strings.EqualFold(in.Name, TemplateNone) {
@@ -103,8 +103,11 @@ func SaveTemplate(app core.App, auth *core.Record, team, id string, in TemplateI
 // DeleteTemplate removes a template. Only a lead of its team.
 func DeleteTemplate(app core.App, auth *core.Record, id string) error {
 	r, err := app.FindRecordById("thread_templates", id)
-	if err != nil || !LeadsTeam(app, auth, r.GetString("team")) {
+	if err != nil {
 		return ErrDenied
+	}
+	if err := ActOrRoot(app, auth).On(r.GetString("team")).LeadOrDenied().Err(); err != nil {
+		return err
 	}
 	return app.Delete(r)
 }
@@ -174,17 +177,10 @@ func StartFromTemplate(app core.App, auth *core.Record, t *tree.Tree, th *core.R
 func registerTemplates(app core.App) {
 	app.OnServe().BindFunc(func(se *core.ServeEvent) error {
 		person := apis.RequireAuth("users")
-		fail := func(e *core.RequestEvent, err error) error {
-			if err == ErrDenied {
-				return e.NotFoundError("", nil)
-			}
-			return e.BadRequestError(err.Error(), err)
-		}
-
 		se.Router.GET("/api/teams/{id}/templates", func(e *core.RequestEvent) error {
 			ts, err := TeamTemplates(e.App, e.Auth, e.Request.PathValue("id"))
 			if err != nil {
-				return fail(e, err)
+				return Fail(e, err)
 			}
 			return e.JSON(http.StatusOK, map[string]any{"templates": ts})
 		}).Bind(person)
@@ -196,7 +192,7 @@ func registerTemplates(app core.App) {
 			}
 			t, err := SaveTemplate(e.App, e.Auth, e.Request.PathValue("id"), "", in)
 			if err != nil {
-				return fail(e, err)
+				return Fail(e, err)
 			}
 			return e.JSON(http.StatusOK, t)
 		}).Bind(person)
@@ -212,14 +208,14 @@ func registerTemplates(app core.App) {
 			}
 			t, err := SaveTemplate(e.App, e.Auth, r.GetString("team"), r.Id, in)
 			if err != nil {
-				return fail(e, err)
+				return Fail(e, err)
 			}
 			return e.JSON(http.StatusOK, t)
 		}).Bind(person)
 
 		se.Router.DELETE("/api/templates/{id}", func(e *core.RequestEvent) error {
 			if err := DeleteTemplate(e.App, e.Auth, e.Request.PathValue("id")); err != nil {
-				return fail(e, err)
+				return Fail(e, err)
 			}
 			return e.NoContent(http.StatusNoContent)
 		}).Bind(person)

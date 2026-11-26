@@ -22,7 +22,7 @@ echo "==> simulated fury gateway"
 PYTHONDONTWRITEBYTECODE=1 python3 scripts/lab/test_fury_receiver.py || exit 1
 
 echo "==> go test"
-go test -race ./... || exit 1
+go test -race -timeout 30m ./... || exit 1
 
 echo "==> live"
 # The port, and with it the data directory.
@@ -72,6 +72,26 @@ JS='Content-Type: application/json'
 post(){ curl -s -X POST "$API/api/collections/$1/records" -H "Authorization: $2" -H "$JS" -d "$3"; }
 pcode(){ code -X POST "$API/api/collections/$1/records" -H "Authorization: $2" -H "$JS" -d "$3"; }
 list(){ curl -s "$API/api/collections/$1/records" -H "Authorization: $2"; }
+# The MCP door. Defined here, with the other helpers, so any check can use it.
+# The transport is SSE: `event: message` and then `data: {json}`. We extract the
+# last JSON object in the response.
+mcp(){ # $1 token, $2 method, $3 params-json -> prints the result as json
+  curl -s -X POST "$API/mcp" -H "Authorization: $1" -H "$JS" \
+    -H 'Accept: application/json, text/event-stream' \
+    -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"$2\",\"params\":$3}" \
+  | python3 -c 'import sys,json,re
+raw=sys.stdin.read()
+objs=re.findall(r"^data: (.*)$", raw, re.M) or [raw]
+try: print(json.dumps(json.loads(objs[-1])))
+except Exception: print("{}")'
+}
+mcptool(){ mcp "$1" "tools/call" "{\"name\":\"$2\",\"arguments\":$3}"; }
+# the text a tool returns
+mcptext(){ mcptool "$1" "$2" "$3" | python3 -c 'import sys,json
+d=json.load(sys.stdin)
+r=d.get("result",{})
+c=r.get("content") or []
+print(c[0]["text"] if c else json.dumps(d))'; }
 
 # ---------------------------------------------------------------- phase 0 ----
 SU=$(curl -s -X POST "$API/api/collections/_superusers/auth-with-password" -H "$JS" \
@@ -744,20 +764,20 @@ chk ">>> someone else does NOT edit it, even as a lead of their workspace" \
 chk ">>> the global lead does (triaging is their job)" \
   "$(code -X PATCH "$API/api/collections/dump_items/records/$IN2ID" -H "Authorization: $C" -H "$JS" -d '{"note":"triada"}')" 200
 
-# The Dump is READ by the whole team —themes and repeats only show if everyone
-# sees everyone's ideas— and edited by whoever captured and the team's leads.
+# A member reads (and edits) what they captured; the team's leads, the whole
+# Dump: it is what they plan from.
 chk ">>> whoever captured reads their own note" \
   "$(curl -s "$API/api/collections/dump_items/records/$IN2ID" -H "Authorization: $A" | j "['id']")" "$IN2ID"
-chk ">>> and a teammate's too: the Dump is the team's" \
-  "$(curl -s "$API/api/collections/dump_items/records/$IN1ID" -H "Authorization: $A" | j "['id']")" "$IN1ID"
+chk ">>> but not a teammate's: that is theirs and the leads'" \
+  "$(code "$API/api/collections/dump_items/records/$IN1ID" -H "Authorization: $A")" 404
 # Three notes: bob's, alice's, and the one alice tried to sign as bob that
 # ended up signed as hers.
 chk ">>> the global lead sees the whole Dump" \
   "$(curl -s "$API/api/collections/dump_items/records" -H "Authorization: $C" | j "['totalItems']")" 3
-chk "...and so does alice, in the same team" \
-  "$(curl -s "$API/api/collections/dump_items/records" -H "Authorization: $A" | j "['totalItems']")" 3
-chk "...and erin, in the team though in none of its projects: the Dump is the team's" \
-  "$(curl -s "$API/api/collections/dump_items/records" -H "Authorization: $ER" | j "['totalItems']")" 3
+chk "...and alice, a member, her own two" \
+  "$(curl -s "$API/api/collections/dump_items/records" -H "Authorization: $A" | j "['totalItems']")" 2
+chk "...and erin, who captured nothing, none" \
+  "$(curl -s "$API/api/collections/dump_items/records" -H "Authorization: $ER" | j "['totalItems']")" 0
 
 echo
 BOARD=$(curl -s "$API/api/workspaces/$ALPHA/board" -H "Authorization: $A")
@@ -891,25 +911,7 @@ chk "...and a plain member can't recalibrate" \
 
 # --------------------------------------------------- the MCP (phase 3) ----
 echo
-# The transport is SSE: `event: message` and then `data: {json}`. We extract the
-# last JSON object in the response.
-mcp(){ # $1 token, $2 method, $3 params-json -> prints the result as json
-  curl -s -X POST "$API/mcp" -H "Authorization: $1" -H "$JS" \
-    -H 'Accept: application/json, text/event-stream' \
-    -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"$2\",\"params\":$3}" \
-  | python3 -c 'import sys,json,re
-raw=sys.stdin.read()
-objs=re.findall(r"^data: (.*)$", raw, re.M) or [raw]
-try: print(json.dumps(json.loads(objs[-1])))
-except Exception: print("{}")'
-}
-mcptool(){ mcp "$1" "tools/call" "{\"name\":\"$2\",\"arguments\":$3}"; }
-# the text a tool returns
-mcptext(){ mcptool "$1" "$2" "$3" | python3 -c 'import sys,json
-d=json.load(sys.stdin)
-r=d.get("result",{})
-c=r.get("content") or []
-print(c[0]["text"] if c else json.dumps(d))'; }
+# (mcp, mcptool and mcptext are defined with the other helpers, at the top.)
 
 # What's running here. No session and no database access: it's the container's
 # health check and what the updater looks at before and after swapping
@@ -1000,7 +1002,7 @@ chk ">>> agents_md carries the Bubble guide" \
 chk ">>> ...the entities, with wiki, artifacts and pins" \
   "$(mcptext "$A" agents_md '{}' | grep -cE '^- \*\*(Proyecto|Módulo|Hilo|Artefactos temporales|Pines)\*\*')" 5
 chk ">>> ...and the tools table, generated from the registry" \
-  "$(mcptext "$A" agents_md '{}' | grep -cE '^\| `[a-z_]+` \|')" 72
+  "$(mcptext "$A" agents_md '{}' | grep -cE '^\| `[a-z_]+` \|')" 73
 chk ">>> ...by category" \
   "$(mcptext "$A" agents_md '{}' | grep -c '^### Módulos (burbujas)$')" 1
 chk ">>> ...and the grilling protocol does NOT: it arrives when the artifact is created" \
@@ -1278,18 +1280,14 @@ ARG="{\"idea\":\"$WAIDEA\"}"
 chk "...and its full message can be read" \
   "$(mcptext "$B" dump_read "$ARG" | j "['body']" | grep -c 'Lo pregunta el cliente')" 1
 ARG="{\"idea\":\"$WAIDEA\"}"
-chk ">>> alice reads bob's ideas: the Dump is the team's" \
-  "$(mcptext "$A" dump_read "$ARG" | j "['id']")" "$WAIDEA"
-chk "...but not who sent a WhatsApp message: that is for its author and the team's leads" \
-  "$(mcptext "$A" dump_read "$ARG" | python3 -c 'import sys,json;print(json.load(sys.stdin).get("from",""))')" ""
-chk "...nor through the collection" \
-  "$(curl -s "$API/api/collections/dump_items/records/$WAIDEA" -H "Authorization: $A" | python3 -c 'import sys,json;print("source_from" in json.load(sys.stdin))')" False
-chk "...which a lead of the team does read" \
+chk ">>> alice does not read bob's captures" \
+  "$(mcptext "$A" dump_read "$ARG" | grep -c 'not found')" 1
+chk "...nor are they in her list" \
+  "$(mcptext "$A" dump_list '{}' | python3 -c 'import sys,json;print(any(x["id"]=="'"$IDEAID"'" for x in json.load(sys.stdin)))')" False
+chk ">>> a lead of the team reads them, and who sent a WhatsApp message" \
   "$(curl -s "$API/api/collections/dump_items/records/$WAIDEA" -H "Authorization: $C" | j "['source_from']")" "Ana Ventas"
-chk "...and it is in her list" \
-  "$(mcptext "$A" dump_list '{}' | python3 -c 'import sys,json;print(any(x["id"]=="'"$IDEAID"'" for x in json.load(sys.stdin)))')" True
 chk ">>> the old tool names still answer, for one release" \
-  "$(mcptext "$A" inbox_list '{}' | python3 -c 'import sys,json;print(any(x["id"]=="'"$IDEAID"'" for x in json.load(sys.stdin)))')" True
+  "$(mcptext "$B" inbox_list '{}' | python3 -c 'import sys,json;print(any(x["id"]=="'"$IDEAID"'" for x in json.load(sys.stdin)))')" True
 chk ">>> the global lead sees them all" \
   "$(mcptext "$C" dump_list '{}' | python3 -c 'import sys,json;print(any(x["id"]=="'"$IDEAID"'" for x in json.load(sys.stdin)))')" True
 chk ">>> the tool says an idea is not work" \
@@ -2460,8 +2458,10 @@ chk "...still at revision 2" "$(mcptext "$A" artifact_read '{"id":"'$MDID'"}' | 
 chk ">>> bob does not read someone else's Markdown either" "$(code "$API/api/artifacts/$MDID" -H "Authorization: $B")" 404
 chk "...it is in the creator's read-only planner" \
   "$(curl -s "$API/api/planner/read" -H "Authorization: $A" | python3 -c 'import json,sys;d=json.load(sys.stdin);print(any(a["id"]=="'$MDID'" for a in d["artifacts"]))')" True
-chk ">>> the read-only planner shows only one's own artifacts, and the Dump of one's teams" \
-  "$(curl -s "$API/api/planner/read" -H "Authorization: $B" | python3 -c 'import json,sys;d=json.load(sys.stdin);print(all(a["creator"]=="'$BID'" for a in d["artifacts"]) and all(n["team"]=="'$TI'" for n in d["dump"]))')" True
+# bob's earlier capture became work: give him one still undecided.
+mcptext "$B" dump_capture '{"note":"Una idea de bob, sin decidir"}' >/dev/null
+chk ">>> the read-only planner shows only one's own artifacts and captures" \
+  "$(curl -s "$API/api/planner/read" -H "Authorization: $B" | python3 -c 'import json,sys;d=json.load(sys.stdin);print(all(a["creator"]=="'$BID'" for a in d["artifacts"]) and len(d["dump"])>0 and all(n["captured_by"]=="'$BID'" for n in d["dump"]))')" True
 mcptext "$A" artifact_handoff '{"id":"'$MDID'","targets":[{"kind":"thread","id":"'$T1ID'"}]}' >/dev/null
 chk ">>> publishing revisions produces no heat" \
   "$(curl -s "$API/api/collections/events/records?perPage=1" -H "Authorization: $SU" | j "['totalItems']")" "$MDEV"
@@ -2481,7 +2481,7 @@ chk "...a member does not" \
 chk "...nor sees what is in it" "$(code "$API/api/collections/dump_items/records/$BKTID" -H "Authorization: $A")" 404
 ARG="{\"idea\":\"$BKTID\",\"team\":\"$TI\"}"
 chk ">>> the global lead moves it to a team" "$(mcptext "$C" dump_update "$ARG" | j "['team']")" "$TI"
-chk "...and the team sees it" "$(code "$API/api/collections/dump_items/records/$BKTID" -H "Authorization: $A")" 200
+chk "...a member does not: it is not theirs" "$(code "$API/api/collections/dump_items/records/$BKTID" -H "Authorization: $A")" 404
 ARG='{"team":""}'
 chk "...a member does not send it back to the bucket" \
   "$(code -X PATCH "$API/api/collections/dump_items/records/$BKTID" -H "Authorization: $A" -H "$JS" -d "$ARG")" 404
@@ -2537,8 +2537,8 @@ chk "...nor through the REST door" "$(code "$API/api/pitches/$PTID" -H "Authoriz
 ARG='{"pitch":"'$PTID'","status":"ready","appetite":"small"}'
 chk ">>> to the betting table" "$(mcptext "$C" pitch_write "$ARG" | j "['status']")" ready
 chk "...where the team reads it" "$(curl -s "$API/api/pitches/$PTID" -H "Authorization: $A" | j "['appetite']")" small
-chk ">>> a member does not bet" \
-  "$(code -X POST "$API/api/pitches/$PTID/bet" -H "Authorization: $A" -H "$JS" -d '{"workspace":"'$ALPHA'","owners":["'$AID'"]}')" 400
+chk ">>> a member does not bet (403: not theirs to do)" \
+  "$(code -X POST "$API/api/pitches/$PTID/bet" -H "Authorization: $A" -H "$JS" -d '{"workspace":"'$ALPHA'","owners":["'$AID'"]}')" 403
 BET=$(curl -s -X POST "$API/api/pitches/$PTID/bet" -H "Authorization: $C" -H "$JS" -d '{"workspace":"'$ALPHA'","owners":["'$AID'"]}')
 BETB=$(echo "$BET" | j "['bubble']")
 chk ">>> the lead bets: the pitch carries its bubble" "$(echo "$BET" | j "['status']")" bet
@@ -2556,6 +2556,10 @@ chk ">>> passing sends it back to draft: nothing waits in a queue" \
   "$(curl -s -X POST "$API/api/pitches/$PT2/pass" -H "Authorization: $C" | python3 -c 'import sys,json;p=json.load(sys.stdin);print(p["status"], bool(p["passed_at"]))')" "draft True"
 chk ">>> there is no tool to bet" \
   "$(mcp "$C" "tools/list" "{}" | python3 -c 'import sys,json;print(any("bet" in t["name"] for t in json.load(sys.stdin)["result"]["tools"]))')" False
+chk ">>> a member does not craft the hand (403)" \
+  "$(code -X POST "$API/api/pitches/craft" -H "Authorization: $A" -H "$JS" -d '{"team":"'$TI'"}')" 403
+chk ">>> the lead crafts it: at most 10 drafts, the ones a person wrote kept" \
+  "$(curl -s -X POST "$API/api/pitches/craft" -H "Authorization: $C" -H "$JS" -d '{"team":"'$TI'"}' | python3 -c 'import sys,json;d=json.load(sys.stdin);print(len(d["hand"])<=10, "'$PT2'" in [p["id"] for p in d["hand"]], d["thrown"]==[])')" "True True True"
 
 # ----------------------------------------------- my space: private ----
 # Personal notes and files. Private even from the global lead, and outside
@@ -2862,7 +2866,7 @@ featc(){ code -X POST "$API/api/teams/$2/features" -H "Authorization: $1" -H "$J
 hasrepo(){ mcp "$1" "tools/list" "{}" | grep -c '"repo_list"'; }
 chk ">>> a team is born inheriting the department's features" \
   "$(curl -s "$API/api/teams" -H "Authorization: $GI" | python3 -c 'import sys,json;t=[x for x in json.load(sys.stdin)["teams"] if x["id"]=="'"$GP"'"][0];print(sorted(t["features"].items()))')" \
-  "[('code', ''), ('dumper', ''), ('fury', ''), ('grillme', ''), ('watcher', '')]"
+  "[('betting', ''), ('code', ''), ('dumper', ''), ('fury', ''), ('grillme', ''), ('watcher', '')]"
 chk ">>> a member doesn't decide their team's features" "$(featc "$A" "$TI" '{"key":"code","value":"off"}')" 403
 chk "...nor does a global lead decide those of someone else's personal team" "$(featc "$C" "$GP" '{"key":"code","value":"off"}')" 403
 chk ">>> a view is not a team's switch" "$(featc "$GI" "$GP" '{"key":"sequence","value":"off"}')" 400
@@ -3435,6 +3439,9 @@ chk "...the Watcher raises alice's head one level, and tells her why" \
   "1 El plan se desvía True True"
 chk "...and kept only what the work backs: no made-up thread, no made-up finding" \
   "$(wruns | python3 -c 'import sys,json;r=[x for x in json.load(sys.stdin)["runs"] if x["manual"]][0];p=r["people"];print(r["summary"].startswith("Resumen falso"), len(p)>0, all("nada#999" not in x["refs"] and not x["findings"] for x in p))')" "True True True"
+chk ">>> anyone in the team reads what the Watcher is doing, for its avatar" \
+  "$(gm "$API/api/watcher/status?team=$TI" -H "Authorization: $A" | python3 -c 'import sys,json;s=json.load(sys.stdin);print(s["on"], s["working"], s["last_status"] in ("done", "skipped"))')" "True False True"
+chk "...someone signed out does not" "$(code "$API/api/watcher/status?team=$TI")" 401
 chk ">>> a member does not read the lead summaries" "$(code "$API/api/watcher/leads?team=$TI" -H "Authorization: $A")" 403
 chk "...the global lead does: one per stretch, newest first" \
   "$(gm "$API/api/watcher/leads?team=$TI" -H "Authorization: $C" | j "['summaries'][0]['body']")" "Resumen para leads."
@@ -3463,17 +3470,25 @@ chk ">>> a capture is labelled in the background" "$(dwait "$D1")" "Sobre export
 D2=$(mcptext "$B" dump_capture '{"note":"otra vez el export lento"}' | j "['id']")
 dwait "$D2" >/dev/null
 chk "...the same thing said again is one signal: a repeat of the first" \
-  "$(mcptext "$A" dump_read '{"idea":"'$D2'"}' | python3 -c 'import sys,json;i=json.load(sys.stdin);print(i["signal"]=="'$D1'", i["theme_label"], i["kind"])')" "True export bug"
-chk "...and the first says how often it came back" "$(mcptext "$A" dump_read '{"idea":"'$D1'"}' | j "['repeats']")" 1
+  "$(mcptext "$C" dump_read '{"idea":"'$D2'"}' | python3 -c 'import sys,json;i=json.load(sys.stdin);print(i["signal"]=="'$D1'", i["theme_label"], i["kind"])')" "True export bug"
+chk "...and the first says how often it came back, even to its author" "$(mcptext "$A" dump_read '{"idea":"'$D1'"}' | j "['repeats']")" 1
 THEME=$(gm "$API/api/dump/themes?team=$TI" -H "Authorization: $A" | python3 -c 'import sys,json;t=[x for x in json.load(sys.stdin)["themes"] if x["label"]=="export"][0];print(t["id"], t["items"], t["signals"])')
 chk ">>> the theme counts two items, one signal" "$(echo "$THEME" | cut -d' ' -f2-)" "2 1"
 THID=$(echo "$THEME" | cut -d' ' -f1)
-chk ">>> anyone in the team renames a theme, and it becomes theirs" \
-  "$(gm -X PATCH "$API/api/dump/themes/$THID" -H "Authorization: $A" -d '{"label":"Exportar"}' | j "['label']")" Exportar
+chk ">>> a member does not rename a theme" "$(code -X PATCH "$API/api/dump/themes/$THID" -H "Authorization: $A" -H "$JS" -d '{"label":"x"}')" 403
+chk "...a lead does, and it becomes a person's" \
+  "$(gm -X PATCH "$API/api/dump/themes/$THID" -H "Authorization: $C" -d '{"label":"Exportar"}' | j "['label']")" Exportar
 chk "...nobody signed out does" "$(code -X PATCH "$API/api/dump/themes/$THID" -H "$JS" -d '{"label":"x"}')" 401
 chk ">>> a person says what an item is: the Dumper leaves it alone" \
-  "$(gm -X POST "$API/api/dump/items/$D2/label" -H "Authorization: $A" -d '{"kind":"request","unrepeat":true}' >/dev/null; mcptext "$A" dump_read '{"idea":"'$D2'"}' | python3 -c 'import sys,json;i=json.load(sys.stdin);print(i["kind"], i.get("signal",""), i["label_human"])')" "request  True"
+  "$(gm -X POST "$API/api/dump/items/$D2/label" -H "Authorization: $B" -d '{"kind":"request","unrepeat":true}' >/dev/null; mcptext "$B" dump_read '{"idea":"'$D2'"}' | python3 -c 'import sys,json;i=json.load(sys.stdin);print(i["kind"], i.get("signal",""), i["label_human"])')" "request  True"
+chk "...on their own capture: not on someone else's" "$(code -X POST "$API/api/dump/items/$D2/label" -H "Authorization: $A" -H "$JS" -d '{"kind":"idea"}')" 404
+PTH=$(gm -X POST "$API/api/pitches" -H "Authorization: $C" -d '{"theme":"'$THID'"}')
+chk ">>> a lead shapes a pitch from a whole theme: each signal once (the one marked not a repeat is its own)" \
+  "$(echo "$PTH" | python3 -c 'import sys,json;p=json.load(sys.stdin);print(p["title"], p["status"], len(p["ideas"]), p["body"].count("> - "))')" "Exportar draft 2 2"
+code -X DELETE "$API/api/pitches/$(echo "$PTH" | j "['id']")" -H "Authorization: $C" >/dev/null
 chk ">>> one forced label_item call per capture" "$(grep -c '"tools": \["label_item"\]' "$AILOG")" 2
+chk ">>> the Dumper's status says what its avatar shows: nothing under way, no error" \
+  "$(gm "$API/api/dumper/status?team=$TI" -H "Authorization: $A" | python3 -c 'import sys,json;s=json.load(sys.stdin);print(s["on"], s["working"], "error" in s)')" "True 0 False"
 chk ">>> a member does not tidy by hand" "$(code -X POST "$API/api/dumper/run" -H "Authorization: $A" -H "$JS" -d '{"team":"'$TI'"}')" 403
 chk "...a lead does, in the background" "$(code -X POST "$API/api/dumper/run" -H "Authorization: $C" -H "$JS" -d '{"team":"'$TI'"}')" 202
 feat "$C" "$TI" '{"key":"dumper","value":""}' >/dev/null

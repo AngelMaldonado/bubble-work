@@ -20,6 +20,10 @@
   import Icon from './Icon.svelte';
   import Confirm, { type Doom } from './Confirm.svelte';
   import { t } from '../lib/i18n';
+  import SaveState from './SaveState.svelte';
+  import { untrack } from 'svelte';
+  import { Autosave } from '../lib/autosave.svelte';
+  import { alignBoxes, bounds, fitView, healthyView, num, pushBelow as pushedBelow, saneView, toWorld as worldAt, zoomAround, type Align, type View } from '../lib/canvas';
 
   let { workspaces = [] }: { workspaces?: Workspace[] } = $props();
 
@@ -32,13 +36,10 @@
   }
   function writeLS(k: string, v: unknown) { try { localStorage.setItem(key(k), JSON.stringify(v)); } catch { /* no storage */ } }
 
-  // A number that is not one (null, NaN, a field the server does not send yet)
-  // must not reach a transform: a single one jams the whole canvas.
-  const num = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
-  type View = { x: number; y: number; z: number };
-  const sane = (v: Partial<View> | null | undefined): View =>
-    ({ x: num(v?.x, 0), y: num(v?.y, 0), z: Math.min(2, Math.max(0.3, num(v?.z, 1))) });
-  const healthy = (v: Partial<View> | null) => !!v && [v.x, v.y, v.z].every((k) => typeof k === 'number' && Number.isFinite(k)) && v.z! >= 0.3 && v.z! <= 2;
+  // A number that is not one must not reach a transform (`num`, lib/canvas).
+  const Z_MIN = 0.3, Z_MAX = 2;
+  const sane = (v: Partial<View> | null | undefined): View => saneView(v, Z_MIN, Z_MAX);
+  const healthy = (v: Partial<View> | null) => healthyView(v, Z_MIN, Z_MAX);
   const norm = (n: PersonalNote, i = 0): PersonalNote => ({
     ...n,
     x: num(n.x, (i % 4) * 280), y: num(n.y, Math.floor(i / 4) * 300),
@@ -168,23 +169,8 @@
   /** Pushes down, in cascade, the notes that start below the top edge of
    *  `id`, overlap it horizontally and ended up covered. */
   function pushBelow(id: string) {
-    const ys = new Map<string, number>();
-    const box = (n: PersonalNote) => ({ x: n.x, y: ys.get(n.id) ?? n.y, w: widthOf(n), h: els[n.id]?.offsetHeight || n.h || 200 });
-    const queue = [id];
-    for (let guard = 0; queue.length && guard < 500; guard++) {
-      const next = queue.shift();
-      const a = notes.find((x) => x.id === next);
-      if (!a) continue;
-      const A = box(a);
-      for (const b of notes) {
-        if (b.id === a.id || b.id === id || b.id === editing) continue;
-        const B = box(b);
-        if (B.x >= A.x + A.w || A.x >= B.x + B.w) continue; // they do not overlap
-        if (B.y < A.y || B.y >= A.y + A.h + PUSH_GAP) continue; // above, or already clear
-        ys.set(b.id, Math.round(A.y + A.h + PUSH_GAP));
-        queue.push(b.id);
-      }
-    }
+    const boxes = notes.map((n) => ({ id: n.id, x: n.x, y: n.y, w: widthOf(n), h: els[n.id]?.offsetHeight || n.h || 200 }));
+    const ys = pushedBelow(boxes, id, PUSH_GAP, editing ?? undefined);
     for (const [nid, y] of ys) {
       const n = notes.find((x) => x.id === nid);
       if (n && n.y !== y) void patch(n, { y });
@@ -193,7 +179,7 @@
 
   function toWorld(cx: number, cy: number) {
     const r = canvas!.getBoundingClientRect();
-    return { x: (cx - r.left - view.x) / view.z, y: (cy - r.top - view.y) / view.z };
+    return worldAt(view, cx, cy, r.left, r.top);
   }
   function scrollable(el: Element | null) {
     for (let n = el as HTMLElement | null; n && n !== canvas; n = n.parentElement) {
@@ -208,8 +194,8 @@
     if (e.ctrlKey || e.metaKey) {
       const r = canvas!.getBoundingClientRect();
       const px = e.clientX - r.left, py = e.clientY - r.top;
-      const z = Math.min(2, Math.max(0.3, view.z * Math.exp(-e.deltaY * 0.01)));
-      setView({ x: px - ((px - view.x) * z) / view.z, y: py - ((py - view.y) * z) / view.z, z });
+      const z = Math.min(Z_MAX, Math.max(Z_MIN, view.z * Math.exp(-e.deltaY * 0.01)));
+      setView(zoomAround(view, px, py, z));
     } else {
       setView({ ...view, x: view.x - e.deltaX, y: view.y - e.deltaY });
     }
@@ -217,8 +203,8 @@
   function zoomBy(f: number) {
     const r = canvas!.getBoundingClientRect();
     const px = r.width / 2, py = r.height / 2;
-    const z = Math.min(2, Math.max(0.3, view.z * f));
-    setView({ x: px - ((px - view.x) * z) / view.z, y: py - ((py - view.y) * z) / view.z, z });
+    const z = Math.min(Z_MAX, Math.max(Z_MIN, view.z * f));
+    setView(zoomAround(view, px, py, z));
   }
   function fit() {
     if (!canvas) return;
@@ -227,11 +213,7 @@
     // With no notes, the origin (where the welcome message lives) goes to the centre.
     if (!shown.length) { setView({ x: r.width / 2, y: r.height / 2, z: 1 }); return; }
     const boxes = shown.map((n) => ({ x: n.x, y: n.y, w: n.w || W0, h: els[n.id]?.offsetHeight || 220 }));
-    const x0 = Math.min(...boxes.map((b) => b.x)), x1 = Math.max(...boxes.map((b) => b.x + b.w));
-    const y0 = Math.min(...boxes.map((b) => b.y)), y1 = Math.max(...boxes.map((b) => b.y + b.h));
-    const aw = r.width - left - 40, ah = r.height - 200;
-    const z = Math.min(1.2, Math.max(0.3, Math.min(aw / Math.max(1, x1 - x0), ah / Math.max(1, y1 - y0))));
-    setView({ z, x: left + (aw - (x1 - x0) * z) / 2 - x0 * z, y: 120 - y0 * z });
+    setView(fitView(bounds(boxes), { width: r.width - left - 40, height: r.height - 200, left, top: 120 }, Z_MIN, 1.2));
   }
 
   // ---- gestures: one gesture at a time ----
@@ -264,7 +246,6 @@
   const picked = $derived(notes.filter((n) => selected.includes(n.id)));
   const boxOf = (n: PersonalNote) => ({ n, x: n.x, y: n.y, w: widthOf(n), h: els[n.id]?.offsetHeight || n.h || 200 });
 
-  type Align = 'left' | 'hcenter' | 'right' | 'top' | 'vmiddle' | 'bottom' | 'hdist' | 'vdist';
   const ALIGN: { k: Align; label: string; min: number }[] = [
     { k: 'left', label: t('Align left'), min: 2 },
     { k: 'hcenter', label: t('Center horizontally'), min: 2 },
@@ -279,27 +260,7 @@
    *  gaps between the outermost ones, which do not move. */
   function align(kind: Align) {
     const bs = picked.map(boxOf);
-    if (bs.length < 2 || (kind.endsWith('dist') && bs.length < 3)) return;
-    const x0 = Math.min(...bs.map((b) => b.x)), x1 = Math.max(...bs.map((b) => b.x + b.w));
-    const y0 = Math.min(...bs.map((b) => b.y)), y1 = Math.max(...bs.map((b) => b.y + b.h));
-    const to = new Map<string, { x: number; y: number }>();
-    const spread = (axis: 'x' | 'y') => {
-      const len = axis === 'x' ? 'w' : 'h';
-      const sorted = [...bs].sort((a, b) => a[axis] - b[axis]);
-      const gap = ((axis === 'x' ? x1 - x0 : y1 - y0) - sorted.reduce((t, b) => t + b[len], 0)) / (sorted.length - 1);
-      let cur = axis === 'x' ? x0 : y0;
-      for (const b of sorted) {
-        to.set(b.n.id, axis === 'x' ? { x: Math.round(cur), y: b.y } : { x: b.x, y: Math.round(cur) });
-        cur += b[len] + gap;
-      }
-    };
-    if (kind === 'hdist') spread('x');
-    else if (kind === 'vdist') spread('y');
-    else for (const b of bs) {
-      const x = kind === 'left' ? x0 : kind === 'right' ? x1 - b.w : kind === 'hcenter' ? (x0 + x1) / 2 - b.w / 2 : b.x;
-      const y = kind === 'top' ? y0 : kind === 'bottom' ? y1 - b.h : kind === 'vmiddle' ? (y0 + y1) / 2 - b.h / 2 : b.y;
-      to.set(b.n.id, { x: Math.round(x), y: Math.round(y) });
-    }
+    const to = alignBoxes(bs.map((b) => ({ id: b.n.id, x: b.x, y: b.y, w: b.w, h: b.h })), kind);
     for (const b of bs) {
       const t = to.get(b.n.id);
       if (t && (t.x !== b.x || t.y !== b.y)) void patch(b.n, t);
@@ -495,7 +456,18 @@
     if (editing) void finishEdit();
     raise(n.id); editing = n.id; draft = n.body; mdEditing = true;
   }
+  // A note saves on its own a moment after typing stops; «Done» and clicking
+  // away save what is still pending.
+  const noteAuto = new Autosave(() => {
+    const n = notes.find((x) => x.id === editing);
+    if (n && draft !== n.body) return patch(n, { body: draft });
+  });
+  $effect(() => {
+    void draft;
+    if (untrack(() => !!editing && mdEditing && draft !== notes.find((x) => x.id === editing)?.body)) noteAuto.touch();
+  });
   async function finishEdit() {
+    noteAuto.cancel();
     const id = editing, body = draft;
     if (!id) return;
     touch(id);
@@ -724,11 +696,12 @@
             {#if editing === n.id}
               <div class="editor">
                 <div class="editor-surface">
-                  <MarkdownField bind:value={draft} bind:editing={mdEditing} chrome={false} minHeight="18rem" render={(md) => api.renderMarkdown(md)} />
+                  <MarkdownField aiWhat="a personal sticky note" bind:value={draft} bind:editing={mdEditing} chrome={false} minHeight="18rem" render={(md) => api.renderMarkdown(md)} />
                 </div>
                 <div class="editor-actions">
                   <button class="vim" class:on={vimPref.on} aria-pressed={vimPref.on} title={t('Vim keys (:w saves, :q closes)')}
                     onclick={() => vimPref.toggle()}>vim</button>
+                  <SaveState state={noteAuto.state} />
                   <button class="done" onclick={() => finishEdit()}>{t('Done')}</button>
                 </div>
               </div>

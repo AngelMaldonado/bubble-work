@@ -34,6 +34,7 @@ model is mounted on top of it, and the web app is embedded in the binary.
 | `internal/grillme` | The server-side planning chat, through an OpenAI-compatible proxy |
 | `internal/dumper` | The Dumper: labels each Dump item through the model, finds repeats by embedding (vectors in `dump_vectors`, searched in memory) and tidies `dump_themes` daily |
 | `internal/watcher` | The Watcher: on a schedule, gathers each team's window of work and wraps it up through the model (`watch_runs`, `watch_reports`) |
+| `internal/aiedit` | Edit with AI: the model's proposal for a Markdown text or a selected passage of it (`POST /api/ai/edit`). It never writes: the person applies it through the screen's own save |
 | `internal/llm` | The one model client: the instance's OpenAI-compatible proxy (Settings → AI), a forced-tool `Call` for structured answers, and a `Fake` for tests |
 | `internal/channels` | Dump channels compiled into the binary (WhatsApp; build with `-tags nowhatsapp` to leave it out) |
 | `internal/boot`, `internal/release` | Launch, health check, rollback; download and SHA256 check of a release |
@@ -47,7 +48,13 @@ model is mounted on top of it, and the web app is embedded in the binary.
 ## Rules the code keeps
 
 - **One operation, two doors.** REST handlers and MCP tools call the same
-  function in `internal/bubble`. A rule or a log entry goes there, once.
+  function in `internal/bubble`. A rule or a log entry goes there, once. A
+  declared operation (`opdecl.go`) makes it structural: one `Op[In, Out]`
+  carries its input type, its routes and its tool, and both doors mount it.
+- **One guard, typed errors.** Who may act is asked through `Act(…)` (a
+  person, a team, a lead, a switch); errors carry a kind and `Fail` turns it
+  into the status (400, 403, 404, 409). The message stays translatable: the
+  language middleware renders it at the edge.
 - **Derived, never stored.** Heat, priority, lifecycle and fury are computed
   from rows plus `now`. No column lets anyone write the verdict over its inputs.
   The Watcher's assessment is a row like any other input: it expires

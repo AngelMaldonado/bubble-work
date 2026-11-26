@@ -100,6 +100,30 @@ class Teams {
     return this.list.find((t) => t.id === teamId)?.role === 'lead';
   }
 
+  /** Does this person lead what is in view? One team: that team. "All
+   *  teams": any team gathered there — and a lead's screen then gathers the
+   *  teams they lead (`ledInView`; for the global lead, all). Any screen whose
+   *  shape depends on being a lead asks THIS, not the global role nor "leads
+   *  some team": the same person is a lead in one team and a member in
+   *  another. */
+  get leadsHere(): boolean {
+    if (this.viewing) return this.sharedTeams.some((t) => t.role === 'lead');
+    return this.leads(this.current);
+  }
+
+  /** Is this team's stuff in a LEAD's screen (the planner)? One team: the
+   *  chosen one. "All teams": the shared teams they lead. */
+  ledInView(teamId?: string) {
+    if (this.viewing) return !!teamId && this.sharedTeams.some((t) => t.id === teamId && t.role === 'lead');
+    return teamId === this.current;
+  }
+
+  /** The teams a lead's screen gathers (see `ledInView`). */
+  get ledTeams(): string[] {
+    if (this.viewing) return this.sharedTeams.filter((t) => t.role === 'lead').map((t) => t.id);
+    return this.current ? [this.current] : [];
+  }
+
   name(teamId?: string) {
     return this.list.find((t) => t.id === teamId)?.name ?? '';
   }

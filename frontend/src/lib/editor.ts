@@ -41,6 +41,9 @@ export interface MarkdownEditor {
   setDoc(text: string): void;
   focus(): void;
   cursor(): number;
+  /** The selected range (offsets in the text, as JavaScript counts them);
+   *  from === to when nothing is selected. */
+  selection(): { from: number; to: number };
   /** The line (from 1) at the very top of the editor's box. */
   topLine(): number;
   /** Brings line `line` (from 1) to the top of the box; with `caret`, the
@@ -294,6 +297,7 @@ export async function createMarkdownEditor(opts: EditorOptions): Promise<Markdow
     },
     focus: () => view.focus(),
     cursor: () => view.state.selection.main.head,
+    selection: () => ({ from: view.state.selection.main.from, to: view.state.selection.main.to }),
     topLine() {
       const top = view.scrollDOM.getBoundingClientRect().top;
       const block = view.lineBlockAtHeight(top - view.documentTop);

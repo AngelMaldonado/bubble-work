@@ -31,6 +31,10 @@
   import Crumbs from './Crumbs.svelte';
   import DueDate from './DueDate.svelte';
   import { t } from '../lib/i18n';
+  import SaveState from './SaveState.svelte';
+  import { untrack } from 'svelte';
+  import { Autosave } from '../lib/autosave.svelte';
+  import { LEVELS } from '../lib/priority';
 
   // Skeleton ships NO css for Dialog — its parts are styled with utilities, and
   // the shape below is the one its documentation uses. Writing our own scrim and
@@ -295,6 +299,14 @@
     set({ notes });
     return true;
   }
+  // The notes save on their own a moment after typing stops (a commit per
+  // pause, not per keystroke), like a thread's document; «Done» and leaving
+  // save what is still pending.
+  const notesAuto = new Autosave(() => commitNotes());
+  $effect(() => {
+    void notes;
+    if (untrack(() => editingNotes && !!card && notes !== (card.notes ?? ''))) notesAuto.touch();
+  });
   /** Close, or say why not. */
   function leave(): boolean {
     if (commitNotes() && !titleBlocked) return true;
@@ -330,10 +342,8 @@
   });
 
 
-  /** The map's levels, in the words the server stores for `impact` and
-   *  `urgency`. Read by POSITION (rows top to bottom, columns left to right),
-   *  not by label: the labels are display text and change with the language. */
-  const AXIS = ['high', 'mid', 'low'] as const;
+  /** The map's levels, read by position (lib/priority). */
+  const AXIS = LEVELS;
 
   /** What each priority means, so the list says more than four letters. */
   const meaning: Record<string, string> = {
@@ -662,9 +672,9 @@
             <div class="sec">
               <AlignLeftIcon class="size-4" />
               <h3>{t('Description')}</h3>
-              <!-- "Listo" is the save. The description is a document on a server
-                   in the real planner, and a field that writes on every
-                   keystroke writes a commit per keystroke. -->
+              <!-- It saves on its own once typing stops; "Done" ends the edit and
+                   saves what is still pending. -->
+              {#if editingNotes}<SaveState state={notesAuto.state} />{/if}
               <button
                 class="edit"
                 onclick={() => {
@@ -680,7 +690,7 @@
                 {editingNotes ? t('Done') : t('Edit')}
               </button>
             </div>
-            <MarkdownField
+            <MarkdownField aiWhat="the notes of a card"
               bind:value={notes}
               bind:editing={editingNotes}
               chrome={false}

@@ -7,6 +7,7 @@ package apitest_test
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/AngelMaldonado/bubble-work/internal/testapp"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -46,7 +47,7 @@ func boot(t *testing.T) *server {
 	t.Cleanup(func() {
 		time.Sleep(2100 * time.Millisecond)
 		_ = app.OnTerminate().Trigger(&core.TerminateEvent{App: app}, func(e *core.TerminateEvent) error {
-			return app.ResetBootstrapState()
+			return testapp.Close(app)
 		})
 	})
 	if _, err := core.NewMigrationsRunner(app, core.AppMigrations).Up(); err != nil {

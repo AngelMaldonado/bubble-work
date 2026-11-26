@@ -171,7 +171,11 @@ function presetMatch(n: Encodable, p: Preset, deg: Map<string, number>, connecte
 
 const fold = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
 
-export type Look = { size: number; sphere: Sphere; match: boolean };
+export type Look = {
+  size: number; sphere: Sphere; match: boolean;
+  /** how present it is, 0..1 (the Dump's fading items); absent is 1 */
+  fade?: number;
+};
 export type Legend = { size: string; colors: Sphere[]; filtered: number; total: number };
 
 /** What is drawn for each point: its size (factor over the base radius, 0.6

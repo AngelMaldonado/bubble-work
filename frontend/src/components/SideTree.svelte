@@ -114,7 +114,7 @@
         </TreeView.BranchContent>
       </TreeView.Branch>
     {:else}
-      <div class="row">
+      <div class="row" class:tile={!!itemActions}>
         <TreeView.Item onclick={() => open(node)} title={node.href ?? node.name}>
           {#if node.face}<Icon of={node.face} tint />{:else if node.icon}{@const Lucide = node.icon}<Lucide class="size-4 shrink-0" />{/if}
           <span class="node-name" class:mono={node.mono}>{node.name}</span>
@@ -214,5 +214,14 @@
   .dot { flex: none; width: 7px; height: 7px; margin-left: auto; border-radius: 999px; background: var(--accent); }
   .dot.warn { background: #f59e0b; }
   .row :global([data-part='item']) { flex: 1; min-width: 0; }
-  .acts { flex: none; display: flex; align-items: center; }
+  .acts { flex: none; display: flex; align-items: center; gap: 0.1rem; padding-right: 0.15rem; }
+  /* A row with its own buttons is one tile, like the sidebar's projects: the
+     hover and the selection cover the whole row, buttons included, instead of
+     stopping where the name ends. */
+  .row.tile { border-radius: var(--radius-base, 8px); transition: background 0.12s ease; }
+  .row.tile:hover, .row.tile:focus-within { background: var(--hover); }
+  .row.tile:has(:global([data-selected])) { background: var(--hover); box-shadow: inset 0 0 0 1px var(--line); font-weight: 600; }
+  .row.tile :global([data-part='item']),
+  .row.tile :global([data-part='item']:hover),
+  .row.tile :global([data-part='item'][data-selected]) { background: transparent; box-shadow: none; }
 </style>

@@ -24,7 +24,7 @@
   import Loading from './Loading.svelte';
   import PriorityBadge from './PriorityBadge.svelte';
   import {
-    api, avatarUrl, type GrillBoard, type GrillBox, type GrillDetail, type GrillMessage,
+    api, avatarUrl, type GrillBoard, type GrillDetail,
     type GrillComment, type GrillMode, type GrillSpec, type GrillOutgoing, type GrillSession, type GrillToolCall,
   } from '../lib/api';
   import DocEditor from './DocEditor.svelte';
@@ -39,11 +39,12 @@
   import MessageSquareQuoteIcon from '@lucide/svelte/icons/message-square-quote';
   import { live } from '../lib/live.svelte';
   import { ago } from '../lib/when';
-  import { priorityMap } from '../lib/priority';
   import { settingsUrl } from '../lib/routes';
   import { rail } from '../lib/filters.svelte';
   import { narrow } from '../lib/viewport.svelte';
   import { t } from '../lib/i18n';
+  import { hueOf } from '../lib/people';
+  import { answerLines, boxPriority, byPriority, chosenAnswers, failedCalls, lastSpeaker, openAsk, speakerHeads, suggestedOf, suggestedPicks, toolArgs, visible, type Question } from '../lib/grill';
 
   let { team = '', lead = false }: { team?: string; /** global lead: can configure the AI */ lead?: boolean } = $props();
 
@@ -206,9 +207,14 @@
 
   const SESSION = 'bubble.grillme.session';
 
+  // Only the newest read of each kind lands.
+  let listTurn = 0;
+  let refreshTurn = 0;
   async function loadList() {
+    const mine = ++listTurn;
     try {
       const r = await api.grillSessions(team);
+      if (mine !== listTurn) return;
       sessions = r.sessions;
       configured = r.configured;
       if (!current) {
@@ -257,9 +263,10 @@
   async function refresh(scroll = false) {
     if (!current) return;
     const id = current;
+    const mine = ++refreshTurn;
     try {
       const d = await api.grillGet(id);
-      if (id !== current) return; // another session was asked for meanwhile
+      if (id !== current || mine !== refreshTurn) return; // another session, or a newer read, was asked for meanwhile
       const grew = !detail || d.messages.length !== detail.messages.length;
       detail = d;
       const i = sessions.findIndex((s) => s.id === id);
@@ -358,27 +365,7 @@
 
   // ---- the conversation -------------------------------------------------------
 
-  type Question = {
-    id: string; title: string; body?: string; choices: string[]; recommendation?: string; suggested?: string;
-    round?: number; depends_on?: string[];
-  };
-  const args = (c: GrillToolCall) => {
-    try { return JSON.parse(c.function.arguments || '{}'); } catch { return {}; }
-  };
-  /** The option the AI recommends. It says so in `suggested`; a model that did
-   *  not usually words the recommended one as the «Sí, …» (the prompt asks for it). */
-  function suggestedOf(q: Question): string {
-    const cs = q.choices ?? [];
-    if (q.suggested && cs.includes(q.suggested)) return q.suggested;
-    const r = (q.recommendation ?? '').toLowerCase();
-    const bare = (c: string) => c.toLowerCase().replace(/^\(\w\)\s*/, '').trim();
-    return (
-      cs.find((c) => { const m = c.match(/^\(\w\)/); return !!m && r.startsWith(m[0].toLowerCase()); }) ??
-      cs.find((c) => bare(c).length > 3 && r.startsWith(bare(c))) ??
-      cs.find((c) => /^s[ií][,\s]/i.test(c)) ??
-      ''
-    );
-  }
+  const args = toolArgs;
   /** What a tool did, in one sentence. */
   function said(c: GrillToolCall): string {
     const a = args(c);
@@ -407,98 +394,41 @@
     }
   }
 
-  const failed = $derived(
-    new Set((detail?.messages ?? []).filter((m) => m.role === 'tool' && m.data?.failed).map((m) => m.data?.tool_call_id)),
-  );
+  const failed = $derived(failedCalls(detail?.messages ?? []));
   // The round of questions awaiting an answer: the last one, if nobody wrote after it.
-  const openAsk = $derived.by(() => {
-    const ms = detail?.messages ?? [];
-    for (let i = ms.length - 1; i >= 0; i--) {
-      const m = ms[i];
-      if (m.role === 'user') return null;
-      const ask = m.data?.tool_calls?.find((c) => c.function.name === 'ask_user');
-      if (ask) return ask;
-    }
-    return null;
-  });
+  const asking = $derived(openAsk(detail?.messages ?? []));
   // Suggested options come pre-picked: answering is changing what you disagree with.
   let picks = $state<Record<string, string>>({});
   let picksFor = '';
   $effect(() => {
-    const ask = openAsk;
+    const ask = asking;
     if ((ask?.id ?? '') === picksFor) return;
     picksFor = ask?.id ?? '';
-    const next: Record<string, string> = {};
-    for (const q of (ask ? args(ask).questions ?? [] : []) as Question[]) {
-      const s = suggestedOf(q);
-      if (s) next[q.id] = s;
-    }
-    picks = next;
+    picks = suggestedPicks((ask ? args(ask).questions ?? [] : []) as Question[]);
   });
   function answer(qs: Question[]) {
-    const lines = qs.filter((q) => picks[q.id]).map((q) => {
-      const tag = picks[q.id] === suggestedOf(q) ? ` (${t('the suggested one')})` : '';
-      return `- ${q.id} · ${q.title} → ${picks[q.id]}${tag}`;
-    });
+    const lines = answerLines(qs, picks, t('the suggested one'));
     const extra = composer?.text().trim();
     if (extra) lines.push('', extra);
     composer?.submit(lines.join('\n'));
   }
-  /** What was chosen in an already answered round: read from the message that
-   *  answered it («- Q1 · … → option»), which is the record. The tag is matched
-   *  in either language, since old sessions keep the one they were written in. */
-  function chosen(askId: string): Record<string, string> {
-    const ms = detail?.messages ?? [];
-    const at = ms.findIndex((m) => m.data?.tool_calls?.some((c) => c.id === askId));
-    const reply = ms.slice(at + 1).find((m) => m.role === 'user');
-    const out: Record<string, string> = {};
-    for (const line of (reply?.content ?? '').split('\n')) {
-      const m = line.match(/^-?\s*(\S+) · .*? → (.*?)(?: \((?:la sugerida|the suggested one)\))?$/);
-      if (m) out[m[1]] = m[2];
-    }
-    return out;
-  }
-  const visible = (m: GrillMessage) =>
-    m.role !== 'tool' && (m.html || m.data?.tool_calls?.length || m.data?.files?.length || m.data?.refs?.length || m.data?.comments?.length);
-  // Who speaks: the avatar goes on the first message of each run, not on every
-  // bubble (the AI often sends text and then a round of questions).
-  const heads = $derived.by(() => {
-    const out = new Set<string>();
-    let prev = '';
-    for (const m of detail?.messages ?? []) {
-      if (!visible(m)) continue;
-      const r = m.role === 'user' ? 'user' : 'assistant';
-      if (r !== prev) out.add(m.id);
-      prev = r;
-    }
-    return out;
-  });
-  const lastRole = $derived.by(() => {
-    const v = (detail?.messages ?? []).filter(visible);
-    const l = v[v.length - 1];
-    return l ? (l.role === 'user' ? 'user' : 'assistant') : '';
-  });
+  /** What was chosen in an already answered round (see `chosenAnswers`). */
+  const chosen = (askId: string) => chosenAnswers(detail?.messages ?? [], askId);
+  // Who speaks: the avatar goes on the first message of each run.
+  const heads = $derived(speakerHeads(detail?.messages ?? []));
+  const lastRole = $derived(lastSpeaker(detail?.messages ?? []));
   const meName = $derived(api.me?.display_name || api.me?.email || '');
-  const meHue = $derived.by(() => {
-    let h = 0;
-    for (const ch of api.me?.id ?? '') h = (h * 31 + ch.charCodeAt(0)) % 360;
-    return h;
-  });
+  const meHue = $derived(hueOf(api.me?.id ?? ''));
   /** What is read from a spec when there is no session anymore (see the panel). */
   const NO_SPEC: GrillSpec = { title: '', html: '', markdown: '', manual: false, summary_html: '', applied: false, edits: 0 };
   const refIcon = { project: '🗂', bubble: '🫧', thread: '🧵', file: '📄' } as const;
 
   // ---- the proposal: a map ---------------------------------------------------------
 
-  const lv = { high: 0, mid: 1, low: 2 } as Record<string, number>;
   /** impact × urgency, the same table as the server's (lib/priority). */
-  function prio(b: GrillBox): string {
-    if (!b.impact || !b.urgency) return '';
-    return priorityMap.rows[lv[b.impact]]?.[lv[b.urgency] + 1] ?? '';
-  }
-  const rank = (p: string) => (p ? Number(p.slice(1)) : 9);
+  const prio = boxPriority;
   const board = $derived<GrillBoard>(detail?.board ?? { boxes: [] });
-  const lanes = $derived([...(board.boxes ?? [])].sort((a, b) => rank(prio(a)) - rank(prio(b))));
+  const lanes = $derived(byPriority(board.boxes ?? []));
   // Every team has a sequence: threads go in their step.
   const ordered = true;
   const name = (id?: string) => (id && detail?.names[id]) || '';
@@ -1007,7 +937,7 @@
                       {#each m.data?.tool_calls ?? [] as c (c.id)}
                         {#if c.function.name === 'ask_user'}
                           {@const qs = (args(c).questions ?? []) as Question[]}
-                          {@const isOpen = c.id === openAsk?.id}
+                          {@const isOpen = c.id === asking?.id}
                           {@const past = isOpen ? {} : chosen(c.id)}
                           <div class="ask" class:past={!isOpen}>
                             {#if qs[0]?.round}

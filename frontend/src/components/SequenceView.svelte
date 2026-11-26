@@ -1,7 +1,6 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
   import { api, avatarUrl, type Board, type Person } from '../lib/api';
-  import { live } from '../lib/live.svelte';
+  import { resource } from '../lib/resource.svelte';
   import { lastOpenBubble } from '../lib/filters.svelte';
   import SequenceCanvas from './SequenceCanvas.svelte';
   import type { SeqThread } from './SequencePane.svelte';
@@ -11,29 +10,24 @@
   // `onTeams`: in "All teams", the teams in view; the others are not offered.
   let { me, onopen, onopenboard, onTeams }: { me: Person; onopen?: (slug: string, seq: number) => void; onopenboard?: (slug: string) => void; onTeams?: string[] } = $props();
   const seqTeams = $derived(onTeams ? teams.sharedTeams.filter((t) => onTeams.includes(t.id)) : teams.sharedTeams);
-  const isLead = $derived(me.role === 'lead');
+  // Everyone's line is for the leads of the team in view; the rest see theirs.
+  const isLead = $derived(teams.leadsHere);
   // svelte-ignore state_referenced_locally
-  let scope = $state<'all' | 'mine'>(me.role === 'lead' ? 'all' : 'mine');
+  let scope = $state<'all' | 'mine'>(teams.leadsHere ? 'all' : 'mine');
   let mode = $state<'tasks' | 'bubbles'>('tasks');
   $effect(() => { if (!isLead) scope = 'mine'; });
-  let board = $state<Board | null>(null);
-  let people = $state<Record<string, { name: string; avatar: string }>>({});
-  let error = $state('');
-  let generation = 0;
-  let stopped = false;
-  async function load() {
-    const turn=++generation, owner=me.id, lead=isLead;
-    try {
-      // In "All teams" personal work does not even travel: the server trims it.
-      const [b,ps] = await Promise.all([lead ? api.allBoard(teams.viewing ? 'shared' : '') : api.readPlanner().then((d) => d.board),api.people()]);
-      if (stopped || turn!==generation || owner!==me.id || lead!==isLead) return;
-      board=b; people=Object.fromEntries(ps.map((p) => [p.id,{name:p.display_name || p.email,avatar:avatarUrl(p,'64x64')}])); error='';
-    } catch (e) { if (!stopped && turn===generation) error=String(e); }
-  }
-  $effect(() => { me.id; isLead; teams.viewing; board=null; people={}; error=''; void load(); });
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const offs=['threads','bubbles','memberships'].map((c) => live.watch(c,() => {clearTimeout(timer);timer=setTimeout(load,180);}));
-  onDestroy(() => {stopped=true;generation++;clearTimeout(timer);offs.forEach((off) => off());});
+  // A lead reads everyone's board; the rest, their own. Another person, role
+  // or view starts empty and reads again.
+  // In "All teams" personal work does not even travel: the server trims it.
+  const seq = resource(
+    () => Promise.all([isLead ? api.allBoard(teams.viewing ? 'shared' : '') : api.readPlanner().then((d) => d.board), api.people()])
+      .then(([b, ps]) => ({ board: b as Board | null, people: Object.fromEntries(ps.map((p) => [p.id, { name: p.display_name || p.email, avatar: avatarUrl(p, '64x64') }])) })),
+    { key: () => [me.id, isLead, teams.viewing], initial: { board: null, people: {} }, watch: ['threads', 'bubbles', 'memberships'], debounce: 180 },
+  );
+  const board = $derived(seq.data.board);
+  const people = $derived<Record<string, { name: string; avatar: string }>>(seq.data.people);
+  const error = $derived(seq.error);
+  const load = () => seq.reload();
   // The sequence belongs to ONE team: its projects (those of another team you
   // were invited to never enter any line of yours).
   const teamOf = (ws: string) => board?.workspaces.find((w) => w.id === ws)?.team;

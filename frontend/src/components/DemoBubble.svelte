@@ -5,6 +5,8 @@
   // edge states. Real where the dev server can make it so (internal/devdemo),
   // forced in the browser where it cannot (lib/demo.svelte.ts).
   import FilterPick from './FilterPick.svelte';
+  import { PAPERS } from '../lib/paper';
+  import { forcePaper, paperDev, showWrapUpAgain } from '../lib/paperDev.svelte';
   import { api, type Soul } from '../lib/api';
   import { active, backHome, clearOverrides, demo, dev, lookAs, override } from '../lib/demo.svelte';
   import { TEAM_FEATURES } from '../lib/features';
@@ -264,6 +266,22 @@
               value={o.style ?? '-'} allowEmpty={false} label={t('My wrap-up')} onchange={(v) => override({ style: v === '-' ? undefined : v })} />
           </span>
         </div>
+        <!-- The sheet at the foot of the sidebar: today's paper or any, and
+             shown again after reading it. Live, no reload. -->
+        <div class="row">
+          <span class="name">{t('Wrap-up paper')}</span>
+          <span class="seg">
+            <button class:sel={!paperDev.paper} onclick={() => forcePaper('')}>{t('today')}</button>
+            {#each PAPERS as p (p)}
+              <button class:sel={paperDev.paper === p} onclick={() => { forcePaper(p); showWrapUpAgain(); }}>{p}</button>
+            {/each}
+          </span>
+        </div>
+        <div class="row">
+          <span class="name"></span>
+          <span class="seg"><button onclick={showWrapUpAgain}>{t('Show it again')}</button></span>
+        </div>
+        <p class="hint">{t('With no wrap-up written yet, pick a style in My wrap-up or turn on sample Lead summaries.')}</p>
         <div class="row">
           <span class="name">{t('Lead summaries')}</span>
           <span class="seg">

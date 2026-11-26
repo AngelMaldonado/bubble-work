@@ -14,12 +14,13 @@
  *     /w/alpha/wiki/docs/adr.md    a page in its wiki
  *     /planner                     the department's planner — no workspace
  *     /dump                        the team's Dump: a lead triages it, a member reads it
- *     /inbox                       the bets I own: cards to break down into threads
+ *     /inbox                       the bets I own, as cards
  *     /sequence                    the execution sequence, as the viewer sees it
  *     /flow                        a team's iterations and flow metrics
  *     /prompts/agents/operators    what the AI is told: AGENTS.md, the system prompts, the tools
  *     /settings/tokens             settings, one tab per address
  *     /artifact/<id>               an ephemeral artifact (a grill), where it is answered
+ *     /chats/<id>                  a chat with the AI (Grill Me); /chats starts a new one
  *
  * The slug and the seq, not ids: both are what people already say out loud
  * ("alpha, catorce"), both are stable, and an id in an address is a string
@@ -40,6 +41,7 @@ export type Route =
   | { kind: 'prompts'; key: string }
   | { kind: 'settings'; tab: string }
   | { kind: 'artifact'; id: string }
+  | { kind: 'chat'; id: string }
   | { kind: 'space' };
 
 export function parse(pathname: string): Route {
@@ -56,6 +58,9 @@ export function parse(pathname: string): Route {
   // is the link an agent gives the person to answer.
   const art = p.match(/^\/artifact\/([a-z0-9]+)$/);
   if (art) return { kind: 'artifact', id: art[1] };
+  // A chat with the AI by its id; without one, a new chat.
+  const chat = p.match(/^\/chats(?:\/([a-z0-9]+))?$/);
+  if (chat) return { kind: 'chat', id: chat[1] ?? '' };
   // Everything the AI is told, including the two AGENTS.md (one per role).
   const pr = p.match(/^\/prompts(?:\/(.+))?$/);
   if (pr) return { kind: 'prompts', key: pr[1] ? decodeURIComponent(pr[1]) : '' };
@@ -92,6 +97,8 @@ export const roadmapUrl = '/roadmap';
 export const flowUrl = '/flow';
 export const spaceUrl = '/space';
 export const artifactUrl = (id: string) => `/artifact/${id}`;
+/** A chat with the AI; without an id, a new one. */
+export const chatUrl = (id = '') => (id ? `/chats/${id}` : '/chats');
 export const promptsUrl = (key = '') => (key ? `/prompts/${key}` : '/prompts');
 export const settingsUrl = (tab = '') => (tab ? `/settings/${tab}` : '/settings');
 
@@ -154,6 +161,8 @@ export const ROUTES: Record<Route['kind'], RouteRule> = {
   settings: { screen: (w) => (w.signedIn && w.me ? 'settings' : 'shell'), ownPage: true },
   artifact: { screen: signedIn('artifact'), ownPage: true },
   space: { screen: () => 'shell', shell: true, projectless: true, pin: 'space' },
+  // Chats are the person's own, in the shell: the sidebar lists them.
+  chat: { screen: () => 'shell', shell: true, projectless: true },
 };
 
 /** A route's rule. */

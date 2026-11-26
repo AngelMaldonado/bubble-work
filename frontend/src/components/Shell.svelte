@@ -25,7 +25,12 @@
   import SearchIcon from '@lucide/svelte/icons/search';
   import { Dialog } from '@skeletonlabs/skeleton-svelte';
   import BrandOrb from './BrandOrb.svelte';
-  import { rail, projectsFolded, sidebarWidth, SIDE_W } from '../lib/filters.svelte';
+  import { rail, projectsFolded, chatsFolded, sidebarWidth, SIDE_W } from '../lib/filters.svelte';
+  import MessageCircleIcon from '@lucide/svelte/icons/message-circle';
+  import FileTextIcon from '@lucide/svelte/icons/file-text';
+  import MapIcon from '@lucide/svelte/icons/map';
+  import PinIcon from '@lucide/svelte/icons/pin';
+  import MoreHorizontalIcon from '@lucide/svelte/icons/more-horizontal';
   import { rowSquare } from '../lib/rowSquare';
   import { narrow } from '../lib/viewport.svelte';
   import { edgeFade } from '../lib/fade.svelte';
@@ -48,6 +53,9 @@
     /** from a team that is not yours: you were invited to THIS project */
     shared?: boolean;
   };
+
+  /** A chat with the AI, as the column lists it. */
+  export type ShellChat = { id: string; title: string; mode: 'chat' | 'plan' | 'spec'; status: string; updated: string; pinned?: boolean };
 
   /** A team, for the picker and for "Move to…". */
   export type ShellTeam = { id: string; name: string; personal: boolean };
@@ -96,6 +104,13 @@
     createIn = [],
     onteam,
     onmove,
+    chats,
+    chat,
+    chatHref = (id: string) => id,
+    onchat,
+    ondropchat,
+    onpinchat,
+    note,
     children,
     corner,
   }: {
@@ -147,6 +162,21 @@
     onteam?: (id: string) => void;
     /** move a project to another team (offered only to a global lead) */
     onmove?: (id: string, team: string) => void;
+    /** the person's chats with the AI; without them, no Chats section */
+    chats?: ShellChat[];
+    /** the chat on screen ('' = a new one), if a chat is */
+    chat?: string;
+    /** a chat's address ('' = a new one) */
+    chatHref?: (id: string) => string;
+    /** open a chat ('' = start a new one) */
+    onchat?: (id: string) => void;
+    /** delete a chat (the caller asks first) */
+    ondropchat?: (id: string) => void;
+    /** pin a chat to the top of the list, or unpin it */
+    onpinchat?: (id: string, pinned: boolean) => void;
+    /** what sits at the foot of the column, just above its menu (the
+     *  Watcher's wrap-ups); told whether the column is a rail */
+    note?: Snippet<[boolean]>;
     children?: Snippet;
     /** what floats over the pane without going INSIDE it: the bottom-left
      *  corner. It lives here and not in the app because `position: fixed`
@@ -230,6 +260,25 @@
   function toggleFolded() {
     folded = !folded;
     projectsFolded.set(folded);
+  }
+  // The chats fold the same way, and show the newest few until asked for all:
+  // they sit above the projects and must not push them away.
+  let chatsShut = $state(chatsFolded.get());
+  function toggleChats() {
+    chatsShut = !chatsShut;
+    chatsFolded.set(chatsShut);
+  }
+  const CHATS_SHOWN = 6;
+  let allChats = $state(false);
+  // Pinned ones always show (the server lists them first).
+  const listedChats = $derived(
+    (chats ?? []).filter((c, i) => allChats || c.pinned || i < CHATS_SHOWN || c.id === chat),
+  );
+  /** A click that the app routes; modified clicks stay the browser's. */
+  function routeClick(e: MouseEvent, id: string) {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0 || !onchat) return;
+    e.preventDefault();
+    onchat(id);
   }
   const paneFade = edgeFade();
 
@@ -470,6 +519,85 @@
         </Navigation.Group>
       {/if}
 
+      <!-- The person's chats with the AI: a section that folds, like the
+           projects. As a rail, one row that opens them. -->
+      {#if chats}
+        {#if shutByWidth}
+          <Navigation.Group class="views">
+            <Navigation.Menu>
+              <div class="proj" class:on={chat !== undefined}>
+                <a class="pin-row" data-scope="navigation" data-part="trigger" data-layout="rail" href={chatHref('')}
+                  title={t('Chats')} onclick={(e) => routeClick(e, chat ?? '')}>
+                  <span class="pin"><MessageCircleIcon size={14} /></span>
+                  <span data-scope="navigation" data-part="trigger-text" data-layout="rail">{t('Chats')}</span>
+                </a>
+              </div>
+            </Navigation.Menu>
+          </Navigation.Group>
+        {:else}
+          <button type="button" class="section-toggle" aria-expanded={!chatsShut} aria-controls="side-chats" onclick={toggleChats}>
+            <span class="fold-box"><ChevronRightIcon class={`size-4 chev-fold${chatsShut ? '' : ' open'}`} /></span>
+            <span>{t('Chats')}</span>
+            <span class="section-count">{chats.length}</span>
+          </button>
+          {#if !chatsShut}
+            <Navigation.Group class="views chats" id="side-chats">
+              <Navigation.Menu>
+                <div class="proj" class:on={chat === ''}>
+                  <a class="pin-row" data-scope="navigation" data-part="trigger" data-layout="sidebar" href={chatHref('')}
+                    title={t('New chat')} onclick={(e) => routeClick(e, '')}>
+                    <span class="pin plus"><PlusIcon size={14} /></span>
+                    <span data-scope="navigation" data-part="trigger-text" data-layout="sidebar">{t('New chat')}</span>
+                  </a>
+                </div>
+                {#each listedChats as c (c.id)}
+                  <div class="proj tile" class:on={chat === c.id}>
+                    <a class="pin-row" data-scope="navigation" data-part="trigger" data-layout="sidebar" href={chatHref(c.id)}
+                      title={`${c.title} · ${ago(c.updated, now)}`} aria-current={chat === c.id ? 'page' : undefined} onclick={(e) => routeClick(e, c.id)}>
+                      <span class="pin" class:think={c.status === 'thinking'} class:bad={c.status === 'failed'}>
+                        {#if c.mode === 'plan'}<MapIcon size={13} />{:else if c.mode === 'spec'}<FileTextIcon size={13} />{:else}<MessageCircleIcon size={13} />{/if}
+                      </span>
+                      <span data-scope="navigation" data-part="trigger-text" data-layout="sidebar">{c.title}</span>
+                    </a>
+                    {#if c.pinned}<span class="chat-pin" aria-label={t('Pinned')} title={t('Pinned')}><PinIcon size={12} /></span>{/if}
+                    {#if ondropchat || onpinchat}
+                      <Menu onSelect={(e: { value: string }) => {
+                        if (e.value === 'pin') onpinchat?.(c.id, !c.pinned);
+                        if (e.value === 'delete') ondropchat?.(c.id);
+                      }}>
+                        <Menu.Trigger>
+                          {#snippet element(attributes: Record<string, unknown>)}
+                            <button {...attributes} class="proj-more" aria-label={t('Actions for {name}', { name: c.title })}
+                              {@attach (el) => rowSquare(el, '.proj')}><MoreHorizontalIcon class="size-4" /></button>
+                          {/snippet}
+                        </Menu.Trigger>
+                        <Portal>
+                          <Menu.Positioner>
+                            <Menu.Content>
+                              {#if onpinchat}
+                                <Menu.Item value="pin"><Menu.ItemText>{c.pinned ? t('Unpin') : t('Pin to the top')}</Menu.ItemText></Menu.Item>
+                              {/if}
+                              {#if ondropchat}
+                                <Menu.Item value="delete"><Menu.ItemText>{t('Delete chat')}</Menu.ItemText></Menu.Item>
+                              {/if}
+                            </Menu.Content>
+                          </Menu.Positioner>
+                        </Portal>
+                      </Menu>
+                    {/if}
+                  </div>
+                {/each}
+                {#if chats.length > CHATS_SHOWN}
+                  <button type="button" class="more-chats" onclick={() => (allChats = !allChats)}>
+                    {allChats ? t('Show fewer') : t('Show all ({n})', { n: chats.length })}
+                  </button>
+                {/if}
+              </Navigation.Menu>
+            </Navigation.Group>
+          {/if}
+        {/if}
+      {/if}
+
       <!-- The heading folds the list. It says how many there are, so a folded
            list still tells how much is inside it. -->
       {#if !shutByWidth}
@@ -562,6 +690,8 @@
       </Navigation.Group>
       {/if}
       </div>
+
+      {#if note}<div class="side-note" class:on-line={!shutByWidth}>{@render note(shutByWidth)}</div>{/if}
 
       <!-- Pinned to the bottom in both layouts. Creating a project, the places
            not visited every day (inventory, prompts, settings) and signing out
@@ -769,6 +899,10 @@
      not the column: with the overflow on the root, a long list pushed the
      footer past the bottom edge and the menu went with it; the point of
      pinning it was that it never moves. */
+  .side-note { flex: none; }
+  /* Wide, the note sits ON the menu's line: the column's gap (0.75rem, above)
+     is taken back, so the sheet is cut exactly where the line starts. */
+  .side-note.on-line { margin-bottom: -0.75rem; }
   .side-scroll {
     flex: 1 1 auto;
     min-height: 0;
@@ -952,6 +1086,20 @@
     background: var(--hover); color: var(--muted);
     font-size: 0.72rem; font-weight: 700;
   }
+  /* A chat: its mode in the square; thinking pulses, a failed turn is red. */
+  .pin.plus { background: var(--accent); color: var(--color-primary-contrast-500, white); }
+  .pin.think { box-shadow: 0 0 0 2px var(--accent); animation: chat-think 1.2s ease-in-out infinite; }
+  .pin.bad { box-shadow: 0 0 0 2px var(--color-error-500, #c33); }
+  @keyframes chat-think { 50% { opacity: 0.45; } }
+  @media (prefers-reduced-motion: reduce) { .pin.think { animation: none; } }
+  .chat-pin { flex: none; display: grid; place-content: center; width: 18px; color: var(--muted); }
+  .proj:hover .chat-pin, .proj:focus-within .chat-pin { display: none; }
+  .more-chats {
+    align-self: flex-start; margin: 0.1rem 0 0.2rem 2.4rem; padding: 0.1rem 0.4rem;
+    border: none; border-radius: 6px; background: transparent; color: var(--muted);
+    font-size: 0.75rem; font-weight: 600; cursor: pointer;
+  }
+  .more-chats:hover { color: var(--text); background: var(--hover); }
   /* Dimmed and inert: here but not available, the reason beside it. */
   .proj.off { opacity: 0.5; cursor: not-allowed; }
   .off-why { margin-left: auto; padding-left: 0.5rem; color: var(--muted); font-size: 0.7rem; white-space: nowrap; }

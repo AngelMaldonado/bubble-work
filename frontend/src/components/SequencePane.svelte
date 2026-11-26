@@ -22,6 +22,8 @@
      *  A filtered view uses it so as not to renumber what it does not see. */
     step?: number;
     done: boolean;
+    /** in review: done by its author, waiting for someone else (drawn apart) */
+    review?: boolean;
     /** when it was born: the card shows it as an age, and the side columns are
      *  sorted by it */
     created?: string;

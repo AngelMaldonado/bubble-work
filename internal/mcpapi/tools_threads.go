@@ -22,12 +22,15 @@ func addThreadTools(tb *toolbox) {
 		Bubble  string `json:"bubble,omitempty" jsonschema:"the id of the module that carries it; without one it stays loose"`
 		// A team template for its first document.
 		Template string `json:"template,omitempty" jsonschema:"a team template by its name; empty uses the team's default (if it has one) and none leaves it blank"`
+		// Who carries it. Without them, the person this token acts for.
+		Assignees []string `json:"assignees,omitempty" jsonschema:"people ids (people_list) who carry it; without them it is the person you act for. Whoever cannot see the project JOINS it if you can invite"`
 	}
 	add(tb, "Threads", adds, "Create thread", &mcp.Tool{
 		Name: "thread_create",
 		Description: "Creates a thread: an executable unit of work. First, search (`document_search`, " +
 			"`project_board`): an existing thread beats a new one, and opening another next to the one left " +
-			"half-done is how context gets lost. It needs a name. Its document starts with the team's default " +
+			"half-done is how context gets lost. It needs a name. Someone always carries it: the `assignees` you name, " +
+			"or else the person you act for. Its document starts with the team's default " +
 			"template if there is one (`template` picks another or `none`); the answer says which was used and " +
 			"which there are. Nothing forces you to follow it: write the document in whatever shape the work has.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in newThreadArg) (*mcp.CallToolResult, any, error) {
@@ -43,6 +46,12 @@ func addThreadTools(tb *toolbox) {
 		if err != nil {
 			return nil, nil, err
 		}
+		if len(in.Assignees) > 0 {
+			who := in.Assignees
+			if th, err = bubble.SetThread(c.app, c.auth, th.Id, bubble.ThreadEdit{Assignees: &who}); err != nil {
+				return nil, nil, err
+			}
+		}
 		applied, terr := bubble.StartFromTemplate(c.app, c.auth, c.tree, th, in.Template)
 		names := []string{}
 		if ts, err := bubble.TeamTemplates(c.app, c.auth, ws.GetString("team")); err == nil {
@@ -52,7 +61,7 @@ func addThreadTools(tb *toolbox) {
 		}
 		out := map[string]any{
 			"id": th.Id, "seq": th.GetInt("seq"), "name": th.GetString("name"),
-			"doc_path": th.GetString("doc_path"), "project": ws.GetString("slug"),
+			"doc_path": th.GetString("doc_path"), "project": ws.GetString("slug"), "assignees": th.GetStringSlice("assignees"),
 			"team":     bubble.TeamRefOf(c.app, ws.GetString("team")),
 			"template": applied, "templates": names,
 		}
@@ -165,7 +174,8 @@ func addThreadCardTools(tb *toolbox) {
 		Description: "A thread's card, everything that is not its document: project, module, state (and the " +
 			"possible states), assignees, labels, date, priority, place in the sequence, relations, " +
 			"evidence and whether you have it pinned; and `fury` if AI fury says it is in trouble. Its document " +
-			"is read with `document_read`.",
+			"is read with `document_read`; its other files are listed in `pages`, relative to its folder " +
+			"(`document_read` with `thread` and that `path`).",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in threadArg) (*mcp.CallToolResult, any, error) {
 		c, err := from(ctx)
 		if err != nil {
@@ -175,7 +185,15 @@ func addThreadCardTools(tb *toolbox) {
 		if err != nil {
 			return nil, nil, err
 		}
-		return jsonOut(out), nil, nil
+		// Its other files, so an agent knows a page exists before writing.
+		pages := []string{}
+		if th, _, repo, err := bubble.ThreadFor(c.app, c.auth, in.Thread); err == nil {
+			pages = threadPages(c, repo, th.GetString("doc_path"))
+		}
+		return jsonOut(struct {
+			bubble.ThreadInfo
+			Pages []string `json:"pages"`
+		}{out, pages}), nil, nil
 	})
 
 	type relateArg struct {

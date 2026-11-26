@@ -116,6 +116,8 @@
       age?: string;
       /** its place in the department's live line: 1 = now; 0, out */
       step?: number;
+      /** in review: done by its author, waiting for someone else (drawn apart) */
+      review?: boolean;
     }[];
   } = $props();
 
@@ -449,7 +451,7 @@
           <!-- Two lines, because one was hiding the half that answers "should I
                open this?": its own band and why, who has it, and how old it is.
                The title alone only answers "what is it called". -->
-          <li class="tile band-{th.lifecycle}" class:sunk={th.lifecycle === 'dormant'}>
+          <li class="tile band-{th.lifecycle}" class:sunk={th.lifecycle === 'dormant'} class:review={!!th.review}>
             <button
               class="tile-open rounded-lg px-2 py-2 text-left"
               onclick={() => onopenthread?.(th.seq)}>
@@ -460,6 +462,7 @@
               <span class="flex items-center gap-2 pr-7">
                 <span class="faint shrink-0 tabular-nums">#{th.seq}</span>
                 <span class="min-w-0 flex-1 truncate text-sm">{th.title}</span>
+                {#if th.review}<span class="in-review" title={t('Waiting for a review')}>👀 {t('In review')}</span>{/if}
                 {#if th.step}
                   <span class="step" class:now={th.step === 1} title={t("its place in the department's sequence")}><Icon of="compass" /> {stepText(th.step)}</span>
                 {/if}
@@ -823,4 +826,10 @@
   .bet-note { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; padding: 0.4rem 0.6rem; border-radius: 10px; background: color-mix(in oklab, var(--accent) 8%, transparent); font-size: 0.85rem; }
   .bet-note.over { background: color-mix(in oklab, var(--color-error-500) 12%, transparent); }
   .bet-note.over b { color: var(--color-error-500); }
+  /* In review: a violet edge and tint, and its pill: it waits on someone else. */
+  .tile.review { box-shadow: inset 3px 0 0 #7c5cff; background: color-mix(in oklab, #7c5cff 9%, transparent); border-radius: 0.5rem; }
+  .in-review {
+    flex: none; padding: 0.05rem 0.45rem; border-radius: 999px; background: #7c5cff; color: white;
+    font-size: 0.66rem; font-weight: 800; white-space: nowrap;
+  }
 </style>

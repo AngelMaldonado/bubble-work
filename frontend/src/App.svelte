@@ -5,7 +5,7 @@
   import { api, type Board as BoardData, type Features, type Person, type Prefs, type ThreadHeat, type ThreadTemplate, type Version, type Workspace } from './lib/api';
   import { i18n, t } from './lib/i18n';
   import { isEditable } from './lib/keys';
-  import { ruleOf, type Who, promptsUrl, allUrl, artifactUrl, boardUrl, inventoryUrl, parse, plannerUrl, dumpUrl, inboxUrl, roadmapUrl, flowUrl, sequenceUrl, settingsUrl, spaceUrl, threadUrl, wikiUrl } from './lib/routes';
+  import { ruleOf, type Who, promptsUrl, allUrl, artifactUrl, chatUrl, boardUrl, inventoryUrl, parse, plannerUrl, dumpUrl, inboxUrl, roadmapUrl, flowUrl, sequenceUrl, settingsUrl, spaceUrl, threadUrl, wikiUrl } from './lib/routes';
   import SignIn from './components/SignIn.svelte';
   import Confirm, { type Doom } from './components/Confirm.svelte';
   import Board from './components/Board.svelte';
@@ -39,6 +39,10 @@
   import CycleBadge from './components/CycleBadge.svelte';
   import BrainPanel, { type BrainTab } from './components/BrainPanel.svelte';
   import Inbox from './components/Inbox.svelte';
+  import GrillMe from './components/GrillMe.svelte';
+  import WrapUpNote from './components/WrapUpNote.svelte';
+  import { chatSeed } from './lib/chatSeed.svelte';
+  import { resource } from './lib/resource.svelte';
   import WatcherAvatar from './components/WatcherAvatar.svelte';
   import DumperAvatar from './components/DumperAvatar.svelte';
   import { pitchJump } from './lib/pitchJump.svelte';
@@ -89,6 +93,42 @@
     effectiveFeatures(globalFeatures, teams.viewing ? teams.sharedTeams : teams.team ? [teams.team] : []),
   );
   let workspaces = $state<Workspace[]>([]);
+
+  // The person's chats with the AI (Grill Me), for the sidebar: the team in
+  // view's, or all of them in "All teams". Only where Grill Me is on.
+  const chatScope = $derived(teams.viewing ? '' : (teams.current ?? ''));
+  const chatList = resource(
+    () => (features.grillme && signedIn ? api.grillSessions(chatScope).then((r) => r.sessions) : Promise.resolve([])),
+    { key: () => [features.grillme, signedIn, chatScope], watch: ['grillme_sessions'], debounce: 400, keep: true, initial: [] },
+  );
+  function dropChat(id: string) {
+    const c = chatList.data?.find((x) => x.id === id);
+    doom = {
+      title: t('Delete "{name}"?', { name: c?.title ?? t('this chat') }),
+      body: t('The conversation, its attachments and its proposal go. What it already created in Bubble stays.'),
+      go: () => reallyDropChat(id),
+    };
+  }
+  $effect(() => {
+    chatSeed.on = !!features.grillme;
+  });
+  async function pinChat(id: string, pinned: boolean) {
+    try {
+      await api.grillPin(id, pinned);
+      await chatList.reload();
+    } catch (e) {
+      error = (e as Error).message;
+    }
+  }
+  async function reallyDropChat(id: string) {
+    try {
+      await api.grillDelete(id);
+      chatList.set((chatList.data ?? []).filter((c) => c.id !== id));
+      if (route.kind === 'chat' && route.id === id) go(chatUrl(), true);
+    } catch (e) {
+      error = (e as Error).message;
+    }
+  }
 
   // Which workspace is on screen is a question the address answers. Landing on
   // `/` with no slug picks the first one and REPLACES the entry, so the back
@@ -719,6 +759,7 @@
     { id: 'board', icon: '🫧', title: t('Back to the board'), run: back },
     { id: 'brain', icon: '🧠', title: t('Your Brain'), hint: t('/brain text keeps it there'), run: () => (brainTab = 'dump') },
     { id: 'dump', icon: '🗃', title: t('Open the Dump'), hint: t('what came in, not work yet'), run: () => go(dumpUrl) },
+    ...(features.grillme ? [{ id: 'chat', icon: '💬', title: t('New chat'), hint: t('with the AI, about your work'), run: () => go(chatUrl()) }] : []),
     // The same three states the floating control cycles, named so they can be
     // reached directly: from the keyboard, picking is faster than cycling.
     { id: 'light', icon: '☀️', title: t('Light theme'), run: () => theme.set('light') },
@@ -826,7 +867,7 @@
 
 <!-- These screens put the theme in their HUD; the global one stayed underneath
      and drew a second circle (especially visible in the planner). -->
-{#if !(signedIn && ready && ['planner', 'thread', 'wiki', 'inventory'].includes(route.kind))}
+{#if !(signedIn && ready && ['planner', 'thread', 'wiki', 'inventory', 'chat'].includes(route.kind))}
   <ThemeToggle />
 {/if}
 
@@ -875,7 +916,6 @@
       try { pitchJump.id = (await api.createPitch({ theme })).id; plannerStart = 'betting'; go(plannerUrl); }
       catch (e) { error = (e as Error).message; }
     }}
-    grillme={!!features.grillme}
     onback={back}
     onsearch={() => (omni = true)}
     onopenthread={(slug, seq) => {
@@ -892,7 +932,6 @@
        by /api/planner/read): the planner is the leads'. -->
   <ReadPlanner
     inboxOnly
-    grillme={!!features.grillme}
     onback={back}
     onsearch={() => (omni = true)}
     onopenartifact={(id) => attentionGo(artifactUrl(id))}
@@ -1051,12 +1090,30 @@
       // are (`current` falls back to `workspaces[0]` there too, and does not count).
       if (current && 'slug' in route && route.slug && !teams.inScope(current)) go(allUrl);
     }}
-    onmove={me?.role === 'lead' ? moveWorkspace : undefined}>
-    {#if route.kind === 'space' && me}
+    onmove={me?.role === 'lead' ? moveWorkspace : undefined}
+    chats={features.grillme ? (chatList.data ?? []) : undefined}
+    chat={route.kind === 'chat' ? route.id : undefined}
+    chatHref={chatUrl}
+    onchat={(id) => go(chatUrl(id))}
+    ondropchat={dropChat}
+    onpinchat={pinChat}>
+    {#snippet note(rail: boolean)}<WrapUpNote {rail} />{/snippet}
+    {#if route.kind === 'chat' && me}
+      {#if features.grillme}
+        <div class="chat-screen">
+          <GrillMe team={teams.current ?? ''} lead={me.role === 'lead'} session={route.id}
+            onsession={(id) => go(chatUrl(id), !route.id || !id)} />
+        </div>
+      {:else}
+        <div class="mx-auto max-w-md p-6 sm:pt-16">
+          <h1 class="display mb-2 text-2xl">{t('Chats are off')}</h1>
+          <p class="muted text-sm">{t('Grill Me is not turned on for this team: a lead turns it on in Settings → Features.')}</p>
+        </div>
+      {/if}
+    {:else if route.kind === 'space' && me}
       {#key me.id}<PersonalSpace workspaces={sorted} />{/key}
     {:else if route.kind === 'inbox' && me}
-      <Inbox onopenbubble={(slug, id) => { backTo.set(inboxUrl); lastOpenBubble.set(id); go(boardUrl(slug)); }}
-        onopenthread={(slug, seq) => { backTo.set(inboxUrl); go(threadUrl(slug, seq)); }} />
+      <Inbox onopenthread={(slug, seq) => { backTo.set(inboxUrl); go(threadUrl(slug, seq)); }} />
     {:else if route.kind === 'flow' && me}
       <Flow onopen={(slug, seq) => { backTo.set(flowUrl); go(threadUrl(slug, seq)); }} />
     {:else if route.kind === 'roadmap' && me}
@@ -1100,7 +1157,9 @@
          HUD, and inside the board — fixed against the window it drew over the
          project column. Only with a workspace open: a repository belongs to
          one, and in ALL there is none to show. -->
+    <!-- A chat keeps the screen to the conversation: no corner, no HUD. -->
     {#snippet corner()}
+      {#if route.kind !== 'chat'}
       <div class="corner-dock">
         {#if current && route.kind !== 'sequence' && route.kind !== 'roadmap' && route.kind !== 'flow' && route.kind !== 'space' && route.kind !== 'inbox'}
           {#if features.code}<Repos workspace={current} canWrite={hereLead} />{/if}
@@ -1109,6 +1168,7 @@
         <FuryOrb onopen={openFury} />
         <ThreadPins left onopen={attentionGo} />
       </div>
+      {/if}
     {/snippet}
   </Shell>
 
@@ -1116,6 +1176,7 @@
        holds the corner and these pack to its left — a row rather than fixed
        slots, because this screen has no planner and a reserved empty place
        reads as a button that failed to draw. -->
+  {#if route.kind !== 'chat'}
   <Presence people={presence.around} me={api.me?.id ?? ''}>
     {#snippet ais()}
       <!-- The AIs at work for what is in view: a lead's teams, or the team. -->
@@ -1123,8 +1184,11 @@
       <DumperAvatar teams={teams.leadsHere ? teams.ledTeams : teams.viewing ? teams.sharedTeams.map((tm) => tm.id) : [teams.current]} size={34} />
     {/snippet}
   </Presence>
+  {/if}
 
 
+  <!-- A chat keeps the screen to the conversation: none of these over it. -->
+  {#if route.kind !== 'chat'}
   <div class="floats">
   <!-- The team's cycle: the week it is in, and how far it has gone. -->
   {#if !teams.viewing && teams.team}
@@ -1219,6 +1283,7 @@
     </Tooltip>
   {/if}
   </div>
+  {/if}
 
 
   <!-- Signing out is not a floating button: it is rare, and a rare verb next to
@@ -1409,6 +1474,8 @@
 {/if}
 
 <style>
+  /* A chat fills the pane: the conversation scrolls inside it, not the pane. */
+  .chat-screen { display: flex; height: 100%; min-height: 0; }
   .attention-dock { position: fixed; right: 1rem; bottom: 4.1rem; z-index: var(--z-chrome); display: flex; align-items: center; gap: 0.5rem; }
   .attention-dock :global(.orb.docked .fan) { left: auto; right: 0; padding: 0.35rem 0 0.5rem 3rem; align-items: flex-end; }
   /* The crash, readable: above everything, with the full trace. */

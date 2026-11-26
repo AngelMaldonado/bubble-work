@@ -142,3 +142,39 @@ export function dealInto(slots: string[], thrown: string[], dealt: string[]): st
 export function chipStack(appetite: Appetite): Appetite[] {
   return Array<Appetite>(appetite === 'big' ? 3 : 1).fill(appetite);
 }
+
+/** A team as an option among a bet's owners: those of its people who may own
+ *  it (members of the pitch's team), all picked or dropped at once. */
+export type OwnerTeam = { id: string; name: string; people: string[]; whole: boolean };
+
+type TeamLike = { id: string; name: string; personal?: boolean; members?: { user: string }[] };
+
+/** The teams to offer after the people: the pitch's own team first (all of
+ *  it), then any other team that shares people with it, by name. A private
+ *  team, or one with nobody here, is not offered. */
+export function ownerTeams(team: TeamLike, others: TeamLike[]): OwnerTeam[] {
+  const here = new Set((team.members ?? []).map((m) => m.user));
+  const own: OwnerTeam = { id: team.id, name: team.name, people: [...here], whole: true };
+  const rest = others
+    .filter((o) => o.id !== team.id && !o.personal)
+    .map((o) => {
+      const people = (o.members ?? []).map((m) => m.user).filter((u) => here.has(u));
+      return { id: o.id, name: o.name, people, whole: people.length === (o.members ?? []).length };
+    })
+    .filter((o) => o.people.length > 0)
+    .sort((a, b) => a.name.localeCompare(b.name));
+  return here.size ? [own, ...rest] : rest;
+}
+
+/** Picking a team: if any of its people is missing, all come in; otherwise
+ *  all of them go. The rest of the owners stay, in their order. */
+export function toggleTeam(owners: string[], people: string[]): string[] {
+  const all = people.every((p) => owners.includes(p));
+  return all ? owners.filter((o) => !people.includes(o)) : [...owners, ...people.filter((p) => !owners.includes(p))];
+}
+
+/** How much of a team is among the owners. */
+export function teamPicked(owners: string[], people: string[]): 'all' | 'some' | 'none' {
+  const n = people.filter((p) => owners.includes(p)).length;
+  return n === 0 ? 'none' : n === people.length ? 'all' : 'some';
+}

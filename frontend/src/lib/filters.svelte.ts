@@ -89,6 +89,26 @@ export const projectsFolded = {
   },
 };
 
+/** Whether the chats list in the left column is folded, like the projects. */
+const CHATS_KEY = 'bw.chats-folded';
+
+export const chatsFolded = {
+  get(): boolean {
+    try {
+      return localStorage.getItem(CHATS_KEY) === '1';
+    } catch {
+      return false;
+    }
+  },
+  set(on: boolean): void {
+    try {
+      localStorage.setItem(CHATS_KEY, on ? '1' : '0');
+    } catch {
+      // without storage, it holds for this session
+    }
+  },
+};
+
 /**
  * Which bubble was open when you went to a thread.
  *

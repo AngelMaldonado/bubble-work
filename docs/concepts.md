@@ -32,8 +32,8 @@ What is still to come is in the [roadmap](roadmap.md).
 |---|---|
 | **Team** | A context of work: its workspaces, objectives, sequence, calendar, Dump and channel. A **personal team** is private to one person, even from a global lead. |
 | **Workspace** | The boundary of a body of work (a project) inside one team. It is one git repository of markdown. The UI calls it *proyecto*. |
-| **Bubble** | A durable grouping of related threads: the unit of *attention*. It has an outcome, owners, impact, urgency and a due date, and it can be closed. The UI calls it *módulo*. |
-| **Thread** | One executable unit of work, from hours to a few days, with one markdown document. |
+| **Bubble** | A durable grouping of related threads: the unit of *attention*. It has an outcome, owners (people: its creator unless others are named), impact, urgency and a due date, and it can be closed. The UI calls it *módulo*. |
+| **Thread** | One executable unit of work, from hours to a few days, with one markdown document. Its assignees carry it: its creator unless others are named. |
 | **Heat** | Evidence that reality changed, counted inside the heat window. |
 | **Heat window** | The rolling window (`cycle_hours` in the tuning, a week by default) that heat is measured against. Always "the last N days up to now", never a calendar interval. Set in Settings → Buoyancy. |
 | **Evidence** | A link on a thread to something outside the tool: a commit, a PR, a published deliverable. |
@@ -127,9 +127,9 @@ one; otherwise it completes directly.
 | **Betting table** | A tab of the Planner, for the team's leads (the global lead among them): a ready pitch is **bet** on for the cycle under way or the next one, or **passed**, back to draft. Nothing is queued. |
 | **Hand** | The leads' drafts at the betting table, at most 10. **Craft hand** fills it from the Dump, deterministically: the deck is the team's themes with open notes and its notes said twice or more, strongest signal first (kind × fade × repeats); the crafted drafts not held are thrown to the bottom of the deck, and come up again once the rest was drawn. A draft a person wrote or edited is never thrown away. A card's suit is what its notes mostly are (♥ bugs, ♦ requests, ♣ ideas, ♠ chores and questions; ★ a lead's own) and its rank how strongly the Dump says it, both derived. |
 | **Bet** | A bubble carrying its pitch, the cycle it was bet for and its appetite, in a project of the team, owned by one or more people of it and due at the cycle's end. Past its cycle and still open it is **over appetite** (derived): nothing closes it by itself, and continuing is betting again. |
-| **Inbox** | What is yours and new, as cards. In a team with the **betting table** (a per-team switch, on by default): the bets you own (a lead also sees their team's); a card reads its pitch and *Break it down* opens its bubble. In a team without it, which plans by hand in Sequence: the threads assigned to you that you have not opened yet; opening one takes it out, being assigned again brings it back. |
+| **Inbox** | What is yours and new, as cards. In a team with the **betting table** (a per-team switch, on by default): the bets you own (a lead also sees their team's), each showing what was bet as chips; a card reads its pitch, and the cards sort by cycle, newest, size, name or project. In a team without it, which plans by hand in Sequence: the threads assigned to you that you have not opened yet; opening one takes it out, being assigned again brings it back. |
 | **Edit with AI** | A one-line request under every Markdown editor (a thread's document and pages, the wiki, prompts, a pitch, a module's description, notes): the instance's AI proposes the edit (of what is selected, or the whole text), shown in place against the text, and the person reverts it or applies it. Applying it is saving it as if it had been typed; the AI itself writes nothing. |
-| **Grill Me** | A planning chat with an AI that runs on the server and reads the team's work. It proposes bubbles and threads; nothing is written until the person accepts. |
+| **Grill Me** | Chats with an AI that runs on the server and reads the team's work, at `/chats`; the sidebar lists a person's chats under **Chats**, each named by the AI after its first answer. A chat can plan: it proposes bubbles and threads, and nothing is written until the person accepts. |
 | **Roadmap** | A per-team view of bubbles over time. |
 | **Everything** | Every bubble and thread of the projects you can see, in the team you are in. Anyone in two or more shared teams can also open it over **All teams**. |
 | **Focus view** | A per-person switch: Everything and the boards show only your threads that are committed, in progress or in review, the bubbles that hold them and the open bubbles you own. It hides; it changes nothing. |
@@ -225,11 +225,17 @@ the instance's AI proxy. Three steps, each a call to the model:
    A factor needs a reason and the threads that show it; it lasts until the
    next wrap-up, and in a cooldown it is always 0. With **Summary for leads**
    on, the same call writes an overview for the team's leads and the global
-   leads, shown in their AI head and in Cycles.
+   leads, shown on their wrap-up sheet and in Cycles.
 3. **Member message**, per person: their wrap-up across their teams, in their
    language and tone. The tone is their **SOUL.md**: a style from the
    personality catalogue or their own text, in **Settings → My user**. It never
-   changes the facts or the factor. Clicking the AI head opens it.
+   changes the facts or the factor.
+
+A new wrap-up shows as a **sheet of paper** at the foot of the sidebar,
+tilted and half tucked behind its menu's line; under the pointer it slides up
+and shows more. Once opened (or put away) it is read and goes, until a newer
+one comes. The paper (notebook, kraft, newsprint, postcard, graph,
+parchment) changes every day.
 
 A person always sees why the Watcher moved their light. Nobody else reads
 their message or their SOUL.md. The Watcher only reads Bubble and writes its

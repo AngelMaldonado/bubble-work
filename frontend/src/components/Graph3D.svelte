@@ -10,7 +10,7 @@
   //
   // A canvas cannot be navigated with the keyboard: the Blobs view is for that,
   // and the canvas label says so.
-  import { onMount, untrack } from 'svelte';
+  import { onMount, untrack, type Snippet } from 'svelte';
   import Icon from './Icon.svelte';
   import { layout3d, project, fitOrbit, rotate, AXIS_VIEWS, nearestYaw, type Orbit, type Projected } from '../lib/graph3d';
   import type { GraphGroup, GraphLink, GraphNode, MapKind } from '../lib/graph';
@@ -18,9 +18,11 @@
   import { api } from '../lib/api';
   import { t } from '../lib/i18n';
 
-  let { nodes, universe, groups, links, kind, title = '', empty = '', resetKey, looks, onopen }: {
+  let { nodes, universe, groups, links, kind, title = '', empty = '', resetKey, looks, onopen, tools }: {
     nodes: N[]; universe: N[]; groups: GraphGroup[]; links: GraphLink[]; kind: MapKind;
     title?: string; empty?: string; resetKey: string; looks?: Map<string, Look>; onopen: (node: N) => void;
+    /** beside the controls pill, on its right: the board's filters */
+    tools?: Snippet;
   } = $props();
 
   let wrap: HTMLDivElement;
@@ -385,6 +387,7 @@
 
 <div class="g3d" bind:this={wrap} data-hover={hover} data-hover-blob={hoverBlob ?? ''}>
   <div class="topbar">
+    <div class="ctrl-wrap">
     <div class="ctrl" aria-label={t('3D view controls')}>
       <button aria-label={t('Zoom out 3D')} title={t('Zoom out')} onclick={() => zoom(1 / 1.25)}>−</button>
       <button aria-label={t('Zoom in 3D')} title={t('Zoom in')} onclick={() => zoom(1.25)}>+</button>
@@ -392,6 +395,8 @@
       <button class:auto={spinMode === 'auto'} aria-label={spinMode === 'auto' ? t('Auto-rotate: on') : t('Auto-rotate: off')} aria-pressed={spinMode === 'auto'}
         title={spinMode === 'auto' ? t('Turns on its own; pauses with the cursor over it and 10 s after dragging it · press to turn off') : t('No auto-rotate · press to turn it on')} onclick={toggleSpin}>⟳</button>
       <button aria-label={invert ? t('Drag inverted: back to normal') : t('Invert the drag')} aria-pressed={invert} title={invert ? t('Drag inverted') : t('Invert the drag')} onclick={() => (invert = !invert)}>⇄</button>
+    </div>
+    {#if tools}<div class="tools">{@render tools()}</div>{/if}
     </div>
     {#if title}<header class="head"><span class="pane-name display">{title}</span><span class="count">3D</span></header>{/if}
   </div>
@@ -430,7 +435,9 @@
   canvas[data-cursor='pointer'] { cursor: var(--cur-pointer) !important; }
   .topbar { position: absolute; z-index: 2; top: 1rem; left: 1rem; right: 1rem; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 0.6rem; pointer-events: none; }
   .topbar > * { pointer-events: auto; }
-  .ctrl { grid-column: 1; justify-self: start; display: flex; align-items: center; gap: 0.2rem; padding: 0.25rem; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-solid); box-shadow: 0 4px 16px rgb(0 0 0 / 0.16); }
+  .ctrl-wrap { grid-column: 1; justify-self: start; position: relative; }
+  .tools { position: absolute; top: 50%; left: calc(100% + 0.5rem); transform: translateY(-50%); z-index: 3; }
+  .ctrl { display: flex; align-items: center; gap: 0.2rem; padding: 0.25rem; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-solid); box-shadow: 0 4px 16px rgb(0 0 0 / 0.16); }
   .ctrl button { width: 28px; height: 28px; border-radius: 999px; color: var(--text); }
   .ctrl button:hover, .ctrl button[aria-pressed='true'] { background: var(--hover); }
   .ctrl button.auto { color: var(--accent); }
@@ -449,5 +456,5 @@
   .empty { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 0.7rem; color: var(--muted); text-align: center; pointer-events: none; }
   .legend3d { position: absolute; left: 1rem; right: 1rem; bottom: calc(1rem + 56px + 0.5rem); text-align: right; color: var(--faint); font-size: 0.68rem; pointer-events: none; }
   @media (max-width: 1320px) { .legend3d { bottom: calc(4.75rem + 42px + 0.6rem); } }
-  @media (max-width: 650px) { .gizmo { top: 8rem; } .topbar { display: flex; flex-direction: column; align-items: center; } .topbar > .ctrl { align-self: flex-start; } .pane-name { font-size: 1.15rem; } }
+  @media (max-width: 650px) { .gizmo { top: 8rem; } .topbar { display: flex; flex-direction: column; align-items: center; } .topbar > .ctrl-wrap { align-self: flex-start; } .pane-name { font-size: 1.15rem; } }
 </style>

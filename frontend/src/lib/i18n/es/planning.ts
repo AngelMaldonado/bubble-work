@@ -670,7 +670,6 @@ export default {
   'Place the bet': 'Hacer la apuesta',
   'under way': 'en curso',
   'A bubble is created in that project, due at the end of the cycle. Its owners break it down into threads.': 'Se crea un módulo en ese proyecto, con fecha al final del ciclo. Sus responsables lo desglosan en hilos.',
-  'Break it down': 'Desglosar',
   'Bet': 'Apostar',
   'Pass': 'Pasar',
   'Bet…': 'Apostar…',
@@ -826,4 +825,31 @@ export default {
   'due {day}': 'vence {day}',
   'Nothing new for you. Bets you own and threads assigned to you that you have not opened land here.': 'Nada nuevo para ti. Aquí llegan las apuestas de las que eres responsable y los hilos que te asignaron y no has abierto.',
   'What is yours and new: the bets you own, and what was assigned to you that you have not opened yet.': 'Lo tuyo y nuevo: las apuestas de las que eres responsable, y lo que te asignaron y no has abierto todavía.',
+  // The Inbox's order
+  Newest: 'Más recientes',
+  Sort: 'Ordenar',
+  'Sort bets': 'Ordenar apuestas',
+  // A pitch planned in a chat, and the Inbox card's menu
+  'Plan it in a chat': 'Planearlo en un chat',
+  'Edit the pitch': 'Editar el pitch',
+  'Remove: back to the betting table': 'Quitar: de vuelta a la mesa de apuestas',
+  'Delete the pitch': 'Borrar el pitch',
+  'Take back the bet on "{name}"?': '¿Quitar la apuesta por «{name}»?',
+  'Its pitch goes back to the betting table, ready, and the bubble the bet made goes, with the Dump notes it carried back in the Dump.': 'Su pitch vuelve a la mesa de apuestas, listo, y se va el módulo que creó la apuesta; las notas del Dump que llevaba vuelven al Dump.',
+  'Take it back': 'Quitarla',
+  'Delete the pitch "{name}"?': '¿Borrar el pitch «{name}»?',
+  'The bet is taken back (its bubble goes) and the pitch is deleted. Its Dump notes stay in the Dump.': 'Se quita la apuesta (se va su módulo) y se borra el pitch. Sus notas del Dump se quedan en el Dump.',
+  // A bet's owners: whole teams after the people
+  'everyone · {n}': 'todos · {n}',
+  '{n} here': '{n} aquí',
+  // The board's filter button (Blobs, 3D)
+  'Filters: {n} shown': 'Filtros: {n} a la vista',
+  // A thread's state menu, and what is in review
+  'State: {name} · change it': 'Estado: {name} · cambiarlo',
+  'Waiting for a review': 'Esperando una revisión',
+  'In review': 'En revisión',
+  // The Sequence screen's filters
+  'Sequence filters': 'Filtros de la secuencia',
+  Whose: 'De quién',
+  What: 'Qué',
 } as Record<string, string>;

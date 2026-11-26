@@ -87,6 +87,8 @@ func fakeChat(e *core.RequestEvent) error {
 		call("label_item", labelItem(last))
 	case req.ToolChoice != nil && req.ToolChoice.Function.Name == "edit_text":
 		call("edit_text", editText(last, es))
+	case req.ToolChoice != nil && req.ToolChoice.Function.Name == "name_chat":
+		call("name_chat", map[string]any{"title": chatName(last)})
 	case req.ToolChoice != nil && req.ToolChoice.Function.Name == "reorganize":
 		call("reorganize", map[string]any{}) // the demo leaves the themes as they are
 	case strings.Contains(system, "{{soul}}") || strings.Contains(system, "SOUL") || strings.Contains(system, "Cómo le hablas") || strings.Contains(system, "How you talk to them"):
@@ -303,4 +305,19 @@ func editText(input string, es bool) map[string]any {
 		text = strings.TrimRight(passage, " ") + " ✨ " + say(es, "(the demo AI was here)", "(la IA demo pasó por aquí)")
 	}
 	return map[string]any{"text": text, "message": say(es, "Done! The demo AI marked the text so you can see the change.", "¡Listo! La IA demo marcó el texto para que veas el cambio.")}
+}
+
+// chatName names a chat the way the demo can: the first words of what was
+// asked, without the answer that follows the separator.
+func chatName(asked string) string {
+	asked, _, _ = strings.Cut(asked, "\n\n---\n\n")
+	ws := strings.Fields(asked)
+	if len(ws) > 5 {
+		ws = ws[:5]
+	}
+	name := strings.TrimRight(strings.Join(ws, " "), ".,;:!?")
+	if name == "" {
+		return "Chat"
+	}
+	return name
 }

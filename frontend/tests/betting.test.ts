@@ -2,7 +2,7 @@
 // two reads, the seats on the felt, the hand's overlap and a pot's progress.
 import { describe, expect, test } from 'bun:test';
 import type { Pitch } from '../src/lib/api';
-import { appetiteUsed, countdown, dealInto, handOverlap, keepSlots, pitchChanges, pitchGist, seatOrder, seatPosition, tableOf, workCount } from '../src/lib/betting';
+import { appetiteUsed, countdown, dealInto, handOverlap, keepSlots, ownerTeams, pitchChanges, pitchGist, seatOrder, seatPosition, tableOf, teamPicked, toggleTeam, workCount } from '../src/lib/betting';
 
 const DAY = 86_400_000;
 const pitch = (id: string, status: Pitch['status'], extra: Partial<Pitch> = {}) => ({ id, status, title: id, ...extra }) as Pitch;
@@ -111,4 +111,33 @@ describe('the hand keeps its slots', () => {
 test('a bet taken back is its own change', () => {
   const p = { id: 'a', status: 'bet' } as unknown as Pitch;
   expect(pitchChanges([p], [{ ...p, status: 'ready' } as Pitch])).toEqual([{ pitch: { ...p, status: 'ready' } as Pitch, change: 'unbet' }]);
+});
+
+describe('teams among a bet\'s owners', () => {
+  const team = { id: 'flow', name: 'Flow', members: [{ user: 'ana' }, { user: 'bo' }, { user: 'cy' }] };
+  const others = [
+    { id: 'ops', name: 'Ops', members: [{ user: 'bo' }, { user: 'zed' }] },
+    { id: 'me', name: 'Mine', personal: true, members: [{ user: 'ana' }] },
+    { id: 'far', name: 'Far', members: [{ user: 'zed' }] },
+    { id: 'app', name: 'App', members: [{ user: 'ana' }, { user: 'cy' }] },
+  ];
+
+  test('the pitch\'s team first and whole, then those sharing people, by name', () => {
+    expect(ownerTeams(team, [team, ...others])).toEqual([
+      { id: 'flow', name: 'Flow', people: ['ana', 'bo', 'cy'], whole: true },
+      { id: 'app', name: 'App', people: ['ana', 'cy'], whole: true },
+      { id: 'ops', name: 'Ops', people: ['bo'], whole: false },
+    ]);
+  });
+
+  test('picking a team brings all its people in, picking it again takes them out', () => {
+    expect(toggleTeam(['bo'], ['ana', 'bo', 'cy'])).toEqual(['bo', 'ana', 'cy']);
+    expect(toggleTeam(['ana', 'bo', 'cy', 'dee'], ['ana', 'cy'])).toEqual(['bo', 'dee']);
+  });
+
+  test('how much of a team is picked', () => {
+    expect(teamPicked([], ['a', 'b'])).toBe('none');
+    expect(teamPicked(['a'], ['a', 'b'])).toBe('some');
+    expect(teamPicked(['b', 'a'], ['a', 'b'])).toBe('all');
+  });
 });

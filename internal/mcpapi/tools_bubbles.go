@@ -17,11 +17,14 @@ func addBubbleTools(tb *toolbox) {
 		Project string `json:"project" jsonschema:"the project's id or slug"`
 		Name    string `json:"name"`
 		Outcome string `json:"outcome,omitempty" jsonschema:"what is TRUE when this is done"`
+		// Who answers for it. Without them, the person this token acts for.
+		Owners []string `json:"owners,omitempty" jsonschema:"people ids (people_list) accountable for it; without them it is the person you act for"`
 	}
 	add(tb, "Modules (bubbles)", adds, "Create module", &mcp.Tool{
 		Name: "bubble_create",
 		Description: "Creates a module (a bubble): it groups related work and is the unit of attention. " +
 			"Give it an expected outcome (`outcome`): a module without one is a folder with a pretty name. " +
+			"Someone always answers for it: the `owners` you name, or else the person you act for. " +
 			"Before creating one about something that has not been talked through, offer a grilling.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in newBubbleArg) (*mcp.CallToolResult, any, error) {
 		c, err := from(ctx)
@@ -36,7 +39,13 @@ func addBubbleTools(tb *toolbox) {
 		if err != nil {
 			return nil, nil, err
 		}
-		return jsonOut(map[string]any{"id": b.Id, "name": b.GetString("name"), "project": ws.GetString("slug"),
+		if len(in.Owners) > 0 {
+			who := in.Owners
+			if b, err = bubble.SetBubble(c.app, c.auth, b.Id, bubble.BubbleEdit{Owners: &who}); err != nil {
+				return nil, nil, err
+			}
+		}
+		return jsonOut(map[string]any{"id": b.Id, "name": b.GetString("name"), "project": ws.GetString("slug"), "owners": b.GetStringSlice("owners"),
 			"team": bubble.TeamRefOf(c.app, ws.GetString("team"))}), nil, nil
 	})
 

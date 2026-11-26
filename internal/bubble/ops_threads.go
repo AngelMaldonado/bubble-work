@@ -13,7 +13,9 @@ import (
 )
 
 // CreateThread makes a thread and stamps everything the server owns: its number,
-// its document path, and the evidence that defining a piece of work is production.
+// its document path, its creator as assignee (a caller that knows better sets
+// the assignees after), and the evidence that defining a piece of work is
+// production.
 func CreateThread(app core.App, auth *core.Record, ws *core.Record,
 	name, bubbleID string) (*core.Record, error) {
 	if !isPersonAuth(auth) {
@@ -47,6 +49,7 @@ func CreateThread(app core.App, auth *core.Record, ws *core.Record,
 	}
 	r.Set("seq", next)
 	setActor(r, auth)
+	ownedByCreator(r, auth)
 	if err := app.Save(r); err != nil {
 		return nil, err
 	}
@@ -60,6 +63,7 @@ func CreateThread(app core.App, auth *core.Record, ws *core.Record,
 		actor = auth.Id
 	}
 	record(app, ws.Id, "thread", r.Id, EvThreadCreated, actor, map[string]any{"name": name})
+	creatorSaw(app, auth, r)
 	return r, nil
 }
 

@@ -9,8 +9,10 @@
   import { STATE_SPHERE, type Look, type Sphere } from '../lib/encoding';
   import { t } from '../lib/i18n';
 
-  let { nodes, universe, groups: blobs, links, kind, resetKey, onopen, onfury, fury: showFury = true, height = 'clamp(30rem, 62dvh, 48rem)', canvas = false, title = '', empty = '', looks, ongroup, groupMeta, legend, padTop = 0 }: {
+  let { nodes, universe, groups: blobs, links, kind, resetKey, onopen, onfury, fury: showFury = true, height = 'clamp(30rem, 62dvh, 48rem)', canvas = false, title = '', empty = '', looks, ongroup, groupMeta, legend, padTop = 0, tools }: {
     nodes: N[]; universe: N[]; groups: GraphGroup[]; links: GraphLink[];
+    /** beside the zoom pill, on its right (canvas only): the board's filters */
+    tools?: Snippet;
     kind: MapKind; resetKey: string; onopen: (node: N) => void;
     /** the fury ring; without it, opens the node */
     onfury?: (node: N) => void;
@@ -271,11 +273,15 @@
     <!-- On top, as in the sequence: the zoom on the left edge and the title in
          the centre. -->
     <div class="topbar">
-      <div class="ctrl" aria-label={t('Map controls')}>
-        <button aria-label={t('Zoom out map')} title={t('Zoom out')} onclick={() => zoom(1 / 1.25)}>−</button>
-        <span aria-live="polite">{Math.round(camera.scale * 100)}%</span>
-        <button aria-label={t('Zoom in map')} title={t('Zoom in')} onclick={() => zoom(1.25)}>+</button>
-        <button aria-label={t('Fit')} title={t('Fit all')} onclick={fit}>⤢</button>
+      <div class="ctrl-wrap">
+        <div class="ctrl" aria-label={t('Map controls')}>
+          <button aria-label={t('Zoom out map')} title={t('Zoom out')} onclick={() => zoom(1 / 1.25)}>−</button>
+          <span aria-live="polite">{Math.round(camera.scale * 100)}%</span>
+          <button aria-label={t('Zoom in map')} title={t('Zoom in')} onclick={() => zoom(1.25)}>+</button>
+          <button aria-label={t('Fit')} title={t('Fit all')} onclick={fit}>⤢</button>
+        </div>
+        <!-- To the right of the zoom, without moving the title's row. -->
+        {#if tools}<div class="tools">{@render tools()}</div>{/if}
       </div>
       {#if title}
         <header class="head">
@@ -445,8 +451,9 @@
     pointer-events: none;
   }
   .topbar > * { pointer-events: auto; }
+  .ctrl-wrap { grid-column: 1; justify-self: start; position: relative; }
+  .tools { position: absolute; top: 50%; left: calc(100% + 0.5rem); transform: translateY(-50%); }
   .ctrl {
-    grid-column: 1; justify-self: start;
     display: flex; align-items: center; gap: 0.2rem; padding: 0.25rem;
     border: 1px solid var(--line); border-radius: 999px; background: var(--surface-solid);
     box-shadow: 0 4px 16px rgb(0 0 0 / 0.16); font-size: 0.8rem;
@@ -475,7 +482,7 @@
     /* No width for three columns: the zoom on its row and the title below. */
 
     .topbar { display: flex; flex-direction: column; align-items: center; }
-    .topbar > .ctrl { align-self: flex-start; }
+    .topbar > .ctrl-wrap { align-self: flex-start; }
     .head { max-width: 100%; min-width: 0; }
     .graph-tools { gap: 0.3rem; }
     .graph-legend { font-size: 0.61rem; }

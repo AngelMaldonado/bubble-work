@@ -390,6 +390,9 @@ func personalOnPromote(e *core.RecordEvent) error {
 func registerTeams(app core.App) {
 	app.OnRecordAfterCreateSuccess("users").BindFunc(joinDefaultTeam)
 	app.OnRecordAfterUpdateSuccess("users").BindFunc(personalOnPromote)
+	// A new one has an owner: its creator unless people are named.
+	app.OnRecordCreateRequest("bubbles").BindFunc(ownedOnRequest)
+	app.OnRecordCreateRequest("threads").BindFunc(ownedOnRequest)
 	// Assigning is inviting (see joinAssigned).
 	app.OnRecordCreateRequest("bubbles").BindFunc(assignedOnRequest("owners"))
 	app.OnRecordUpdateRequest("bubbles").BindFunc(assignedOnRequest("owners"))

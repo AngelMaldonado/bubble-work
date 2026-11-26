@@ -63,7 +63,6 @@
     onsearch,
     onopenthread,
     onopenboard,
-    grillme = false,
     inboxOnly = false,
     startView,
     onview,
@@ -80,12 +79,10 @@
     /** go to a project's board; the bubble left open is the one
      *  `lastOpenBubble` says, as the agenda does */
     onopenboard?: (slug: string) => void;
-    /** Grill Me, an experimental per-team switch */
-    grillme?: boolean;
     /** only the inbox, with triage: the /inbox page */
     inboxOnly?: boolean;
-    startView?: 'inbox' | 'cal' | 'sequence' | 'grill' | 'betting';
-    onview?: (v: 'inbox' | 'cal' | 'sequence' | 'grill' | 'betting') => void;
+    startView?: 'inbox' | 'cal' | 'sequence' | 'betting';
+    onview?: (v: 'inbox' | 'cal' | 'sequence' | 'betting') => void;
     /** open an ephemeral artifact linked from an idea */
     onopenartifact?: (id: string) => void;
     /** shape a pitch from a Dump note */
@@ -315,6 +312,7 @@
       priority: t.priority ?? '',
       sequence: t.sequence ?? 0,
       done: t.heat.lifecycle === 'closed',
+      review: t.state_group === 'review',
       assignees: (t.assignees ?? []).map((id) => ({
         id,
         name: people[id]?.name ?? '',
@@ -1372,7 +1370,6 @@
 {/snippet}
 
 <PlannerView
-  {grillme}
   {inboxOnly}
   {startView}
   {onview}

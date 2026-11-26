@@ -30,7 +30,7 @@ import (
 
 // Ref is a menu entry, and what a message stores of each reference.
 type Ref struct {
-	Kind  string `json:"kind"` // project | bubble | thread | file
+	Kind  string `json:"kind"` // project | bubble | thread | file | pitch
 	ID    string `json:"id"`   // file: the project's id
 	Path  string `json:"path,omitempty"`
 	Label string `json:"label"`
@@ -281,6 +281,19 @@ func (r *runner) resolve(auth *core.Record, refs []Ref) (string, []Ref) {
 			}
 			add(tr("Thread #%d “%s” (id %s) in “%s”%s — its document", th.GetInt("seq"), th.GetString("name"), th.Id,
 				ws.GetString("name"), doneMark(th, lang)), body)
+		case "pitch":
+			// A pitch brought to plan (the betting table's, or the Inbox's
+			// "Plan"): as its team reads it.
+			p, err := bubble.PitchRead(r.app, auth, ref.ID)
+			if err != nil {
+				add(tr("Pitch (you no longer see it)"), "")
+				continue
+			}
+			head := tr("Pitch “%s” (id %s), appetite %s, %s", p.Title, p.ID, p.Appetite, p.Status)
+			if p.Bubble != "" {
+				head += tr(", bet on: its module is id %s", p.Bubble)
+			}
+			add(head, p.Body)
 		case "file":
 			ws, repo, err := bubble.WorkspaceFor(r.app, auth, ref.ID)
 			if err != nil || !textual(ref.Path) {

@@ -7,8 +7,9 @@
    * Each card is a bubble the betting table created from a pitch: the cycle
    * under way, the next one, and older ones still open (over their appetite).
    *
-   * Clicking one reads the whole pitch; "Break it down" opens its bubble,
-   * where its owners plan the threads. Nothing here is stored: it is a view.
+   * Each card shows what was bet, as chips. Clicking one reads the whole
+   * pitch. The bets sort by cycle, newest, size, name or project (remembered
+   * in this browser). Nothing here is stored: it is a view.
    */
   import Icon from './Icon.svelte';
   import PitchDialog from './PitchDialog.svelte';
@@ -19,10 +20,15 @@
   import { resource } from '../lib/resource.svelte';
   import { teams } from '../lib/teams.svelte';
   import { initials } from '../lib/people';
-  import { pitchGist } from '../lib/betting';
+  import { chipStack, pitchGist } from '../lib/betting';
+  import Chips from './Chips.svelte';
+  import Confirm, { type Doom } from './Confirm.svelte';
+  import { Menu, Portal } from '@skeletonlabs/skeleton-svelte';
+  import MoreHorizontalIcon from '@lucide/svelte/icons/more-horizontal';
+  import { chatSeed, planPitch } from '../lib/chatSeed.svelte';
+  import { BET_SORTS, isBetSort, sortBets, type BetSort } from '../lib/inbox';
 
-  let { onopenbubble, onopenthread }: {
-    onopenbubble: (slug: string, bubble: string) => void;
+  let { onopenthread }: {
     /** a task card: opening it is seeing it */
     onopenthread: (slug: string, seq: number) => void;
   } = $props();
@@ -38,10 +44,65 @@
   // One team at a time, unless "All teams" is being viewed.
   const here = (team: string) => (teams.viewing ? teams.inView(team) : !teams.current || team === teams.current);
   const shown = $derived(bets.filter((b) => here(b.team)));
-  const mine = $derived(shown.filter((b) => b.mine));
-  const theirs = $derived(shown.filter((b) => !b.mine));
+  // The order is a habit of this browser, not a setting.
+  const SORT = 'bubble.inbox.sort';
+  let sort = $state<BetSort>((() => {
+    try { const v = localStorage.getItem(SORT); return isBetSort(v) ? v : 'cycle'; } catch { return 'cycle'; }
+  })());
+  function sortBy(by: BetSort) {
+    sort = by;
+    try { localStorage.setItem(SORT, by); } catch { /* no storage: this visit only */ }
+  }
+  const sortLabel: Record<BetSort, string> = {
+    cycle: t('Cycle'), newest: t('Newest'), size: t('Size'), name: t('Name'), project: t('Project'),
+  };
+  const sorted = $derived(sortBets(shown, sort));
+  const mine = $derived(sorted.filter((b) => b.mine));
+  const theirs = $derived(sorted.filter((b) => !b.mine));
   const shownTasks = $derived(tasks.filter((x) => here(x.team)));
   const due = (d?: string) => (d ? new Date(d.slice(0, 10) + 'T12:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : '');
+
+  // Reading a card opens its pitch; a lead of its team may also open it to edit.
+  let editing = $state(false);
+  async function read(b: BetCard, edit = false) {
+    const pitch = await api.pitch(b.pitch.id).catch(() => b.pitch);
+    editing = edit;
+    open = { ...b, pitch };
+  }
+  let ask = $state<Doom>(null);
+  let failed = $state('');
+  async function attempt(go: () => Promise<unknown>) {
+    failed = '';
+    try {
+      await go();
+      await inbox.reload();
+    } catch (e) {
+      failed = (e as Error).message;
+    }
+  }
+  /** The card's menu. Removing takes the bet back (its pitch goes back to the
+   *  table, its bubble goes); deleting does that and discards the pitch. Both
+   *  only while its bubble has no threads: the server says so otherwise. */
+  function act(b: BetCard, what: string) {
+    if (what === 'plan') planPitch({ id: b.pitch.id, title: b.pitch.title || b.name });
+    else if (what === 'edit') void read(b, true);
+    else if (what === 'remove')
+      ask = {
+        title: t('Take back the bet on "{name}"?', { name: b.name }),
+        body: t('Its pitch goes back to the betting table, ready, and the bubble the bet made goes, with the Dump notes it carried back in the Dump.'),
+        verb: t('Take it back'),
+        go: () => attempt(() => api.unbet(b.pitch.id)),
+      };
+    else if (what === 'delete')
+      ask = {
+        title: t('Delete the pitch "{name}"?', { name: b.name }),
+        body: t('The bet is taken back (its bubble goes) and the pitch is deleted. Its Dump notes stay in the Dump.'),
+        go: () => attempt(async () => {
+          await api.unbet(b.pitch.id);
+          await api.deletePitch(b.pitch.id);
+        }),
+      };
+  }
 
   /** The pitch's problem, a few lines: what the card says at a glance. */
   const gist = (p: Pitch) => pitchGist(p.body);
@@ -62,15 +123,23 @@
   </header>
 
   {#if error}<p class="err" role="alert">{error}</p>{/if}
+  {#if failed}<p class="err" role="alert">{failed}</p>{/if}
 
   {#snippet deck(list: BetCard[])}
     <div class="masonry">
       {#each list as b (b.bubble)}
+        <div class="slot">
         <button type="button" class="card" class:over={b.over_appetite} class:closed={b.closed} class:next={b.when === 'next'}
-          data-suit={suit(b)} onclick={async () => (open = { ...b, pitch: await api.pitch(b.pitch.id).catch(() => b.pitch) })}>
+          data-suit={suit(b)} onclick={() => read(b)}>
           <span class="corner tl"><b>{weeks(b)}</b><i>{suit(b)}</i></span>
           <span class="corner br" aria-hidden="true"><b>{weeks(b)}</b><i>{suit(b)}</i></span>
-          <span class="when" class:warn={b.over_appetite}>{when(b)}</span>
+          <span class="top">
+            <!-- What was bet: one blue chip for a small batch, a red stack for a cycle. -->
+            <span class="stake" title={b.pitch.appetite === 'small' ? t('Small batch · up to 2 weeks') : t('Big batch · the whole cycle')}>
+              <Chips chips={chipStack(b.pitch.appetite)} w="1.15rem" />
+            </span>
+            <span class="when" class:warn={b.over_appetite}>{when(b)}</span>
+          </span>
           <span class="name">{b.name}</span>
           {#if gist(b.pitch)}<span class="gist">{gist(b.pitch)}</span>{/if}
           <span class="foot">
@@ -80,6 +149,29 @@
             <span class="where">{b.workspace_name}{#if teams.viewing} · <b>{b.team_name}</b>{/if}</span>
           </span>
         </button>
+        <!-- A sibling of the card, not inside it: a button never holds another. -->
+        {#if chatSeed.on || teams.leads(b.team)}
+          <Menu onSelect={(e: { value: string }) => act(b, e.value)}>
+            <Menu.Trigger>
+              {#snippet element(attributes: Record<string, unknown>)}
+                <button {...attributes} type="button" class="more" aria-label={t('Actions for {name}', { name: b.name })}><MoreHorizontalIcon size={18} /></button>
+              {/snippet}
+            </Menu.Trigger>
+            <Portal>
+              <Menu.Positioner>
+                <Menu.Content>
+                  {#if chatSeed.on}<Menu.Item value="plan"><Menu.ItemText>{t('Plan it in a chat')}</Menu.ItemText></Menu.Item>{/if}
+                  {#if teams.leads(b.team)}
+                    <Menu.Item value="edit"><Menu.ItemText>{t('Edit the pitch')}</Menu.ItemText></Menu.Item>
+                    <Menu.Item value="remove"><Menu.ItemText>{t('Remove: back to the betting table')}</Menu.ItemText></Menu.Item>
+                    <Menu.Item value="delete"><Menu.ItemText>{t('Delete the pitch')}</Menu.ItemText></Menu.Item>
+                  {/if}
+                </Menu.Content>
+              </Menu.Positioner>
+            </Portal>
+          </Menu>
+        {/if}
+        </div>
       {/each}
     </div>
   {/snippet}
@@ -102,6 +194,15 @@
     </div>
   {/if}
 
+  {#if shown.length > 1}
+    <div class="sorts" role="radiogroup" aria-label={t('Sort bets')}>
+      <span class="faint">{t('Sort')}</span>
+      {#each BET_SORTS as k (k)}
+        <button type="button" role="radio" aria-checked={sort === k} class:on={sort === k} onclick={() => sortBy(k)}>{sortLabel[k]}</button>
+      {/each}
+    </div>
+  {/if}
+
   {#if loaded && !shown.length && !shownTasks.length}
     <div class="empty">
       <Icon of="chips" tint size="3rem" />
@@ -119,9 +220,10 @@
 </div>
 
 {#if open}
-  <PitchDialog pitch={open.pitch} onclose={() => (open = null)}
-    onopenbubble={() => { const b = open!; open = null; onopenbubble(b.workspace, b.bubble); }} />
+  <PitchDialog pitch={open.pitch} lead={editing} editBet={editing} onclose={() => (open = null)} />
 {/if}
+
+<Confirm bind:ask />
 
 <style>
   .inbox { display: grid; gap: 1rem; padding: 1.25rem clamp(1rem, 3vw, 2rem) 3rem; max-width: 80rem; }
@@ -136,17 +238,30 @@
 
   /* Masonry: columns of cards that keep their own height. */
   .masonry { columns: 15rem; column-gap: 1.1rem; }
+  /* The slot holds the card and its menu: it carries the tilt and the lift,
+     so both move together. */
+  .slot {
+    position: relative; margin: 0 0 1.1rem; break-inside: avoid;
+    transform: rotate(var(--tilt, 0deg)); transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.3, 1);
+  }
+  .slot:nth-child(3n + 1) { --tilt: -0.6deg; }
+  .slot:nth-child(3n + 2) { --tilt: 0.5deg; }
+  .slot:hover, .slot:focus-within { transform: translateY(-4px) rotate(0deg); }
+  .more {
+    position: absolute; top: 0.45rem; right: 0.45rem; display: grid; place-content: center; width: 1.8rem; height: 1.8rem;
+    border: 0; border-radius: 999px; background: transparent; color: rgb(29 42 68 / 0.55); cursor: pointer;
+  }
+  .more:hover, .more[data-state='open'] { background: rgb(29 42 68 / 0.1); color: #1d2a44; }
+  .more:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   .card {
     --ink: #1d2a44;
-    position: relative; display: grid; gap: 0.5rem; width: 100%; margin: 0 0 1.1rem; break-inside: avoid;
+    position: relative; display: grid; gap: 0.5rem; width: 100%; margin: 0;
     padding: 2.4rem 1.2rem 1.1rem; border: 1px solid color-mix(in oklab, var(--ink) 18%, transparent); border-radius: 16px;
     background: linear-gradient(160deg, #fffdf7, #f6f1e4); color: var(--ink); text-align: left;
     box-shadow: 0 1px 2px rgb(0 0 0 / 0.08), 0 10px 24px -14px rgb(0 0 0 / 0.45);
-    transform: rotate(var(--tilt, 0deg)); transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.3, 1), box-shadow 0.18s ease;
+    transition: box-shadow 0.18s ease;
   }
-  .card:nth-child(3n + 1) { --tilt: -0.6deg; }
-  .card:nth-child(3n + 2) { --tilt: 0.5deg; }
-  .card:hover, .card:focus-visible { transform: translateY(-4px) rotate(0deg); box-shadow: 0 2px 4px rgb(0 0 0 / 0.08), 0 18px 36px -16px rgb(0 0 0 / 0.5); outline: none; }
+  .slot:hover .card, .card:focus-visible { box-shadow: 0 2px 4px rgb(0 0 0 / 0.08), 0 18px 36px -16px rgb(0 0 0 / 0.5); outline: none; }
   .card[data-suit='♥'], .card[data-suit='♦'] { --suit: #d9485f; }
   .card[data-suit='♠'], .card[data-suit='♣'] { --suit: #1d2a44; }
   .card[data-suit='★'] { --suit: #b8862a; }
@@ -155,7 +270,14 @@
   .corner i { font-style: normal; font-size: 1.05rem; }
   .tl { top: 0.6rem; left: 0.7rem; }
   .br { bottom: 0.6rem; right: 0.7rem; transform: rotate(180deg); opacity: 0.55; }
-  .when { justify-self: end; margin-top: -1.9rem; padding: 0.1rem 0.55rem; border-radius: 999px; background: rgb(29 42 68 / 0.07); font-size: 0.72rem; font-weight: 700; }
+  .top { display: flex; align-items: flex-end; justify-content: flex-end; gap: 0.45rem; margin-top: -1.9rem; margin-right: 1.6rem; }
+  .stake { display: inline-flex; }
+  .sorts { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; }
+  .sorts .faint { margin-right: 0.2rem; font-size: 0.82rem; font-weight: 600; }
+  .sorts button { padding: 0.2rem 0.7rem; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-solid); color: var(--muted); font-size: 0.8rem; font-weight: 600; }
+  .sorts button:hover { color: var(--text); }
+  .sorts button.on { background: var(--accent); border-color: var(--accent); color: var(--color-primary-contrast-500); }
+  .when { padding: 0.1rem 0.55rem; border-radius: 999px; background: rgb(29 42 68 / 0.07); font-size: 0.72rem; font-weight: 700; }
   .when.warn { background: #d9485f; color: white; }
   .name { font-family: var(--font-display); font-size: 1.35rem; line-height: 1.15; overflow-wrap: anywhere; }
   .gist { font-size: 0.86rem; line-height: 1.45; color: rgb(29 42 68 / 0.75); }
@@ -166,7 +288,7 @@
   .card.next { background: linear-gradient(160deg, #f8fbff, #ecf2fb); }
   .card.over { border-color: #d9485f; }
   .card.closed { opacity: 0.6; }
-  @media (prefers-reduced-motion: reduce) { .card { transition: none; transform: none; } }
+  @media (prefers-reduced-motion: reduce) { .slot { transition: none; transform: none; } }
   /* A task: a plain card (no suit: it was assigned, not bet). Opening it is
      seeing it, and it leaves. */
   .task {

@@ -11,7 +11,7 @@
   import { Dialog, Portal } from '@skeletonlabs/skeleton-svelte';
   import BlobGraph from './BlobGraph.svelte';
   import Graph3D from './Graph3D.svelte';
-  import EncodingPanel from './EncodingPanel.svelte';
+  import FilterBubble from './FilterBubble.svelte';
   import EncodingLegend from './EncodingLegend.svelte';
   import { encode, readEncoding, COLOR_LABELS, DEFAULT_ENCODING, type Encoding } from '../lib/encoding';
   import { boardGraph, visibleNodes } from '../lib/boardGraph';
@@ -111,7 +111,6 @@
   const encKey = () => `bubble.board.encoding.${api.me?.id ?? 'local'}`;
   let encoding = $state<Encoding>((() => { try { return readEncoding(JSON.parse(localStorage.getItem(encKey()) ?? 'null')); } catch { return { ...DEFAULT_ENCODING }; } })());
   $effect(() => { const v = JSON.stringify(encoding); try { localStorage.setItem(encKey(), v); } catch { /* lasts for the tab */ } });
-  let encOpen = $state(false);
   const levelLinks = $derived(graph ? projectLinks(level, levelNodes, graph.threads, graph.relations) : []);
   const encoded = $derived(encode(levelNodes, levelLinks, encoding));
   const filtering = $derived(encoding.presets.length > 0 || encoding.text.trim() !== '');
@@ -240,9 +239,6 @@
   // a panel showing the snapshot would keep displaying what you just changed.
   const shown = $derived(board?.bubbles.find((b) => b.id === open?.id) ?? open);
   let drawer = $state(false);
-  // The HUD bar mounts in the pane's column (see the markup).
-  let hudAnchor = $state<HTMLElement>();
-  const hudTarget = $derived((hudAnchor?.closest('.pane')?.parentElement as HTMLElement | null | undefined) ?? undefined);
   let deleteRoles = $state<Record<string, boolean>>({});
   const mayDelete = (ws: string) => api.me?.role === 'lead' || !!deleteRoles[ws];
   $effect(() => {
@@ -381,6 +377,12 @@
 {#if !board}
   <Loading />
 {:else}
+  <!-- Size, color and filters in Blobs and 3D: a button under the view's
+       zoom (FilterBubble), the same in both. -->
+  {#snippet filters()}
+    <FilterBubble bind:value={encoding} {level} {filtering} shown={encoded.legend.filtered}
+      changed={!encoding.size.includes('uniform') || encoding.color !== 'state'} />
+  {/snippet}
   <div class="model-board" class:canvas-mode={layout !== 'flotation'}>
     {#key level}
       {#if layout === 'flotation'}
@@ -394,7 +396,7 @@
       {:else if layout === '3d'}
         <div class="blob-board">
           <Graph3D nodes={shownNodes} {universe} groups={graphGroups} {links} kind={level} title={boardTitle}
-            looks={encoded.looks}
+            looks={encoded.looks} tools={filters}
             empty={level === 'bubbles' ? t('No bubbles in this scope.') : t('No threads in this scope.')}
             resetKey={`${level}/${workspace?.id ?? 'all'}/${teams.current}/${teams.viewing}`}
             onopen={openNode} />
@@ -404,7 +406,7 @@
         <!-- A canvas that fills the pane, like the sequence: the title floats on top. -->
         <div class="blob-board">
           <BlobGraph nodes={shownNodes} {universe} groups={graphGroups} {links}
-            kind={level} fury={false} canvas title={boardTitle} looks={encoded.looks}
+            kind={level} fury={false} canvas title={boardTitle} looks={encoded.looks} tools={filters}
             empty={level === 'bubbles' ? t('No bubbles in this scope.') : t('No threads in this scope.')}
             resetKey={`${level}/${workspace?.id ?? 'all'}/${teams.current}/${teams.viewing}`}
             onopen={openNode} />
@@ -414,28 +416,6 @@
     {/key}
   </div>
 
-  <!-- The board's controls, bottom centre and shaped like the sequence's:
-       size and color in Blobs and 3D. What is shown, how it is arranged and
-       whether closed ones come in are the HUD's buttons (App, lib/boardView).
-       They sit in
-       the HUD strip, level with the corners: mounted in the pane's column (like
-       the brain), not inside it, so they neither scroll nor fade under the
-       pane's edge mask. -->
-  <span class="hud-anchor" aria-hidden="true" bind:this={hudAnchor}></span>
-  {#snippet hud()}
-  <div class="board-hud">
-    {#if layout !== 'flotation'}
-      <div class="seg">
-        <button class:on={encOpen || filtering || !encoding.size.includes('uniform') || encoding.color !== 'state'} aria-expanded={encOpen}
-          onclick={() => (encOpen = !encOpen)}>{t('Size and color')}{filtering ? ` · ${encoded.legend.filtered}` : ''}</button>
-      </div>
-    {/if}
-    {#if encOpen && layout !== 'flotation'}
-      <div class="enc-pop"><EncodingPanel bind:value={encoding} {level} onclose={() => (encOpen = false)} /></div>
-    {/if}
-  </div>
-  {/snippet}
-  {#if hudTarget}<Portal target={hudTarget}>{@render hud()}</Portal>{:else}{@render hud()}{/if}
 
   <BubbleDrawer
     bind:open={drawer}
@@ -460,6 +440,7 @@
       age: ago(t.at ?? ''),
       priority: t.priority ?? '',
       step: t.step ?? 0,
+      review: t.state_group === 'review',
     }))}
     cyclePct={cycle?.pct ?? null}
     cycleLeft={cycle?.words ?? ''}
@@ -578,15 +559,4 @@
   /* In Blobs there is no page to scroll: the canvas is the whole pane. */
   .model-board.canvas-mode { height: 100%; padding-bottom: 0; }
   .blob-board { position: relative; height: 100%; }
-  .enc-pop { position: absolute; bottom: calc(100% + 0.6rem); left: 50%; transform: translateX(-50%); }
-  .hud-anchor { display: none; }
-  /* The corners' row: `bottom: 1rem` and 42 px tall, like .float-btn and
-     .corner-dock; the groups are centred in it. */
-  .board-hud { position: absolute; left: 50%; bottom: 1rem; transform: translateX(-50%); min-height: 42px; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0.5rem; width: max-content; max-width: calc(100% - 2rem); z-index: var(--z-chrome); }
-  /* No room in the centre between the corners: it rises above them (like the sequence). 1320 px: with the brain, the fury head and the pin, the corners leave no room at 1280. */
-  @media (max-width: 1320px) { .board-hud { bottom: 4.75rem; } }
-  .seg { display: flex; flex-wrap: wrap; max-width: 100%; padding: 3px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-solid); }
-  .seg button { padding: 0.3rem 0.7rem; border-radius: 7px; font-size: 0.85rem; }
-  .seg button.on { background: var(--hover); font-weight: 700; }
-  .seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 </style>

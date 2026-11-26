@@ -127,6 +127,8 @@ type ThreadHeat struct {
 	// The group of its state (backlog, unstarted, started, review, completed,
 	// cancelled; empty without one): which verbs the thread offers next.
 	StateGroup string `json:"state_group,omitempty"`
+	// Its state's id: which one a thread's state menu marks as current.
+	State string `json:"state,omitempty"`
 }
 
 // day is a stored date as the ten characters a calendar reads. Empty stays
@@ -389,6 +391,7 @@ func boardFor(app core.App, ws *core.Record, rules *fury.Rules) (Board, error) {
 			Files:      planned[r.Id].files,
 			Step:       stepOf(steps, planned[r.Id].sequence, completedState(app, r.GetString("state"))),
 			StateGroup: groups[r.GetString("state")],
+			State:      r.GetString("state"),
 		})
 	}
 	// Hottest first, and within a band the buoyancy score orders it — the model's

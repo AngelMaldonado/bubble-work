@@ -232,6 +232,14 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, embed(body))
         if self.path.rstrip("/") != "/v1/chat/completions":
             return self.send(404, {"error": {"message": "not found"}})
+        # A chat's name, asked once after its first answer. Answered apart and
+        # kept out of the log: the checks read the conversation's requests.
+        if (body.get("tool_choice") or {}).get("function", {}).get("name") == "name_chat":
+            asked = text_of([m for m in body["messages"] if m["role"] == "user"][-1]).split("\n")[0]
+            title = "Plan: " + " ".join(asked.split()[:3])
+            msg = {"role": "assistant", "content": None, "tool_calls": [call("name_chat", {"title": title}, 1)]}
+            return self.send(200, {"id": "x", "object": "chat.completion", "model": body.get("model"),
+                                   "choices": [{"index": 0, "message": msg, "finish_reason": "stop"}]})
         if LOG:
             with open(LOG, "a") as log:
                 users = [m for m in body["messages"] if m["role"] == "user"]

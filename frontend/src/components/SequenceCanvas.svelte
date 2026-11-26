@@ -43,7 +43,7 @@
     what = 'módulos',
     completeLabel = t('🏆 Close'),
     modes,
-    modesBottom = false,
+    filters,
     readonly = false,
     loading = false,
     edgeToEdge = false,
@@ -68,8 +68,8 @@
     what?: string;
     completeLabel?: string;
     modes?: Snippet;
-    /** the read-only filters go in a pill at the bottom centre, not in the corner */
-    modesBottom?: boolean;
+    /** beside the zoom pill, on its right: a filters button (the Sequence screen's) */
+    filters?: Snippet;
     readonly?: boolean;
     loading?: boolean;
     edgeToEdge?: boolean;
@@ -307,7 +307,7 @@
   }
 
   function wheel(e: WheelEvent) {
-    if ((e.target as HTMLElement).closest('.toolbox, .ctrl, .head')) return;
+    if ((e.target as HTMLElement).closest('.toolbox, .ctrl-wrap, .head')) return;
     e.preventDefault();
     if (e.ctrlKey || e.metaKey) {
       // trackpad pinch or ⌘+wheel: zoom around the pointer
@@ -370,7 +370,7 @@
       if (g && ids.length) cut = { ids, x: g.x, y: g.y + 22 };
       return;
     }
-    if (el.closest('button, a, input, .toolbox, .ctrl, .head, .read-modes')) return;
+    if (el.closest('button, a, input, .toolbox, .ctrl-wrap, .head, .read-modes')) return;
     e.preventDefault();
     window.getSelection()?.removeAllRanges();
     const node = el.closest<HTMLElement>('[data-node]');
@@ -581,12 +581,15 @@
     <!-- Top: the controls on the left edge and the badge in the centre (the
          third column is empty and takes no events). -->
     <div class="topbar">
-      <div class="ctrl">
-        <button onclick={() => zoomBy(1 / 1.2)} title={t('Zoom out')}>−</button>
-        <span>{Math.round(view.z * 100)}%</span>
-        <button onclick={() => zoomBy(1.2)} title={t('Zoom in')}>+</button>
-        <button onclick={fit} title={t('Fit all')}>⤢</button>
-        {#if !readonly}<button onclick={tidy} title={t('Tidy: each step in its row (loose nodes stay where they are)')}>≡</button>{/if}
+      <div class="ctrl-wrap">
+        <div class="ctrl">
+          <button onclick={() => zoomBy(1 / 1.2)} title={t('Zoom out')}>−</button>
+          <span>{Math.round(view.z * 100)}%</span>
+          <button onclick={() => zoomBy(1.2)} title={t('Zoom in')}>+</button>
+          <button onclick={fit} title={t('Fit all')}>⤢</button>
+          {#if !readonly}<button onclick={tidy} title={t('Tidy: each step in its row (loose nodes stay where they are)')}>≡</button>{/if}
+        </div>
+        {#if filters}<div class="tools">{@render filters()}</div>{/if}
       </div>
       <header class="head">
         {#if titleMenu}
@@ -689,11 +692,17 @@
           class:loose={li === undefined}
           class:parallel-node={li !== undefined && layers[li].length > 1}
           class:target={hoverTarget === th.id}
+          class:review={!!th.review && !th.done}
           class:moving={gesture?.kind === 'node' && gesture.id === th.id}
           data-node={th.id}
           style:left="{p.x}px"
           style:top="{p.y}px"
           style:width="{W}px">
+          <!-- In review: a tag hung over the card's top-right corner by a
+               dashed stem, clear of the line coming into its top centre. -->
+          {#if th.review && !th.done}
+            <span class="review-tag" title={t('Waiting for a review')}><span class="in-review">👀 {t('In review')}</span><span class="stem" aria-hidden="true"></span></span>
+          {/if}
           <div class="top">
             <span class="step">{stepTag(th)}</span>
             {#if plain}
@@ -738,7 +747,7 @@
 
     {#if loading}<div class="loading-layer"><Loading /></div>{/if}
 
-    {#if readonly && modes}<div class="read-modes" class:bottom={modesBottom}>{@render modes()}</div>{/if}
+    {#if readonly && modes}<div class="read-modes">{@render modes()}</div>{/if}
   </div>
   </div>
 </div>
@@ -754,17 +763,9 @@
     pointer-events: none;
   }
   .topbar > * { pointer-events: auto; }
-  .topbar > .ctrl { grid-column: 1; justify-self: start; }
+  .topbar > .ctrl-wrap { grid-column: 1; justify-self: start; position: relative; }
+  .tools { position: absolute; top: 50%; left: calc(100% + 0.5rem); transform: translateY(-50%); }
   .topbar > .head { grid-column: 2; max-width: none; }
-  /* The read-only filters, bottom centre, flat on the HUD: each group carries
-     its own border, with no other pill around it. */
-  .wrap .read-modes.bottom {
-    left: 50%; top: auto; bottom: 1rem; transform: translateX(-50%);
-    display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0.5rem;
-    width: max-content; max-width: calc(100% - 2rem); cursor: default;
-  }
-  /* No room in the centre between the bottom corners: it rises above them. */
-  @media (max-width: 1320px) { .wrap .read-modes.bottom { bottom: 4.75rem; } }
   .head {
     position: relative;
     display: flex;
@@ -874,6 +875,22 @@
   }
   .cut button:hover { background: var(--accent); color: white; }
 
+  /* In review: done by its author, waiting for someone else. A violet edge
+     and tint, and the pill, so it reads apart from what is still being made. */
+  .node.review {
+    border-color: color-mix(in oklab, #7c5cff 70%, var(--line));
+    background: color-mix(in oklab, #7c5cff 10%, var(--surface-solid));
+    box-shadow: 0 0 0 1px color-mix(in oklab, #7c5cff 45%, transparent), 0 8px 22px -12px rgb(124 92 255 / 0.55);
+  }
+  .review-tag {
+    position: absolute; bottom: 100%; right: 1.1rem; z-index: 1;
+    display: flex; flex-direction: column; align-items: center; pointer-events: none;
+  }
+  .review-tag .stem { width: 0; height: 12px; border-left: 2px dashed #7c5cff; }
+  .in-review {
+    flex: none; box-shadow: 0 4px 12px -4px rgb(124 92 255 / 0.6); padding: 0.05rem 0.45rem; border-radius: 999px; background: #7c5cff; color: white;
+    font-size: 0.66rem; font-weight: 800; white-space: nowrap;
+  }
   .node {
     position: absolute;
     height: 128px;
@@ -1018,11 +1035,12 @@
     /* On a phone the row does not fit: each piece goes back to its corner. */
     .topbar { display: contents; }
     .head { position: absolute; z-index: 4; top: 1rem; right: 1rem; max-width: calc(100% - 2rem); }
-    .ctrl { position: absolute; z-index: 4; bottom: 6rem; right: 1rem; }
+    .ctrl-wrap { position: absolute; z-index: 4; bottom: 6rem; right: 1rem; }
+    /* In that corner, the filters go to its left. */
+    .tools { left: auto; right: calc(100% + 0.5rem); }
     .edge-to-edge .head { top: 4rem; }
     .edge-to-edge .read-modes { top: 8rem; }
-    .edge-to-edge .ctrl { bottom: 13rem; }
-    .wrap .read-modes.bottom { bottom: 4.75rem; }
+    .edge-to-edge .ctrl-wrap { bottom: 13rem; }
   }
   @media (prefers-reduced-motion: reduce) { .node, .wrap :global(.toolbox) { transition: none; } }
   .find { font-size: 0.82rem; }

@@ -93,20 +93,9 @@
   let doomed = $state(false);
   let doom = $state<Doom>(null);
 
-  /** Completing is a STATE reaching the completed group, never a field somebody
-   *  writes: that is how the server decides it too (`internal/bubble/events.go`),
-   *  and a second way of saying "done" is a second answer to it. */
-  const completedState = $derived(states.find((s) => s.group === 'completed'));
-  const openState = $derived(states.find((s) => s.is_default) ?? states.find((s) => s.group !== 'completed' && s.group !== 'cancelled'));
-  // The flow: commit it, ask for a review, or send it back with changes. Each is
-  // offered only from the group it makes sense from, and only if the workspace
-  // has a state in the group it goes to.
-  const group = $derived(thread.state_group ?? '');
-  const firstOf = (g: State['group']) => states.find((s) => s.group === g);
-  const commitTo = $derived(group === '' || group === 'backlog' ? firstOf('unstarted') : undefined);
-  const reviewTo = $derived(group === 'started' ? firstOf('review') : undefined);
-  const changesTo = $derived(group === 'review' ? firstOf('started') : undefined);
-
+  /** Moves it to a state (the HUD's ⋯ menu). Completing is a state reaching
+   *  the completed group, never a field somebody writes: that is how the
+   *  server decides it too (`internal/bubble/events.go`). */
   async function setState(state?: State, leave = true) {
     if (!state) {
       error = t('This project has no state for that. Define it in its workflow.');
@@ -419,11 +408,9 @@
     ondeletepage={askRemovePage}
     onrenamepage={askRenamePage}
     onreload={load}
-    onfinish={thread.heat.lifecycle === 'closed' ? undefined : () => setState(completedState)}
-    onreopen={thread.heat.lifecycle === 'closed' ? () => setState(openState) : undefined}
-    oncommit={commitTo ? () => setState(commitTo, false) : undefined}
-    onreview={reviewTo ? () => setState(reviewTo, false) : undefined}
-    onchanges={changesTo ? () => setState(changesTo, false) : undefined}
+    {states}
+    stateId={thread.state ?? ''}
+    onstate={(id) => setState(states.find((s) => s.id === id), false)}
     onmove={() => (moving = true)}
     ondelete={() => (doomed = true)}
     {talk}

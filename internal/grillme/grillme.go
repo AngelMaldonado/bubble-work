@@ -215,7 +215,8 @@ func Register(app core.App, t *tree.Tree) {
 				filter += " && team = {:t}"
 				params["t"] = team
 			}
-			rows, err := e.App.FindRecordsByFilter("grillme_sessions", filter, "-updated", 200, 0, params)
+			// Pinned first, then the newest.
+			rows, err := e.App.FindRecordsByFilter("grillme_sessions", filter, "-pinned,-updated", 200, 0, params)
 			if err != nil {
 				return e.InternalServerError(err.Error(), err)
 			}
@@ -328,14 +329,24 @@ func Register(app core.App, t *tree.Tree) {
 			if err != nil {
 				return err
 			}
+			// A new title, and/or pinned to the top of the person's list.
 			var body struct {
-				Title string `json:"title"`
+				Title  string `json:"title"`
+				Pinned *bool  `json:"pinned"`
 			}
 			if err := e.BindBody(&body); err != nil {
 				return answer(e, http.StatusBadRequest, i18n.Errorf("could not read"))
 			}
+			changed := false
 			if t := strings.TrimSpace(body.Title); t != "" {
 				s.Set("title", titleOf(t, bubble.RequestLang(e)))
+				changed = true
+			}
+			if body.Pinned != nil && *body.Pinned != s.GetBool("pinned") {
+				s.Set("pinned", *body.Pinned)
+				changed = true
+			}
+			if changed {
 				if err := e.App.Save(s); err != nil {
 					return e.BadRequestError(err.Error(), err)
 				}
@@ -571,7 +582,7 @@ func sessionView(s *core.Record) map[string]any {
 		mode = "plan"
 	}
 	return map[string]any{
-		"id": s.Id, "title": s.GetString("title"), "team": s.GetString("team"), "mode": mode,
+		"id": s.Id, "title": s.GetString("title"), "team": s.GetString("team"), "mode": mode, "pinned": s.GetBool("pinned"),
 		"status": s.GetString("status"), "error": s.GetString("error"),
 		"boxes": len(b.Boxes), "spec": sp.After != "", "created": s.GetString("created"), "updated": s.GetString("updated"),
 	}
@@ -748,6 +759,9 @@ func (r *runner) start(s *core.Record, auth *core.Record, base, text string, fil
 			fresh.Set("error", msg)
 		}
 		_ = r.app.Save(fresh)
+		if err == nil {
+			go r.name(s.Id)
+		}
 	}()
 	return nil
 }

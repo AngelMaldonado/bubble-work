@@ -5,8 +5,8 @@
    * Leads write it (title, appetite, the document in Markdown with a rendered
    * tab), mark it ready for the betting table, and there bet on it — a project
    * of the team, one or more owners, the cycle — or pass, which sends it back
-   * to draft. Everyone else reads it: from the Inbox, a bet opens here with a
-   * way to its bubble, where its owners break it down into threads.
+   * to draft. Everyone else reads it, from the Inbox. Its size shows as chips
+   * in the corner: one blue for a small batch, a stack of red for a cycle.
    */
   import { Dialog, Portal } from '@skeletonlabs/skeleton-svelte';
   import Icon from './Icon.svelte';
@@ -15,13 +15,16 @@
   import { t } from '../lib/i18n';
   import SaveState from './SaveState.svelte';
   import Chips from './Chips.svelte';
-  import { chipStack } from '../lib/betting';
+  import { chipStack, ownerTeams, teamPicked, toggleTeam } from '../lib/betting';
+  import { teams } from '../lib/teams.svelte';
   import MarkdownField from './MarkdownField.svelte';
   import { Autosave } from '../lib/autosave.svelte';
   import { untrack } from 'svelte';
   import AiEditBar, { type AiProposal } from './AiEditBar.svelte';
   import InlineDiff from './InlineDiff.svelte';
   import { ai, checkAi } from '../lib/aiReady.svelte';
+  import { chatSeed, planPitch } from '../lib/chatSeed.svelte';
+  import MapIcon from '@lucide/svelte/icons/map';
 
   let {
     pitch,
@@ -31,7 +34,7 @@
     workspaces = [],
     onclose,
     onchanged,
-    onopenbubble,
+    editBet = false,
   }: {
     pitch: Pitch;
     /** may shape and bet: a lead of its team */
@@ -42,13 +45,13 @@
     workspaces?: Workspace[];
     onclose: () => void;
     onchanged?: (p: Pitch | null) => void;
-    /** open the bet's bubble (on its board) */
-    onopenbubble?: (bubble: string) => void;
+    /** a lead may also reshape it once bet (its title and document) */
+    editBet?: boolean;
   } = $props();
 
   // svelte-ignore state_referenced_locally
   let draft = $state({ title: pitch.title, body: pitch.body ?? '', appetite: pitch.appetite as Appetite });
-  const editable = $derived(lead && pitch.status !== 'bet');
+  const editable = $derived(lead && (pitch.status !== 'bet' || editBet));
   // svelte-ignore state_referenced_locally
   let tab = $state<'render' | 'markdown'>(lead && pitch.status === 'draft' && !(pitch.body ?? '').replace(/^#+ .*$/gm, '').trim() ? 'markdown' : 'render');
   let rendered = $state('');
@@ -105,6 +108,13 @@
     onclose();
   }
   const members = $derived(team?.members ?? []);
+  const ownerGroups = $derived(team ? ownerTeams(team, teams.list) : []);
+  /** Saves what is pending, closes, and opens a new chat that cites it. */
+  async function plan() {
+    if (editable && !(await auto.flush())) return;
+    onclose();
+    planPitch({ id: pitch.id, title: draft.title.trim() || pitch.title });
+  }
 
   async function run(go: () => Promise<Pitch | null>, close = false) {
     busy = true;
@@ -171,7 +181,12 @@
           {:else}
             <Dialog.Title class="pitch-title">{pitch.title}</Dialog.Title>
           {/if}
-          <span class="status {pitch.status}">{statusLabel}</span>
+          {#if pitch.status !== 'bet'}<span class="status {pitch.status}">{statusLabel}</span>{/if}
+          <!-- The size, as chips: what is (or would be) put on the table. -->
+          <span class="size" title={draft.appetite === 'small' ? t('Small batch · up to 2 weeks') : t('Big batch · the whole cycle')}>
+            <Chips chips={chipStack(draft.appetite)} w="1.5rem" />
+            <b>{draft.appetite === 'small' ? '2w' : t('cycle')}</b>
+          </span>
         </header>
         <div class="meta">
           <!-- The size (appetite) is chosen at the table, when betting. -->
@@ -222,12 +237,25 @@
             </div>
             <div class="row">
               <span>{t('Owners')}</span>
+              <!-- People first, then whole teams (all their people who may own it). -->
               <div class="owners">
                 {#each members as m (m.user)}
                   <button type="button" class="owner" class:on={bet.owners.includes(m.user)} aria-pressed={bet.owners.includes(m.user)} onclick={() => toggleOwner(m.user)}>{m.name}</button>
                 {/each}
               </div>
             </div>
+            {#if team && ownerGroups.length}
+            <div class="row">
+              <span>{t('Teams')}</span>
+              <div class="owners">
+                {#each ownerGroups as g (g.id)}
+                  {@const got = teamPicked(bet.owners, g.people)}
+                  <button type="button" class="owner team" class:on={got === 'all'} class:some={got === 'some'} aria-pressed={got === 'all'}
+                    onclick={() => (bet.owners = toggleTeam(bet.owners, g.people))}>👥 {g.name} · {g.people.length}</button>
+                {/each}
+              </div>
+            </div>
+            {/if}
             <p class="faint text-sm">{t('A bubble is created in that project, due at the end of the cycle. Its owners break it down into threads.')}</p>
           </section>
         {/if}
@@ -245,10 +273,15 @@
               {unbetArmed ? t('Sure? Take it back') : t('Take the bet back')}
             </button>
           {/if}
-          {#if pitch.status === 'bet' && pitch.bubble && onopenbubble}
-            <button type="button" class="btn btn-sm preset-filled-primary-500" onclick={() => onopenbubble?.(pitch.bubble!)}>{t('Break it down')}</button>
+          {#if chatSeed.on}
+            <!-- Plan it with the AI: a new chat that cites this pitch. -->
+            <button type="button" class="btn btn-sm preset-tonal-primary plan" disabled={busy} onclick={plan}>
+              <MapIcon size={15} /> {t('Plan')}
+            </button>
           {/if}
-          {#if editable}
+          {#if editable && pitch.status === 'bet'}
+            <button type="button" class="btn btn-sm preset-tonal-surface" onclick={close}>{t('Close')}</button>
+          {:else if editable}
             {#if betting}
               <button type="button" class="btn btn-sm preset-tonal-surface" disabled={busy} onclick={() => (betting = false)}>{t('Cancel')}</button>
               <button type="button" class="bet-raise" disabled={busy || !bet.workspace || !bet.owners.length || !bet.cycle} onclick={place}>
@@ -280,6 +313,9 @@
     font-family: var(--font-display); font-size: 1.6rem; font-weight: 400; color: var(--text);
   }
   input:global(.pitch-title):hover, input:global(.pitch-title):focus { border-color: var(--line); background: var(--surface); outline: none; }
+  .size { display: inline-flex; align-items: flex-end; gap: 0.35rem; margin-left: auto; padding-bottom: 0.1rem; }
+  .plan { font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; }
+  .size b { font-size: 0.78rem; font-weight: 800; color: var(--muted); }
   .status { padding: 0.15rem 0.6rem; border-radius: 999px; font-size: 0.78rem; font-weight: 700; background: var(--surface); border: 1px solid var(--line); color: var(--muted); }
   .status.ready { color: var(--accent); border-color: color-mix(in oklab, var(--accent) 50%, var(--line)); }
   .status.bet { background: var(--accent); border-color: var(--accent); color: var(--color-primary-contrast-500); }
@@ -299,6 +335,7 @@
   .pick em { color: var(--muted); font-style: normal; font-size: 0.8rem; }
   .owners { display: flex; flex-wrap: wrap; gap: 0.3rem; }
   .owner { padding: 0.15rem 0.6rem; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-solid); color: var(--text); font-size: 0.85rem; }
+  .owner.some { border-color: var(--accent); }
   .owner.on { background: var(--accent); border-color: var(--accent); color: var(--color-primary-contrast-500); }
   .foot { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
   .grow { flex: 1; }

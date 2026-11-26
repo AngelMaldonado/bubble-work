@@ -63,15 +63,17 @@ func addDocumentTools(tb *toolbox) {
 	})
 
 	type readArg struct {
-		Project string `json:"project,omitempty" jsonschema:"required with path"`
-		Path    string `json:"path,omitempty" jsonschema:"a path like docs/onboarding.md"`
-		Thread  string `json:"thread,omitempty" jsonschema:"a thread's id, instead of project+path"`
+		Project string `json:"project,omitempty" jsonschema:"required with a path when there is no thread"`
+		Path    string `json:"path,omitempty" jsonschema:"with thread, one of its files relative to its folder (notes.md); without, a project path like docs/onboarding.md"`
+		Thread  string `json:"thread,omitempty" jsonschema:"a thread's id: alone, its document; with path, one of its other files"`
 		From    int    `json:"from,omitempty" jsonschema:"first line to read, counting from 1"`
 		Lines   int    `json:"lines,omitempty" jsonschema:"how many lines from there"`
 	}
 	add(tb, "Documents", reads, "Read document", &mcp.Tool{
 		Name: "document_read",
-		Description: "Reads a document, by thread id or by project and path. It arrives as the markdown itself, " +
+		Description: "Reads a document: a thread's (`thread`), one of a thread's other files (`thread` and its " +
+			"`path`, relative to the thread's folder: `thread_get` lists them as `pages`) or any project file " +
+			"(`project` and `path`). It arrives as the markdown itself, " +
 			"with a header line before it: KEEP THE HASH from that line, because every write sends it " +
 			"back as `base`. `from` and `lines` read a slice; without them a long document arrives " +
 			"cut and the header says so.",
@@ -88,7 +90,16 @@ func addDocumentTools(tb *toolbox) {
 		if err != nil {
 			return nil, nil, err
 		}
-		return text(docText(bubble.InstanceLang(c.app), doc, in.From, in.Lines)), nil, nil
+		lang := bubble.InstanceLang(c.app)
+		out := docText(lang, doc, in.From, in.Lines)
+		// A thread's document says what else the thread has: an agent that does
+		// not know a page exists writes what it meant there into the document.
+		if in.Thread != "" && strings.TrimSpace(in.Path) == "" {
+			if pages := threadPages(c, repo, path); len(pages) > 0 {
+				out = withHeader(out, i18n.Sprintf(lang, " · this thread's other files: %s (read or write one with thread + path)", strings.Join(pages, ", ")))
+			}
+		}
+		return text(out), nil, nil
 	})
 
 	// The three writes to a document are three tools: with a single one that
@@ -114,9 +125,9 @@ func addDocumentTools(tb *toolbox) {
 	}
 
 	type editArg struct {
-		Project string        `json:"project,omitempty" jsonschema:"required with path"`
-		Path    string        `json:"path,omitempty"`
-		Thread  string        `json:"thread,omitempty" jsonschema:"a thread's id, instead of project+path"`
+		Project string        `json:"project,omitempty" jsonschema:"required with a path when there is no thread"`
+		Path    string        `json:"path,omitempty" jsonschema:"with thread, one of its files relative to its folder (notes.md); without, a project path like docs/onboarding.md"`
+		Thread  string        `json:"thread,omitempty" jsonschema:"a thread's id: alone, its document; with path, one of its other files"`
 		Base    string        `json:"base" jsonschema:"the hash document_read gave you; required"`
 		Edits   []bubble.Edit `json:"edits" jsonschema:"surgical changes: quote old and give new; all replaces every occurrence"`
 		Message string        `json:"message,omitempty" jsonschema:"the commit message"`
@@ -134,9 +145,9 @@ func addDocumentTools(tb *toolbox) {
 	})
 
 	type replaceArg struct {
-		Project string `json:"project,omitempty" jsonschema:"required with path"`
-		Path    string `json:"path,omitempty" jsonschema:"a new path creates the file"`
-		Thread  string `json:"thread,omitempty" jsonschema:"a thread's id, instead of project+path"`
+		Project string `json:"project,omitempty" jsonschema:"required with a path when there is no thread"`
+		Path    string `json:"path,omitempty" jsonschema:"with thread, one of its files relative to its folder (notes.md); without, a project path like docs/onboarding.md; a new one creates the file"`
+		Thread  string `json:"thread,omitempty" jsonschema:"a thread's id: alone, its document; with path, one of its other files"`
 		Base    string `json:"base" jsonschema:"the hash document_read gave you (an empty document's, if it is new); required"`
 		Content string `json:"content" jsonschema:"the whole file"`
 		Message string `json:"message,omitempty" jsonschema:"the commit message"`
@@ -151,9 +162,9 @@ func addDocumentTools(tb *toolbox) {
 	})
 
 	type checkboxArg struct {
-		Project string `json:"project,omitempty" jsonschema:"required with path"`
-		Path    string `json:"path,omitempty"`
-		Thread  string `json:"thread,omitempty" jsonschema:"a thread's id, instead of project+path"`
+		Project string `json:"project,omitempty" jsonschema:"required with a path when there is no thread"`
+		Path    string `json:"path,omitempty" jsonschema:"with thread, one of its files relative to its folder (notes.md); without, a project path like docs/onboarding.md"`
+		Thread  string `json:"thread,omitempty" jsonschema:"a thread's id: alone, its document; with path, one of its other files"`
 		Base    string `json:"base" jsonschema:"the hash document_read gave you; required"`
 		Index   int    `json:"index" jsonschema:"which checkbox: 0 is the document's first"`
 		Text    string `json:"text,omitempty" jsonschema:"the checkbox's text, as a guard in case the document changed"`
@@ -170,7 +181,8 @@ func addDocumentTools(tb *toolbox) {
 	})
 
 	type dropArg struct {
-		Project string `json:"project" jsonschema:"the project's id or slug"`
+		Project string `json:"project,omitempty" jsonschema:"the project's id or slug; not needed with thread"`
+		Thread  string `json:"thread,omitempty" jsonschema:"a thread's id: then path is one of its other files, relative to its folder"`
 		Path    string `json:"path" jsonschema:"a page of docs/, or another file of a thread"`
 	}
 	add(tb, "Documents", destroys, "Delete document", &mcp.Tool{
@@ -182,14 +194,17 @@ func addDocumentTools(tb *toolbox) {
 		if err != nil {
 			return nil, nil, err
 		}
-		ws, repo, err := bubble.WorkspaceFor(c.app, c.auth, in.Project)
+		if strings.TrimSpace(in.Path) == "" {
+			return nil, nil, i18n.Errorf("say which file: `path`")
+		}
+		ws, repo, target, _, err := locate(c, in.Thread, in.Project, in.Path)
 		if err != nil {
 			return nil, nil, err
 		}
-		if err := bubble.RemovePath(c.app, c.auth, c.tree, ws, repo, in.Path); err != nil {
+		if err := bubble.RemovePath(c.app, c.auth, c.tree, ws, repo, target); err != nil {
 			return nil, nil, err
 		}
-		return jsonOut(map[string]any{"path": in.Path, "deleted": true}), nil, nil
+		return jsonOut(map[string]any{"path": target, "deleted": true}), nil, nil
 	})
 }
 
@@ -202,7 +217,18 @@ func locate(c *caller, threadID, project, path string) (ws *core.Record, repo, d
 		if e != nil {
 			return nil, "", "", "", e
 		}
-		return w, r, th.GetString("doc_path"), th.GetString("name"), nil
+		// With a path, one of the thread's other files (thread_files.go);
+		// never the document in its place.
+		docPath := th.GetString("doc_path")
+		file, e := threadFile(docPath, path)
+		if e != nil {
+			return nil, "", "", "", e
+		}
+		subject := th.GetString("name")
+		if file != docPath {
+			subject += " · " + strings.TrimPrefix(file, threadDir(docPath))
+		}
+		return w, r, file, subject, nil
 	}
 	if project == "" || path == "" {
 		return nil, "", "", "", i18n.Errorf("give a `thread`, or a `project` and a `path`")

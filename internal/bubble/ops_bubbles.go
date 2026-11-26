@@ -10,7 +10,8 @@ import (
 	"github.com/AngelMaldonado/bubble-work/internal/i18n"
 )
 
-// CreateBubble makes one. Mirrors `bubbles.CreateRule` — any member.
+// CreateBubble makes one, owned by its creator (a caller that knows better
+// sets the owners after). Mirrors `bubbles.CreateRule` — any member.
 func CreateBubble(app core.App, auth *core.Record, ws *core.Record, name, outcome string) (*core.Record, error) {
 	if !isPersonAuth(auth) {
 		return nil, ErrNotAPerson
@@ -27,6 +28,7 @@ func CreateBubble(app core.App, auth *core.Record, ws *core.Record, name, outcom
 	r.Set("workspace", ws.Id)
 	r.Set("name", name)
 	r.Set("outcome", strings.TrimSpace(outcome))
+	ownedByCreator(r, auth)
 	if err := app.Save(r); err != nil {
 		return nil, err
 	}

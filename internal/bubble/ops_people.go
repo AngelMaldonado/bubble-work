@@ -1,6 +1,7 @@
 package bubble
 
 import (
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -102,6 +103,39 @@ func joinAssigned(app core.App, auth *core.Record, ids []string, wsID string) ([
 		joined = append(joined, personName(u))
 	}
 	return joined, nil
+}
+
+// A bubble and a thread always start with an owner, a person: unless people
+// are named, it is whoever creates it. Only people own (fury and buoyancy read
+// people), and nothing is refused for the lack of one. Applies when creating:
+// what already exists, and unassigning later, are left alone.
+var ownerField = map[string]string{"bubbles": "owners", "threads": "assignees"}
+
+// ownedByCreator gives a new record its creator as owner when it names none.
+func ownedByCreator(r *core.Record, auth *core.Record) {
+	f := ownerField[r.Collection().Name]
+	if f != "" && isPersonAuth(auth) && len(r.GetStringSlice(f)) == 0 {
+		r.Set(f, []string{auth.Id})
+	}
+}
+
+// creatorSaw: a thread its creator is assigned to does not wait in their
+// Inbox as unseen; they made it.
+func creatorSaw(app core.App, auth, th *core.Record) {
+	if th.Collection().Name != "threads" || !isPersonAuth(auth) || !slices.Contains(th.GetStringSlice("assignees"), auth.Id) {
+		return
+	}
+	_ = MarkSeen(app, auth, th.Id, time.Now())
+}
+
+// ownedOnRequest does both over the REST API (the UI creates through it).
+func ownedOnRequest(e *core.RecordRequestEvent) error {
+	ownedByCreator(e.Record, e.Auth)
+	if err := e.Next(); err != nil {
+		return err
+	}
+	creatorSaw(e.App, e.Auth, e.Record)
+	return nil
 }
 
 // assignedOnRequest does the same over the REST API (the UI): a people field

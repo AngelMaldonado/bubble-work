@@ -35,6 +35,9 @@ touching the server.
   came through. Go code that changes a state calls `setActor` before saving.
 
 Threads carry a document, not a template: a name is required, nothing else.
+A bubble or thread always starts with an owner, a person: its creator, unless
+people are named (`ownedByCreator`, `internal/bubble/ops_people.go`). Only
+people own; fury and buoyancy read people.
 `## Definition of Done` and `## Logbook` are optional and appear at most once.
 
 ## Commands

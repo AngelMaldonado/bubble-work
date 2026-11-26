@@ -115,7 +115,7 @@
     const b = (e.target as Element | null)?.closest?.('[data-diagram="full"]');
     if (b) {
       e.preventDefault();
-      fullSvg = b.closest('.mermaid-diagram, .excalidraw-diagram')?.querySelector('svg')?.outerHTML ?? '';
+      fullSvg = b.closest('.mermaid-diagram, .excalidraw-diagram')?.querySelector(':scope > svg')?.outerHTML ?? '';
       return;
     }
     onclick?.(e);

@@ -75,7 +75,12 @@ answer says which template was used and which exist.
 
 ## Writing documents
 
-A document is addressed by `thread` (the thread id) or by `project` + `path`.
+A document is addressed by `thread` (the thread id), by `thread` + `path` (one
+of the thread's other files, relative to its folder: `notes.md` is
+`threads/14-checkout/notes.md`), or by `project` + `path`. A path that leaves
+the thread's folder is refused, never redirected to its document.
+`thread_get` lists the thread's other files as `pages`, and reading its
+document names them in the header.
 
 - Every write carries **`base`**, the hash returned by the last read. If the
   file changed since, the write is refused with the current hash. Re-read and

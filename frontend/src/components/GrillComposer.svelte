@@ -272,7 +272,7 @@
     }
   }
 
-  const icon = { project: '🗂', bubble: '🫧', thread: '🧵', file: '📄' } as const;
+  const icon = { project: '🗂', bubble: '🫧', thread: '🧵', file: '📄', pitch: '🃏' } as const;
 
   // ---- send ---------------------------------------------------------------------------
 
@@ -292,6 +292,14 @@
     pending = [];
     refs = [];
     draft = '';
+  }
+  /** Cites `r` as if it had been picked with @: a chip, and «@Name» in the text. */
+  export async function cite(r: GrillRef) {
+    if (!refs.some((x) => x.kind === r.kind && x.id === r.id && x.path === r.path)) refs = [...refs, r];
+    draft = (draft.trim() ? draft.trimEnd() + ' ' : '') + '@' + r.label + ' ';
+    await tick();
+    area?.focus();
+    area?.setSelectionRange(draft.length, draft.length);
   }
   /** What is typed, for whoever builds the message (the round of answers adds it). */
   export function text() {

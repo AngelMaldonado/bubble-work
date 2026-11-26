@@ -21,6 +21,8 @@
   import FileTextIcon from '@lucide/svelte/icons/file-text';
   import HistoryIcon from '@lucide/svelte/icons/history';
   import PlusIcon from '@lucide/svelte/icons/plus';
+  import MoreHorizontalIcon from '@lucide/svelte/icons/more-horizontal';
+  import CheckIcon from '@lucide/svelte/icons/check';
   import type { Lifecycle } from '../lib/api';
   import DocEditor from './DocEditor.svelte';
   import { rowSquare } from '../lib/rowSquare';
@@ -66,11 +68,9 @@
     ondeletepage,
     onrenamepage,
     onsearch,
-    onfinish,
-    onreopen,
-    oncommit,
-    onreview,
-    onchanges,
+    states = [],
+    stateId = '',
+    onstate,
     onmove,
     ondelete,
     ontalk,
@@ -127,14 +127,12 @@
     onreload?: () => void;
     /** open the omnibar — the one field that finds a thread, a bubble or a page */
     onsearch?: () => void;
-    onfinish?: () => void;
-    onreopen?: () => void;
-    /** move it to the Committed state */
-    oncommit?: () => void;
-    /** ask for a review */
-    onreview?: () => void;
-    /** send it back from review with changes requested */
-    onchanges?: () => void;
+    /** the project's states, in their workflow order: the ⋯ menu offers them all */
+    states?: { id: string; name: string; group: string }[];
+    /** the thread's current state */
+    stateId?: string;
+    /** move it to a state */
+    onstate?: (id: string) => void;
     onmove?: () => void;
     ondelete?: () => void;
     /** open the comments */
@@ -163,16 +161,12 @@
 
 
 
-  // The HUD's verbs, in reading order. The flow verb that applies now (commit,
-  // ask for review, request changes) first, then finishing, which is what the
-  // thread is for; deleting last and tinted, because it cannot be taken back.
+  // The HUD's verbs, in reading order. Its state first, as one ⋯ menu with
+  // every state of the project (moving work along is mostly automatic: agents
+  // and the forge do it; this is for when a person must); deleting last and
+  // tinted, because it cannot be taken back.
+  const current = $derived(states.find((s) => s.id === stateId));
   const actions = $derived([
-    { k: 'commit', face: '📌', label: t('Commit'), go: oncommit },
-    { k: 'review', face: '👀', label: t('Ask for review'), go: onreview },
-    { k: 'changes', face: '✎', label: t('Request changes'), go: onchanges },
-    lifecycle === 'closed'
-      ? { k: 'reopen', face: '↩', label: t('Reopen'), go: onreopen }
-      : { k: 'finish', face: '🏆', label: t('Finish'), go: onfinish },
     { k: 'move', face: '↔', label: t('Move to another bubble'), go: onmove },
     { k: 'talk', face: '💬', label: talk ? t('Comments ({n})', { n: talk }) : t('Comments'), go: ontalk },
     { k: 'search', face: '🔍', label: t('Search · ⌘K'), go: onsearch },
@@ -387,6 +381,32 @@
          whole thread exists to reach — and delete sits at the far end, away
          from it. -->
     <div class="hud">
+      {#if onstate && states.length}
+        <Menu positioning={{ placement: 'top-start' }} onSelect={(e: { value: string }) => { if (e.value !== stateId) onstate(e.value); }}>
+          <Menu.Trigger>
+            {#snippet element(attributes: Record<string, unknown>)}
+              <button class="hud-btn state-btn" {...attributes} aria-label={t('State: {name} · change it', { name: current?.name ?? t('none') })}
+                title={t('State: {name} · change it', { name: current?.name ?? t('none') })}>
+                <MoreHorizontalIcon class="size-5" />
+              </button>
+            {/snippet}
+          </Menu.Trigger>
+          <Portal>
+            <Menu.Positioner>
+              <Menu.Content class="state-menu">
+                <p class="state-head">{t('State')}</p>
+                {#each states as st (st.id)}
+                  <Menu.Item value={st.id}>
+                    <span class="state-dot g-{st.group}" aria-hidden="true"></span>
+                    <Menu.ItemText>{st.name}</Menu.ItemText>
+                    {#if st.id === stateId}<CheckIcon class="size-4 state-check" aria-label={t('current')} />{/if}
+                  </Menu.Item>
+                {/each}
+              </Menu.Content>
+            </Menu.Positioner>
+          </Portal>
+        </Menu>
+      {/if}
       {#each actions as a (a.k)}
         <Tooltip positioning={{ placement: 'top' }} openDelay={120} closeDelay={60}>
           <Tooltip.Trigger>
@@ -678,6 +698,20 @@
     display: flex;
     gap: 0.6rem;
   }
+  /* The state menu: each state with its group's color, the current checked. */
+  :global(.state-menu) { min-width: 13rem; }
+  /* Like the team picker's: dot, name, and the check at the far end. */
+  :global(.state-menu [data-part='item']) { display: flex; align-items: center; gap: 0.6rem; justify-content: flex-start; }
+  :global(.state-menu [data-part='item-text']) { flex: 1; min-width: 0; text-align: left; }
+  :global(.state-menu .state-head) { margin: 0; padding: 0.3rem 0.6rem 0.2rem; font-size: 0.66rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+  :global(.state-menu .state-dot) { flex: none; width: 0.6rem; height: 0.6rem; border-radius: 999px; background: var(--muted); }
+  :global(.state-menu .g-backlog) { background: color-mix(in oklab, var(--muted) 60%, transparent); }
+  :global(.state-menu .g-unstarted) { background: #8b95a7; }
+  :global(.state-menu .g-started) { background: #f5a524; }
+  :global(.state-menu .g-review) { background: #7c5cff; }
+  :global(.state-menu .g-completed) { background: #2fb67c; }
+  :global(.state-menu .g-cancelled) { background: #c33; }
+  :global(.state-menu .state-check) { flex: none; color: var(--accent); }
   .hud-btn {
     width: 42px;
     height: 42px;

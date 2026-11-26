@@ -33,6 +33,11 @@ func TestUnseenTasks(t *testing.T) {
 		return len(tasks)
 	}
 
+	// Its creator carries it and has seen it: not in their Inbox.
+	if n := inbox(); n != 0 {
+		t.Fatalf("a thread I created waits in my Inbox: %d", n)
+	}
+	assign()
 	assign(w.person.Id)
 	if n := inbox(); n != 1 {
 		t.Fatalf("assigned and not seen: %d in the Inbox", n)

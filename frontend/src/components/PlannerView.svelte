@@ -26,7 +26,6 @@
   import InboxSheet, { type Note } from './InboxSheet.svelte';
   import type { Snippet } from 'svelte';
   import PlannerCalendar, { type CalEvent } from './PlannerCalendar.svelte';
-  import GrillMe from './GrillMe.svelte';
   import ThemeToggle from './ThemeToggle.svelte';
   import { limited } from '../lib/limits.svelte';
 
@@ -42,7 +41,6 @@
 
   let {
     workspace = '',
-    grillme = false,
     cards = $bindable([]),
     inbox = $bindable([]),
     peek = null,
@@ -177,11 +175,9 @@
     readonly?: boolean;
     inboxOnly?: boolean;
     /** the tab it opens on (the Dump tile opens the Dump), over the remembered one */
-    startView?: 'inbox' | 'cal' | 'sequence' | 'grill' | 'betting';
+    startView?: 'inbox' | 'cal' | 'sequence' | 'betting';
     /** the tab changed: the address follows (/dump for the Dump, /planner else) */
-    onview?: (v: 'inbox' | 'cal' | 'sequence' | 'grill' | 'betting') => void;
-    /** Grill Me is on for this team (experimental switch) */
-    grillme?: boolean;
+    onview?: (v: 'inbox' | 'cal' | 'sequence' | 'betting') => void;
     onopenartifact?: (id: string) => void;
     title?: string;
     /** where a click on an event goes when nothing here may be edited */
@@ -195,7 +191,7 @@
   // nobody looks at at once.
   //
   // Remembered per browser: it is a work habit, not a setting.
-  type View = 'inbox' | 'cal' | 'sequence' | 'grill' | 'betting';
+  type View = 'inbox' | 'cal' | 'sequence' | 'betting';
   const VIEW = 'bubble.planner.view';
   // svelte-ignore state_referenced_locally
   let view = $state<View>(
@@ -204,7 +200,7 @@
       : (() => {
           try {
             const v = localStorage.getItem(VIEW);
-            return v === 'cal' || v === 'sequence' || v === 'grill' || v === 'betting' ? v : 'inbox';
+            return v === 'cal' || v === 'sequence' || v === 'betting' ? v : 'inbox';
           } catch {
             return 'inbox';
           }
@@ -216,7 +212,7 @@
   });
   // The sequence shows only where the caller gives its pane.
   const shownView = $derived<View>(
-    inboxOnly || (view === 'sequence' && !boardPane) || (view === 'grill' && !grillme) || (view === 'betting' && !betting) ? 'inbox' : view,
+    inboxOnly || (view === 'sequence' && !boardPane) || (view === 'betting' && !betting) ? 'inbox' : view,
   );
   $effect(() => {
     if (readonly) return;
@@ -353,9 +349,6 @@
           // Shape Up's table, where the team works with it: pitches, bets, passes.
           ...(betting ? [{ k: 'betting' as const, face: 'chips', label: t('Betting table') }] : []),
           ...(boardPane ? [{ k: 'sequence' as const, face: '🧭', label: t('Sequence') }] : []),
-          // For everyone, also in the read-only planner: planning with the AI
-          // writes nothing until "Bubble it", and then under the rules of whoever presses.
-          ...(grillme ? [{ k: 'grill' as const, face: '💬', label: 'Grill Me' }] : []),
         ],
   );
   const opens = $derived(
@@ -452,8 +445,6 @@
           onmove={readonly ? undefined : onmoveevent}
           onpick={readonly ? onpickevent : openById} />
       </section>
-    {:else if shownView === 'grill'}
-      <section class="pane grill"><GrillMe team={teams.current} lead={!readonly} /></section>
     {:else if shownView === 'betting'}
       <!-- One table per team this lead leads in view (in "All teams", each). -->
       <section class="pane betting">
@@ -769,8 +760,6 @@
      itself adds the room for the last row. */
   .pane.board.inbox { padding-bottom: 0; }
   .pane.cal { overflow-y: auto; padding-bottom: 0; }
-  /* Full height: Grill Me decides where the HUD is in its way. */
-  .pane.grill { flex: 1 1 0; padding: 0; }
   .board-wrap { flex: 1; min-height: 0; }
   /* The Dump: its Map | Pool switch, then the view filling the rest. */
   .pane.board.inbox .board-wrap { display: flex; flex-direction: column; }

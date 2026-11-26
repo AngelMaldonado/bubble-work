@@ -1,20 +1,19 @@
 <script lang="ts">
-  // Grill Me: planning with the instance's AI, in the planner.
+  // Grill Me: chats with the instance's AI, on their own screen (/chats).
   //
-  // The session history (sessions are kept) in the house column —open or as a
-  // rail, with the same preference as the projects one—, the conversation, and
+  // Which session is open is the address (`session`); the sidebar lists them
+  // (sessions are kept, and only their owner sees them). Then the
+  // conversation, and
   // the proposal as a MAP: one lane per area, one column per sequence step. The
   // AI runs on the server; this screen sends the message and learns of each
   // step live (`grillme_messages` and `grillme_sessions` have a read rule: the
   // owner). Nothing on the right exists in Bubble until «Bubblear».
-  import { onDestroy, tick } from 'svelte';
-  import { Dialog, Navigation, Portal } from '@skeletonlabs/skeleton-svelte';
+  import { onDestroy, tick, untrack } from 'svelte';
+  import { chatSeed, takeChatSeed } from '../lib/chatSeed.svelte';
+  import { Dialog, Portal } from '@skeletonlabs/skeleton-svelte';
   import MessageCircleIcon from '@lucide/svelte/icons/message-circle';
   import FileTextIcon from '@lucide/svelte/icons/file-text';
   import GrillComposer from './GrillComposer.svelte';
-  import PlusIcon from '@lucide/svelte/icons/plus';
-  import TrashIcon from '@lucide/svelte/icons/trash-2';
-  import PanelLeftIcon from '@lucide/svelte/icons/panel-left';
   import PanelRightOpenIcon from '@lucide/svelte/icons/panel-right-open';
   import PanelRightCloseIcon from '@lucide/svelte/icons/panel-right-close';
   import MapIcon from '@lucide/svelte/icons/map';
@@ -38,15 +37,21 @@
   import XIcon from '@lucide/svelte/icons/x';
   import MessageSquareQuoteIcon from '@lucide/svelte/icons/message-square-quote';
   import { live } from '../lib/live.svelte';
-  import { ago } from '../lib/when';
   import { settingsUrl } from '../lib/routes';
-  import { rail } from '../lib/filters.svelte';
   import { narrow } from '../lib/viewport.svelte';
   import { t } from '../lib/i18n';
   import { hueOf } from '../lib/people';
   import { answerLines, boxPriority, byPriority, chosenAnswers, failedCalls, lastSpeaker, openAsk, speakerHeads, suggestedOf, suggestedPicks, toolArgs, visible, type Question } from '../lib/grill';
 
-  let { team = '', lead = false }: { team?: string; /** global lead: can configure the AI */ lead?: boolean } = $props();
+  let { team = '', lead = false, session = '', onsession }: {
+    team?: string;
+    /** global lead: can configure the AI */
+    lead?: boolean;
+    /** the open session, from the address ('' = a new one) */
+    session?: string;
+    /** a session was created here: the address follows */
+    onsession?: (id: string) => void;
+  } = $props();
 
   let sessions = $state<GrillSession[]>([]);
   let configured = $state(true);
@@ -198,14 +203,7 @@
   // there is work to show, open from the start on a wide screen. On a narrow
   // one it replaces the chat, so it starts closed.
   let panelOpen = $state(!narrow.on);
-  let confirmDel = $state('');
 
-  // The sessions column: the house convention (projects, Settings).
-  let railed = $state(rail.get());
-  const shut = $derived(narrow.on || railed);
-  const layout = $derived(shut ? 'rail' : 'sidebar');
-
-  const SESSION = 'bubble.grillme.session';
 
   // Only the newest read of each kind lands.
   let listTurn = 0;
@@ -217,11 +215,6 @@
       if (mine !== listTurn) return;
       sessions = r.sessions;
       configured = r.configured;
-      if (!current) {
-        let last = '';
-        try { last = localStorage.getItem(SESSION) ?? ''; } catch { /* no storage */ }
-        if (last && r.sessions.some((s) => s.id === last)) open(last);
-      }
     } catch (e) {
       msg = (e as Error).message;
     } finally {
@@ -233,10 +226,33 @@
   $effect(() => {
     if (team === lastTeam) return;
     lastTeam = team;
-    current = '';
-    detail = null;
     loadList();
   });
+  // The address says which session is open.
+  $effect(() => {
+    const want = session;
+    untrack(() => {
+      if (want === current) return;
+      if (want) void open(want);
+      else {
+        fresh();
+        void seeded();
+      }
+    });
+  });
+  // A new chat started from somewhere else (a pitch's "Plan") cites what it
+  // was given, in the mode it was asked for.
+  $effect(() => {
+    void chatSeed.n;
+    untrack(() => { if (!current) void seeded(); });
+  });
+  async function seeded() {
+    const seed = takeChatSeed();
+    if (!seed) return;
+    mode = seed.mode;
+    await tick();
+    for (const r of seed.refs) await composer?.cite(r);
+  }
 
   async function open(id: string) {
     current = id;
@@ -245,7 +261,6 @@
     loadMarks(id);
     ptab = '';
     node = null;
-    try { localStorage.setItem(SESSION, id); } catch { /* no storage */ }
     await refresh(true);
   }
 
@@ -256,7 +271,6 @@
     marks = {};
     waiting = null;
     mode = 'chat';
-    try { localStorage.removeItem(SESSION); } catch { /* no storage */ }
   }
 
   let scroller = $state<HTMLElement | null>(null);
@@ -315,6 +329,7 @@
         // The live notice of the new session may have re-read the list already.
         sessions = [s, ...sessions.filter((x) => x.id !== s.id)];
         await open(s.id);
+        onsession?.(s.id);
       } else {
         // Pending comments go with the message, whether the tray's or one typed
         // in the composer.
@@ -349,19 +364,6 @@
   onDestroy(() => clearInterval(renew));
   const fileSrc = (id: string, file: string) =>
     `${api.fileUrl('grillme_files', id, encodeURIComponent(file))}?token=${encodeURIComponent(fileToken)}`;
-
-  async function drop(id: string) {
-    try {
-      await api.grillDelete(id);
-      try { localStorage.removeItem(COMMENTS + id); localStorage.removeItem(MARKS + id); } catch { /* no storage */ }
-      sessions = sessions.filter((s) => s.id !== id);
-      if (current === id) fresh();
-    } catch (e) {
-      msg = (e as Error).message;
-    } finally {
-      confirmDel = '';
-    }
-  }
 
   // ---- the conversation -------------------------------------------------------
 
@@ -421,7 +423,7 @@
   const meHue = $derived(hueOf(api.me?.id ?? ''));
   /** What is read from a spec when there is no session anymore (see the panel). */
   const NO_SPEC: GrillSpec = { title: '', html: '', markdown: '', manual: false, summary_html: '', applied: false, edits: 0 };
-  const refIcon = { project: '🗂', bubble: '🫧', thread: '🧵', file: '📄' } as const;
+  const refIcon = { project: '🗂', bubble: '🫧', thread: '🧵', file: '📄', pitch: '🃏' } as const;
 
   // ---- the proposal: a map ---------------------------------------------------------
 
@@ -790,61 +792,6 @@
 {/snippet}
 
 <div class="gm">
-  <!-- The sessions: the house column, open or as a rail. -->
-  <Navigation {layout} class="gm-nav">
-    <Navigation.Content>
-      <Navigation.Header>
-        <Navigation.Trigger onclick={() => { railed = !railed; rail.set(railed); }} title={shut ? t('expand') : t('collapse')}>
-          <PanelLeftIcon class={shut ? 'size-5' : 'size-4'} />
-          {#if !shut}<span class="side-title">{t('Sessions')}</span>{/if}
-        </Navigation.Trigger>
-      </Navigation.Header>
-      <Navigation.Group class="sess">
-        <Navigation.Menu>
-          <div class="row">
-            <button class="ses new" data-scope="navigation" data-part="trigger" data-layout={layout}
-              title={t('New session')} onclick={fresh} aria-current={!current ? 'page' : undefined}>
-              <span class="mark plus"><PlusIcon size={15} /></span>
-              <span data-scope="navigation" data-part="trigger-text" data-layout={layout}>{t('New session')}</span>
-            </button>
-          </div>
-          {#if !loaded}
-            {#if !shut}<Loading compact label={t('Loading sessions')} />{/if}
-          {:else if !sessions.length && !shut}
-            <p class="faint pad">{t('Your sessions stay here. Only you see them.')}</p>
-          {/if}
-          {#each sessions as s (s.id)}
-            <div class="row" class:on={s.id === current}>
-              <button class="ses" data-scope="navigation" data-part="trigger" data-layout={layout}
-                title={s.title} aria-current={s.id === current ? 'page' : undefined} onclick={() => open(s.id)}>
-                <span class="mark m-{modeOf(s)}" class:think={s.status === 'thinking'} class:bad={s.status === 'failed'}>
-                  {#if modeOf(s) === 'chat'}<MessageCircleIcon size={14} />{:else if modeOf(s) === 'spec'}<FileTextIcon size={14} />{:else}<MapIcon size={14} />{/if}
-                </span>
-                <!-- As a rail, only the initial: the title goes in the tooltip. -->
-                {#if !shut}
-                  <span class="ses-text">
-                    <span class="t">{s.title}</span>
-                    <span class="meta">{ago(s.updated)}{#if s.boxes} · {s.boxes === 1 ? t('1 area') : t('{n} areas', { n: s.boxes })}{:else if s.spec} · spec{/if}</span>
-                  </span>
-                {/if}
-              </button>
-              {#if !shut}
-                {#if confirmDel === s.id}
-                  <span class="del-ask">
-                    <button class="btn btn-xs preset-filled-error-500" onclick={() => drop(s.id)}>{t('Delete')}</button>
-                    <button class="btn btn-xs preset-tonal-surface" onclick={() => (confirmDel = '')}>{t('No')}</button>
-                  </span>
-                {:else}
-                  <button class="del" aria-label={t('Delete session')} title={t('Delete session')} onclick={() => (confirmDel = s.id)}><TrashIcon size={14} /></button>
-                {/if}
-              {/if}
-            </div>
-          {/each}
-        </Navigation.Menu>
-      </Navigation.Group>
-    </Navigation.Content>
-  </Navigation>
-
   <div class="stage" class:split={showPanel}>
     {#if hasWork && !showPanel}
       <!-- Where the button that closes it was: it reopens from there. -->
@@ -1355,40 +1302,6 @@
   }
   .faint { color: var(--faint); font-size: 0.82rem; margin: 0; }
 
-  /* ---- the sessions column (the rules of the Settings one) ---- */
-  .gm :global(.gm-nav) { flex: none; height: 100%; display: flex; flex-direction: column; overflow: hidden; border-right: 1px solid var(--line); background: transparent; }
-  .gm :global(.gm-nav [data-part='content'][data-layout='sidebar']) { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; align-items: stretch; gap: 0.75rem; width: 15rem; }
-  .gm :global(.gm-nav [data-part='group']) { align-items: stretch; min-width: 0; }
-  .gm :global(.gm-nav[data-layout='rail'] .sess) { display: flex; flex-direction: column; align-items: center; gap: 0.6rem; }
-  /* As a rail the list starts at the top, next to the button that opens it. */
-  .gm :global(.gm-nav[data-layout='rail'] [data-part='menu']) { justify-content: flex-start; }
-  .gm :global(.gm-nav .sess) {
-    flex: 1 1 auto; min-height: 0; overflow-y: auto;
-    width: auto; margin-inline: -1rem; padding-inline: 1rem 1.25rem;
-    scrollbar-width: thin;
-    scrollbar-color: color-mix(in oklab, var(--muted) 35%, transparent) transparent;
-  }
-  .gm :global(.gm-nav[data-layout='rail'] .sess) { scrollbar-width: none; }
-  .side-title { font-size: 0.7rem; font-weight: 800; letter-spacing: 0.09em; text-transform: uppercase; color: var(--faint); }
-  .row { position: relative; display: flex; align-items: center; width: 100%; }
-  .row.on .ses { background: var(--hover); box-shadow: inset 0 0 0 1px var(--line); }
-  .ses { flex: 1; min-width: 0; text-align: left; }
-  .ses-text { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
-  .ses-text .t { font-size: 0.85rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .ses-text .meta { font-size: 0.7rem; color: var(--faint); }
-  .row.on .ses-text .t { font-weight: 600; }
-  .mark {
-    flex: none; display: grid; place-content: center; width: 24px; height: 24px; border-radius: 8px;
-    background: var(--hover); color: var(--muted); font-size: 0.72rem; font-weight: 700;
-  }
-  .mark.plus { background: var(--color-primary-500); color: white; }
-  .mark.think { box-shadow: 0 0 0 2px var(--color-primary-500); animation: pulse 1.2s infinite; }
-  .mark.bad { box-shadow: 0 0 0 2px var(--color-error-500); }
-  .pad { padding: 0.25rem 0.5rem; }
-  .del { position: absolute; right: 0.2rem; opacity: 0; padding: 0.3rem; color: var(--faint); border-radius: 6px; }
-  .row:hover .del, .del:focus-visible { opacity: 1; background: var(--hover); }
-  .del-ask { position: absolute; right: 0.2rem; display: flex; gap: 2px; }
-
   /* The stage: the chat, and to its right the proposal when there is work. Full
      height: nothing is reserved below for the HUD except where it really covers. */
   .stage { position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; }
@@ -1667,8 +1580,6 @@
   .mode-t, .mode-w { padding-inline: 0.75rem; }
   .mode-t { font-weight: 700; font-size: 0.92rem; }
   .mode-w { font-size: 0.78rem; color: var(--muted); line-height: 1.35; }
-  .mark.m-chat { color: var(--muted); }
-  .mark.m-plan, .mark.m-spec { color: var(--color-primary-600); }
 
   /* What a message brought: citations, images and voice notes. */
   /* Comments: sent ones in the chat; pending ones in their tray. */
@@ -1702,10 +1613,8 @@
   .spec-title { margin: 0.25rem 0 0; font-size: 1.9rem; font-weight: 800; line-height: 1.15; }
   .spec-doc, .plan-doc { font-size: 0.95rem; }
 
-  @keyframes pulse { 50% { opacity: 0.35; } }
-  @media (prefers-reduced-motion: reduce) { .mark.think { animation: none; } }
 
-  /* Narrow: the column goes as a rail, and the proposal replaces the chat. */
+  /* Narrow: the proposal replaces the chat. */
   @media (max-width: 960px) {
     .chat { padding: 0 0.75rem; }
     .split .chat { display: none; }

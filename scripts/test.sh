@@ -207,6 +207,8 @@ if [ "$(echo "$T1"|j "['seq']")" = "1" ] && [ "$(echo "$T2"|j "['seq']")" = "2" 
 chk "seq restarts per workspace (beta starts at 1)" "$(echo "$T3"|j "['seq']")" 1
 T4=$(post threads "$A" "{\"workspace\":\"$ALPHA\",\"name\":\"Con seq falso\",\"seq\":99}")
 chk "the client cannot impose its own seq" "$(echo "$T4" | j "['seq']")" 3
+chk "a new thread is carried by whoever creates it" "$(echo "$T2" | j "['assignees']") $(echo "$T3" | j "['assignees']")" "['$AID'] ['$BID']"
+chk "a new bubble is owned by whoever creates it" "$(curl -s "$API/api/collections/bubbles/records/$BU_A" -H "Authorization: $A" | j "['owners']")" "['$AID']"
 
 echo
 ARG="{\"workspace\":\"$BETA\",\"bubble\":\"$BU_A\",\"name\":\"Colado\"}"
@@ -1063,6 +1065,17 @@ chk ">>> ticks the checkbox and returns the count" "$(echo "$W2" | grep -c '1 he
 # The html exists for the web app, which asks for it through the API. Through this door
 # it doubled the size without any agent ever reading it.
 chk ">>> and the html does NOT travel over MCP" "$(echo "$W2" | grep -c '<h1>')" 0
+
+# A thread's other files: `thread` + `path` reaches one of them (relative to the
+# thread's folder), never its document in its place; a path out of the folder
+# is refused, not redirected.
+PGW=$(mcptext "$A" document_replace "{\"thread\":\"$NTID\",\"path\":\"apuntes.md\",\"base\":\"$E0\",\"content\":\"# Apuntes del agente\\n\"}")
+chk ">>> thread + path writes one of the thread's files, not its document" "$(echo "$PGW" | head -1 | grep -c '/apuntes.md · hash ')" 1
+chk "...and the thread's document is untouched" "$(mcptext "$A" document_read "{\"thread\":\"$NTID\"}" | grep -c 'Apuntes del agente')" 0
+chk "...which now says what other files the thread has" "$(mcptext "$A" document_read "{\"thread\":\"$NTID\"}" | head -1 | grep -c 'apuntes.md')" 1
+chk ">>> thread_get lists them as pages" "$(mcptext "$A" thread_get "{\"thread\":\"$NTID\"}" | j "['pages']")" "['apuntes.md']"
+chk ">>> a path out of the thread's folder is refused, not redirected" \
+  "$(mcptext "$A" document_read "{\"thread\":\"$NTID\",\"path\":\"../otro.md\"}" | grep -c 'no es un archivo de este hilo')" 1
 
 # Reading a CHUNK. A 38 KB document is ten thousand tokens every time someone
 # wants to fix one line; `search` says which line it's on and `read` fetches it.
@@ -1964,6 +1977,8 @@ SQ1=$(post threads "$A" "{\"workspace\":\"$ALPHA\",\"name\":\"Paso uno\"}" | j "
 SQ2=$(post threads "$A" "{\"workspace\":\"$ALPHA\",\"name\":\"Paso uno bis\"}" | j "['id']")
 SQ3=$(post threads "$A" "{\"workspace\":\"$ALPHA\",\"name\":\"Paso dos\",\"assignees\":[\"$AID\"]}" | j "['id']")
 tpatch(){ code -X PATCH "$API/api/collections/threads/records/$2" -H "Authorization: $1" -H "$JS" -d "$3"; }
+# A new thread is its creator's: steps one and one-bis are left unassigned on purpose.
+tpatch "$A" "$SQ1" '{"assignees":[]}' >/dev/null; tpatch "$A" "$SQ2" '{"assignees":[]}' >/dev/null
 FEAT=$(list features "$A" | j "['items'][0]['id']")
 chk ">>> a member does not switch a department feature" \
   "$(code -X PATCH "$API/api/collections/features/records/$FEAT" -H "Authorization: $A" -H "$JS" -d '{"grillme":true}')" 404
@@ -1999,6 +2014,7 @@ chk ">>> erin does not see the sequence of a project she can't reach" \
   "$(mcptext "$ER" sequence_next '{}' | python3 -c 'import sys,json;print(json.load(sys.stdin)["now"])')" None
 OWNB=$(post bubbles "$A" "{\"workspace\":\"$ALPHA\",\"name\":\"De bob\",\"owners\":[\"$BID\"]}" | j "['id']")
 SQ4=$(post threads "$A" "{\"workspace\":\"$ALPHA\",\"bubble\":\"$OWNB\",\"name\":\"Sin asignar de bob\"}" | j "['id']")
+tpatch "$A" "$SQ4" '{"assignees":[]}' >/dev/null
 tpatch "$C" "$SQ4" '{"sequence":30}' >/dev/null
 chk ">>> mine includes the unassigned work of a bubble I'm in charge of" \
   "$(mcptext "$B" sequence_next '{}' | python3 -c 'import sys,json;print((json.load(sys.stdin)["mine"] or {}).get("name"))')" "Sin asignar de bob"
@@ -2020,6 +2036,7 @@ chk "...and a completed one no longer has a step" \
 # rules belong to the global lead; the feature starts off.
 echo
 FT=$(post threads "$A" "{\"workspace\":\"$ALPHA\",\"name\":\"Pago urgente\"}" | j "['id']")
+code -X PATCH "$API/api/collections/threads/records/$FT" -H "Authorization: $A" -H "$JS" -d '{"assignees":[]}' >/dev/null
 tpatch "$C" "$FT" '{"priority":"P1","due_date":"2020-01-01 00:00:00.000Z"}' >/dev/null
 ftget(){ mcptext "${2:-$A}" thread_get "{\"thread\":\"$FT\"}" | python3 -c 'import sys,json;f=json.load(sys.stdin).get("fury");print("none" if not f else str(f["level"])+" "+",".join(r["rule"] for r in f["reasons"]))'; }
 frules(){ curl -s -X POST "$API/api/fury/rules" -H "Authorization: $1" -H "$JS" -d "$2"; }
@@ -2043,6 +2060,7 @@ chk ">>> unassigned, it is not alice's: it is not in hers" "$(mefury "$A" | cut 
 chk "...with its name, its color and that it blinks" \
   "$(mcptext "$A" thread_get "{\"thread\":\"$FT\"}" | python3 -c 'import sys,json;f=json.load(sys.stdin)["fury"];print(f["name"],f["color"],f["blink"])')" "Desatada red True"
 FB=$(post bubbles "$A" "{\"workspace\":\"$ALPHA\",\"name\":\"Cobros\"}" | j "['id']")
+code -X PATCH "$API/api/collections/bubbles/records/$FB" -H "Authorization: $A" -H "$JS" -d '{"owners":[]}' >/dev/null
 tpatch "$A" "$FT" "{\"bubble\":\"$FB\"}" >/dev/null
 chk ">>> the bubble takes the fury of its open thread, and says which one it comes from" \
   "$(mcptext "$A" project_board '{"project":"alpha"}' | python3 -c 'import sys,json;b=[x for x in json.load(sys.stdin)["bubbles"] if x["id"]=="'"$FB"'"][0]["fury"];print(b["level"],b["reasons"][0]["thread_name"])')" "3 Pago urgente"
@@ -2663,6 +2681,7 @@ RP_CHILD=$(post threads "$C" '{"workspace":"'$ALPHA'","bubble":"'$RP_OWN'","name
 RP_MINE=$(post threads "$C" '{"workspace":"'$ALPHA'","bubble":"'$RP_ASSIGNED'","name":"RP assigned child","assignees":["'$BID'"]}' | j "['id']")
 RP_SIBLING=$(post threads "$C" '{"workspace":"'$ALPHA'","bubble":"'$RP_ASSIGNED'","name":"RP hidden sibling","assignees":["'$AID'"]}' | j "['id']")
 RP_STAND=$(post threads "$C" '{"workspace":"'$ALPHA'","name":"RP standalone","assignees":["'$BID'"]}' | j "['id']")
+chk "a thread created for someone named is theirs, not its creator's" "$(curl -s "$API/api/collections/threads/records/$RP_STAND" -H "Authorization: $C" | j "['assignees']")" "['$BID']"
 # An assignment must never bypass the outer workspace-membership boundary.
 RP_OTHER_WS=$(post workspaces "$C" '{"name":"RP inaccessible","slug":"rp-inaccessible"}' | j "['id']")
 # Assigned by the superuser, who invites nobody: a thread with bob assigned in a
@@ -3182,6 +3201,8 @@ GS=$(gm -X POST "$API/api/grillme/sessions" -H "Authorization: $A" -d "{\"team\"
 GSID=$(echo "$GS" | j "['id']")
 chk "opening a session titles it with the first line" "$(echo "$GS" | j "['title']")" "Quiero planear la infra de la IA"
 chk "the turn ends" "$(gmwait "$GSID" "$A")" idle
+gmtitle(){ for _ in $(seq 1 40); do t=$(gm "$API/api/grillme/sessions/$1" -H "Authorization: $2" | j "['session']['title']"); [ "$t" != "$3" ] && break; sleep 0.25; done; echo "$t"; }
+chk "after its first answer the AI names the chat" "$(gmtitle "$GSID" "$A" "Quiero planear la infra de la IA")" "Plan: Quiero planear la"
 GD=$(gm "$API/api/grillme/sessions/$GSID" -H "Authorization: $A")
 chk "the conversation follows the model's order" \
   "$(echo "$GD" | python3 -c 'import sys,json;print(" ".join(m["role"] for m in json.load(sys.stdin)["messages"]))')" "user assistant tool assistant tool assistant"
@@ -3210,6 +3231,9 @@ chk "alice does read it live through the records API" "$(list grillme_messages "
 chk ">>> nobody writes messages through the records API" \
   "$(pcode grillme_messages "$A" "{\"session\":\"$GSID\",\"role\":\"user\",\"content\":\"x\",\"n\":99}")" 403
 chk "the history lists the session" "$(gm "$API/api/grillme/sessions?team=$TI" -H "Authorization: $A" | python3 -c 'import sys,json;d=json.load(sys.stdin);print(len(d["sessions"]), d["sessions"][0]["boxes"], d["configured"])')" "1 1 True"
+chk "a person pins their chat, and unpins it" \
+  "$(gm -X PATCH "$API/api/grillme/sessions/$GSID" -H "Authorization: $A" -d '{"pinned":true}' | j "['pinned']") $(gm "$API/api/grillme/sessions?team=$TI" -H "Authorization: $A" | j "['sessions'][0]['pinned']") $(gm -X PATCH "$API/api/grillme/sessions/$GSID" -H "Authorization: $A" -d '{"pinned":false}' | j "['pinned']")" "True True False"
+chk ">>> bob doesn't pin alice's chat" "$(code -X PATCH "$API/api/grillme/sessions/$GSID" -H "Authorization: $B" -H "$JS" -d '{"pinned":true}')" 404
 
 GB=$(gm -X POST "$API/api/grillme/sessions/$GSID/bubble" -H "Authorization: $A" -d '{}')
 GTH=$(echo "$GB" | j "['threads']['infra-1']")

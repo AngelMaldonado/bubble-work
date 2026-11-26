@@ -15,10 +15,10 @@
   import { projectColors } from '../lib/projectColors.svelte';
   import { t } from '../lib/i18n';
 
-  let { inboxOnly = false, startView, onview, grillme = false, onback, onsearch, onopenthread, onopenboard, onopenartifact }: {
-    inboxOnly?: boolean; grillme?: boolean;
-    startView?: 'inbox' | 'cal' | 'sequence' | 'grill' | 'betting';
-    onview?: (v: 'inbox' | 'cal' | 'sequence' | 'grill' | 'betting') => void;
+  let { inboxOnly = false, startView, onview, onback, onsearch, onopenthread, onopenboard, onopenartifact }: {
+    inboxOnly?: boolean;
+    startView?: 'inbox' | 'cal' | 'sequence' | 'betting';
+    onview?: (v: 'inbox' | 'cal' | 'sequence' | 'betting') => void;
     onback?: () => void; onsearch?: () => void;
     onopenthread?: (workspace: string, seq: number) => void;
     onopenboard?: (workspace: string) => void;
@@ -85,7 +85,7 @@
   const threads = $derived(board?.threads ?? []);
   const rows = $derived<SeqThread[]>(mode === 'bubbles'
     ? bubbles.map((b) => ({ id:b.id,name:b.name,project:project(b.workspace),workspace:b.workspace,bubble:'',priority:b.priority,sequence:b.sequence ?? 0,done:b.heat.lifecycle==='closed',due:b.due_date?.slice(0,10),assignees:[] }))
-    : threads.map((t) => ({ id:t.id,seq:t.seq,name:t.name,project:project(t.workspace),workspace:t.workspace,bubble:bubbles.find((b) => b.id===t.bubble)?.name ?? '',priority:t.priority,sequence:t.sequence ?? 0,step:t.step,done:t.heat.lifecycle==='closed',due:t.due_date?.slice(0,10),assignees:[] })));
+    : threads.map((t) => ({ id:t.id,seq:t.seq,name:t.name,project:project(t.workspace),workspace:t.workspace,bubble:bubbles.find((b) => b.id===t.bubble)?.name ?? '',priority:t.priority,sequence:t.sequence ?? 0,step:t.step,done:t.heat.lifecycle==='closed',review:t.state_group==='review',due:t.due_date?.slice(0,10),assignees:[] })));
   function openRow(row: SeqThread) {
     if (mode === 'bubbles') { const b=bubbles.find((b) => b.id===row.id); if (b) { lastOpenBubble.set(b.id); onopenboard?.(address(b.workspace)); } }
     else { const t=threads.find((t) => t.id===row.id); if (t) onopenthread?.(address(t.workspace),t.seq); }
@@ -107,7 +107,7 @@
 {/snippet}
 {#if shownFailure}<p class="failure" role="alert">{shownFailure} <button onclick={load}>{t('Retry')}</button></p>{/if}
 {#if !board && !shownFailure}<Loading viewport label={t('Loading planner')} />{:else}
-<PlannerView {inbox} onlabelsnote={() => load()} {events} readonly {inboxOnly} {startView} {onview} {grillme} title={inboxOnly ? t('Dump') : t('Planner · read-only')} {onback} {onsearch} {onopenartifact}
+<PlannerView {inbox} onlabelsnote={() => load()} {events} readonly {inboxOnly} {startView} {onview} title={inboxOnly ? t('Dump') : t('Planner · read-only')} {onback} {onsearch} {onopenartifact}
   render={(md) => api.renderMarkdown(md)} boardPane={line} ondeletenote={deleteNote}
   oncalrange={(from, to) => { if (from !== window.from || to !== window.to) window={from,to}; }}
   onpickevent={(id) => {

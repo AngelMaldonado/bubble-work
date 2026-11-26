@@ -35,7 +35,8 @@
   import { toast } from '../lib/tableToasts.svelte';
   import { rankOf, suitName, suitOf } from '../lib/suits';
   import { firstName, hueOf } from '../lib/people';
-  import { chipStack, countdown, dealInto, handOverlap, keepSlots, pitchChanges, seatOrder, seatPosition, tableOf } from '../lib/betting';
+  import { chipStack, countdown, dealInto, handOverlap, keepSlots, ownerTeams, pitchChanges, seatOrder, seatPosition, tableOf, teamPicked, toggleTeam } from '../lib/betting';
+  import { teams } from '../lib/teams.svelte';
 
   let { team, named = false, onopenbubble }: {
     team: Team;
@@ -157,6 +158,8 @@
   const MAX_SEATS = 10;
   const me = $derived(api.me?.id ?? '');
   const people = $derived(seatOrder(team.members ?? [], me));
+  // Whole teams among the owners' options, after the people (lib/betting).
+  const ownerGroups = $derived(ownerTeams(team, teams.list));
   const seated = $derived(people.slice(0, people.length > MAX_SEATS ? MAX_SEATS - 1 : MAX_SEATS));
   const standing = $derived(people.slice(seated.length));
   // Seats go round the felt but for a gap at the top, where the plaque is.
@@ -444,7 +447,10 @@
               <span class="caret" aria-hidden="true">▾</span>
             </button>
             {#if ownersOpen}
+              <!-- People first, then whole teams: a team brings in (or takes
+                   out) all of its people who may own this bet. -->
               <ul class="owners-menu" role="listbox" aria-multiselectable="true" aria-label={t('Owners')}>
+                <li class="o-head" role="presentation">{t('People')}</li>
                 {#each people as m (m.user)}
                   {@const on = stake.owners.includes(m.user)}
                   <li>
@@ -455,6 +461,21 @@
                     </button>
                   </li>
                 {/each}
+                {#if ownerGroups.length}
+                  <li class="o-head" role="presentation">{t('Teams')}</li>
+                  {#each ownerGroups as g (g.id)}
+                    {@const got = teamPicked(stake.owners, g.people)}
+                    <li>
+                      <button type="button" role="option" aria-selected={got === 'all'} class:on={got === 'all'} class:some={got === 'some'}
+                        onclick={() => { if (chosen) stake.owners = toggleTeam(stake.owners, g.people); }}>
+                        <span class="o-av team" aria-hidden="true">👥</span>
+                        <span class="o-name">{g.name}
+                          <em>{g.whole ? t('everyone · {n}', { n: g.people.length }) : t('{n} here', { n: g.people.length })}</em></span>
+                        <span class="o-check" aria-hidden="true">{got === 'all' ? '✓' : got === 'some' ? '–' : ''}</span>
+                      </button>
+                    </li>
+                  {/each}
+                {/if}
               </ul>
             {/if}
           </div>
@@ -545,7 +566,7 @@
 {/if}
 
 {#if open}
-  <PitchDialog pitch={open} lead {team} {cycles} {workspaces} {onopenbubble}
+  <PitchDialog pitch={open} lead {team} {cycles} {workspaces}
     onclose={() => (open = null)} onchanged={() => load()} />
 {/if}
 
@@ -806,6 +827,11 @@
   .owners-menu button { display: flex; align-items: center; gap: 0.5rem; width: 100%; padding: 0.3rem 0.4rem; border: 0; border-radius: 7px; background: none; color: white; font-size: 0.82rem; text-align: left; }
   .owners-menu button:hover { background: rgb(255 255 255 / 0.08); }
   .owners-menu button.on { background: color-mix(in oklab, var(--gold) 18%, transparent); }
+  .owners-menu button.some { background: color-mix(in oklab, var(--gold) 8%, transparent); }
+  .o-head { padding: 0.45rem 0.4rem 0.15rem; font-size: 0.62rem; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; color: rgb(255 255 255 / 0.5); }
+  .o-head:not(:first-child) { margin-top: 0.25rem; border-top: 1px solid rgb(255 255 255 / 0.1); padding-top: 0.5rem; }
+  .o-av.team { background: rgb(255 255 255 / 0.12); font-size: 0.7rem; }
+  .o-name em { margin-left: 0.35rem; font-style: normal; font-size: 0.72rem; color: rgb(255 255 255 / 0.55); }
   .o-av { display: grid; place-items: center; flex: none; width: 1.4rem; height: 1.4rem; border-radius: 999px; background: oklch(0.72 0.13 var(--hue, 250)); color: oklch(0.22 0.05 var(--hue, 250)); font-size: 0.68rem; font-weight: 800; }
   .o-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .o-check { width: 1rem; color: var(--gold); font-weight: 900; text-align: center; }

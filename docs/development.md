@@ -70,7 +70,7 @@ app in different use cases without setting them up by hand.
 | Who is looking | Sign in as a team lead, a member, a member of two teams or a newcomer; "Back to me" | Real people (`@demo.test`), made on first use in the team in view |
 | Features | A team's switches (inherit, on, off), all or no sidebar views, theme, language | Real, as the person in `.env` |
 | Fury and the Watcher | The demo AI on or off; wrap up the team's last 14 days | Real: an AI inside the dev server, a full Watcher run |
-| | The AI head at any level, a Watcher adjustment, a wrap-up in any personality, sample lead summaries | Forced in the browser |
+| | The AI head at any level, a Watcher adjustment, a wrap-up in any personality, sample lead summaries, the wrap-up sheet's paper (or today's) and showing it again after reading | Forced in the browser |
 | Edge states | A slow server, server errors, offline, the newcomer, a team with long names | Forced in the browser, except the long-names team (real) |
 
 Demo accounts can also sign in at the normal app login with password

@@ -31,6 +31,8 @@ export type ThreadHeat = {
   pulse: boolean;
   /** the group of its state; empty when it has none. Decides which verbs it offers. */
   state_group?: State['group'];
+  /** its state's id, empty when it has none */
+  state?: string;
   /** who has it */
   assignees?: string[];
   /** when anything last happened to it, RFC3339 — the row says it in words */
@@ -1343,6 +1345,10 @@ class Api {
   grillRename(id: string, title: string) {
     return this.call<GrillSession>(`/api/grillme/sessions/${id}`, { method: 'PATCH', body: JSON.stringify({ title }) });
   }
+  /** Pin a chat to the top of the person's list, or unpin it. */
+  grillPin(id: string, pinned: boolean) {
+    return this.call<GrillSession>(`/api/grillme/sessions/${id}`, { method: 'PATCH', body: JSON.stringify({ pinned }) });
+  }
   async grillDelete(id: string) {
     await this.call<unknown>(`/api/grillme/sessions/${id}`, { method: 'DELETE' });
   }
@@ -2059,12 +2065,15 @@ export type GrillMode = 'chat' | 'plan' | 'spec';
 export type GrillSession = {
   id: string; title: string; team: string; mode: GrillMode; status: 'idle' | 'thinking' | 'failed';
   error: string; boxes: number; spec: boolean; created: string; updated: string;
+  /** kept at the top of the person's list */
+  pinned?: boolean;
 };
 /** An image or audio of a session (the audio, with the browser's transcription). */
 export type GrillFile = { id: string; kind: 'image' | 'audio'; name: string; file: string; transcript?: string };
-/** Something cited with @: a project, a module, a thread or a file (of a project: `id` + `path`). */
+/** Something cited with @: a project, a module, a thread, a file (of a project:
+ *  `id` + `path`), or a pitch brought to plan. */
 export type GrillRef = {
-  kind: 'project' | 'bubble' | 'thread' | 'file'; id: string; path?: string; label: string;
+  kind: 'project' | 'bubble' | 'thread' | 'file' | 'pitch'; id: string; path?: string; label: string;
   sub?: string; more?: boolean; done?: boolean;
 };
 /** A comment on what was proposed: the marked text and the note. */

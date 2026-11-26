@@ -11,11 +11,7 @@
   // and every minute, because fury also changes on its own with time: overdue.
   import Icon from './Icon.svelte';
   import FuryFlames from './FuryFlames.svelte';
-  import { api, type FuryLevel, type FuryPreview, type LeadSummary, type MemberWrapUp, type WatcherNote } from '../lib/api';
-  import WrapUpDialog from './WrapUpDialog.svelte';
-  import { teams } from '../lib/teams.svelte';
-  import { ago, span } from '../lib/when';
-  import { i18n } from '../lib/i18n';
+  import { api, type FuryLevel, type FuryPreview, type WatcherNote } from '../lib/api';
   import { furyIcon } from '../lib/icons';
   import { resource } from '../lib/resource.svelte';
   import { t } from '../lib/i18n';
@@ -23,31 +19,19 @@
   let { onopen }: { onopen: (it: { kind: string; id: string; workspace: string; seq?: number }) => void } = $props();
 
   let open = $state(false);
-  // For leads: the newest wrap-up of each team they lead.
-  let leads = $state<LeadSummary[]>([]);
-  let reading = $state(false);
-  let readingMine = $state(false);
-  const leadsSomething = $derived(teams.list.some((tm) => tm.role === 'lead'));
 
-  // No network: it stays as it was.
-  const fury = resource(async () => {
-    const r = await api.myFury();
-    const mine = (await api.watcherMe().catch(() => ({ message: null }))).message;
-    const leads = leadsSomething ? (await api.watcherLeads().catch(() => ({ summaries: [] as LeadSummary[] }))).summaries : undefined;
-    return { r, mine, leads };
-  }, {
+  // No network: it stays as it was. (The Watcher's wrap-ups are a sheet at
+  // the foot of the sidebar: WrapUpNote.)
+  const fury = resource(async () => ({ r: await api.myFury() }), {
     watch: ['threads', 'bubbles', 'features', 'fury_rules'],
     debounce: 400,
     every: 60_000,
-    onload: (now) => { if (now.leads) leads = now.leads; },
   });
   const on = $derived(fury.data?.r.on ?? false);
   const level = $derived<FuryLevel | null>(fury.data?.r.level ?? null);
   const items = $derived<FuryPreview['items']>(fury.data?.r.items ?? []);
   // The Watcher's factor over the rules, and why (internal/watcher).
   const watcher = $derived<WatcherNote | null>(fury.data?.r.watcher ?? null);
-  // My own wrap-up: what a click on the head opens, when there is one.
-  const mine = $derived<MemberWrapUp | null>(fury.data?.mine ?? null);
 
   const LIGHT = ['green light', 'yellow light', 'red light', 'flashing red light'];
   const lvl = $derived(level?.level ?? 0);
@@ -58,16 +42,6 @@
   const firstCited = $derived(watcher?.threads[0]);
 </script>
 
-{#if readingMine && mine}
-  <WrapUpDialog heading={t('Your wrap-up')} onclose={() => (readingMine = false)}
-    items={[{ key: 'me', title: mine.teams.join(', '), when: span(mine.window_start, mine.window_end, i18n.lang), body: mine.body }]} />
-{/if}
-
-{#if reading}
-  <WrapUpDialog heading={t('Team wrap-ups')} onclose={() => (reading = false)}
-    items={leads.map((s) => ({ key: s.team, title: s.team_name, when: span(s.window_start, s.window_end, i18n.lang), body: s.body }))} />
-{/if}
-
 {#if on}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="orb" class:open onmouseenter={() => (open = true)} onmouseleave={() => (open = false)}
@@ -77,24 +51,6 @@
         {#if lvl === 3}<FuryFlames from={10} to={92} place="inside" size={26} opacity={0.5} />{/if}
         <b>{t('AI {name}', { name: level?.name ?? 'Zen' })}</b><span class="faint">· {t(LIGHT[lvl])}</span>
       </div>
-      {#if mine}
-        <button class="row watch" onclick={() => { open = false; readingMine = true; }}>
-          <Icon of="eyes" tint size="1.6rem" />
-          <span class="what">
-            <span class="title">{t('Your wrap-up')}</span>
-            <span class="why">{mine.teams.join(', ')} · {ago(mine.window_end)}</span>
-          </span>
-        </button>
-      {/if}
-      {#if leads.length}
-        <button class="row watch" onclick={() => { open = false; reading = true; }}>
-          <Icon of="book" tint size="1.6rem" />
-          <span class="what">
-            <span class="title">{t('Team wrap-ups')}</span>
-            <span class="why">{leads.map((s) => s.team_name).join(', ')} · {ago(leads[0].window_end)}</span>
-          </span>
-        </button>
-      {/if}
       {#if watcher}
         <!-- Why the Watcher moved the light: said to the person, with what it
              read. A click opens the first thread it cited. -->
@@ -122,7 +78,7 @@
       {#if items.length > 8}<p class="empty">{t('and {n} more', { n: items.length - 8 })}</p>{/if}
     </div>
 
-    <button class="box lv{lvl}" aria-expanded={open} aria-label={say} title={say} onclick={() => { if (mine) { open = false; readingMine = true; } else open = !open; }}>
+    <button class="box lv{lvl}" aria-expanded={open} aria-label={say} title={say} onclick={() => (open = !open)}>
       {#if lvl === 3}<FuryFlames from={8} to={92} place="around" size={20} />{/if}
       <span class="head"><Icon of={furyIcon(lvl)} tint size="44px" /></span>
       {#if items.length}<span class="count lv{lvl}">{items.length}</span>{/if}

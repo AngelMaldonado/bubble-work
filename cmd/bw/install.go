@@ -29,6 +29,8 @@ type Installed struct {
 	ClaudeSettings string `json:"claude_settings,omitempty"`
 	// The collect's schedule: a launchd plist or systemd units.
 	Schedule []string `json:"schedule,omitempty"`
+	// Folders it had to create (an agent's skills folder): removed if empty.
+	Dirs []string `json:"dirs,omitempty"`
 }
 
 func userHome() string {
@@ -82,6 +84,9 @@ func cmdInstall(args []string) {
 		if exists(link) {
 			fmt.Printf("skill: %s exists and is not bw's: left alone\n", link)
 			continue
+		}
+		if !exists(root) && !slices.Contains(inst.Dirs, root) {
+			inst.Dirs = append(inst.Dirs, root)
 		}
 		check(os.MkdirAll(root, 0o755))
 		check(os.Symlink(skillDir, link))
@@ -192,6 +197,11 @@ func cmdUninstall(args []string) {
 			fmt.Printf("removed %s\n", link)
 		}
 	}
+	for _, d := range inst.Dirs {
+		if os.Remove(d) == nil { // only if empty
+			fmt.Printf("removed %s\n", d)
+		}
+	}
 	if inst.ClaudeSettings != "" {
 		if changed, err := editClaudeDirs(inst.ClaudeSettings, homePath("checkouts"), false); err != nil {
 			fmt.Printf("note: %v\n", err)
@@ -199,12 +209,35 @@ func cmdUninstall(args []string) {
 			fmt.Printf("removed %s from %s\n", homePath("checkouts"), inst.ClaudeSettings)
 		}
 	}
-	h := home()
-	if filepath.Base(h) != ".bubble" && os.Getenv("BW_HOME") == "" {
-		fatal(1, "refusing to delete %s: not a .bubble folder", h)
+	removeOwn(home())
+}
+
+// bwOwned is what bw itself creates under its home: uninstall removes these
+// and nothing else. Other programs may keep files in ~/.bubble too, and
+// config.json is the person's.
+var bwOwned = []string{"bin/bw", "login.json", "skill", "state", "checkouts", "logs"}
+
+// removeOwn removes bw's files, then the folders they leave empty, and the
+// home itself only when nothing else is in it.
+func removeOwn(h string) {
+	for _, rel := range bwOwned {
+		p := filepath.Join(h, rel)
+		if exists(p) {
+			check(os.RemoveAll(p))
+		}
 	}
-	check(os.RemoveAll(h))
-	fmt.Printf("removed %s\nthe tokens bw used still work until you revoke them in Settings → Tokens\n", h)
+	_ = os.Remove(filepath.Join(h, "bin")) // only if empty
+	if os.Remove(h) == nil {
+		fmt.Printf("removed %s\nthe tokens bw used still work until you revoke them in Settings → Tokens\n", h)
+		return
+	}
+	left, _ := os.ReadDir(h)
+	names := []string{}
+	for _, e := range left {
+		names = append(names, e.Name())
+	}
+	fmt.Printf("removed bw from %s; left what is not bw's: %s\n", h, strings.Join(names, ", "))
+	fmt.Println("the tokens bw used still work until you revoke them in Settings → Tokens")
 }
 
 func copyFile(from, to string) {

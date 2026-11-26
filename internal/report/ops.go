@@ -256,7 +256,8 @@ func submit(c bubble.Ctx, in submitIn) (View, error) {
 	if rec.GetString("checkout_at") == "" || rec.GetDateTime("checkout_at").Time().Before(at) {
 		rec.Set("checkout_at", stamp)
 	}
-	exp, _ := types.ParseDateTime(at.Add(ExpiryMinutes * time.Minute))
+	wait := time.Duration(bubble.PersonReportExpiry(c.App, c.Auth.Id)) * time.Minute
+	exp, _ := types.ParseDateTime(at.Add(wait))
 	if rec.GetDateTime("expires_at").Time().Before(exp.Time()) {
 		rec.Set("expires_at", exp)
 	}

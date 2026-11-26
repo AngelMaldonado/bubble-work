@@ -48,7 +48,7 @@ const maxContextThreads = 60
 // they own, still open, newest first.
 func buildContext(app core.App, auth *core.Record) (Context, error) {
 	c := Context{Person: bubble.PersonName(auth), Prompt: bubble.SystemPrompt(app, "collect"),
-		Schema: json.RawMessage(draftSchema), ExpiryMinutes: ExpiryMinutes, Threads: []ThreadBrief{}, Bubbles: []BubbleBrief{}}
+		Schema: json.RawMessage(draftSchema), ExpiryMinutes: bubble.PersonReportExpiry(app, auth.Id), Threads: []ThreadBrief{}, Bubbles: []BubbleBrief{}}
 	me := dbx.Params{"me": auth.Id}
 	ids := map[string]bool{}
 	var order []*core.Record

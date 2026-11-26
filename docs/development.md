@@ -50,6 +50,11 @@ here, and `.env` always does. `BUBBLE_TEST_HOST=local` runs everything here.
 | `just release preview` | The next version and its notes; publishes nothing |
 | `just release hotfix start \| ship` | Fix what is released in a separate worktree (below) |
 
+Under `just dev` the device broker listens on `:8883` with a CA of its own
+(`pb_data/mqtt/`, covering this machine's LAN addresses). `just dev firmware
+build` compiles `firmware/` on ESP Build; flash it from its page (or its MCP),
+then claim the board in Settings → Devices.
+
 Every recipe is a thin call into `scripts/`. `build.sh` builds `bw` for every
 target first (`bwdist.sh`, into `internal/bwdist/dist`, gitignored): the server
 embeds it and serves it at `/bw/install`.

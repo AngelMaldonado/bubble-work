@@ -45,6 +45,8 @@ type CycleSettings struct {
 	Weeks    *int    `json:"cycle_weeks"`
 	Cooldown *int    `json:"cooldown_weeks"`
 	Start    *string `json:"cycle_start"`
+	// How long its people's Reports wait for answers (report_expiry.go).
+	ReportExpiry *int `json:"report_expiry_minutes"`
 }
 
 func applyCycleSettings(t *core.Record, in CycleSettings) error {
@@ -59,6 +61,12 @@ func applyCycleSettings(t *core.Record, in CycleSettings) error {
 			return i18n.Errorf("a cooldown lasts %d to %d weeks", flow.MinCooldownWeeks, flow.MaxCooldownWeeks)
 		}
 		t.Set("cooldown_weeks", *in.Cooldown)
+	}
+	if in.ReportExpiry != nil {
+		if *in.ReportExpiry < MinReportExpiry || *in.ReportExpiry > MaxReportExpiry {
+			return i18n.Errorf("a Report waits %d to %d minutes", MinReportExpiry, MaxReportExpiry)
+		}
+		t.Set("report_expiry_minutes", *in.ReportExpiry)
 	}
 	if in.Start != nil {
 		d := strings.TrimSpace(*in.Start)

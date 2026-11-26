@@ -43,7 +43,10 @@ func init() {
 		"or your own of that day (2026-11-26); neither: your newest":          "o el tuyo de ese día (2026-11-26); ninguno: el más reciente",
 		"a team you lead (id or name): its people's Reports; empty: your own": "un equipo que diriges (id o nombre): los Reportes de su gente; vacío: los tuyos",
 		"how many days back (14 if you omit it, at most 90)":                  "cuántos días atrás (14 si lo omites, como mucho 90)",
-		"Checkout collect": "Recolección de salida",
+		"this instance does not serve devices: set BUBBLE_MQTT_ADDR":          "esta instancia no atiende dispositivos: configura BUBBLE_MQTT_ADDR",
+		"there is no such device":                                             "no existe ese dispositivo",
+		"a Report waits %d to %d minutes":                                     "un Reporte espera de %d a %d minutos",
+		"Checkout collect":                                                    "Recolección de salida",
 		"What the AI on a person's machine reads to draft their Report from git, their AI sessions and their thread copies. The shape of the answer is fixed by the server.": "Lo que lee la IA en la máquina de una persona para redactar su Reporte a partir de git, sus sesiones de IA y sus copias de hilos. La forma de la respuesta la fija el servidor.",
 	})
 }

@@ -76,4 +76,7 @@ where the agent exists) and `~/.bubble/checkouts` to Claude Code's
 `permissions.additionalDirectories`; `bw collect schedule` adds the launchd
 agent (`~/Library/LaunchAgents/space.bubble.bw.collect.plist`) or the systemd
 user units (`bw-collect.service`, `bw-collect.timer`). `bw uninstall` removes exactly those, then
-`~/.bubble`. Tokens are revoked in the app.
+what bw made in `~/.bubble` (`bin/bw`, `login.json`, `skill/`, `state/`,
+`checkouts/`, `logs/`), and the folder only if nothing else is left in it:
+another program's files there, and your `config.json`, stay. Tokens are
+revoked in the app.

@@ -98,7 +98,7 @@
   // The cycle: every team has one. While the slider is dragged its value is a
   // draft; it is saved when it is let go.
   let draftWeeks = $state<Record<string, number>>({});
-  function setCycle(tm: Team, patch: { cycle_weeks?: number; cooldown_weeks?: number; cycle_start?: string }) {
+  function setCycle(tm: Team, patch: { cycle_weeks?: number; cooldown_weeks?: number; cycle_start?: string; report_expiry_minutes?: number }) {
     run(`cycle:${tm.id}`, () => api.setTeamCycle(tm.id, patch));
   }
 
@@ -229,7 +229,7 @@
             </Tooltip>
           </h4>
           <span class="faint text-sm">
-            {weeks === 1 ? t('1 week') : t('{n} weeks', { n: weeks })} + {cool === 1 ? t('1 week of cooldown') : t('{n} weeks of cooldown', { n: cool })}{#if tm.cycle_start} · {t('since {start}', { start: tm.cycle_start })}{/if}
+            {weeks === 1 ? t('1 week') : t('{n} weeks', { n: weeks })} + {cool === 1 ? t('1 week of cooldown') : t('{n} weeks of cooldown', { n: cool })}{#if tm.cycle_start} · {t('since {start}', { start: tm.cycle_start })}{/if} · {t('Reports wait {n} min', { n: tm.report_expiry_minutes ?? 60 })}
           </span>
         </div>
         {#if lead}
@@ -264,6 +264,19 @@
               <span class="faint text-sm iter-start">{t('the first one started on')}
                 <DueDate quiet value={tm.cycle_start ?? ''} label={t('the first one started on')}
                   onchange={(d) => d && d !== tm.cycle_start && setCycle(tm, { cycle_start: d })} />
+              </span>
+            </div>
+            <!-- How long a Report waits for its person's answers after the
+                 checkout, before it publishes itself with the recommendations.
+                 Someone in several teams gets the shortest. -->
+            <div class="cycle-row">
+              <span class="name">{t('Reports wait')}</span>
+              <span class="seg" role="radiogroup" aria-label={t('How long Reports wait in {team}', { team: tm.name })}>
+                {#each [15, 30, 60, 90, 120, 180] as m (m)}
+                  {@const cur = tm.report_expiry_minutes ?? 60}
+                  <button type="button" role="radio" aria-checked={cur === m} class:sel={cur === m}
+                    onclick={() => cur !== m && setCycle(tm, { report_expiry_minutes: m })}>{t('{n} min', { n: m })}</button>
+                {/each}
               </span>
             </div>
           </div>

@@ -22,6 +22,7 @@
   import SettingsMe from './SettingsMe.svelte';
   import SettingsIntegrations from './SettingsIntegrations.svelte';
   import SettingsTokens from './SettingsTokens.svelte';
+  import SettingsDevices from './SettingsDevices.svelte';
   import SettingsTeams from './SettingsTeams.svelte';
   import SettingsFury from './SettingsFury.svelte';
   import SettingsAI from './SettingsAI.svelte';
@@ -72,6 +73,7 @@
           // The address is still `tokens` (linked from "Connect your AI");
           // what reads is what it connects: your agent.
           { id: 'tokens', label: t('Agent'), face: '🤖' },
+          { id: 'devices', label: t('Devices'), face: '📟' },
         ],
       },
       {
@@ -227,6 +229,7 @@
         {:else if current === 'dumper'}<SettingsDumper {features} />
         {:else if current === 'channels'}<SettingsChannels />
         {:else if current === 'me'}<SettingsMe {me} {onme} />
+        {:else if current === 'devices'}<SettingsDevices />
         {:else}<SettingsTokens {me} />{/if}
       </div>
     </main>

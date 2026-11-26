@@ -22,6 +22,14 @@ services:
     environment:
       BUBBLE_DATA: /data/pb_data
       BUBBLE_REPOS: /data/repos
+      # The device broker (the ESP collector): off while BUBBLE_MQTT_ADDR is
+      # empty. compose.devices.yml turns it on and publishes its port.
+      BUBBLE_MQTT_ADDR: ${BUBBLE_MQTT_ADDR:-}
+      BUBBLE_MQTT_HOST: ${BUBBLE_MQTT_HOST:-}
+      BUBBLE_MQTT_CERT: ${BUBBLE_MQTT_CERT:-}
+      BUBBLE_MQTT_KEY: ${BUBBLE_MQTT_KEY:-}
+      BUBBLE_MQTT_CA: ${BUBBLE_MQTT_CA:-}
+      BUBBLE_MQTT_SELFSIGNED: ${BUBBLE_MQTT_SELFSIGNED:-}
     healthcheck:
       # `/api/version` answers without the database and without a session: that
       # makes a half-done start (migration running, disk full) show as what it

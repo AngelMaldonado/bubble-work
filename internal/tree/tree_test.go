@@ -482,3 +482,39 @@ func TestTree_DiffBetween(t *testing.T) {
 		t.Errorf("a window holding both writes: %q %v", d, err)
 	}
 }
+
+// Removing or moving a thread's last page leaves no empty folder behind, and a
+// top-level area stays even when it is emptied.
+func TestTree_RemoveAndMovePruneEmptyFolders(t *testing.T) {
+	tr := newTree(t)
+	write := func(p string) {
+		t.Helper()
+		if _, err := tr.Write("alpha", p, Hash(""), "x\n", "a@b", "w"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("threads/1-uno.md")
+	write("threads/1-uno/notes.md")
+	write("threads/2-dos/notes.md")
+	base, _ := tr.repoDir("alpha")
+	if err := tr.Remove("alpha", "threads/1-uno/notes.md", "a@b", "rm"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(base, "threads/1-uno")); !os.IsNotExist(err) {
+		t.Error("the empty pages folder stayed")
+	}
+	if err := tr.Move("alpha", "threads/2-dos/notes.md", "threads/3-tres/notes.md", "a@b", "mv"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(base, "threads/2-dos")); !os.IsNotExist(err) {
+		t.Error("the old pages folder stayed after a move")
+	}
+	for _, p := range []string{"threads/1-uno.md", "threads/3-tres/notes.md"} {
+		if err := tr.Remove("alpha", p, "a@b", "rm"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(base, "threads")); err != nil {
+		t.Errorf("the threads/ area went with its last file: %v", err)
+	}
+}

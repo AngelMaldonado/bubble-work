@@ -43,6 +43,8 @@ type TeamView struct {
 	CycleWeeks    int    `json:"cycle_weeks"`
 	CooldownWeeks int    `json:"cooldown_weeks"`
 	CycleStart    string `json:"cycle_start,omitempty"`
+	// Minutes its people's Reports wait for answers.
+	ReportExpiry int `json:"report_expiry_minutes"`
 }
 
 // TeamMember is a row of a team. `global` says they are a global lead: lead of
@@ -151,6 +153,7 @@ func TeamsOf(app core.App, auth *core.Record) ([]TeamView, error) {
 		v.Features = TeamFeatures(app, t.Id)
 		v.CycleWeeks = t.GetInt("cycle_weeks")
 		v.CooldownWeeks = t.GetInt("cooldown_weeks")
+		v.ReportExpiry = TeamReportExpiry(t)
 		if d := t.GetDateTime("cycle_start"); !d.IsZero() {
 			v.CycleStart = d.Time().Format("2006-01-02")
 		}

@@ -173,3 +173,29 @@ func fakeMCP(t *testing.T, answer func(tool string, args map[string]any) (string
 	t.Cleanup(srv.Close)
 	return srv
 }
+
+// Uninstalling removes only what bw made: another program's files in the same
+// folder, and the person's config.json, stay.
+func TestRemoveOwnKeepsOthers(t *testing.T) {
+	h := t.TempDir()
+	for _, f := range []string{"bin/bw", "login.json", "state/checkouts.json", "skill/bubble/SKILL.md", "checkouts/x/1-a.md", "bubble.db", "config.json"} {
+		check(writeFile(filepath.Join(h, f), []byte("x"), 0o600))
+	}
+	removeOwn(h)
+	for _, gone := range []string{"bin", "login.json", "state", "skill", "checkouts"} {
+		if exists(filepath.Join(h, gone)) {
+			t.Errorf("%s stayed", gone)
+		}
+	}
+	for _, kept := range []string{"bubble.db", "config.json"} {
+		if !exists(filepath.Join(h, kept)) {
+			t.Errorf("%s was removed", kept)
+		}
+	}
+	h2 := t.TempDir()
+	check(writeFile(filepath.Join(h2, "bin/bw"), []byte("x"), 0o700))
+	removeOwn(h2)
+	if exists(h2) {
+		t.Error("an empty home stayed")
+	}
+}

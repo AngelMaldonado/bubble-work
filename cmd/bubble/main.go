@@ -23,6 +23,7 @@ import (
 	"github.com/AngelMaldonado/bubble-work/internal/bwdist"
 	"github.com/AngelMaldonado/bubble-work/internal/channels"
 	"github.com/AngelMaldonado/bubble-work/internal/devdemo"
+	"github.com/AngelMaldonado/bubble-work/internal/devices"
 	"github.com/AngelMaldonado/bubble-work/internal/dumper"
 	"github.com/AngelMaldonado/bubble-work/internal/grillme"
 	"github.com/AngelMaldonado/bubble-work/internal/mcpapi"
@@ -82,6 +83,8 @@ func main() {
 	grillme.Register(app, t)
 	// Reports: drafted at a person's checkout by `bw collect`, confirmed by them.
 	report.Register(app, t)
+	// A person's own hardware (the ESP collector), over the embedded MQTT broker.
+	devices.Register(app, devdemo.Enabled())
 	// Edit with AI: a proposal for a document's text, applied by the person.
 	aiedit.Register(app)
 	// The Watcher: wraps up each team's window of work on a schedule.

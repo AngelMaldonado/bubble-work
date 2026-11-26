@@ -286,6 +286,8 @@ export type Team = {
   cycle_weeks?: number;
   cooldown_weeks?: number;
   cycle_start?: string;
+  /** minutes its people's Reports wait for answers before publishing themselves (15–180) */
+  report_expiry_minutes?: number;
 };
 
 /** Durations of one metric, in hours. */
@@ -702,6 +704,10 @@ export type Report = {
   mine: boolean;
 };
 
+/** A person's own hardware: the ESP collector (internal/devices). */
+export type Device = { id: string; name: string; kind: 'collector'; online: boolean; last_seen_at?: string; firmware?: string; created: string };
+export type DeviceClaim = Device & { secret: string; mqtt_host: string; mqtt_port: number; ca_pem?: string };
+
 /** A `bw login` waiting for its person's approval, by its code. */
 export type BwLogin = { host: string; expires_at: string };
 
@@ -924,7 +930,7 @@ class Api {
   renameTeam(id: string, name: string) {
     return this.call<{ id: string; name: string }>(`/api/teams/${id}`, { method: 'PATCH', body: JSON.stringify({ name }) });
   }
-  setTeamCycle(id: string, cycle: { cycle_weeks?: number; cooldown_weeks?: number; cycle_start?: string }) {
+  setTeamCycle(id: string, cycle: { cycle_weeks?: number; cooldown_weeks?: number; cycle_start?: string; report_expiry_minutes?: number }) {
     return this.call<{ id: string }>(`/api/teams/${id}`, { method: 'PATCH', body: JSON.stringify(cycle) });
   }
   async teamTemplates(team: string) {
@@ -1351,6 +1357,25 @@ class Api {
   reports(team = '', days = 14) {
     const q = new URLSearchParams({ days: String(days), ...(team ? { team } : {}) });
     return this.call<Report[]>(`/api/reports?${q}`);
+  }
+
+  // ---- devices (the ESP collector) ----
+
+  devices() {
+    return this.call<Device[]>('/api/devices');
+  }
+
+  deviceStatus() {
+    return this.call<{ enabled: boolean; mqtt_host?: string; mqtt_port?: number }>('/api/devices/status');
+  }
+
+  /** Claims a device: its id and secret come back once, for the browser to hand it over USB. */
+  claimDevice(name: string) {
+    return this.call<DeviceClaim>('/api/devices/claim', { method: 'POST', body: JSON.stringify({ name }) });
+  }
+
+  deleteDevice(id: string) {
+    return this.call<void>(`/api/devices/${encodeURIComponent(id)}`, { method: 'DELETE' });
   }
 
   /** A waiting `bw login`, to approve or deny. */

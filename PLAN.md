@@ -273,12 +273,19 @@ Findings: a lead of any of a person's teams reads their whole Report (items of
 other teams included); the fury webhook's delayed push crashed Go tests when
 it outlived the app (fixed: stopped on terminate, recovers).
 
-### Phase 3 — Device
+### Phase 3 — Device (built and tried on the board 2026-11-26, not committed)
 
-- [ ] embedded mochi-mqtt, auth/ACL hooks, devices + kinds collections; external broker by env
-- [ ] claim: Settings → Devices, Web Serial + Improv, single-use token
-- [ ] report events → `in/report`, reminders → `in/beep`
-- [ ] firmware: Wi-Fi from Improv, MQTT client, NVS secret, beep + OLED, LWT
+- [x] embedded mochi-mqtt (`internal/devices`), TLS always: the instance's certificate, or a CA of its own under `just dev` / `BUBBLE_MQTT_SELFSIGNED=1`; device logins and topics checked against `devices` (only the secret's hash kept)
+- [x] claim: Settings → Devices, over Web Serial; the signed-in browser claims and hands the device its Wi-Fi, id, secret, broker and CA in one `BW:` line (not Improv: Improv carries only the Wi-Fi); a claim the device does not confirm is undone
+- [x] Report events: a beep when a Report starts waiting and at +20 and +40 min (from the checkout, nothing stored), a clear when published, the current state on hello
+- [x] firmware 0.1.1 (ESP-IDF 5.5): NVS settings, Wi-Fi WPA2/WPA3 with PMF and the drop reason on screen, MQTT over TLS (the instance's CA; the name is not checked on top of a private CA), OLED states, buzzer; BOOT silences, held 5 s forgets
+- [x] simulated-device test over real TLS (login, ACL, hello, beep, revoke)
+- [x] on the real board (ESP32-D0WD-V3): flashed through ESP Build's MCP, claimed from the browser, online on the broker, beeped and showed "1 question waits", cleared on publish
+
+Findings: the office network `cuby24` refused the board at 2.4 GHz with
+reason 202 (auth failed) until it was set up right; the firmware now shows
+why on the OLED. The app is 984 KB: the default 1 MB partition would not have
+fit (`sdkconfig.defaults` takes the large single-app one).
 
 ## Facts this plan rests on (measured 2026-11-26)
 

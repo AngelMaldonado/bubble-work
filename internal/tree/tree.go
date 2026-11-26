@@ -259,7 +259,29 @@ func (t *Tree) Remove(repo, doc, actor, message string) error {
 		}
 		return err
 	}
+	t.pruneEmpty(repo, filepath.Dir(full))
 	return t.commit(repo, []string{full}, actor, message)
+}
+
+// pruneEmpty removes the folders a remove or a move left empty (a thread's
+// pages folder), up to but never including a top-level area of the
+// repository (threads/, docs/): git keeps no folders, so an empty one is only
+// clutter on disk.
+func (t *Tree) pruneEmpty(repo, dir string) {
+	base, err := t.repoDir(repo)
+	if err != nil {
+		return
+	}
+	for strings.HasPrefix(dir, base+string(os.PathSeparator)) {
+		rel, _ := filepath.Rel(base, dir)
+		if !strings.Contains(rel, string(os.PathSeparator)) {
+			return // a top-level area stays
+		}
+		if os.Remove(dir) != nil {
+			return // not empty
+		}
+		dir = filepath.Dir(dir)
+	}
 }
 
 // Move renames a document, keeping git's rename detection intact by moving the
@@ -296,6 +318,7 @@ func (t *Tree) Move(repo, from, to, actor, message string) error {
 		}
 		return err
 	}
+	t.pruneEmpty(repo, filepath.Dir(src))
 	return t.commit(repo, []string{src, dst}, actor, message)
 }
 

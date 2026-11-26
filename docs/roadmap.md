@@ -8,8 +8,6 @@ the other docs.
 - **Report notifications.** BubbleBar tells its person a Report waits, and
   answers it in a small native form; app activity sampled on macOS as one
   more source.
-- **The ESP collector.** A device each person claims, which beeps when a Report
-  waits for answers (MQTT, embedded broker).
 
 ## Structure
 

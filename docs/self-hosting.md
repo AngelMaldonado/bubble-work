@@ -145,6 +145,31 @@ No backup is scheduled by the binary. Copy the whole volume (or `pb_data` and
 `repos` together) with the server stopped. The pre-update `antes-de-<tag>.zip`
 copies cover `pb_data` only, not the repositories or the WhatsApp session.
 
+## Devices (the ESP collector)
+
+A person's collector beeps when their Report waits for answers. It talks to a
+broker inside the server (MQTT over TLS, never plain), which is off until you
+set:
+
+| Variable | What |
+|---|---|
+| `BUBBLE_MQTT_ADDR` | where it listens, e.g. `:8883`; publish that port to the network the devices are on |
+| `BUBBLE_MQTT_HOST` | the address devices dial (a name the certificate covers); default: the first LAN address |
+| `BUBBLE_MQTT_CERT`, `BUBBLE_MQTT_KEY` | the certificate it serves (PEM), e.g. the instance's own |
+| `BUBBLE_MQTT_CA` | a CA file to hand devices when the certificate is not a public one |
+| `BUBBLE_MQTT_SELFSIGNED=1` | instead of a certificate: a CA of its own, made once in `pb_data/mqtt/` (a LAN instance) |
+
+With Docker, add the devices file, which turns the broker on and publishes
+the port (`BUBBLE_MQTT_PORT`, 8883 by default):
+
+```sh
+docker compose -f docker/compose.yml -f docker/compose.devices.yml up -d
+```
+
+Each device logs in with its own id and secret (only the hash is kept) and
+reads and writes only its own topics (`bw/<id>/…`). People claim theirs in
+**Settings → Devices**, over USB from Chrome or Edge.
+
 ## Instance settings
 
 Everything else is configured in the app by a global lead under **Ajustes**:

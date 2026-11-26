@@ -187,3 +187,33 @@ func fullToken(s *server, session string) string {
 	fullTokens[session] = "Bearer " + out["token"].(string)
 	return fullTokens[session]
 }
+
+// A team sets how long its people's Reports wait (15–180 min, default 60); a
+// person in two teams gets the shorter wait.
+func TestReportExpiryPerTeam(t *testing.T) {
+	s := boot(t)
+	aliceID, alice := s.person("alice@bubble.test", "Alice", "member")
+	leadID, lead := s.person("lena@bubble.test", "Lena", "member")
+	teams := []string{}
+	for _, name := range []string{"Core", "Ops"} {
+		id := s.obj(200, "POST", "/api/collections/teams/records", s.su, map[string]any{"name": name})["id"].(string)
+		s.obj(200, "POST", "/api/collections/team_members/records", s.su, map[string]any{"team": id, "user": aliceID, "role": "member"})
+		s.obj(200, "POST", "/api/collections/team_members/records", s.su, map[string]any{"team": id, "user": leadID, "role": "lead"})
+		teams = append(teams, id)
+	}
+	if c := s.code("PATCH", "/api/teams/"+teams[0], lead, map[string]any{"report_expiry_minutes": 10}); c != 400 {
+		t.Errorf("10 minutes accepted: %d", c)
+	}
+	if c := s.code("PATCH", "/api/teams/"+teams[0], alice, map[string]any{"report_expiry_minutes": 30}); c == 200 {
+		t.Error("a member set it")
+	}
+	s.obj(200, "PATCH", "/api/teams/"+teams[0], lead, map[string]any{"report_expiry_minutes": 90})
+	s.obj(200, "PATCH", "/api/teams/"+teams[1], lead, map[string]any{"report_expiry_minutes": 20})
+	at := time.Now().UTC().Truncate(time.Second)
+	r := s.obj(200, "POST", "/api/reports", alice, map[string]any{"day": "2026-11-20", "host": "x", "checkout_at": at.Format(time.RFC3339),
+		"draft": map[string]any{"summary": "x", "items": []any{}, "questions": []any{}}})
+	exp, err := time.Parse("2006-01-02 15:04:05.000Z", r["expires_at"].(string))
+	if err != nil || !exp.Equal(at.Add(20*time.Minute)) {
+		t.Errorf("expires at %v, want %v (the shorter wait)", r["expires_at"], at.Add(20*time.Minute))
+	}
+}

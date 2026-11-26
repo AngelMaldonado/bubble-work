@@ -28,10 +28,6 @@ import (
 	"github.com/AngelMaldonado/bubble-work/internal/tree"
 )
 
-// ExpiryMinutes is how long a Report waits for its person after the checkout;
-// then the recommendations are applied and it is published.
-const ExpiryMinutes = 60
-
 // Draft is what an AI drafts from one machine's sources.
 type Draft struct {
 	Summary   string     `json:"summary"`

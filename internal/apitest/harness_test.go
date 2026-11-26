@@ -19,6 +19,7 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 
 	"github.com/AngelMaldonado/bubble-work/internal/bubble"
+	"github.com/AngelMaldonado/bubble-work/internal/devices"
 	"github.com/AngelMaldonado/bubble-work/internal/mcpapi"
 	"github.com/AngelMaldonado/bubble-work/internal/report"
 	"github.com/AngelMaldonado/bubble-work/internal/tree"
@@ -61,6 +62,8 @@ func boot(t *testing.T) *server {
 	bubble.Register(app, tr)
 	mcpapi.Register(app, tr)
 	report.Register(app, tr)
+	// The broker starts only where a test sets BUBBLE_MQTT_ADDR (devices_test.go).
+	devices.Register(app, false)
 
 	router, err := apis.NewRouter(app)
 	if err != nil {

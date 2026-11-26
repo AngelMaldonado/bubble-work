@@ -24,3 +24,12 @@ __pycache__/
 .claude/
 .pi/
 skills-lock.json
+
+# Swift package build output (desktop/)
+.build/
+
+# ESP-IDF output (firmware/), if it is ever built locally
+firmware/build/
+firmware/managed_components/
+firmware/sdkconfig
+firmware/sdkconfig.old

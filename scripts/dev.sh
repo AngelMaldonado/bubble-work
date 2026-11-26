@@ -23,6 +23,8 @@ usage: just dev                      build and run everything in tmux
        just dev person <email> <password> [lead|member]
        just dev superuser upsert <email> <password>
        just dev migrate up | down 1 | history-sync
+       just dev desktop [build|stop]  BubbleBar dev build, relaunched on change
+       just dev firmware [build|stop] firmware/ built on ESP Build, rebuilt on change
        just dev build | bundle | install | clean
        just dev fury listen [port] | lab up|relay|test|state|logs|status|stop
        just dev hooks                run `just test` before every commit
@@ -39,6 +41,8 @@ case "${1:-}" in
     scripts/build.sh
     exec "$BUBBLE_BIN" "$cmd" "$@" --dir "$BUBBLE_DATA"
     ;;
+  desktop) shift; exec scripts/desktop.sh "$@" ;;
+  firmware) shift; exec scripts/firmware.sh "$@" ;;
   build) exec scripts/build.sh ;;
   bundle) cd frontend && exec bun run build ;;
   install) cd frontend && exec bun install ;;   # bun, never npm

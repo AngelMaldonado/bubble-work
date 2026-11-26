@@ -20,6 +20,7 @@ import (
 
 	"github.com/AngelMaldonado/bubble-work/internal/bubble"
 	"github.com/AngelMaldonado/bubble-work/internal/mcpapi"
+	"github.com/AngelMaldonado/bubble-work/internal/report"
 	"github.com/AngelMaldonado/bubble-work/internal/tree"
 	_ "github.com/AngelMaldonado/bubble-work/migrations"
 )
@@ -59,6 +60,7 @@ func boot(t *testing.T) *server {
 	}
 	bubble.Register(app, tr)
 	mcpapi.Register(app, tr)
+	report.Register(app, tr)
 
 	router, err := apis.NewRouter(app)
 	if err != nil {

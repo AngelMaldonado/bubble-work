@@ -25,6 +25,9 @@ endpoint: every operation is a server tool, and nothing bypasses a rule.
 | `bw new <project> <name>` | Opens a thread (its creator owns it) and checks it out |
 | `bw state [thread] <state>` | Moves it, by state name or group |
 | `bw status`, `bw doctor` | What is checked out and unpushed; whether bw can work here |
+| `bw collect now [--dry]` | The checkout collect: drafts today's [Report](concepts.md) from this machine and submits it (`--dry` prints the draft instead) |
+| `bw collect schedule HH:MM`, `unschedule`, `status` | Runs it every day at that time (a launchd agent or a systemd user timer) |
+| `bw hook zsh\|bash` | The shell snippet that records each command with its directory, for the collect (`eval "$(bw hook zsh)"` in your rc) |
 | `bw install`, `bw update`, `bw uninstall` | The skill, the binary, everything bw put on the machine |
 
 A thread is its id or `project#number`. After a checkout inside a git
@@ -39,16 +42,38 @@ Everything is under `~/.bubble` (`BW_HOME` overrides it):
 |---|---|
 | `bin/bw` | the binary |
 | `login.json` | logins (0600); BubbleBar follows them too |
-| `config.json` | `checkout_ttl_days` (default 7) |
+| `config.json` | `checkout_ttl_days` (default 7), `collect_repos`, `ai` (default `["claude", "codex"]`) |
 | `checkouts/<host>/<project>/` | `14-x.md` and its pages folder `14-x/`, as in the project's repository |
-| `state/` | each checkout's bases, the repository bindings, what `install` changed |
+| `state/` | each checkout's bases, the repository bindings, what `install` changed, the collect's repositories and last run (`collect.json`), the shell history (`history.log`) |
+| `logs/collect.log` | what the scheduled collect printed |
 | `skill/bubble/SKILL.md` | the skill |
 
 A checkout unused for its TTL is removed on the next command, **unless it has
 changes not pushed**. A push never deletes a file on the server.
 
+## The checkout collect
+
+`bw collect now` reads, since the last collect (at most today), only what
+belongs to the repositories you work in: those you ran `bw checkout` in, plus
+`collect_repos` in `config.json`.
+
+- **git**: your commits there (by your author email) and what is uncommitted;
+- **AI sessions**: Claude Code's and Codex's transcripts of those repositories,
+  prompts and replies only;
+- **the shell**: `bw`'s own history (`state/history.log`, from `bw hook`), which
+  records the directory, so other projects' commands are left out;
+- **unpushed thread copies**.
+
+Secrets are redacted before the AI reads anything. The first AI CLI in `ai`
+(`config.json`, default `claude` then `codex`) that answers drafts the Report
+with the server's prompt (`collect`, editable in Prompts) and shape, with no
+tools and no saved session; the draft is submitted (`report_submit`), and bw
+prints the link to answer it. The sources stay on the machine.
+
 Outside `~/.bubble`, `bw install` adds only a symlink to the skill in each
 agent's skills folder (`~/.claude/skills`, `~/.codex/skills`, `~/.agents/skills`,
 where the agent exists) and `~/.bubble/checkouts` to Claude Code's
-`permissions.additionalDirectories`. `bw uninstall` removes exactly those, then
+`permissions.additionalDirectories`; `bw collect schedule` adds the launchd
+agent (`~/Library/LaunchAgents/space.bubble.bw.collect.plist`) or the systemd
+user units (`bw-collect.service`, `bw-collect.timer`). `bw uninstall` removes exactly those, then
 `~/.bubble`. Tokens are revoked in the app.

@@ -3,14 +3,11 @@
 What is being built next, in order. Nothing here is shipped until it moves to
 the other docs.
 
-## Reports without step-by-step reporting
+## Reports, next
 
-- **The checkout collect.** At a person's end-of-day time, `bw collect` reads
-  git in the linked repositories, the AI session transcripts and the local
-  thread copies, and a headless AI drafts their **Report**: what moved, per
-  thread, with questions where it is unsure. The person confirms it; what they
-  confirm is published to their threads. Until it ships, lean tokens report
-  nothing during a session.
+- **Report notifications.** BubbleBar tells its person a Report waits, and
+  answers it in a small native form; app activity sampled on macOS as one
+  more source.
 - **The ESP collector.** A device each person claims, which beeps when a Report
   waits for answers (MQTT, embedded broker).
 

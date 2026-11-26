@@ -92,7 +92,8 @@ If the department has it switched on, `project_board`, `thread_get` and `sequenc
 - **Tell an idea from work, and respect the context.** What nobody has decided to do is an idea and goes to its team's Dump (`dump_capture`); work is what lives in a thread. What belongs to one team stays in that team.
 - **Search before you create.** An existing thread beats a new one. Creating one next to the half-done one is how context gets lost and how the board ends up showing twice the work there is.
 - **Few bubbles and few threads (KISS).** The person expects to see little to maintain. Before opening a bubble, check whether the work fits in one that already exists; before opening a thread, whether it is one more step (a checkbox) of an open one. Split work into threads only when they really are different units: another person, another deliverable, or something that finishes separately.
-- **Writing the document IS the work.** It is not a report written at the end: it is where why this exists lives, what is true when it is done, the next concrete step and the `- [ ]` checkboxes for the steps. Write it down as you go.
+- **Writing the document IS the work.** It is not a report written at the end: it is where why this exists lives, what is true when it is done, the next concrete step and the `- [ ]` checkboxes for the steps. Write in it what the work itself needs (the plan, a decision, what is left half-done).
+- **Do not report progress step by step.** At the end of the day your person's checkout collect drafts their Report from git and the session, and they confirm it: a Logbook line per step only repeats it and costs your context.
 - **Tick checkboxes** (`checkbox_toggle`) when a step is really done; it is the smallest evidence a thread can give.
 - **Add evidence** (`evidence_add`) for every commit, PR or deliverable that closes a step.
 <!-- if:code -->

@@ -42,3 +42,9 @@ test('a bw login code has its page, signed in only', () => {
   expect(ruleOf({ kind: 'bwlogin', code: 'X' }).screen({ signedIn: false, me: false, leadsHere: false, hasProject: false })).toBe('shell');
   expect(ruleOf({ kind: 'bwlogin', code: 'X' }).screen({ signedIn: true, me: true, leadsHere: false, hasProject: false })).toBe('bwlogin');
 });
+
+test('a Report has its page, by id or the newest', () => {
+  expect(parse('/report')).toEqual({ kind: 'report', id: '' });
+  expect(parse('/report/abc123')).toEqual({ kind: 'report', id: 'abc123' });
+  expect(ruleOf({ kind: 'report', id: '' }).screen({ signedIn: true, me: true, leadsHere: false, hasProject: false })).toBe('report');
+});

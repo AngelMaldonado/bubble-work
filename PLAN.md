@@ -246,15 +246,32 @@ Deviations and findings:
   folders): a small server gap, not fixed.
 - `bw uninstall` leaves an agent's `skills/` folder if install created it empty.
 
-### Phase 2 — Collect and Report
+### Phase 2 — Collect and Report (built 2026-11-26, not committed)
 
-- [ ] migration: Reports (parts, items, questions, status, expiry), readers' rules
-- [ ] declared ops (`bubble.Declare`): report draft, answer, publish, expire
-- [ ] publishing through the normal operations; the no-heat test
-- [ ] `bw collect` (schedule, now), AI CLI health check, sources, the collect prompt
-- [ ] expiry job; events; web questions view; BubbleBar form
-- [ ] the Watcher reads Reports (wrap-up and assessment)
-- [ ] docs: concepts.md (Report, collect), AGENTS.md rules above
+- [x] migration: `reports` (one per person per day; parts, items, questions, answers, outcome, `by_expiry`); no API rules, read through the operations
+- [x] declared ops in `internal/report` (its only writer): `report_context`, `report_submit`, `report_get`, `report_answer`, `report_publish`, `report_list`
+- [x] publishing through the normal operations (`Apply`, `SetThread`, `CreateThread`, `Capture`); each choice's `patch` makes it deterministic; submitting logs no event (tested)
+- [x] expiry job: every minute, 60 min after the checkout, recommendations applied, Logbook lines say "by expiry"
+- [x] the `collect` prompt (en, es; editable in Prompts) and the answer's schema, served by `report_context`
+- [x] `bw collect now [--dry]`, `schedule HH:MM` (launchd / systemd user timer), `unschedule`, `status`; `bw hook zsh|bash` for the shell with its directory; sources scoped to the repositories you check out from; secrets redacted
+- [x] web: `/report[/<id>]` (questions, the items as the answers leave them, publish) and a banner in the Inbox
+- [x] the Watcher's wrap-up reads published Reports (`reports` in its bundle and prompt)
+- [x] docs: concepts.md (Report), bw.md (the collect), mcp.md, AGENTS.md (a third stored AI-written thing), the guide (no step-by-step reporting, for every agent)
+- [ ] BubbleBar: a notification and a native form (roadmap)
+- [ ] events for the device (`report.waiting`…): with Phase 3
+- [ ] per-team expiry setting (a constant 60 min for now)
+- [ ] app activity sampled on macOS (BubbleBar)
+
+End to end on the local dev instance with the real `claude` CLI and today's
+bubble-work sources: the dry draft in 38 s matched every item to its thread
+with exact ticks, turned the earlier session's work into one new completed
+thread, asked a required question about uncommitted work, and turned the
+test-2 miss ("owners people first" on the People-picker decoy) into a question.
+Published through the API: ticks, Logbook lines and the new thread landed.
+
+Findings: a lead of any of a person's teams reads their whole Report (items of
+other teams included); the fury webhook's delayed push crashed Go tests when
+it outlived the app (fixed: stopped on terminate, recovers).
 
 ### Phase 3 — Device
 

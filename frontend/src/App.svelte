@@ -26,6 +26,7 @@
   import ThreadPins from './components/ThreadPins.svelte';
   import ArtifactView from './components/ArtifactView.svelte';
   import BwLogin from './components/BwLogin.svelte';
+  import ReportView from './components/ReportView.svelte';
   import PersonalSpace from './components/PersonalSpace.svelte';
   import { projectColors } from './lib/projectColors.svelte';
   import { weekStart } from './lib/weekStart.svelte';
@@ -969,6 +970,9 @@
   <!-- An ephemeral artifact, where it is answered. Its own screen and its own
        address: it is the link the agent gives the person. -->
   <ArtifactView id={route.id} onback={back} />
+{:else if screen === 'report' && route.kind === 'report'}
+  <!-- A Report, where it is answered: the link `bw collect` prints. -->
+  <ReportView id={route.id} onback={back} />
 {:else if screen === 'bwlogin' && route.kind === 'bwlogin'}
   <!-- Approving a `bw login`: the link the CLI prints. -->
   <BwLogin code={route.code} onback={() => go('/', true)} />

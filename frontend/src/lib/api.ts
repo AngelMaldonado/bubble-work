@@ -661,6 +661,47 @@ export type AgentToken = {
 
 export type TokenProfile = 'lean' | 'full';
 
+/** A person's Report of a day (internal/report): what the collector's AI
+ *  drafted from their machine, the questions it asks, and their answers. */
+export type ReportPatch = { item: string; include?: boolean; thread?: string; logbook?: string; ticks?: string[]; state?: string };
+export type ReportChoice = { id: string; label: string; effect?: string; patch?: ReportPatch[] };
+export type ReportQuestion = { id: string; text: string; why?: string; choices: ReportChoice[]; recommendation: string; required: boolean; depends_on?: string[] };
+export type ReportItem = {
+  id: string;
+  title: string;
+  kind: 'work' | 'decision' | 'blocker';
+  what: string;
+  destination: 'thread' | 'new-thread' | 'dump';
+  thread?: string;
+  new_thread_name?: string;
+  new_thread_bubble?: string;
+  project?: string;
+  proposed: { logbook: string; ticks?: string[]; state?: string; evidence?: string[] };
+  sources?: string[];
+  confidence?: 'high' | 'medium' | 'low';
+  problem?: string;
+};
+export type ReportOutcome = { item: string; ok: boolean; skipped?: boolean; thread?: string; ticked?: string[]; missing?: string[]; error?: string };
+export type Report = {
+  id: string;
+  person: string;
+  person_name: string;
+  day: string;
+  status: 'waiting' | 'ready' | 'published';
+  checkout_at?: string;
+  expires_at?: string;
+  published_at?: string;
+  by_expiry?: boolean;
+  summary: string;
+  items: ReportItem[];
+  questions: ReportQuestion[];
+  answers: Record<string, string>;
+  parts: { host: string; at: string; drafted_by?: string; sources?: string[] }[];
+  outcome?: ReportOutcome[];
+  missing_required: string[];
+  mine: boolean;
+};
+
 /** A `bw login` waiting for its person's approval, by its code. */
 export type BwLogin = { host: string; expires_at: string };
 
@@ -1289,6 +1330,27 @@ class Api {
   /** Which surface a token opens; it takes effect on the agent's next request. */
   tokenProfile(id: string, profile: TokenProfile) {
     return this.call<AgentToken>(`/api/tokens/${id}/profile`, { method: 'POST', body: JSON.stringify({ profile }) });
+  }
+
+  // ---- Reports ----
+
+  /** A Report by id, or (no id) your newest one. */
+  report(id = '') {
+    return this.call<Report>(id ? `/api/reports/${encodeURIComponent(id)}` : '/api/reports/mine');
+  }
+
+  reportAnswer(id: string, question: string, choice: string) {
+    return this.call<Report>(`/api/reports/${encodeURIComponent(id)}/answer`, { method: 'POST', body: JSON.stringify({ question, choice }) });
+  }
+
+  reportPublish(id: string) {
+    return this.call<Report>(`/api/reports/${encodeURIComponent(id)}/publish`, { method: 'POST', body: '{}' });
+  }
+
+  /** Your Reports of the last days, or (team) its people's, for its leads. */
+  reports(team = '', days = 14) {
+    const q = new URLSearchParams({ days: String(days), ...(team ? { team } : {}) });
+    return this.call<Report[]>(`/api/reports?${q}`);
   }
 
   /** A waiting `bw login`, to approve or deny. */

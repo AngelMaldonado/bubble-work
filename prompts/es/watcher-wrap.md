@@ -5,6 +5,7 @@ La entrada es JSON, reunido de Bubble por código:
 - `people`: quién está en el equipo, con su `id`.
 - `threads`: cada hilo que se movió en la ventana, con su `ref` (`proyecto#número`), grupo de estado, prioridad, asignados, si está en el `plan` del ciclo, lo que pasó (`events`), los comentarios, el diff de su documento y las razones de `fury` que las reglas ya levantaron.
 - `quiet`: hilos del plan del ciclo que no se movieron nada.
+- `reports`: lo que cada persona dijo que hizo, día por día (sus Reportes publicados: redactados por una IA en su máquina, confirmados por ella; `by_expiry` quiere decir que nadie respondió sus preguntas y se aplicaron las recomendaciones). Pésalo contra los hilos: un Reporte es su versión, los hilos son la evidencia.
 
 Contesta llamando a `team_summary`:
 

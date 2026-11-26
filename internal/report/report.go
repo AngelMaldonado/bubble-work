@@ -1,0 +1,374 @@
+// Package report is a person's Report: their account of a day of work,
+// drafted at their checkout by an AI on their own machine (`bw collect` reads
+// git, the AI sessions and their thread copies; the raw sources never leave
+// it), and confirmed by them.
+//
+// A Report is an INPUT, like a document: what the person says they did. The
+// AI's draft is kept apart from what the person chose, and what publishing
+// applied because nobody answered in time is marked `by_expiry`. Nothing in a
+// Report is heat: publishing applies the chosen changes through the normal
+// operations (a thread's document, its state, a new thread, the Dump), and
+// those warm as they always do. This package is the only writer of `reports`.
+//
+// Readers: the person, and the leads of the teams the person is in. The
+// Watcher reads published ones next to the flow log.
+package report
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/pocketbase/dbx"
+	"github.com/pocketbase/pocketbase/core"
+
+	"github.com/AngelMaldonado/bubble-work/internal/bubble"
+	"github.com/AngelMaldonado/bubble-work/internal/i18n"
+	"github.com/AngelMaldonado/bubble-work/internal/tree"
+)
+
+// ExpiryMinutes is how long a Report waits for its person after the checkout;
+// then the recommendations are applied and it is published.
+const ExpiryMinutes = 60
+
+// Draft is what an AI drafts from one machine's sources.
+type Draft struct {
+	Summary   string     `json:"summary"`
+	Items     []Item     `json:"items"`
+	Questions []Question `json:"questions"`
+}
+
+// Item is one thing that changed.
+type Item struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	// work, decision or blocker
+	Kind string `json:"kind"`
+	What string `json:"what"`
+	// thread (an open one, by id), new-thread or dump
+	Destination string `json:"destination"`
+	Thread      string `json:"thread,omitempty"`
+	// for a new thread: its name, and the bubble (id) or project (slug) it goes in
+	NewThreadName   string   `json:"new_thread_name,omitempty"`
+	NewThreadBubble string   `json:"new_thread_bubble,omitempty"`
+	Project         string   `json:"project,omitempty"`
+	Proposed        Proposed `json:"proposed"`
+	Sources         []string `json:"sources,omitempty"`
+	Confidence      string   `json:"confidence,omitempty"`
+	// Why it cannot be published as drafted (a thread the person does not see).
+	Problem string `json:"problem,omitempty"`
+}
+
+// Proposed is what publishing the item writes.
+type Proposed struct {
+	Logbook string   `json:"logbook"`
+	Ticks   []string `json:"ticks,omitempty"`
+	// a state group or name: started, review, completed
+	State    string   `json:"state,omitempty"`
+	Evidence []string `json:"evidence,omitempty"`
+}
+
+// Question is asked where the AI is unsure and the answer changes what is
+// published. Each choice says, in `patch`, exactly what it changes: publishing
+// is deterministic and needs no AI.
+type Question struct {
+	ID             string   `json:"id"`
+	Text           string   `json:"text"`
+	Why            string   `json:"why,omitempty"`
+	Choices        []Choice `json:"choices"`
+	Recommendation string   `json:"recommendation"`
+	Required       bool     `json:"required"`
+	DependsOn      []string `json:"depends_on,omitempty"`
+}
+
+// Choice is one answer and what it does to the items.
+type Choice struct {
+	ID     string      `json:"id"`
+	Label  string      `json:"label"`
+	Effect string      `json:"effect,omitempty"`
+	Patch  []ItemPatch `json:"patch,omitempty"`
+}
+
+// ItemPatch overrides an item's fields when its choice is taken.
+type ItemPatch struct {
+	Item    string    `json:"item"`
+	Include *bool     `json:"include,omitempty"`
+	Thread  *string   `json:"thread,omitempty"`
+	Logbook *string   `json:"logbook,omitempty"`
+	Ticks   *[]string `json:"ticks,omitempty"`
+	State   *string   `json:"state,omitempty"`
+}
+
+// Part is one machine's collect.
+type Part struct {
+	Host      string   `json:"host"`
+	At        string   `json:"at"`
+	DraftedBy string   `json:"drafted_by,omitempty"`
+	Sources   []string `json:"sources,omitempty"`
+}
+
+// Outcome is what publishing did with one item.
+type Outcome struct {
+	Item    string   `json:"item"`
+	OK      bool     `json:"ok"`
+	Skipped bool     `json:"skipped,omitempty"`
+	Thread  string   `json:"thread,omitempty"` // project#seq
+	Ticked  []string `json:"ticked,omitempty"`
+	Missing []string `json:"missing,omitempty"`
+	Error   string   `json:"error,omitempty"`
+}
+
+// View is a Report as its readers get it.
+type View struct {
+	ID          string            `json:"id"`
+	Person      string            `json:"person"`
+	PersonName  string            `json:"person_name"`
+	Day         string            `json:"day"`
+	Status      string            `json:"status"`
+	CheckoutAt  string            `json:"checkout_at,omitempty"`
+	ExpiresAt   string            `json:"expires_at,omitempty"`
+	PublishedAt string            `json:"published_at,omitempty"`
+	ByExpiry    bool              `json:"by_expiry,omitempty"`
+	Summary     string            `json:"summary"`
+	Items       []Item            `json:"items"`
+	Questions   []Question        `json:"questions"`
+	Answers     map[string]string `json:"answers"`
+	Parts       []Part            `json:"parts"`
+	Outcome     []Outcome         `json:"outcome,omitempty"`
+	// required questions still unanswered
+	Missing []string `json:"missing_required"`
+	Mine    bool     `json:"mine"`
+}
+
+var repoTree *tree.Tree
+
+// Register keeps the repository tree (publishing writes documents) and starts
+// the expiry job. The operations are declared in init (ops.go).
+func Register(app core.App, t *tree.Tree) {
+	repoTree = t
+	app.Cron().MustAdd("bubbleReportsExpire", "* * * * *", func() {
+		if n := ExpireDue(app, time.Now()); n > 0 {
+			app.Logger().Info("reports published by expiry", "count", n)
+		}
+	})
+}
+
+// ---- storage ------------------------------------------------------------------
+
+type stored struct {
+	rec       *core.Record
+	items     []Item
+	questions []Question
+	answers   map[string]string
+	parts     []Part
+	outcome   []Outcome
+}
+
+func decode(rec *core.Record) *stored {
+	s := &stored{rec: rec, answers: map[string]string{}}
+	_ = json.Unmarshal([]byte(rec.GetString("items")), &s.items)
+	_ = json.Unmarshal([]byte(rec.GetString("questions")), &s.questions)
+	_ = json.Unmarshal([]byte(rec.GetString("answers")), &s.answers)
+	_ = json.Unmarshal([]byte(rec.GetString("parts")), &s.parts)
+	_ = json.Unmarshal([]byte(rec.GetString("outcome")), &s.outcome)
+	if s.answers == nil {
+		s.answers = map[string]string{}
+	}
+	return s
+}
+
+func (s *stored) save(app core.App) error {
+	s.rec.Set("items", s.items)
+	s.rec.Set("questions", s.questions)
+	s.rec.Set("answers", s.answers)
+	s.rec.Set("parts", s.parts)
+	s.rec.Set("outcome", s.outcome)
+	if s.rec.GetString("status") != "published" {
+		status := "ready"
+		if len(s.missing()) > 0 {
+			status = "waiting"
+		}
+		s.rec.Set("status", status)
+	}
+	return app.Save(s.rec)
+}
+
+// missing is the required questions with no answer yet.
+func (s *stored) missing() []string {
+	out := []string{}
+	for _, q := range s.questions {
+		if q.Required && s.answers[q.ID] == "" {
+			out = append(out, q.ID)
+		}
+	}
+	return out
+}
+
+func (s *stored) view(app core.App, auth *core.Record) View {
+	r := s.rec
+	v := View{ID: r.Id, Person: r.GetString("person"), Day: r.GetString("day"), Status: r.GetString("status"),
+		CheckoutAt: r.GetString("checkout_at"), ExpiresAt: r.GetString("expires_at"), PublishedAt: r.GetString("published_at"),
+		ByExpiry: r.GetBool("by_expiry"), Summary: r.GetString("summary"), Items: s.items, Questions: s.questions,
+		Answers: s.answers, Parts: s.parts, Outcome: s.outcome, Missing: s.missing(), Mine: auth != nil && auth.Id == r.GetString("person")}
+	if v.Items == nil {
+		v.Items = []Item{}
+	}
+	if v.Questions == nil {
+		v.Questions = []Question{}
+	}
+	if v.Parts == nil {
+		v.Parts = []Part{}
+	}
+	if u, err := app.FindRecordById("users", v.Person); err == nil {
+		v.PersonName = bubble.PersonName(u)
+	}
+	return v
+}
+
+func findDay(app core.App, person, day string) (*core.Record, error) {
+	return app.FindFirstRecordByFilter("reports", "person = {:p} && day = {:d}", dbx.Params{"p": person, "d": day})
+}
+
+// mayRead: the person, or a lead of a team the person is in.
+func mayRead(app core.App, auth, rec *core.Record) bool {
+	if auth == nil {
+		return false
+	}
+	person := rec.GetString("person")
+	if auth.Id == person || bubble.IsSuperuser(auth) {
+		return true
+	}
+	if !bubble.IsPerson(auth) {
+		return false
+	}
+	rows, _ := app.FindRecordsByFilter("team_members", "user = {:u}", "", 0, 0, dbx.Params{"u": person})
+	for _, m := range rows {
+		if bubble.LeadsTeam(app, auth, m.GetString("team")) {
+			return true
+		}
+	}
+	return false
+}
+
+func load(app core.App, auth *core.Record, id string) (*stored, error) {
+	rec, err := app.FindRecordById("reports", id)
+	if err != nil || !mayRead(app, auth, rec) {
+		return nil, bubble.NotFound(i18n.Errorf("there is no such Report"))
+	}
+	return decode(rec), nil
+}
+
+// own loads a Report its person is about to change.
+func own(app core.App, auth *core.Record, id string) (*stored, error) {
+	s, err := load(app, auth, id)
+	if err != nil {
+		return nil, err
+	}
+	if s.rec.GetString("person") != auth.Id {
+		return nil, bubble.Forbidden(i18n.Errorf("only its person answers and publishes a Report"))
+	}
+	if s.rec.GetString("status") == "published" {
+		return nil, bubble.Invalid(i18n.Errorf("this Report is already published"))
+	}
+	return s, nil
+}
+
+// ---- merging a part -----------------------------------------------------------
+
+// merge adds one machine's draft: its ids are prefixed with the part's number
+// so two machines never collide, and the summaries are joined.
+func (s *stored) merge(d Draft, p Part, summary string) {
+	n := len(s.parts) + 1
+	pre := fmt.Sprintf("p%d-", n)
+	ids := func(xs []string) []string {
+		out := make([]string, len(xs))
+		for i, x := range xs {
+			out[i] = pre + x
+		}
+		return out
+	}
+	for _, it := range d.Items {
+		it.ID = pre + it.ID
+		s.items = append(s.items, it)
+	}
+	for _, q := range d.Questions {
+		q.ID = pre + q.ID
+		q.DependsOn = ids(q.DependsOn)
+		for ci := range q.Choices {
+			for pi := range q.Choices[ci].Patch {
+				q.Choices[ci].Patch[pi].Item = pre + q.Choices[ci].Patch[pi].Item
+			}
+		}
+		s.questions = append(s.questions, q)
+	}
+	s.parts = append(s.parts, p)
+	joined := strings.TrimSpace(s.rec.GetString("summary"))
+	if summary = strings.TrimSpace(summary); summary != "" {
+		if joined != "" {
+			joined += "\n\n"
+		}
+		joined += summary
+	}
+	s.rec.Set("summary", joined)
+}
+
+// choose picks each question's choice: the person's answer, or the
+// recommendation (and then it is one of `unanswered`).
+func (s *stored) choose() (chosen map[string]Choice, unanswered []string) {
+	chosen = map[string]Choice{}
+	for _, q := range s.questions {
+		id := s.answers[q.ID]
+		if id == "" {
+			id = q.Recommendation
+			unanswered = append(unanswered, q.ID)
+		}
+		for _, c := range q.Choices {
+			if c.ID == id {
+				chosen[q.ID] = c
+			}
+		}
+	}
+	return chosen, unanswered
+}
+
+// effective is the items as the chosen answers leave them, and which ones
+// are left out.
+func (s *stored) effective() (items []Item, excluded map[string]bool, unanswered []string) {
+	chosen, unanswered := s.choose()
+	byID := map[string]int{}
+	items = make([]Item, len(s.items))
+	copy(items, s.items)
+	for i, it := range items {
+		byID[it.ID] = i
+	}
+	excluded = map[string]bool{}
+	for _, q := range s.questions {
+		c, ok := chosen[q.ID]
+		if !ok {
+			continue
+		}
+		for _, p := range c.Patch {
+			i, ok := byID[p.Item]
+			if !ok {
+				continue
+			}
+			if p.Include != nil {
+				excluded[p.Item] = !*p.Include
+			}
+			if p.Thread != nil {
+				items[i].Thread, items[i].Destination, items[i].Problem = *p.Thread, "thread", ""
+			}
+			if p.Logbook != nil {
+				items[i].Proposed.Logbook = *p.Logbook
+			}
+			if p.Ticks != nil {
+				items[i].Proposed.Ticks = *p.Ticks
+			}
+			if p.State != nil {
+				items[i].Proposed.State = *p.State
+			}
+		}
+	}
+	return items, excluded, unanswered
+}

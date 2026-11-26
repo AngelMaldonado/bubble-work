@@ -1,0 +1,36 @@
+import { expect, test } from 'bun:test';
+import { effectiveItems, minutesLeft } from '../src/lib/report';
+import type { ReportItem, ReportQuestion } from '../src/lib/api';
+
+const item = (id: string, ticks: string[] = []): ReportItem => ({
+  id, title: id, kind: 'work', what: '', destination: 'thread', thread: 't1', proposed: { logbook: 'did ' + id, ticks },
+});
+const questions: ReportQuestion[] = [
+  { id: 'q1', text: 'variants too?', required: true, recommendation: 'b', choices: [
+    { id: 'a', label: 'yes', patch: [{ item: 'i1', ticks: ['sheet', 'variants'] }] },
+    { id: 'b', label: 'no', patch: [] }] },
+  { id: 'q2', text: 'keep?', required: false, recommendation: 'b', choices: [
+    { id: 'a', label: 'keep', patch: [] },
+    { id: 'b', label: 'drop', patch: [{ item: 'i2', include: false }] }] },
+];
+
+test('unanswered questions take their recommendation, and say so', () => {
+  const out = effectiveItems({ items: [item('i1', ['sheet']), item('i2')], questions, answers: {} });
+  expect(out[0].proposed.ticks).toEqual(['sheet']);
+  expect(out[1].excluded).toBe(true);
+  expect(out[1].byRecommendation).toBe(true);
+});
+
+test('an answer replaces what its choice names, and leaves the draft alone', () => {
+  const items = [item('i1', ['sheet']), item('i2')];
+  const out = effectiveItems({ items, questions, answers: { q1: 'a', q2: 'a' } });
+  expect(out[0].proposed.ticks).toEqual(['sheet', 'variants']);
+  expect(out[1].excluded).toBe(false);
+  expect(items[0].proposed.ticks).toEqual(['sheet']);
+});
+
+test('minutes left', () => {
+  expect(minutesLeft('2026-11-26 19:00:00.000Z', Date.parse('2026-11-26T18:30:00Z'))).toBe(30);
+  expect(minutesLeft('2026-11-26 18:00:00.000Z', Date.parse('2026-11-26T18:30:00Z'))).toBe(0);
+  expect(minutesLeft('')).toBeNull();
+});

@@ -1,0 +1,189 @@
+package apitest_test
+
+import (
+	"fmt"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/AngelMaldonado/bubble-work/internal/report"
+)
+
+// A Report: drafted by the collector, read by the person and their team's
+// leads, answered and published by the person, or by its expiry. Submitting it
+// warms nothing; publishing it writes through the normal operations.
+func TestReports(t *testing.T) {
+	s := boot(t)
+	aliceID, alice := s.person("alice@bubble.test", "Alice", "member")
+	bobID, bob := s.person("bob@bubble.test", "Bob", "member")
+	lenaID, lena := s.person("lena@bubble.test", "Lena", "member")
+	team := s.obj(200, "POST", "/api/collections/teams/records", s.su, map[string]any{"name": "Core"})["id"].(string)
+	for id, role := range map[string]string{aliceID: "member", bobID: "member", lenaID: "lead"} {
+		s.obj(200, "POST", "/api/collections/team_members/records", s.su, map[string]any{"team": team, "user": id, "role": role})
+	}
+	ws := s.obj(200, "POST", "/api/collections/workspaces/records", alice,
+		map[string]any{"name": "Core", "slug": "core", "team": team})["id"].(string)
+	thread := func(name, doc string) string {
+		id := s.obj(200, "POST", "/api/collections/threads/records", alice, map[string]any{"workspace": ws, "name": name})["id"].(string)
+		head := s.toolText(fullToken(s, alice), "document_read", map[string]any{"thread": id})
+		base := strings.Fields(strings.SplitN(head, "· hash ", 2)[1])[0]
+		s.toolText(fullToken(s, alice), "document_replace", map[string]any{"thread": id, "base": base, "content": doc})
+		return id
+	}
+	t1 := thread("Wrap-ups on paper", "# Wrap-ups on paper\n\n- [ ] Paper sheet\n- [ ] Variants\n\n## Logbook\n\n- earlier\n")
+	events := func() int { return s.count("events", fmt.Sprintf("target='%s'", t1)) }
+
+	t.Run("the context lists the person's open threads and their open checkboxes", func(t *testing.T) {
+		c := s.obj(200, "GET", "/api/reports/context", alice, nil)
+		threads := c["threads"].([]any)
+		if len(threads) != 1 || threads[0].(map[string]any)["id"] != t1 || len(threads[0].(map[string]any)["open_checkboxes"].([]any)) != 2 {
+			t.Errorf("threads %v", threads)
+		}
+		if c["prompt"] == "" || c["schema"] == nil {
+			t.Error("no prompt or schema")
+		}
+	})
+
+	before := events()
+	no := false
+	draft := map[string]any{
+		"summary": "You built the paper sheet.",
+		"items": []map[string]any{
+			{"id": "i1", "title": "Paper sheet", "kind": "work", "what": "Built it.", "destination": "thread", "thread": t1,
+				"proposed": map[string]any{"logbook": "Built the paper sheet (abc123).", "ticks": []string{"Paper sheet"}}},
+			{"id": "i2", "title": "Filter popovers", "kind": "work", "what": "Moved the filters.", "destination": "new-thread",
+				"new_thread_name": "Filter popovers", "project": "core", "proposed": map[string]any{"logbook": "Moved the filters (def456).", "state": "completed"}},
+			{"id": "i3", "title": "Share sheets", "kind": "decision", "what": "An idea to share sheets.", "destination": "dump",
+				"proposed": map[string]any{"logbook": ""}},
+			{"id": "i4", "title": "Ghost", "kind": "work", "what": "?", "destination": "thread", "thread": "nope00000000000",
+				"proposed": map[string]any{"logbook": "x"}},
+		},
+		"questions": []map[string]any{
+			{"id": "q1", "text": "Were the variants done too?", "required": true, "recommendation": "b", "choices": []map[string]any{
+				{"id": "a", "label": "Yes", "patch": []map[string]any{{"item": "i1", "ticks": []string{"Paper sheet", "Variants"}}}},
+				{"id": "b", "label": "Not yet", "patch": []map[string]any{}}}},
+			{"id": "q2", "text": "Keep the idea?", "required": false, "recommendation": "a", "choices": []map[string]any{
+				{"id": "a", "label": "Keep", "patch": []map[string]any{}},
+				{"id": "b", "label": "Drop", "patch": []map[string]any{{"item": "i3", "include": no}}}}},
+		},
+	}
+	rep := s.obj(200, "POST", "/api/reports", alice, map[string]any{"day": "2026-11-26", "host": "laptop", "draft": draft})
+	id := rep["id"].(string)
+
+	t.Run("submitting waits for the required answer and warms nothing", func(t *testing.T) {
+		if rep["status"] != "waiting" || fmt.Sprint(rep["missing_required"]) != "[p1-q1]" {
+			t.Errorf("status %v missing %v", rep["status"], rep["missing_required"])
+		}
+		items := rep["items"].([]any)
+		if items[0].(map[string]any)["id"] != "p1-i1" || items[3].(map[string]any)["problem"] == nil {
+			t.Errorf("items %v", items)
+		}
+		if events() != before {
+			t.Errorf("submitting logged %d events on the thread", events()-before)
+		}
+	})
+	t.Run("the records API does not open it, not even to its person", func(t *testing.T) {
+		if c, raw := s.do("GET", "/api/collections/reports/records", alice, nil); c == 200 && strings.Contains(string(raw), id) {
+			t.Errorf("the records API lists it: %d", c)
+		}
+		if c := s.code("GET", "/api/collections/reports/records/"+id, alice, nil); c == 200 {
+			t.Errorf("the records API reads it: %d", c)
+		}
+	})
+	t.Run("the person and the team's leads read it; another member does not", func(t *testing.T) {
+		if c := s.code("GET", "/api/reports/"+id, bob, nil); c != 404 {
+			t.Errorf("bob reads it: %d", c)
+		}
+		if c := s.code("GET", "/api/reports/"+id, lena, nil); c != 200 {
+			t.Errorf("the lead does not read it: %d", c)
+		}
+		if c := s.code("POST", "/api/reports/"+id+"/answer", lena, map[string]any{"question": "p1-q1", "choice": "a"}); c != 403 {
+			t.Errorf("the lead answers it: %d", c)
+		}
+		if c, raw := s.do("GET", "/api/reports?team="+url.QueryEscape(team), lena, nil); c != 200 || !strings.Contains(string(raw), id) {
+			t.Errorf("the lead's list: %d %.200s", c, raw)
+		}
+		if c := s.code("GET", "/api/reports?team="+url.QueryEscape(team), bob, nil); c != 403 {
+			t.Errorf("a member lists the team's Reports: %d", c)
+		}
+	})
+	t.Run("publishing needs the required answers", func(t *testing.T) {
+		if c := s.code("POST", "/api/reports/"+id+"/publish", alice, nil); c != 400 {
+			t.Errorf("published unanswered: %d", c)
+		}
+		if c := s.code("POST", "/api/reports/"+id+"/answer", alice, map[string]any{"question": "p1-q1", "choice": "z"}); c != 400 {
+			t.Errorf("an unknown choice answered %d", c)
+		}
+		a := s.obj(200, "POST", "/api/reports/"+id+"/answer", alice, map[string]any{"question": "p1-q1", "choice": "a"})
+		if a["status"] != "ready" {
+			t.Errorf("after answering: %v", a["status"])
+		}
+	})
+	t.Run("publishing writes through the threads, a new thread and the Dump", func(t *testing.T) {
+		dumps := s.count("dump_items", "")
+		p := s.obj(200, "POST", "/api/reports/"+id+"/publish", alice, nil)
+		if p["status"] != "published" || p["by_expiry"] == true {
+			t.Fatalf("after publishing: %v", p)
+		}
+		doc := s.toolText(fullToken(s, alice), "document_read", map[string]any{"thread": t1})
+		for _, want := range []string{"- [x] Paper sheet", "- [x] Variants", "- earlier\n- 2026-11-26 · Report: Built the paper sheet (abc123)."} {
+			if !strings.Contains(doc, want) {
+				t.Errorf("the document lacks %q:\n%s", want, doc)
+			}
+		}
+		if n := s.count("threads", "name = 'Filter popovers'"); n != 1 {
+			t.Errorf("%d new threads", n)
+		}
+		if s.count("dump_items", "") != dumps+1 {
+			t.Error("the idea did not reach the Dump")
+		}
+		out := fmt.Sprint(p["outcome"])
+		if !strings.Contains(out, "p1-i4") || !strings.Contains(out, "error") {
+			t.Errorf("outcome %s", out)
+		}
+		if events() == before {
+			t.Error("publishing logged nothing on the thread")
+		}
+		if c := s.code("POST", "/api/reports/"+id+"/publish", alice, nil); c != 400 {
+			t.Errorf("published twice: %d", c)
+		}
+		if c := s.code("POST", "/api/reports", alice, map[string]any{"day": "2026-11-26", "host": "desktop", "draft": draft}); c != 400 {
+			t.Errorf("a part after publishing: %d", c)
+		}
+	})
+	t.Run("unanswered, it expires with the recommendations, and says so", func(t *testing.T) {
+		t2 := thread("Second", "# Second\n\n- [ ] One\n- [ ] Two\n")
+		d := map[string]any{"summary": "x", "items": []map[string]any{
+			{"id": "i1", "title": "One", "kind": "work", "what": "y", "destination": "thread", "thread": t2,
+				"proposed": map[string]any{"logbook": "Did one.", "ticks": []string{"One"}}}},
+			"questions": []map[string]any{{"id": "q1", "text": "Two too?", "required": true, "recommendation": "b", "choices": []map[string]any{
+				{"id": "a", "label": "Yes", "patch": []map[string]any{{"item": "i1", "ticks": []string{"One", "Two"}}}},
+				{"id": "b", "label": "No", "patch": []map[string]any{}}}}}}
+		at := time.Now().Add(-2 * time.Hour).UTC().Format(time.RFC3339)
+		r := s.obj(200, "POST", "/api/reports", alice, map[string]any{"day": "2026-11-25", "host": "laptop", "checkout_at": at, "draft": d})
+		if n := report.ExpireDue(s.app, time.Now()); n != 1 {
+			t.Fatalf("%d expired", n)
+		}
+		got := s.obj(200, "GET", "/api/reports/"+r["id"].(string), alice, nil)
+		if got["status"] != "published" || got["by_expiry"] != true {
+			t.Errorf("after expiry: %v %v", got["status"], got["by_expiry"])
+		}
+		doc := s.toolText(fullToken(s, alice), "document_read", map[string]any{"thread": t2})
+		if !strings.Contains(doc, "- [x] One") || !strings.Contains(doc, "- [ ] Two") || !strings.Contains(doc, "Report, by expiry: Did one.") {
+			t.Errorf("after expiry the document is:\n%s", doc)
+		}
+	})
+}
+
+// fullToken is a full agent token of the person, made once per session token.
+var fullTokens = map[string]string{}
+
+func fullToken(s *server, session string) string {
+	if t, ok := fullTokens[session]; ok {
+		return t
+	}
+	out := s.obj(200, "POST", "/api/tokens", session, map[string]any{"name": "test", "profile": "full"})
+	fullTokens[session] = "Bearer " + out["token"].(string)
+	return fullTokens[session]
+}

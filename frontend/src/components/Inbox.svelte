@@ -13,6 +13,7 @@
    */
   import Icon from './Icon.svelte';
   import PitchDialog from './PitchDialog.svelte';
+  import ReportBanner from './ReportBanner.svelte';
   import { api, type BetCard, type Pitch, type TaskCard } from '../lib/api';
   import { t } from '../lib/i18n';
   import { live } from '../lib/live.svelte';
@@ -114,6 +115,7 @@
 </script>
 
 <div class="inbox">
+  <ReportBanner />
   <header>
     <Icon of="cards" tint size="2.2rem" />
     <div>

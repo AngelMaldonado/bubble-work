@@ -253,7 +253,26 @@ func (h *furyHook) soon(app core.App) {
 	if h.timer != nil {
 		h.timer.Stop()
 	}
-	h.timer = time.AfterFunc(2*time.Second, func() { pushFury(app, false) })
+	// The timer outlives a request, and in tests the app itself: an app torn
+	// down meanwhile has no database to read.
+	h.timer = time.AfterFunc(2*time.Second, func() {
+		// A push is best effort: one that finds the app gone (shutdown, a test
+		// that ended) is dropped, never a crash.
+		defer func() { _ = recover() }()
+		if app.IsBootstrapped() {
+			pushFury(app, false)
+		}
+	})
+}
+
+// stop drops a push still waiting.
+func (h *furyHook) stop() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.timer != nil {
+		h.timer.Stop()
+		h.timer = nil
+	}
 }
 
 func newSecret() string {
@@ -280,6 +299,11 @@ func registerFuryHook(app core.App) {
 	}
 	// The heartbeat, and what changes with time alone (falling due, going dormant).
 	app.Cron().MustAdd("bubbleFuryHeartbeat", "*/5 * * * *", func() { pushFury(app, true) })
+	// A push still waiting when the app ends would read a closed database.
+	app.OnTerminate().BindFunc(func(e *core.TerminateEvent) error {
+		furySent.stop()
+		return e.Next()
+	})
 
 	app.OnServe().BindFunc(func(se *core.ServeEvent) error {
 		lead := func(e *core.RequestEvent) error {

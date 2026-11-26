@@ -27,6 +27,7 @@ import (
 	"github.com/AngelMaldonado/bubble-work/internal/grillme"
 	"github.com/AngelMaldonado/bubble-work/internal/mcpapi"
 	"github.com/AngelMaldonado/bubble-work/internal/release"
+	"github.com/AngelMaldonado/bubble-work/internal/report"
 	"github.com/AngelMaldonado/bubble-work/internal/tree"
 	"github.com/AngelMaldonado/bubble-work/internal/watcher"
 	"github.com/AngelMaldonado/bubble-work/web"
@@ -79,6 +80,8 @@ func main() {
 	// so the two cannot drift and neither can bypass what the other enforces.
 	mcpapi.Register(app, t)
 	grillme.Register(app, t)
+	// Reports: drafted at a person's checkout by `bw collect`, confirmed by them.
+	report.Register(app, t)
 	// Edit with AI: a proposal for a document's text, applied by the person.
 	aiedit.Register(app)
 	// The Watcher: wraps up each team's window of work on a schedule.

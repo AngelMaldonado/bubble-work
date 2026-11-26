@@ -5,6 +5,7 @@ The input is JSON, gathered from Bubble by code:
 - `people`: who is in the team, with their `id`.
 - `threads`: each thread that moved in the window, with its `ref` (`project#number`), state group, priority, assignees, whether it is in the cycle's `plan`, what happened (`events`), the comments, the diff of its document, and the `fury` reasons the rules already raised.
 - `quiet`: threads in the cycle's plan that did not move at all.
+- `reports`: what each person said they did, day by day (their published Reports: drafted by an AI on their machine, confirmed by them; `by_expiry` means nobody answered its questions and the recommendations were applied). Weigh it against the threads: a Report is their account, the threads are the evidence.
 
 Answer by calling `team_summary`:
 

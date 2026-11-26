@@ -36,6 +36,10 @@ func homePath(parts ...string) string { return filepath.Join(append([]string{hom
 type Config struct {
 	// Days a checkout without local changes is kept after it was last used.
 	CheckoutTTLDays int `json:"checkout_ttl_days"`
+	// Repositories the collect reads besides those bw learnt from checkouts.
+	CollectRepos []string `json:"collect_repos,omitempty"`
+	// The AI CLIs that may draft the Report, in order of preference.
+	AI []string `json:"ai,omitempty"`
 }
 
 func loadConfig() Config {
@@ -43,6 +47,9 @@ func loadConfig() Config {
 	_ = readJSON(homePath("config.json"), &c)
 	if c.CheckoutTTLDays < 1 {
 		c.CheckoutTTLDays = 7
+	}
+	if len(c.AI) == 0 {
+		c.AI = []string{"claude", "codex"}
 	}
 	return c
 }

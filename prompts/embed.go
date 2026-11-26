@@ -44,6 +44,7 @@ func Text(lang, name string) string {
 // The prompts, in the instance's language.
 func Guide() string             { return Text(Lang(), "bubble-work.md") }
 func GuideLean() string         { return Text(Lang(), "bubble-work-lean.md") }
+func Collect() string           { return Text(Lang(), "collect.md") }
 func Connect() string           { return Text(Lang(), "connect.md") }
 func Grill() string             { return Text(Lang(), "grill.md") }
 func Markdown() string          { return Text(Lang(), "markdown.md") }

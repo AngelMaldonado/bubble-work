@@ -183,6 +183,24 @@ func TestWrapUp(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Ana's Report of today is published; another, unpublished, is not read.
+	reports, err := w.app.FindCollectionByNameOrId("reports")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, st := range []string{"published", "waiting"} {
+		rec := core.NewRecord(reports)
+		day := time.Now().Format("2006-01-02")
+		if st == "waiting" {
+			day = time.Now().AddDate(0, 0, -400).Format("2006-01-02")
+		}
+		rec.Load(map[string]any{"person": w.person.Id, "day": day, "status": st, "summary": "You charged the card.",
+			"items": `[{"title":"Card","proposed":{"logbook":"Charged the card (abc123)."}}]`, "by_expiry": true})
+		if err := w.app.Save(rec); err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	f := fake(w, 1)
 	r := &watcher.Runner{App: w.app, Tree: w.tree, Chat: f, Now: func() time.Time { return time.Now().Add(time.Second) }}
 	// Heat is evidence: a run adds no event, so it warms nothing and is no
@@ -223,6 +241,10 @@ func TestWrapUp(t *testing.T) {
 	}
 	if len(in.People) != 1 || in.People[0].Name != "Ana" {
 		t.Errorf("people: %+v", in.People)
+	}
+	if len(in.Reports) != 1 || in.Reports[0].Person != w.person.Id || !in.Reports[0].ByExpiry ||
+		len(in.Reports[0].Items) != 1 || !strings.Contains(in.Reports[0].Items[0], "abc123") {
+		t.Errorf("reports: %+v", in.Reports)
 	}
 
 	// What was kept: Ana with the real ref and the backed finding; nothing

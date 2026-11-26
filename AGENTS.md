@@ -19,13 +19,17 @@ touching the server.
   prove it with a test (see `internal/bubble/flowlog_test.go`).
 - **Derived, never stored.** Heat, priority, lifecycle and fury are pure
   functions of rows plus `now` (a parameter). Do not add a column that stores a
-  verdict over its inputs. Two stored judgements are allowed. The Watcher's
+  verdict over its inputs. Three stored AI-written things are allowed. The Watcher's
   assessment (`watch_reports`): an input row with a `valid_until`, written only
   by `internal/watcher`, that moves a person's light by at most one level. And
   the Dumper's labels and themes (`dump_items` title/kind/summary/theme/signal,
   `dump_themes`), written only by `internal/dumper`, describing inputs; a
-  person's edit always wins. Neither touches heat, priority or a thread's or
-  bubble's fury. A Dump item's fade is derived, never stored.
+  person's edit always wins. And a person's Reports (`reports`), written only
+  by `internal/report`: an AI on their machine drafts it, they confirm it; the
+  draft is kept apart from their answers and what expiry applied is marked
+  `by_expiry`. None of them touches heat, priority or a thread's or bubble's
+  fury: publishing a Report writes through the normal operations, and those
+  warm. A Dump item's fade is derived, never stored.
 - **One operation, two doors.** REST and MCP call the same function in
   `internal/bubble`. Put a rule or a log entry there, once.
 - **Groups, not names.** Thread states are matched by group (`backlog`,

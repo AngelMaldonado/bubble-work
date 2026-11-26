@@ -27,6 +27,8 @@ type Installed struct {
 	Links []string `json:"links"` // skill symlinks it created
 	// Claude Code settings it added ~/.bubble/checkouts to.
 	ClaudeSettings string `json:"claude_settings,omitempty"`
+	// The collect's schedule: a launchd plist or systemd units.
+	Schedule []string `json:"schedule,omitempty"`
 }
 
 func userHome() string {
@@ -177,6 +179,9 @@ func cmdUninstall(args []string) {
 		if strings.TrimSpace(line) != "yes" {
 			fatal(1, "nothing removed")
 		}
+	}
+	if err := unschedule(); err != nil {
+		fmt.Printf("note: %v\n", err)
 	}
 	var inst Installed
 	_ = readJSON(homePath("state", "installed.json"), &inst)

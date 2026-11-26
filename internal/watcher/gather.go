@@ -72,6 +72,8 @@ type Bundle struct {
 	People  []Person   `json:"people"`
 	Threads []Activity `json:"threads"`
 	Quiet   []Quiet    `json:"quiet"`
+	// What each person said they did: their published Reports of the window.
+	Reports []PersonReport `json:"reports,omitempty"`
 
 	TeamID string `json:"-"`
 	Window Window `json:"-"`
@@ -265,7 +267,53 @@ func Gather(app core.App, tr *tree.Tree, teamID string, w Window, periods []flow
 		b.People = append(b.People, *p)
 	}
 	sort.Slice(b.People, func(i, j int) bool { return b.People[i].Name < b.People[j].Name })
+	b.Reports = windowReports(app, b.People, w)
 	return b, nil
+}
+
+// PersonReport is a published Report as the Watcher reads it: what the person
+// confirmed, and whether its recommendations were applied by expiry.
+type PersonReport struct {
+	Person   string   `json:"person"`
+	Day      string   `json:"day"`
+	Summary  string   `json:"summary"`
+	Items    []string `json:"items"`
+	ByExpiry bool     `json:"by_expiry,omitempty"`
+}
+
+const maxReportItems = 12
+
+// windowReports reads (never writes: internal/report does) the published
+// Reports of the bundle's people whose day falls in the window.
+func windowReports(app core.App, people []Person, w Window) []PersonReport {
+	from, to := w.Start.Format("2006-01-02"), w.End.Format("2006-01-02")
+	out := []PersonReport{}
+	for _, p := range people {
+		rows, err := app.FindRecordsByFilter("reports", "person = {:p} && status = 'published' && day >= {:f} && day <= {:t}",
+			"day", 0, 0, dbx.Params{"p": p.ID, "f": from, "t": to})
+		if err != nil {
+			continue
+		}
+		for _, r := range rows {
+			pr := PersonReport{Person: p.ID, Day: r.GetString("day"), Summary: cut(r.GetString("summary"), 600),
+				ByExpiry: r.GetBool("by_expiry"), Items: []string{}}
+			var items []struct {
+				Title    string `json:"title"`
+				Proposed struct {
+					Logbook string `json:"logbook"`
+				} `json:"proposed"`
+			}
+			_ = jsonUnmarshal(r.GetString("items"), &items)
+			for i, it := range items {
+				if i == maxReportItems {
+					break
+				}
+				pr.Items = append(pr.Items, cut(it.Title+": "+it.Proposed.Logbook, 200))
+			}
+			out = append(out, pr)
+		}
+	}
+	return out
 }
 
 // event is a logged fact about a thread in the window.

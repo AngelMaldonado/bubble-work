@@ -211,6 +211,7 @@ func cmdCheckout(args []string) {
 	st.Checkouts[id] = co
 	if key := repoKey(); key != "" {
 		st.Bindings[key] = id
+		rememberRepo() // the collect reads this repository from now on
 	}
 	st.save()
 	fmt.Printf("%s %s\n  document: %s\n", co.Ref, co.Name, co.local(""))

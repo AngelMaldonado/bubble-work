@@ -29,6 +29,10 @@ const usage = `bw — Bubble Work from the terminal
   bw new <project> <name>    open a thread you own, and check it out
   bw state [thread] <state>  move it: committed, started, review, completed
 
+  bw collect now [--dry]     draft today's Report from this machine (git, AI sessions, shell)
+  bw collect schedule HH:MM  do it every day at your checkout time; unschedule, status
+  bw hook zsh|bash           record the shell's directory for the collect (eval it in your rc)
+
   bw install                 add the /bubble skill to this machine's agents
   bw update                  the bw your instance serves, if it is newer
   bw uninstall               remove everything bw put on this machine
@@ -56,7 +60,7 @@ func main() {
 	commands := map[string]func([]string){
 		"login": cmdLogin, "logout": cmdLogout, "status": cmdStatus, "doctor": cmdDoctor,
 		"fetch": cmdFetch, "checkout": cmdCheckout, "push": cmdPush, "new": cmdNew, "state": cmdState,
-		"install": cmdInstall, "uninstall": cmdUninstall, "update": cmdUpdate,
+		"install": cmdInstall, "uninstall": cmdUninstall, "update": cmdUpdate, "collect": cmdCollect, "hook": cmdHook,
 	}
 	run, ok := commands[cmd]
 	if !ok {

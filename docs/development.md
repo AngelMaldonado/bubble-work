@@ -50,11 +50,13 @@ here, and `.env` always does. `BUBBLE_TEST_HOST=local` runs everything here.
 | `just release preview` | The next version and its notes; publishes nothing |
 | `just release hotfix start \| ship` | Fix what is released in a separate worktree (below) |
 
-Every recipe is a thin call into `scripts/`:
+Every recipe is a thin call into `scripts/`. `build.sh` builds `bw` for every
+target first (`bwdist.sh`, into `internal/bwdist/dist`, gitignored): the server
+embeds it and serves it at `/bw/install`.
 
 ```
 scripts/
-  build.sh check.sh dev.sh stop.sh env.sh person.sh test.sh
+  build.sh bwdist.sh check.sh dev.sh stop.sh env.sh person.sh test.sh
   release/   release.sh, version.sh, notes.sh, ci-seen.sh, ci-gh.sh, hotfix.sh
   seed/      seed.sh, seed_*.py, simulated.sh
   lab/       fury webhook receiver and lab, webhook and AI proxy fakes

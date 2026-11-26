@@ -13,9 +13,9 @@
   import { Menu, Portal, Tooltip } from '@skeletonlabs/skeleton-svelte';
   import ClientLogo from './ClientLogo.svelte';
   import AgentsMdBadge from './AgentsMdBadge.svelte';
-  import { api, type AgentReleases, type AgentToken, type Person } from '../lib/api';
+  import { api, type AgentReleases, type AgentToken, type Person, type TokenProfile } from '../lib/api';
   import { ANY_TOKEN, connectVersion, genericNote, placeholderNote, setupPrompt, tokenPlaceholder } from '../lib/connect';
-  import { agentHealth, short } from '../lib/agentHealth';
+  import { agentHealth, short, wantedRelease } from '../lib/agentHealth';
   import { brandOf } from '../lib/agentClients';
   import HarnessCommands from './HarnessCommands.svelte';
   import { ago, when } from '../lib/when';
@@ -63,9 +63,18 @@
     { days: 0, label: t('No expiry') },
   ];
 
+  // Which MCP surface a token opens. Lean: the agent finds and reads the work,
+  // and writes through `bw` (which logs in with a full token of its own).
+  // Full: every tool, for assistants that cannot run bw.
+  const PROFILES: { value: TokenProfile; label: string }[] = [
+    { value: 'lean', label: t('Lean: reads, writes with bw') },
+    { value: 'full', label: t('Full: every tool') },
+  ];
+
   // ---- generate ----
   let name = $state('');
   let days = $state(90);
+  let profile = $state<TokenProfile>('lean');
   let creating = $state(false);
   let fresh = $state<AgentToken | null>(null);
   let copied = $state('');
@@ -76,7 +85,7 @@
     creating = true;
     error = '';
     try {
-      fresh = await api.createToken(name.trim(), days);
+      fresh = await api.createToken(name.trim(), days, profile);
       name = '';
       await load();
     } catch (err) {
@@ -173,6 +182,8 @@
       };
     } else if (value.startsWith('extend:')) {
       run(api.extendToken(tk.id, Number(value.slice(7))));
+    } else if (value.startsWith('profile:')) {
+      run(api.tokenProfile(tk.id, value.slice(8) as TokenProfile));
     }
   }
 </script>
@@ -217,6 +228,8 @@
         bind:value={name} />
       <span class="expiry"><FilterPick items={EXPIRY.map((x) => ({ value: String(x.days), label: x.label }))} value={String(days)}
         allowEmpty={false} label={t('expiry')} onchange={(v) => (days = Number(v))} /></span>
+      <span class="expiry" title={t('Lean lists a few reads and a capture (the agent writes with bw); full lists every tool, for assistants that cannot run bw.')}><FilterPick items={PROFILES} value={profile}
+        allowEmpty={false} label={t('tools')} onchange={(v) => (profile = v as TokenProfile)} /></span>
       <button class="btn btn-sm preset-filled-primary-500" type="submit" disabled={creating || !name.trim()}>
         {#if creating}<Loading compact label={t('Generating token')} />{:else}{t('Generate')}{/if}
       </button>
@@ -303,13 +316,14 @@
               <p class="meta when">
                 <!-- A revoked token stays a week and a job deletes it (tokens.go). -->
                 <span class="pill {st.key}" title={st.key === 'revoked' ? t('Deletes itself a week after being revoked') : undefined}>{st.text}</span>
+                <span class="pill profile" title={tk.profile === 'full' ? t('Lists every tool') : t('Lists a few reads and a capture; the agent writes with bw')}>{tk.profile === 'full' ? t('full') : t('lean')}</span>
                 <span>{t('created {ago}', { ago: ago(tk.created) })} · {tk.last_used_at ? t('used {ago}', { ago: ago(tk.last_used_at) }) : t('never used')}</span>
               </p>
             </div>
             {#if health}
               <!-- What the server saw: proof the text arrived, not that it was followed. -->
               <AgentsMdBadge read={tk.release_read} at={tk.release_read_at} {role}
-                want={(role === 'planner' ? releases?.planner : releases?.operators) ?? ''} />
+                want={wantedRelease(tk, releases, role)} />
               {#if health.install === 'old'}
                 <!-- Informative, in grey: the agent updates the CLAUDE.md section
                      by itself when reading agents_md; this measures its config
@@ -357,6 +371,14 @@
                         <Menu.Item value="extend:0"><Menu.ItemText>{t('Remove the expiry')}</Menu.ItemText></Menu.Item>
                         <Menu.Separator />
                         <Menu.Item value="rename"><Menu.ItemText>{t('Rename')}</Menu.ItemText></Menu.Item>
+                      {/if}
+                      {#if tk.owner === me.id || isLead}
+                        {#if tk.profile === 'full'}
+                          <Menu.Item value="profile:lean"><Menu.ItemText>{t('Make it lean')}</Menu.ItemText></Menu.Item>
+                        {:else}
+                          <Menu.Item value="profile:full"><Menu.ItemText>{t('Make it full')}</Menu.ItemText></Menu.Item>
+                        {/if}
+                        <Menu.Separator />
                       {/if}
                       <Menu.Item value="revoke"><Menu.ItemText><span class="danger">{t('Revoke')}</span></Menu.ItemText></Menu.Item>
                     </Menu.Content>
@@ -463,6 +485,7 @@
     line-height: 1.35;
     white-space: nowrap;
   }
+  .pill.profile { font-variant: small-caps; letter-spacing: 0.03em; }
   .pill.soon { background: color-mix(in oklab, var(--color-warning-500) 20%, transparent); color: var(--text); }
   .pill.expired,
   .pill.revoked { background: color-mix(in oklab, var(--color-error-500) 14%, transparent); }

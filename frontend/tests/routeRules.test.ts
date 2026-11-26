@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { ROUTES, ruleOf, type Who } from '../src/lib/routes';
+import { ROUTES, parse, ruleOf, type Who } from '../src/lib/routes';
 
 const lead: Who = { signedIn: true, me: true, leadsHere: true, hasProject: true };
 const member: Who = { ...lead, leadsHere: false };
@@ -34,4 +34,11 @@ describe('route rules', () => {
     expect(ruleOf({ kind: 'board' }).pin).toBeUndefined();
     expect(ruleOf({ kind: 'thread', slug: 'x', seq: 1 }).pin).toBeUndefined();
   });
+});
+
+test('a bw login code has its page, signed in only', () => {
+  expect(parse('/bw/abcd-efgh')).toEqual({ kind: 'bwlogin', code: 'ABCD-EFGH' });
+  expect(parse('/bw/install').kind).not.toBe('bwlogin');
+  expect(ruleOf({ kind: 'bwlogin', code: 'X' }).screen({ signedIn: false, me: false, leadsHere: false, hasProject: false })).toBe('shell');
+  expect(ruleOf({ kind: 'bwlogin', code: 'X' }).screen({ signedIn: true, me: true, leadsHere: false, hasProject: false })).toBe('bwlogin');
 });

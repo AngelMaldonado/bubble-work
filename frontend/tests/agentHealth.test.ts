@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { agentHealth, short } from '../src/lib/agentHealth';
+import { agentHealth, short, wantedRelease } from '../src/lib/agentHealth';
 import type { AgentToken } from '../src/lib/api';
 
 const cur = { operators: 'aaaaaaaaaaaaaaaa', planner: 'pppppppppppppppp', connect: 'cccccccccccccccc' };
@@ -46,4 +46,15 @@ test('without an install header nothing is invented', () => {
 test('short is seven characters', () => {
   expect(short('0123456789abcdef')).toBe('0123456');
   expect(short(undefined)).toBe('');
+});
+
+test('a lean token is compared with the short guide\'s release', () => {
+  const both = { ...cur, operators_lean: 'llllllllllllllll', planner_lean: 'qqqqqqqqqqqqqqqq' };
+  const lean = (t: Partial<AgentToken>) => agentHealth({ ...base, profile: 'lean', ...t }, both)?.chips.map((x) => x.key);
+  expect(lean({ release_read: both.operators_lean, release_role: 'operators' })).toEqual(['current']);
+  expect(lean({ release_read: both.operators, release_role: 'operators' })).toEqual(['stale']);
+  expect(wantedRelease({ release_role: 'planner', profile: 'lean' }, both)).toBe(both.planner_lean);
+  expect(wantedRelease({ release_role: 'planner', profile: 'full' }, both)).toBe(both.planner);
+  // A server from before profiles sends none: it was full.
+  expect(wantedRelease({ release_role: 'operators' }, both)).toBe(both.operators);
 });

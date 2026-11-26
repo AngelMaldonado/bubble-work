@@ -654,11 +654,26 @@ export type AgentToken = {
   release_read?: string;
   release_role?: string;
   release_read_at?: string;
+  /** which MCP surface it opens: lean (a few reads, the short guide; writing
+   *  goes through bw) or full (every tool). */
+  profile?: TokenProfile;
 };
+
+export type TokenProfile = 'lean' | 'full';
+
+/** A `bw login` waiting for its person's approval, by its code. */
+export type BwLogin = { host: string; expires_at: string };
 
 /** The current releases: `agents_md`'s per role and that of the section the
  *  connect prompt installs. Hashes of the text. */
-export type AgentReleases = { operators?: string; planner?: string; connect?: string };
+export type AgentReleases = {
+  operators?: string;
+  planner?: string;
+  /** what a lean token reads: the short guide */
+  operators_lean?: string;
+  planner_lean?: string;
+  connect?: string;
+};
 
 /** A person as seen from user management. */
 export type PersonAdmin = Person & { deleted_at?: string; /** when the job purged their personal data */ purged_at?: string };
@@ -1267,8 +1282,22 @@ class Api {
     return out.items.map((t) => ({ ...t, ownerName: named(t.expand?.owner, '') }));
   }
 
-  createToken(name: string, days: number) {
-    return this.call<AgentToken>('/api/tokens', { method: 'POST', body: JSON.stringify({ name, days }) });
+  createToken(name: string, days: number, profile: TokenProfile = 'lean') {
+    return this.call<AgentToken>('/api/tokens', { method: 'POST', body: JSON.stringify({ name, days, profile }) });
+  }
+
+  /** Which surface a token opens; it takes effect on the agent's next request. */
+  tokenProfile(id: string, profile: TokenProfile) {
+    return this.call<AgentToken>(`/api/tokens/${id}/profile`, { method: 'POST', body: JSON.stringify({ profile }) });
+  }
+
+  /** A waiting `bw login`, to approve or deny. */
+  bwLogin(code: string) {
+    return this.call<BwLogin>(`/api/bw/login/${encodeURIComponent(code)}`);
+  }
+
+  bwDecide(code: string, approve: boolean) {
+    return this.call<void>(`/api/bw/login/${encodeURIComponent(code)}/${approve ? 'approve' : 'deny'}`, { method: 'POST', body: '{}' });
   }
 
   /** `days` from today or from the current expiry, whichever is later; 0 removes it. */

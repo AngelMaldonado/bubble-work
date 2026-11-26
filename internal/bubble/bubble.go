@@ -61,6 +61,7 @@ func Register(app core.App, t *tree.Tree) {
 	registerAttachments(app, t)
 	registerLimits(app)
 	registerTokens(app)
+	registerBwLogin(app)
 	registerPeople(app)
 	registerSequence(app)
 	registerQueue(app)

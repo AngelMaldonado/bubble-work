@@ -113,6 +113,8 @@ jobs:
         if: steps.version.outputs.next != ''
         run: |
           mkdir -p dist/release
+          # bw first: every server binary embeds it (internal/bwdist).
+          sh scripts/bwdist.sh "${{ steps.version.outputs.next }}"
           for pair in linux/amd64 linux/arm64 darwin/arm64; do
             os="${pair%/*}"; arch="${pair#*/}"
             CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath \

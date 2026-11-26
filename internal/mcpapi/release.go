@@ -37,10 +37,18 @@ func releaseFor(app core.App, auth *core.Record, role string, tb *toolbox) (agen
 	if doc.Version != "" {
 		dept = doc.Content
 	}
-	body := bubble.CutGuide(bubble.SystemPrompt(app, "agents_guide"), tb.on) + "\n\n" +
-		catalog(lang, tb.entries) + "\n---\n\n" +
-		bubble.SystemPrompt(app, "markdown") + "\n\n---\n\n" +
-		sectionNote(app, lang) +
+	var body string
+	if tb.lean {
+		// The short guide: what is here and how to find it. Writing goes
+		// through `bw`, so neither the long guide nor how to write markdown.
+		body = bubble.CutGuide(bubble.SystemPrompt(app, "agents_guide_lean"), tb.on) + "\n\n" +
+			catalog(lang, tb.entries) + "\n---\n\n"
+	} else {
+		body = bubble.CutGuide(bubble.SystemPrompt(app, "agents_guide"), tb.on) + "\n\n" +
+			catalog(lang, tb.entries) + "\n---\n\n" +
+			bubble.SystemPrompt(app, "markdown") + "\n\n---\n\n"
+	}
+	body += sectionNote(app, lang) +
 		i18n.Sprintf(lang, "# The department's way of working (%s)", doc.Role) + "\n\n" + dept + "\n"
 	return agentsRelease{doc: doc, body: body, id: bubble.Fingerprint(body), lang: lang}, nil
 }

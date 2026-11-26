@@ -1,6 +1,8 @@
 // Login: where BubbleBar gets its endpoint and token.
 //
 // 1. The saved logins (login.json): every instance BubbleBar follows at once.
+//    `bw`'s logins (~/.bubble/login.json, same shape) are followed too, at
+//    launch: logging in once with `bw login` is enough for both.
 // 2. Detection: the MCP configuration of the agents on this Mac, read in a fixed
 //    order (`LoginDetector.sources`). Files are only READ: a token that a config
 //    obtains by running a command (Claude Code's `headersHelper`, pi's `!cmd`)
@@ -96,11 +98,12 @@ enum LoginDetector {
     static let home = ProcessInfo.processInfo.environment["HOME"].map { URL(fileURLWithPath: $0) }
         ?? FileManager.default.homeDirectoryForCurrentUser
 
-    private enum Format { case jsonServers(keys: [String]), claudeCode, codexToml }
+    private enum Format { case jsonServers(keys: [String]), claudeCode, codexToml, bwLogins }
     private struct Source { let name: String; let path: String; let format: Format }
 
     /// In priority order: the first candidate that answers wins.
     private static let sources: [Source] = [
+        Source(name: "bw", path: bwLoginsPath, format: .bwLogins),
         Source(name: "Claude Code", path: ".claude.json", format: .claudeCode),
         Source(name: "Codex", path: ".codex/config.toml", format: .codexToml),
         Source(name: "Claude Desktop", path: "Library/Application Support/Claude/claude_desktop_config.json",
@@ -138,12 +141,36 @@ enum LoginDetector {
             case .jsonServers(let keys):
                 guard let root = parseJSON(text) else { continue }
                 found = servers(in: root, keys: keys)
+            case .bwLogins:
+                found = bwPairs(text)
             }
             for (endpoint, token) in found where seen.insert(endpoint.absoluteString + token).inserted {
                 out.append(BubbleConfig(endpoint: endpoint, token: token, source: label))
             }
         }
         return out
+    }
+
+    // MARK: bw
+
+    /// Where `bw login` keeps its logins, relative to $HOME.
+    static let bwLoginsPath = ".bubble/login.json"
+
+    /// bw's logins: `{"logins": [{"endpoint": "…/mcp", "token": "bw_…"}]}`.
+    private static func bwPairs(_ text: String) -> [(URL, String)] {
+        guard let root = parseJSON(text), let list = root["logins"] as? [[String: Any]] else { return [] }
+        return list.compactMap { o in
+            guard let s = o["endpoint"] as? String, let url = URL(string: s),
+                  let tok = o["token"] as? String, tok.hasPrefix("bw_") else { return nil }
+            return (url, tok)
+        }
+    }
+
+    /// bw's logins as configs, for following them at launch.
+    static func bwLogins() -> [BubbleConfig] {
+        let url = home.appendingPathComponent(bwLoginsPath)
+        guard let data = try? Data(contentsOf: url), let text = String(data: data, encoding: .utf8) else { return [] }
+        return bwPairs(text).map { BubbleConfig(endpoint: $0.0, token: $0.1, source: "bw · ~/\(bwLoginsPath)") }
     }
 
     // MARK: JSON configs

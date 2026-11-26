@@ -302,11 +302,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         // The saved logins; with none, look for them quietly. The dialogs only
         // ever open from the menu.
         let saved = LoginStore.loadAll()
-        if saved.isEmpty {
+        // bw's logins too: `bw login` once is enough for both.
+        let known = Set(saved.map { $0.endpoint })
+        let fromBw = LoginDetector.bwLogins().filter { !known.contains($0.endpoint) }
+        if saved.isEmpty && fromBw.isEmpty {
             status = "Buscando sesión…"
             detectLogin(interactive: false)
         }
         saved.forEach { add($0, save: false) }
+        fromBw.forEach { add($0) }
         timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
             self?.refresh()
         }

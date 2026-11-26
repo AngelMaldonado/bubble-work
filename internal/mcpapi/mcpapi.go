@@ -36,6 +36,8 @@ type caller struct {
 	base string
 	// the agent token it came in with; empty for a browser session
 	token string
+	// its token opens the lean surface (bubble.ProfileLean)
+	lean bool
 }
 
 type ctxKey struct{}
@@ -65,7 +67,7 @@ func Register(app core.App, t *tree.Tree) {
 	// process that registers a second app (the Go API tests boot one per test)
 	// must not read through the first one's closed database.
 	promptApp = nil
-	build(nil, "es")
+	build(nil, "es", false)
 	promptApp = app
 	// One server per set of switched-on features, built on first use and
 	// rebuilt when a prompt is edited: what a session lists follows the
@@ -79,7 +81,7 @@ func Register(app core.App, t *tree.Tree) {
 		servers = map[string]built{}
 		gen     = int64(-1)
 	)
-	current := func(on map[string]bool, lang string) (*mcp.Server, *toolbox) {
+	current := func(on map[string]bool, lang string, lean bool) (*mcp.Server, *toolbox) {
 		mu.Lock()
 		defer mu.Unlock()
 		if g := bubble.PromptsGen(); g != gen {
@@ -87,25 +89,28 @@ func Register(app core.App, t *tree.Tree) {
 			gen = g
 		}
 		k := lang + "|" + switchKey(on)
+		if lean {
+			k += "|lean"
+		}
 		if b, ok := servers[k]; ok {
 			return b.s, b.tb
 		}
-		s, tb := build(on, lang)
+		s, tb := build(on, lang, lean)
 		servers[k] = built{s, tb}
 		return s, tb
 	}
 	// Grill Me's in-process client reads with every read tool.
-	localCurrent = func() (*mcp.Server, *toolbox) { return current(nil, bubble.InstanceLang(app)) }
+	localCurrent = func() (*mcp.Server, *toolbox) { return current(nil, bubble.InstanceLang(app), false) }
 	localTree = t
 
 	handler := mcp.NewStreamableHTTPHandler(
 		func(r *http.Request) *mcp.Server {
 			c, err := from(r.Context())
 			if err != nil {
-				s, _ := current(nil, bubble.InstanceLang(app))
+				s, _ := current(nil, bubble.InstanceLang(app), false)
 				return s
 			}
-			s, _ := current(switchesFor(c.app, c.auth), bubble.InstanceLang(c.app))
+			s, _ := current(switchesFor(c.app, c.auth), bubble.InstanceLang(c.app), c.lean)
 			return s
 		},
 		&mcp.StreamableHTTPOptions{
@@ -123,8 +128,11 @@ func Register(app core.App, t *tree.Tree) {
 	app.OnServe().BindFunc(func(se *core.ServeEvent) error {
 		mount := func(e *core.RequestEvent) error {
 			tok, _ := e.Get(bubble.AgentTokenKey).(string)
+			// A browser session (no token) is a person at the app: every tool.
+			profile, _ := e.Get(bubble.AgentProfileKey).(string)
 			ctx := context.WithValue(e.Request.Context(), ctxKey{},
-				&caller{app: e.App, auth: e.Auth, tree: t, base: bubble.BaseURL(e.App, e.Request), token: tok})
+				&caller{app: e.App, auth: e.Auth, tree: t, base: bubble.BaseURL(e.App, e.Request), token: tok,
+					lean: tok != "" && profile != bubble.ProfileFull})
 			handler.ServeHTTP(e.Response, e.Request.WithContext(ctx))
 			return nil
 		}
@@ -134,8 +142,17 @@ func Register(app core.App, t *tree.Tree) {
 		// The current releases, to compare in Settings → Tokens with what each
 		// agent read. They are fingerprints: they say nothing about the content.
 		se.Router.GET("/api/agents/release", func(e *core.RequestEvent) error {
-			_, tb := current(switchesFor(e.App, e.Auth), bubble.InstanceLang(e.App))
-			return e.JSON(http.StatusOK, releases(e.App, e.Auth, tb))
+			on, lang := switchesFor(e.App, e.Auth), bubble.InstanceLang(e.App)
+			_, tb := current(on, lang, false)
+			out := releases(e.App, e.Auth, tb)
+			// A lean token reads the short guide: its release is another one.
+			_, lt := current(on, lang, true)
+			for k, v := range releases(e.App, e.Auth, lt) {
+				if k != "connect" {
+					out[k+"_lean"] = v
+				}
+			}
+			return e.JSON(http.StatusOK, out)
 		}).Bind(apis.RequireAuth("users"))
 		return se.Next()
 	})
@@ -183,6 +200,16 @@ type toolbox struct {
 	on map[string]bool
 	// the language descriptions and errors are rendered in: the instance's
 	lang string
+	// only the lean set is listed (leanTools), with the short guide
+	lean bool
+}
+
+// leanTools is what a lean token lists: enough to find and read the work and
+// to capture an idea. Writing a thread goes through `bw` (its own full token),
+// and progress is reported by the checkout collect, not step by step.
+var leanTools = map[string]bool{
+	"agents_md": true, "project_list": true, "project_board": true, "document_search": true,
+	"document_read": true, "thread_get": true, "sequence_next": true, "dump_capture": true,
 }
 
 // toolFeature is the switch a tool belongs to; empty is core, always listed.
@@ -248,6 +275,9 @@ func add[In, Out any](tb *toolbox, group string, kind toolKind, title string, t 
 	if f := toolFeature(t.Name); f != "" && tb.on != nil && !tb.on[f] {
 		return // its feature is off for this caller: not listed, not callable
 	}
+	if tb.lean && !leanTools[t.Name] {
+		return // a lean token: not listed, not callable
+	}
 	t.Description = bubble.Prompt(promptApp, "tool/"+t.Name, desc)
 	if t.InputSchema == nil {
 		if s, err := jsonschema.For[In](nil); err == nil {
@@ -277,7 +307,8 @@ func add[In, Out any](tb *toolbox, group string, kind toolKind, title string, t 
 	tb.entries = append(tb.entries, toolEntry{group: group, name: t.Name, summary: firstSentence(t.Description), kind: kind})
 	// The Dump was the inbox: its tools answer to their old names for one
 	// release, unlisted in the catalogue, so agents set up before keep working.
-	if rest, ok := strings.CutPrefix(t.Name, "dump_"); ok {
+	// A lean token is newer than the rename: no old names.
+	if rest, ok := strings.CutPrefix(t.Name, "dump_"); ok && !tb.lean {
 		old := *t
 		old.Name = "inbox_" + rest
 		old.Description = fmt.Sprintf(i18n.T(tb.lang, "Old name of %s, kept for one release: call %s."), t.Name, t.Name)
@@ -347,12 +378,12 @@ func catalog(lang string, entries []toolEntry) string {
 // none is the input of a tool that takes no arguments.
 type none struct{}
 
-func build(on map[string]bool, lang string) (*mcp.Server, *toolbox) {
+func build(on map[string]bool, lang string, lean bool) (*mcp.Server, *toolbox) {
 	s := mcp.NewServer(&mcp.Implementation{
 		Name:    "bubble-work",
 		Version: "3",
 	}, nil)
-	tb := &toolbox{s: s, on: on, lang: lang}
+	tb := &toolbox{s: s, on: on, lang: lang, lean: lean}
 	// `instructions` per caller (release.go): the loader that arrives with every
 	// session without relying on the model remembering `agents_md`.
 	s.AddReceivingMiddleware(instructionsMiddleware(tb))

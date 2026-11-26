@@ -100,6 +100,7 @@ func registerTokens(app core.App) {
 		se.Router.POST("/api/tokens/{id}/extend", extendToken).Bind(apis.RequireAuth("users"))
 		se.Router.POST("/api/tokens/{id}/rename", renameToken).Bind(apis.RequireAuth("users"))
 		se.Router.POST("/api/tokens/{id}/revoke", revokeToken).Bind(apis.RequireAuth("users"))
+		se.Router.POST("/api/tokens/{id}/profile", profileToken).Bind(apis.RequireAuth("users"))
 		return se.Next()
 	})
 }
@@ -131,6 +132,7 @@ func agentTokenAuth(e *core.RequestEvent) error {
 	// Which token it is, so MCP notes what it sees of this agent (client,
 	// release read), and which version of the connect prompt it installed.
 	e.Set(AgentTokenKey, tok.Id)
+	e.Set(AgentProfileKey, TokenProfile(tok))
 	noteConnectHeader(e.App, tok, e.Request.Header.Get(ConnectHeader))
 	return e.Next()
 }
@@ -179,6 +181,7 @@ func tokenJSON(r *core.Record) map[string]any {
 		"last_used_at": r.GetString("last_used_at"),
 		"revoked_at":   r.GetString("revoked_at"),
 		"created":      r.GetString("created"),
+		"profile":      TokenProfile(r),
 		// what the server sees this agent has (release.go)
 		"client":          r.GetString("client"),
 		"connect_version": r.GetString("connect_version"),
@@ -190,8 +193,9 @@ func tokenJSON(r *core.Record) map[string]any {
 
 func createToken(e *core.RequestEvent) error {
 	var body struct {
-		Name string `json:"name"`
-		Days int    `json:"days"`
+		Name    string `json:"name"`
+		Days    int    `json:"days"`
+		Profile string `json:"profile"`
 	}
 	if err := e.BindBody(&body); err != nil {
 		err := i18n.Errorf("unreadable body")
@@ -206,27 +210,97 @@ func createToken(e *core.RequestEvent) error {
 		err := i18n.Errorf("days cannot be negative; 0 is no expiry")
 		return e.BadRequestError(err.Error(), err)
 	}
-	col, err := e.App.FindCollectionByNameOrId("agent_tokens")
+	profile, err := profileOf(body.Profile)
 	if err != nil {
-		return err
+		return e.BadRequestError(err.Error(), err)
 	}
-	plain, hash, err := newToken()
+	r, plain, err := issueToken(e.App, e.Auth.Id, name, body.Days, profile)
 	if err != nil {
-		return err
-	}
-	r := core.NewRecord(col)
-	r.Set("owner", e.Auth.Id)
-	r.Set("name", name)
-	r.Set("hash", hash)
-	r.Set("prefix", plain[:len(tokenPrefix)+6])
-	r.Set("expires_at", expiryIn(time.Now(), body.Days))
-	if err := e.App.Save(r); err != nil {
 		return e.BadRequestError(err.Error(), err)
 	}
 	out := tokenJSON(r)
 	// The only time the token leaves the server.
 	out["token"] = plain
 	return e.JSON(http.StatusOK, out)
+}
+
+// issueToken saves a new agent token for a person and returns it with its
+// plain value, which is never stored. `bw login` issues one too (bwlogin.go).
+func issueToken(app core.App, owner, name string, days int, profile string) (*core.Record, string, error) {
+	col, err := app.FindCollectionByNameOrId("agent_tokens")
+	if err != nil {
+		return nil, "", err
+	}
+	plain, hash, err := newToken()
+	if err != nil {
+		return nil, "", err
+	}
+	r := core.NewRecord(col)
+	r.Set("owner", owner)
+	r.Set("name", name)
+	r.Set("hash", hash)
+	r.Set("prefix", plain[:len(tokenPrefix)+6])
+	r.Set("expires_at", expiryIn(time.Now(), days))
+	r.Set("profile", profile)
+	if err := app.Save(r); err != nil {
+		return nil, "", err
+	}
+	return r, plain, nil
+}
+
+// The MCP surface a token opens. Lean: a few reads and a capture, and the
+// short guide; the rest of the work goes through `bw`, which logs in with a
+// full one. Full: every tool, for agents that cannot run `bw` (Claude
+// Desktop, ChatGPT).
+const (
+	ProfileLean = "lean"
+	ProfileFull = "full"
+)
+
+// AgentProfileKey is where `agentTokenAuth` leaves the token's profile.
+const AgentProfileKey = "bubbleAgentProfile"
+
+// TokenProfile is a token's profile; empty reads as lean.
+func TokenProfile(r *core.Record) string {
+	if r.GetString("profile") == ProfileFull {
+		return ProfileFull
+	}
+	return ProfileLean
+}
+
+func profileOf(s string) (string, error) {
+	switch strings.TrimSpace(s) {
+	case "", ProfileLean:
+		return ProfileLean, nil
+	case ProfileFull:
+		return ProfileFull, nil
+	}
+	return "", i18n.Errorf("a token's profile is %q or %q", ProfileLean, ProfileFull)
+}
+
+// profileToken changes which surface a token opens: its owner's, or any for
+// the global lead. It takes effect on the agent's next request.
+func profileToken(e *core.RequestEvent) error {
+	r, err := ownToken(e, true)
+	if err != nil {
+		return err
+	}
+	var body struct {
+		Profile string `json:"profile"`
+	}
+	if err := e.BindBody(&body); err != nil {
+		err := i18n.Errorf("unreadable body")
+		return e.BadRequestError(err.Error(), err)
+	}
+	profile, err := profileOf(body.Profile)
+	if err != nil {
+		return e.BadRequestError(err.Error(), err)
+	}
+	r.Set("profile", profile)
+	if err := e.App.Save(r); err != nil {
+		return e.BadRequestError(err.Error(), err)
+	}
+	return e.JSON(http.StatusOK, tokenJSON(r))
 }
 
 // ownToken loads a token the requester may touch: their own, or any if they

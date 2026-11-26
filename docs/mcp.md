@@ -25,6 +25,24 @@ Create a token in **Ajustes → Tokens**. The screen copies a ready prompt
 A token acts as its owner. Revoke a leaked one from the same screen. The
 Tokens screen also shows which agents installed an outdated connect prompt.
 
+### Profiles
+
+A token opens one of two surfaces, chosen when it is created and changeable
+later (`POST /api/tokens/{id}/profile`):
+
+- **Lean**, the default for new tokens: eight tools (`agents_md`,
+  `project_list`, `project_board`, `document_search`, `document_read`,
+  `thread_get`, `sequence_next`, `dump_capture`) and the short guide
+  (`prompts/<lang>/bubble-work-lean.md`). The agent finds and reads the work;
+  it writes threads through [`bw`](bw.md), so documents never pass through its
+  context.
+- **Full**: every tool and the whole guide, for assistants that cannot run
+  `bw` (Claude Desktop, ChatGPT). `bw login` issues a full token for `bw`
+  itself, and tokens created before profiles are full.
+
+A browser session (no token) is always full. A lean token that calls a tool it
+does not list gets an unknown-tool error.
+
 ## What the agent reads first
 
 Agents are addressed in the instance's language: prompts, tool descriptions
@@ -42,7 +60,7 @@ Prompts are embedded in the binary and a global lead can edit them under
 
 ## Tools
 
-68 tools, grouped by what they touch. A session lists every tool except Code's
+The full profile's tools, grouped by what they touch. A session lists every tool except Code's
 (`repo_*`), which it lists only when Code is on in one of the person's teams. A
 fresh instance has Code off. Inventory tools still answer only to whoever has
 access.

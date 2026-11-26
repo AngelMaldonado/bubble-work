@@ -33,3 +33,7 @@ firmware/build/
 firmware/managed_components/
 firmware/sdkconfig
 firmware/sdkconfig.old
+
+# bw binaries embedded by the server, built by scripts/build.sh
+/internal/bwdist/dist/*
+!/internal/bwdist/dist/README.md

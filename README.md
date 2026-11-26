@@ -68,8 +68,13 @@ Coolify, updates and backups are in [docs/self-hosting.md](docs/self-hosting.md)
    ```
 
 3. The agent calls `agents_md` to read the guide and your team's way of
-   working, then works through tools such as `sequence_next`, `thread_create`,
-   `document_edit` and `evidence_add`.
+   working.
+
+A new token is **lean**: the agent finds and reads the work over MCP and
+writes threads with [`bw`](docs/bw.md), which keeps documents out of its
+context (`curl -fsSL https://<your-host>/bw/install | sh`, then
+`bw login <your-host>`). For an assistant that cannot run `bw`, make the token
+**full**.
 
 Tools and conventions: [docs/mcp.md](docs/mcp.md).
 
@@ -93,7 +98,8 @@ Layout, checks and releases: [docs/development.md](docs/development.md).
 | [concepts.md](docs/concepts.md) | Product, vocabulary, heat and buoyancy, how work flows |
 | [architecture.md](docs/architecture.md) | The binary, packages, data on disk, requests |
 | [self-hosting.md](docs/self-hosting.md) | Docker, binary, Coolify, updates, backups |
-| [mcp.md](docs/mcp.md) | Connecting agents, tools, writing rules |
+| [mcp.md](docs/mcp.md) | Connecting agents, token profiles, tools, writing rules |
+| [bw.md](docs/bw.md) | The CLI agents write threads with, and the `/bubble` skill |
 | [development.md](docs/development.md) | Local setup, tests, CI and releases |
 | [roadmap.md](docs/roadmap.md) | What is being built next |
 | [AGENTS.md](AGENTS.md) | Rules for coding agents working on this repo |

@@ -20,5 +20,9 @@ if [[ ! -f web/dist/index.html || "${BUBBLE_BUNDLE:-0}" == "1" ]]; then
   (cd frontend && { [[ -d node_modules ]] || bun install --frozen-lockfile; } && bun run build)
 fi
 
+# bw, for every target: the server embeds it and serves it at /bw/install.
+# Go's cache makes this quick when cmd/bw has not changed.
+scripts/bwdist.sh "$VERSION"
+
 go build -trimpath -ldflags "-X main.version=${VERSION}" -o "$BUBBLE_BIN" ./cmd/bubble
 echo "built $BUBBLE_BIN  ($VERSION)"

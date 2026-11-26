@@ -20,6 +20,7 @@ import (
 	"github.com/AngelMaldonado/bubble-work/internal/aiedit"
 	"github.com/AngelMaldonado/bubble-work/internal/boot"
 	"github.com/AngelMaldonado/bubble-work/internal/bubble"
+	"github.com/AngelMaldonado/bubble-work/internal/bwdist"
 	"github.com/AngelMaldonado/bubble-work/internal/channels"
 	"github.com/AngelMaldonado/bubble-work/internal/devdemo"
 	"github.com/AngelMaldonado/bubble-work/internal/dumper"
@@ -121,6 +122,9 @@ func main() {
 	})
 
 	mountUpdate(app, version, latest)
+
+	// bw, served by the instance (before the SPA: /bw/<code> is its page).
+	bwdist.Register(app)
 
 	// The SPA, last: a catch-all route must not shadow /api or /mcp, and
 	// registering it after them is what keeps that true. `true` serves index.html

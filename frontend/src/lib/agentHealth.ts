@@ -25,10 +25,19 @@ export type AgentHealth = {
 export const short = (v?: string) => (v ?? '').slice(0, 7);
 
 /** Unused, no releases (an old server) or revoked: nothing to say. */
+/** The release a token should have read: its role's, and the short guide's
+ *  if the token is lean. No profile is a server from before profiles: full. */
+export function wantedRelease(t: Pick<AgentToken, 'release_role' | 'profile'>, cur: AgentReleases | null, role = t.release_role): string {
+  if (!cur) return '';
+  const lean = t.profile === 'lean';
+  if (role === 'planner') return (lean ? cur.planner_lean : cur.planner) ?? '';
+  return (lean ? cur.operators_lean : cur.operators) ?? '';
+}
+
 export function agentHealth(t: AgentToken, cur: AgentReleases | null): AgentHealth | null {
   if (!cur || !t.last_used_at || t.revoked_at) return null;
 
-  const want = t.release_role === 'planner' ? cur.planner : cur.operators;
+  const want = wantedRelease(t, cur);
   const release: ReleaseState = !t.release_read ? 'never' : want && t.release_read !== want ? 'stale' : 'current';
   const install: InstallState = !t.connect_version
     ? 'unknown'

@@ -1824,8 +1824,14 @@ chk ">>> alice generates an agent token, and it is shown to her once" "${TOK:0:3
 chk "...with no expiry if asked that way" "$(echo "$NEWTOK" | j "['expires_at']")" ""
 chk ">>> with it, an agent enters the MCP as alice" \
   "$(mcptext "Bearer $TOK" project_list '{}' | grep -c '"alpha"')" 1
+chk "...and the token is lean unless asked otherwise" "$(echo "$NEWTOK" | j "['profile']")" lean
+chk "...so it lists only the lean tools" \
+  "$(curl -s -X POST "$API/mcp" -H "Authorization: Bearer $TOK" -H "$JS" -H 'Accept: application/json, text/event-stream' \
+     -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | sed -nE 's/^data: (.*)$/\1/p' | tail -1 \
+     | python3 -c 'import sys,json;print(len(json.load(sys.stdin)["result"]["tools"]))')" 8
 
-# Releases: what each agent has. `initialize` brings `instructions` with the
+# Releases: what each agent has (this token is lean: it reads the short
+# guide, whose release is `operators_lean`). `initialize` brings `instructions` with the
 # current release; the server records its client, which prompt version it was
 # installed with and which agents_md release it was handed.
 tokrec(){ curl -s "$API/api/collections/agent_tokens/records/$TOKID" -H "Authorization: $A" | j "['$1']"; }
@@ -1841,7 +1847,7 @@ chk "...which fit in what Claude Code delivers" \
 chk "...and point to agents_md and to the current section" \
   "$(echo "$INS" | grep -c -e '`agents_md`' -e "bubble-work connect $CONNV")" 2
 chk "...the same release /api/agents/release reports" \
-  "$(curl -s "$API/api/agents/release" -H "Authorization: $A" | j "['operators']")" "$REL"
+  "$(curl -s "$API/api/agents/release" -H "Authorization: $A" | j "['operators_lean']")" "$REL"
 chk ">>> the server records the agent's client" "$(tokrec client)" "claude-code 2.1.2"
 chk "...and which prompt version it was installed with" "$(tokrec connect_version)" "$CONNV"
 chk "...and it hasn't read agents_md yet" "$(tokrec release_read)" ""
@@ -1857,13 +1863,13 @@ chk ">>> the browser session records nothing on any token" \
 # The lead publishes another way of working: the release changes, and the agent
 # that read the previous one stays behind until its next read.
 post agents_md "$C" "{\"role\":\"operators\",\"content\":\"# WoW v3\",\"author\":\"$CID\"}" >/dev/null
-REL2=$(curl -s "$API/api/agents/release" -H "Authorization: $A" | j "['operators']")
+REL2=$(curl -s "$API/api/agents/release" -H "Authorization: $A" | j "['operators_lean']")
 chk ">>> publishing the AGENTS.md changes the release" "$([ "$REL2" != "$REL" ] && [ ${#REL2} = 16 ] && echo si || echo no)" si
 chk "...and the agent stays on the previous one" "$(tokrec release_read)" "$REL"
 chk "...until it reads again" \
   "$(mcptext "Bearer $TOK" agents_md '{}' >/dev/null; tokrec release_read)" "$REL2"
 chk ">>> the release is the content's: reading it again doesn't change it" \
-  "$(curl -s "$API/api/agents/release" -H "Authorization: $A" | j "['operators']")" "$REL2"
+  "$(curl -s "$API/api/agents/release" -H "Authorization: $A" | j "['operators_lean']")" "$REL2"
 chk ">>> releases are for whoever has a session" "$(code "$API/api/agents/release")" 401
 chk ">>> the hash never leaves through the API" \
   "$(list agent_tokens "$A" | python3 -c 'import sys,json;d=json.load(sys.stdin);print("si" if d["totalItems"]==1 and "hash" not in d["items"][0] else "no")')" si

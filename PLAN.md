@@ -1,208 +1,375 @@
-# Bubble Work — reshape plan
+# Bubble Work — `bw`, Reports and the collector
 
-**Status:** rounds 1–3 answered (2026-11-14) ·
-phases 1–3 committed on `wip`, not pushed · nothing is released until v2.0.0.
+**Status:** grilled 2026-11-26, four rounds answered · nothing built yet ·
+ships with v2.0 together with BubbleBar (`feat/desktop`).
 
-The old `PLAN.md` (3,473 lines) is in git: `git show 0ed596f:PLAN.md`.
+The previous plan (the reshape, phases 1–10) is in git: `git show 326b03fa:PLAN.md`.
+
+**Goal:** agents stop paying context to report progress. MCP keeps a lean
+surface; a skill (`/bubble`) and a binary (`bw`) do the heavy lifting off the
+model's context; reporting moves to a scheduled **collect** that drafts a
+**Report** the person confirms. A personal ESP collector beeps when a Report
+needs answers.
 
 ---
 
 ## Decision tree
 
 ```
-Reshape
-├── Product ........ ✅ sentence, goals, non-goals
-├── Language
-│   ├── ✅ English-native everywhere, now: docs, UI, server messages
-│   ├── ✅ prompts ship in English and Spanish
-│   └── ✅ T1  the global lead sets the instance default; each person may override their UI
-├── Docs ........... ✅ no decision log; README, AGENTS, docs/ incl. roadmap.md
-├── Repo
-│   ├── ✅ MIT · web/dist untracked · three recipes · stray files out
-│   ├── ✅ one docker/ directory; updates stay opt-in, as they work today
-│   ├── ✅ pre-commit runs the fast checks only
-│   └── ✅ /theme, /theme/mock, /theme/model and the prototypes are removed
-├── Release
-│   ├── ✅ wip stays; `just release` opens a PR to main and waits for green or red
-│   ├── ✅ the merge triggers the release workflow; no :edge
-│   └── ✅ T2  main's Runner Fleet runner on reko-3 stays; fork PRs are skipped
-├── Model
-│   ├── ✅ flow log; `started` on first evidence; buoyancy untouched
-│   ├── ✅ review is optional, per thread, chosen by whoever works it
-│   ├── ✅ intervals are automatic: the lead sets a length, the rest is computed
-│   │   └── ✅ T3  an *iteration*; the plan is what is committed or started at a boundary
-│   ├── ✅ integrations behind one provider-agnostic contract; GitHub first
-│   │   └── ✅ T4  GitHub adds evidence and moves review; it never completes a thread
-│   └── ✅ thread templates per team, offered, never enforced
-├── Features ....... ✅ tiers; views opt-in per person; MCP tools follow the switches
-└── Last ........... ✅ one migration baseline at v2.0
+bw + Reports
+├── Binary ......... ✅ separate Go CLI `bw` (macOS + Linux), an MCP client over HTTP
+│   ├── ✅ everything under ~/.bubble; outside it only the OS timer, skill symlinks,
+│   │      agents' allowed-folder entry, BubbleBar.app — `bw uninstall` removes all
+│   ├── ✅ no resident daemon: the OS timer runs `bw collect`
+│   └── ✅ BubbleBar reads bw's login instead of scraping agent configs
+├── In session
+│   ├── ✅ `bw checkout <thread>` / `bw push`, local copies with a configurable TTL
+│   ├── ✅ copies in ~/.bubble/checkouts; `bw install` allows that folder in each agent
+│   ├── ✅ `/bubble fetch`: bounded context, never the whole document
+│   └── ✅ agents do not report step by step: the collect reports
+├── MCP ............ ✅ lean profile by default + full on request (bw, or a header)
+├── Collect
+│   ├── ✅ "checkout" = two verbs: thread checkout, and an end-of-day checkout time
+│   ├── ✅ health-checks the AI CLIs on the machine (claude, codex, …) and spawns one
+│   ├── ✅ sources: git in linked repos, AI transcripts, local copies, shell/app activity
+│   └── ✅ raw sources never leave the machine
+├── Report (new entity)
+│   ├── ✅ one per person per day; each machine's collect adds a part
+│   ├── ✅ grill-style questions, each `required` or `optional` to publish
+│   ├── ✅ expires the same day, 60 min after checkout: recommendations applied
+│   ├── ✅ readers: the person + the leads of their team
+│   └── ✅ the Watcher reads it; /flow is unchanged (per team, from the flow log)
+├── Answering ...... ✅ BubbleBar, web app; the ESP device beeps to ask for answers
+└── Device
+    ├── ✅ MQTT, broker embedded in Bubble (mochi-mqtt); external EMQX optional by env
+    ├── ✅ claim + Wi-Fi from the browser over USB (Improv over Web Serial)
+    └── ✅ per-device secret over TLS, hashed like bw_ tokens; revoke kicks
 ```
-
----
 
 ## Settled
 
-| Area | Decision |
-|---|---|
-| Product | The sentence, six goals and three non-goals stand as drafted; they open `docs/concepts.md`. |
-| Language | English is native, now: docs, `AGENTS.md`, recipes, CI, UI source strings and server messages. Spanish becomes a catalogue. Prompts ship in both languages. The **global lead** sets the instance's default language, which picks the prompts agents receive and what a new person sees; **each person** may choose their own UI language, which changes nothing for anyone else or for agents. Existing instances are migrated to Spanish (nothing changes for Cuby or AYE Tec); a fresh install starts in English. UI routes become English (`/planner`, `/sequence`, `/settings`, `/inventory`, `/space`, `/artifact`, `/all`) **without redirects**: old links break, knowingly. |
-| Docs | No decision log, no `CHANGELOG.md` (GitHub release notes are the changelog). `docs/` holds `concepts.md`, `architecture.md`, `self-hosting.md`, `mcp.md`, `development.md`, `roadmap.md`. This file is deleted when the last phase closes. |
-| Licence | MIT. |
-| Bundle | `web/dist` is no longer committed; CI and the image build it. |
-| Layout | Binary in `cmd/bubble/`. One `docker/` directory. `deploy/` disappears. |
-| Updates | Opt-in, as today: AYE Tec presses "Pull latest and restart" in Coolify; Cuby presses the in-app button. The daily pull (`update.sh`, timers) is removed. |
-| Recipes | `just dev`, `just test`, `just release`; the rest are sub-verbs or binary subcommands. |
-| Pre-commit | Fast checks only (go test, svelte-check, bun test). |
-| Prototypes | `/theme`, `/theme/mock`, `/theme/model`, `prototypes/`, `mock.ts`, `mockmd.ts`, `docs/prototypes/`, `docs/grill/` are removed. |
-| Release | `wip` stays. `just release` opens the PR to `main`, loops until checks are green or red, and the merge triggers the release workflow. All tests and checks run on a self-hosted runner. No `:edge`. |
-| Runner | Kept secure from third parties. The Runner Fleet runner `bubble-work` on reko-3 (DinD, `RUNS_ON`) stays as it is on `main`. A fork's PR is **skipped**, never run on reko-3 or on GitHub-hosted runners. If the runner is offline, `just release` says so and stops. |
-| Backup | Backup-by-default is deferred. |
-| Lifecycle | `review` is added as a state group. Every state change is logged and never warms, not even as pulse. A thread moves to `started` on its own on its first evidence: a **Committed** thread on any evidence (document edit, ticked box, link); a **backlog** thread only on a link (a commit or PR), never on writing its document, because refining the backlog is planning. Old bubbles still sink exactly as today. |
-| Review | Never mandatory. Whoever works a thread may ask for a review on that thread; otherwise it completes directly. Review waiting time is measured only on threads that asked. |
-| Iterations | Called **iterations**; the heat *cycle* keeps its name and behaviour. A lead sets a length and a start weekday per team. A thread is **committed** when it enters the new *Committed* state (group `unstarted`), which every workspace gets, new and existing. **The plan at a boundary** is every thread committed or started at that instant, read back from the flow log, never stored. **An interruption** is a thread that becomes committed or started during the iteration and was not in the plan; "who asked" is an optional note. The sequence is not part of the definition. AYE Tec sets none. |
-| Integrations | One provider-agnostic contract; GitHub is the first provider, connected by one webhook and secret per linked repo. Facts: commit pushed, change opened, review asked, review answered, change merged, deploy succeeded, deploy failed. For a thread named `BW-n`: a commit or PR adds evidence and sets `started`; a review request moves it to `review`; changes requested move it back to `started` (rework); a merge adds evidence and **never** completes it; a failed deploy or rollback is a failed-deployment event on the workspace. Nothing is written back to GitHub. |
-| Templates | A lead writes named templates per team. They are offered when a thread is created, to people and agents; nothing is enforced afterwards. |
-| Features | MCP tools follow the switches; MCP is shared by every kind of team. **Core** (always): teams, projects, bubbles, threads, documents, comments, evidence, inbox, people, objectives, personal pins, iterations/flow, thinking artifacts. **Views**, no switch, opt-in per person in their sidebar: planner and flow (leads), sequence, roadmap, inventory (with access), My space; Everything, Inbox and Focus view always show. **Per-team switch** (off hides the screen and its MCP tools): code (repos, GitHub, `BW-n`). **Experimental** (per-team switch, labelled, off on new instances): AI fury, Grill Me. |
-| Migrations | One baseline at v2.0, last. |
-| Version | The reshape ships as **v2.0.0**, in one release when Angel says it is done. Until then: commit on `wip` as each piece finishes, never push, never release. The release needs a `BREAKING CHANGE:` footer (the migration baseline is one) so `version.sh` jumps to 2.0.0. |
+### `bw`, the binary
 
-### Assumptions I took from your answers — strike any that is wrong
+- Go, `cmd/bw`, cross-compiled for darwin/linux (arm64, amd64). Named `bw`
+  because the server binary is already `bubble`; the skill is still `/bubble`.
+- Speaks MCP JSON-RPC over plain HTTP to `/mcp`, as BubbleBar does: `bw_`
+  tokens only open `/mcp` and `/api/integrations` (`internal/bubble/tokens.go`),
+  and "one operation, two doors" stays — `bw` is a client, not a third door.
+  The JSON never reaches the model: `bw` prints one line, `--json` on request,
+  hints on stderr, meaningful exit codes (0 ok · 1 failure · 2 usage · 4 not
+  found or denied).
+- `bw login`: approved in the browser (device flow), creates a `bw_` token,
+  saved 0600 in `~/.bubble`. Never a token on argv. Several instances at once.
+- `bw doctor`: the instance answers, the token is valid, which AI CLIs exist,
+  are logged in and answer.
+- Writes stamp the client: signed as the person, "via Claude Code · bw".
 
-- **Comments.** "Now" covers docs, UI and server messages. Code comments are
-  translated in every file a phase touches, and whatever is left is swept in
-  the last phase, not in one giant commit up front.
-- **Instances and the `docker/` move.** Neither instance reads compose files
-  from the repo at update time: AYE Tec's compose is pasted into Coolify, and
-  Cuby updates through the button. So the move needs no change on either box.
-- **Merging.** When the PR is green, `just release` fast-forwards `main` to
-  `wip`; GitHub marks the PR merged. History stays linear and `wip` never
-  diverges from `main`. On red it stops, prints the failing job and leaves the
-  PR open; the next `just release` reuses it.
-- **Prompts a lead already edited** stay as written, in the language they were
-  written in. The English and Spanish versions are the shipped defaults.
-- **Lifecycle.** You did not object to `started` being set automatically on
-  first evidence, so it is in.
+### Layout of `~/.bubble`
 
----
+```
+~/.bubble/
+  bin/bw                      the binary (on PATH via one line the installer prints)
+  config.toml                 instances, checkout TTL, checkout time, AI CLI order, sources
+  login.json                  logins (0600) — BubbleBar reads it too
+  checkouts/<instance>/<project>/<seq>-<slug>/   thread copies (document + pages + .base)
+  collect/<date>/             journal: what each run read, the draft it sent
+  skill/                      the /bubble skill (symlinked into each agent's skills dir)
+  logs/
+```
 
-## Questions
+Outside it, and only these: the launchd plist (`~/Library/LaunchAgents`) or the
+systemd user unit; one symlink per agent skills dir; each agent's allowed-folder
+entry for `~/.bubble/checkouts` (Claude Code's `additionalDirectories` and the
+like); BubbleBar.app. `bw uninstall` removes them, then `~/.bubble`.
 
-Rounds 1–3 are answered and folded into "Settled". Follow-ups are asked in
-the session and folded in the same way.
+### In session: the skill
 
----
+- `/bubble fetch [thread]`: name, state, owner, outline, unticked checkboxes,
+  open comments, review state, related threads. Bounded, like Display's
+  `get-metadata`; `bw read <thread> --section X` for one part.
+- `/bubble checkout <thread>`: copies the document and its pages; binds the
+  current repo + branch to the thread so later verbs need no id. The agent edits
+  with its own file tools (paths are unambiguous: fixes the "wrong file" problem
+  for good).
+- `/bubble push`: sends the changes with the stored `base`; on a conflict it
+  merges what does not overlap and stops on what does. Never retries blindly.
+- `/bubble publish <file.md>`: an ephemeral markdown artifact, same URL on every
+  publish (Display's model); the content goes from disk, not through the model.
+- **TTL:** configurable (`checkout_ttl`, default 7 days). Purged on every
+  collect run and on `bw` start; a copy with unpushed changes is never purged.
+  A purged thread is fetched again by `bw checkout`.
+- The skill tells agents **not** to report progress: the collect does it.
+
+### MCP: lean profile
+
+- Default `tools/list` for model-facing connections: a short guide and about
+  eight tools (search, read, thread_get, capture, …; exact list open).
+- `bw` (or a connection that asks, e.g. a header) sees and calls every tool.
+- Shell-less clients (Claude Desktop, ChatGPT, claude.ai) keep working with
+  the lean set; the full guide is one call away.
+- The guide splits: a short core, the full text on demand.
+
+### Collect
+
+- `bw collect schedule 18:30` installs the OS timer at the person's checkout
+  time; `bw collect now` runs one by hand.
+- Each run: health-check the AI CLIs (order from config) → gather sources since
+  the last run → spawn the AI headless (`claude -p`, `codex exec`, …) with the
+  collect prompt → send the draft as this machine's part of today's Report →
+  purge expired checkouts.
+- Sources: git (commits and uncommitted diffs in repos linked to projects via
+  `repo_link`), AI session transcripts (`~/.claude/projects`, `~/.codex`, …),
+  unpushed local copies, shell history and app activity. App activity needs
+  something resident: on macOS BubbleBar samples the frontmost app; Linux
+  machines have git, transcripts and shell only.
+- Raw sources stay on the machine. Only the draft reaches the server.
+
+### Report
+
+A person's account of a stretch of work: an **input**, like a document.
+
+- One per person per day; every machine's collect adds a part (the same commit
+  seen twice counts once).
+- Period: since the person's last Report up to the checkout.
+- Items, per thread: what was done; proposed changes (Logbook line, checkboxes
+  to tick, state move, commit/PR evidence). Work outside any thread: offered to
+  the Dump or as a new thread. Blockers and decisions.
+- Questions, grill protocol (`id`, `choices`, `recommendation`, `depends_on`)
+  plus `required` | `optional` to publish. Each choice carries the concrete
+  changes it implies, so publishing is deterministic and needs no AI.
+- Lifecycle: `drafting → waiting → ready → published`.
+- **Expiry:** the same day, 60 minutes after checkout (per-team setting, capped).
+  Unanswered questions take the recommended choice and everything publishes;
+  those items are marked **by expiry**, visible to the person, the leads and
+  the Watcher.
+- Publishing applies the chosen changes through the normal operations, so they
+  warm as evidence does today. The Report itself warms nothing and counts as no
+  pulse (prove it, as in `internal/bubble/flowlog_test.go`).
+- Readers: the person and the leads of their team (`teams.leadsHere` in the UI).
+- AI-drafted text is labelled until the person edits it (as the Dumper's labels).
+- Events (server → clients): `report.waiting`, `report.reminder`,
+  `report.published`, `report.expired`.
+
+### Watcher
+
+- The wrap-up and the per-person assessment read published Reports next to the
+  flow log: what a person says they did beside what the log shows.
+- /flow metrics do not change: per team, never per person, from the flow log.
+
+### Answering
+
+- **BubbleBar:** a notification, then a small native form.
+- **Web app:** a questions view.
+- **ESP device:** beeps when a Report is waiting (0, 20, 40 min after checkout);
+  it does not answer questions.
+
+### Device: MQTT attachment
+
+Modelled on Cuby's EMQX setup (`~/dev/work/cuby.work`, `docker/emqx/`,
+`apps/backend/src/v1/mqtt-devices/`), made self-serve.
+
+- **Broker:** mochi-mqtt embedded in the Bubble binary, auth and ACL through
+  hooks (`OnConnectAuthenticate`, `OnACLCheck`) against PocketBase; one TLS
+  listener. `BUBBLE_MQTT_URL` (or similar) points at an external broker
+  instead — EMQX, users managed over its REST API, as Cuby does.
+- **Topics** (no retain; QoS 1; ACL by username):
+
+  ```
+  bw/<device>/out/state   {online, fw, cfg}     hello on connect; LWT {online:false}
+  bw/<device>/out/button  {msg_id, press}
+  bw/<device>/in/report   {msg_id, report, waiting, expires_at}   beep + OLED
+  bw/<device>/in/beep     {pattern}
+  bw/<device>/in/ack      {msg_id}
+  bw/<device>/in/ota      {url, sha256, expires_at}               later
+  ```
+
+- **Claim:** Settings → Devices → "Claim a collector": USB + Web Serial
+  (Improv Wi-Fi) sends the Wi-Fi credentials and a single-use claim token
+  (short TTL, like Cuby's print-USB pairing). The device trades the token for its
+  broker credentials. One owner per device.
+- **Auth:** a per-device secret issued once, kept in NVS, stored hashed; TLS
+  with the server name (SNI). Revoke deletes it and kicks the session.
+- Kinds as rows (`collector` first), so another kind needs no deploy.
+- Lessons from Cuby: subscribe on every connect with `resubscribe` off; a denied
+  subscribe comes back as QoS 128; denied publishes drop silently; connect by
+  hostname; mind the ESP32's TLS buffer limits; broker users must be in the
+  backups (with the embedded broker they are: PocketBase).
+
+## Rules this changes (settled 2026-11-26)
+
+- [x] **AGENTS.md, stored judgements:** Reports are a third allowed AI-written
+      thing, beside the Watcher's assessment and the Dumper's labels: an input
+      row written only by `internal/report`. AI-drafted text stays labelled
+      until the person edits it; items applied at expiry are marked **by
+      expiry**; a Report never touches heat, priority or fury directly.
+- [x] **The guide's "write it down as you go" goes, for every agent:** the
+      collect reports. MCP-only clients (Claude Desktop, ChatGPT) report nothing
+      during the session either; what they did shows up only through a collect.
+- [x] **Shell and app activity are read by default**, like the other sources;
+      a person turns them off in `~/.bubble/config.toml`. Raw data never leaves
+      the machine.
+
+## Open questions
+
+- The collect prompt: how it matches work to threads, when it asks.
+- The exact lean MCP tool set, and how a connection asks for the full one.
+- Whether the device needs more than the BOOT button (snooze?).
+- How `bw` is distributed and updated (`bw update`; the instance serving it?).
+- Where the web questions view lives (Inbox, beside the wrap-up note).
+- Per-team expiry setting: who sets it, and the cap.
 
 ## Action plan
 
-Work happens on `wip` in small commits; `just release` publishes once phase 2
-exists. Phases 1–3 change nothing for people using the product, apart from the
-removed routes.
+### Phase 1 — `bw` core and the lean MCP (built 2026-11-26, not committed)
 
-### Phase 1 — Hygiene (done, `f5f2f2b`)
+- [x] `cmd/bw` (standard library only): `login` (device flow), `logout`, `status`, `doctor`, `~/.bubble` layout, `config.json`
+- [x] `fetch` (bounded brief), `checkout`, `push` (3-way merge with `git merge-file`, markers on overlap), TTL purge that never drops unpushed changes; also `new` and `state`
+- [ ] `read --section` (not needed yet: the checkout has the whole document)
+- [ ] `publish` for ephemeral markdown, same URL
+- [x] Token profiles: lean (8 tools, short guide `agents_guide_lean`) by default for new tokens, full on request per token; existing tokens migrated to full
+- [x] The instance serves bw: embedded in the server (`internal/bwdist`), `/bw/install`, `/bw/download/{os}/{arch}`, `SHA256SUMS`, `bw update`
+- [x] the `/bubble` skill (embedded in bw); `bw install` / `bw uninstall` (skill symlinks, Claude Code's `additionalDirectories`, recorded and undone exactly)
+- [x] BubbleBar follows `~/.bubble/login.json` at launch (and as its first detection source)
+- [x] UI: the approval page `/bw/<code>`; the profile in Settings → Tokens (on create, a chip, switch in the menu)
 
-- [x] `LICENSE` (MIT).
-- [x] `.gitignore`: `__pycache__/`, `.pi/`, `.claude/`, `skills-lock.json`; drop the two tracked `.pyc`. Angel moves `hosted.md` out.
-- [x] Remove `/theme`, `/theme/mock`, `/theme/model`, the prototypes and their fixtures, `docs/prototypes/`, `docs/grill/`.
-- [x] Untrack `web/dist`; the image and CI build it; `just dev` builds it locally.
-- [x] `main.go`, `cmd_*.go`, `channels_whatsapp.go` → `cmd/bubble/`.
-- [x] `Dockerfile` and both compose files → `docker/`; update `release.yml`.
-- [x] Remove `scripts/update.sh`, the timers and the launchd agent.
-- [x] Group `scripts/` into `release/`, `seed/`, `lab/` (`simulated.sh` went to `seed/`: dev and stop source it to purge what `seed agents` creates).
-- [x] Image built from `docker/Dockerfile` on reko-3 and smoke-tested (`/api/version`, UI served); suite 1036/0.
+Measured on the local dev instance (characters ÷ 4): a 4-step session on a
+4.7 KB thread costs ~34,800 tokens over today's MCP (79 schemas ~15.4k, the
+guide ~7.3k, each reported step ~2.6k because every write echoes the whole
+document); with a lean token and bw, ~4,000 fixed (8 schemas, short guide,
+instructions, the skill) plus ~200 for fetch and checkout, and no reporting.
 
-Done when: the root holds docs, `go.mod`, `go.sum`, `justfile`, `.env.example` and directories only; an image builds from `docker/Dockerfile`; the whole suite passes.
+Deviations and findings:
+- `config.json`, not `config.toml`: bw stays standard library only.
+- Lean must ship together with the collect (Phase 2): until then lean agents
+  report nothing during a session.
+- Deleting a thread leaves its pages folder empty on disk (git tracks no
+  folders): a small server gap, not fixed.
+- `bw uninstall` leaves an agent's `skills/` folder if install created it empty.
 
-### Phase 2 — Recipes and release
+### Phase 2 — Collect and Report
 
-- [x] `justfile` with three verbs and their sub-verbs (`just dev help` lists them).
-- [x] Pre-commit runs the fast `just test` (~16 s); `just test all` is what CI runs.
-- [x] Commit phases 1 and 3 on `wip`, merge `origin/main` (`83440a5`), re-run the suite (1036/0).
-- [x] Workflows keep the reko-3 runner; fork PRs skipped instead of sent to GitHub.
-- [x] `just release`: guards, version and notes as the PR title and body, wait for green or red, fast-forward `main`.
-- [ ] First real `just release`: the v2.0.0 release, when Angel says the reshape is done.
+- [ ] migration: Reports (parts, items, questions, status, expiry), readers' rules
+- [ ] declared ops (`bubble.Declare`): report draft, answer, publish, expire
+- [ ] publishing through the normal operations; the no-heat test
+- [ ] `bw collect` (schedule, now), AI CLI health check, sources, the collect prompt
+- [ ] expiry job; events; web questions view; BubbleBar form
+- [ ] the Watcher reads Reports (wrap-up and assessment)
+- [ ] docs: concepts.md (Report, collect), AGENTS.md rules above
 
-Done when: pushing `wip` releases nothing, and one `just release` ends with a published version or a named failing job.
+### Phase 3 — Device
 
-### Phase 3 — Docs in English (done, `b90c432`)
+- [ ] embedded mochi-mqtt, auth/ACL hooks, devices + kinds collections; external broker by env
+- [ ] claim: Settings → Devices, Web Serial + Improv, single-use token
+- [ ] report events → `in/report`, reminders → `in/beep`
+- [ ] firmware: Wi-Fi from Improv, MQTT client, NVS secret, beep + OLED, LWT
 
-- [x] `README.md`, 120 lines or fewer (103).
-- [x] `docs/concepts.md` (opens with the product definition), `architecture.md`, `self-hosting.md` (absorbs `deploy/*.md`), `mcp.md`, `development.md`, `roadmap.md`.
-- [x] `AGENTS.md` rewritten to match; `deploy/` removed.
-- [ ] The README's compose URL points at `main/docker/compose.yml`, which exists only after the next release.
+## Facts this plan rests on (measured 2026-11-26)
 
-Done when: a newcomer installs it and connects an agent from the README alone. (Install steps verified against `:stable` on reko-3; connecting an agent not yet tried from the README.)
+- `feat/desktop` (`~/dev/bubble-work-desktop`) has no commits beyond `wip`;
+  its work is uncommitted: BubbleBar (Swift, `desktop/macos`, ~1,300 lines,
+  read-only menu bar over MCP JSON-RPC, token detection from ~12 agents'
+  configs), firmware (`firmware/`, an ESP32 wiring test: OLED, buzzer, BOOT
+  button), `just dev desktop` and `just dev firmware` (built on ESP Build).
+- MCP today: 73 tools, ~16 KB of descriptions; the guide (`prompts/en/bubble-work.md`)
+  is ~2,950 words. Every document write needs `base`, so each step reads the
+  whole document back into the model's context.
+- Claude Code defers MCP tool schemas; the schema cost is mostly other clients'.
+- Display (display.dev): bounded `read`/`search` over MCP, full `export` from
+  the CLI; `--base-version` writes; actor type and name; same URL with versions;
+  comments the agent reads and resolves.
+- Cuby's MQTT (`~/dev/work/cuby.work`, all branches merged into main): EMQX
+  5.8, mTLS + password per device, ACL by `${username}`, credentials issued
+  once by an admin, no self-serve claim, no Wi-Fi provisioning in the repo.
+- mochi-mqtt (Go) is embeddable, with auth and ACL hooks.
 
-### Phase 4 — Language (done)
+## Collect test (2026-11-26, by hand, no thread list)
 
-- [x] Agent guide cut to the core; optional features explained only when on (from Phase 5): `<!-- if:feature -->` blocks, `CutGuide`.
-- [x] UI routes in English, no redirects (`/planner`, `/sequence`, `/settings/<tab>`, `/inventory`, `/space`, `/artifact/<id>`, `/all`).
-- [x] Instance language (`features.language`; existing instances `es`, fresh `en`) and per-person override (prefs; Ajustes → Mi usuario). The app reloads when the language changes.
-- [x] UI strings: English source, Spanish catalogue (`t()`, `lib/i18n/es/*.ts`); a test fails on a key translated two ways.
-- [x] Server messages: the same catalogue mechanism (`i18n.Errorf`, `internal/i18n/es_*.go`), rendered at the edge for REST and MCP; MCP descriptions too.
-- [x] `prompts/en/` and `prompts/es/`; the instance language picks one.
+`claude -p --tools "" --strict-mcp-config --no-session-persistence --json-schema …`
+over one day of bubble-work sources: git, three Claude Code sessions (prompts and
+replies only, capped), 32 shell lines (redacted). Opus 5.5, about 19k tokens in,
+about 3.9k out, 34 s, $0.17. Scripts and output in `/tmp/bw-collect/`.
 
-Done when: the same instance reads fully in English or fully in Spanish, and an agent is addressed in the instance's language. (The live suite runs in Spanish and checks Spanish text word for word; English was not walked through in a browser.)
+- **Good:** accurate summary and hashes, factual past-tense Logbook lines, one
+  item per piece of work inside one commit, other organisations' shell lines
+  dropped silently, a sensible "can't tell" question about files no session wrote.
+- **Without threads it proposes a new thread per item** (7): matching against a
+  real thread list is still untested, and the prompt needs a rule for work that
+  is already done outside any thread (attach to a bubble? a new thread created
+  completed? the Dump?).
+- **It gendered the person** ("He …"): the prompt must address the person as "you"
+  and keep Logbook lines impersonal.
+- **One small invention** ("BLE" in the device research): drafts need the person's
+  review; required questions should cover anything only inferred.
+- **Shell history is nearly useless as it stands:** zsh records no working
+  directory, so it can't be scoped to an instance. `bw` should record its own
+  history with the working directory (a shell hook writing to `~/.bubble`).
+- **Recurring questions:** the collector should remember a person's answers
+  (e.g. "these untracked plan files are mine, leave them out") so it doesn't ask
+  the same thing every day: a small collect memory in `~/.bubble`.
 
-### Phase 5 — Feature tiers (done)
+### Second run (with a thread list)
 
-- [x] One switch per optional feature in `team_features` (+ department defaults in `features`); experimental ones labelled. Fury moved from global to per team.
-- [x] MCP tool list built from the person's teams' switches (one cached server per set). Cutting the agent guide to the core moves to Phase 4, with the prompt rewrite.
+A throwaway `bubble-work` project on the local dev instance (4 bubbles, 9
+threads with real checkboxes, decoys included), purged afterwards. Prompt v1
+below; $0.21, 55 s, about 20k tokens in, 5.7k out.
 
-Done when: a default agent session loads the core tools only.
+- **Matching:** 7 of 8 items in the right place. The miss: "owners by default"
+  and "pitch owners people first" lumped into one item and attached to the
+  closest decoy (#4 "People picker in pitches"), with no ticks. Fix: one item
+  per thread, and a question when a match is only partial.
+- **Ticks:** 11 ticked, all correct, no false tick. Three true ticks withheld
+  and turned into optional questions recommending "not sure": under-reporting,
+  never false, which is the right failure with "recommendations applied".
+- **Decoys untouched**; finished work with no thread became one new thread
+  in the right bubble, created `completed`; inferred work ("flashed to the
+  board") got a required question; "you" in the summary.
+- **Gather commit bodies, not only subjects:** two of the four questions are
+  answered by the commit messages.
 
-### Phase 6 — Flow log and optional review (done)
+### Collect prompt v1 (draft)
 
-- [x] Migration: the `review` group, a *Committed* state (group `unstarted`) in every workspace, and state-change events. Seeded names are Spanish (*Comprometido*, *En revisión*) like the founding states; Phase 4 decides how state names follow the language.
-- [x] Every state change is logged once, by the model hooks on `threads` (any door: app, MCP, Grill Me), with from/to groups and the actor.
-- [x] `started` on first evidence (committed: any; backlog: links); commit / ask for review / request changes in the thread menu and via `thread_update state: committed|review|started`; reopen is a logged move out of `completed`.
-- [x] Test: no state change warms anything or counts as pulse (`internal/bubble/flowlog_test.go`, verified to fail if the view counts it); migration seeding and down (`migrations/flow_log_test.go`); REST door in the live suite.
+```text
+You are Bubble Work's collector. At the end of a person's work day you read the
+sources gathered on their machine and draft their **Report** for ONE Bubble
+instance. The person confirms it; what they confirm is published to their
+threads under their name. You never publish anything yourself.
 
-### Phase 7 — Iterations and metrics (built; real-data check pending)
+Rules:
+- **Scope.** Only work on the projects in scope. The shell history mixes every
+  project and organisation the person works on: drop whatever is not in scope,
+  and never mention it.
+- **Evidence, not activity.** An item is something that changed: a commit, a
+  file written, a decision agreed, a blocker hit. Exploring, chatting, running
+  tests or reading are not items by themselves; they support one.
+- **Threads.** Match each item to an open thread when one fits (only those
+  listed). If none fits, leave `thread` null and say where it should go:
+  `new-thread` (give a name) or `dump` (a loose idea).
+- **Proposed changes** are what would be published: a Logbook line (one
+  sentence, past tense, factual, with the commit hash when there is one),
+  checkboxes to tick (only ones that exist), a state move by group (`started`,
+  `review`, `completed`), evidence (commit hashes).
+- **Questions** only where you are unsure AND the answer changes what gets
+  published. At most 5. Each choice states its effect on the Report. The
+  recommendation is one of the choices. `required: true` when publishing your
+  recommendation unasked could put something false under the person's name;
+  otherwise `optional`. Unanswered questions take the recommendation when the
+  Report expires, so recommend the safest true thing.
+- **Ticks** must quote an open checkbox exactly, and only when the sources show
+  that step is really done. Related work is not a tick.
+- **Work that is done but fits no thread:** if it is a step of an open thread,
+  attach it there. Otherwise group what belongs together into as few new threads
+  as possible, each in the bubble it belongs to (`new_thread_bubble`), with
+  state `completed` when the work is finished. Only a loose idea goes to the Dump.
+- **Inferred is not known.** When an item rests on inference (no commit, no
+  explicit statement), lower its confidence and ask a required question.
+- Address the person as "you" in the summary; Logbook lines are impersonal
+  ("Fixed …", not "Angel fixed …").
+- Short, plain English. Never copy secrets, tokens or credentials.
+```
 
-- [x] Iteration length and start day per team (`teams.iteration_weeks`, `teams.iteration_start`; set in Ajustes → Equipos).
-- [x] Pure functions over the flow log with `now` as a parameter: plan at a boundary, interruptions, and the six metrics (`internal/flow`). Existing threads get a *baseline* move so current work counts in the plan.
-- [x] Metrics view per team, by iteration (`/flow`, `GET /api/teams/{id}/flow`). Not yet looked at in a browser.
+Output schema: `summary`; `items[]` {id, title, kind work|decision|blocker,
+what, thread|null, destination thread|new-thread|dump, new_thread_name,
+new_thread_bubble, proposed {logbook, ticks[], state, evidence[]}, sources[],
+confidence}; `questions[]` (≤5) {id, text, why, choices[] {id, label, effect},
+recommendation, required, depends_on[]}.
 
-Done when: a week of real Cuby work shows cycle time, review wait and interruptions without anyone typing a number.
-
-### Phase 8 — Integrations (built; real-repo check pending)
-
-- [x] The provider contract and the `BW-n` resolver through repo links (`internal/bubble/forge.go`).
-- [x] GitHub adapter: webhook, secret, the facts in "Settled → Integrations". A lead connects a repo with ⚡; the secret is hidden from the API and shown once.
-- [x] Deploy failures (`deployment_status` failure/error) feed "failed deployments". GitHub sends no rollback event; a rollback counts only if it reports as a failed deployment.
-
-Done when: an agent finishes a thread with two Bubble calls and its commits show up as evidence on their own.
-
-### Phase 9 — Thread templates (done)
-
-- [x] Templates per team in Settings; offered at creation (app picker; `thread_create template`); the default applies through both doors; a template never overwrites a written document.
-- [x] Docs updated: the document is free, the start is not blank.
-
-### Phase 10 — Structure
-
-- [x] Split `internal/bubble` by domain (`ops.go` → `ops_*.go`, `agentops.go` gone) and `mcpapi.go` by tool group (`tools_*.go`). Same packages, no behaviour change; separate packages were not attempted.
-- [x] Port live checks to Go tests as areas are touched; `test.sh` shrinks. The reshape's checks live in `internal/apitest` (real router and API rules); `test.sh` is in English (1034 checks; expected Spanish server messages stay, the suite runs its instance in Spanish).
-- [x] Sweep the remaining Spanish comments, test names and log lines. Left on purpose: the 70 migrations (the baseline replaces them), fixture data, strings tests and the fake AI proxy match, git commit subjects written to workspaces, and `antes-de-<tag>.zip`.
-- [ ] Migration baseline at v2.0, with both instances on the same version and backed up.
-- [ ] Delete this file.
-
----
-
-## Facts this plan rests on (measured 2026-11-14)
-
-| Area | Fact |
-|---|---|
-| Docs | `README.md` 568 lines; old `PLAN.md` 3,473 |
-| Bundle | `web/dist` 3,992 tracked files; git pack 92 MiB |
-| Scripts | 25 files; `test.sh` 3,313 lines, run by the pre-commit hook |
-| Release | 19 releases between 2026-09-10 and 2026-11-10, each published as `:stable` on push to `main` |
-| Update | In-app button exists (`POST /api/update`, global lead); daily pull timer also exists |
-| CI | Self-hosted runner `bubble-work` on reko-3 via Runner Fleet, DinD, chosen by repo variable `RUNS_ON` (unset → `ubuntu-latest`); fork PRs go to GitHub. Moved there 2026-11-09 after hosted jobs stopped over a $0 Actions budget. `main` also has `just hotfix start\|ship` and `backmerge.yml` (main→wip PR after each push to main). |
-| Heat | The heat cycle is a rolling window (`cycle_hours`), not a calendar interval |
-| Code (start of reshape) | Go 20k lines (`internal/bubble` 10.7k, `mcpapi.go` 2,027); frontend 40k lines, 94 components; 70 migrations |
-| Agents | 68 MCP tools, about 4k tokens of descriptions, plus a 15 KB guide |
-| Language | UI and server messages hard-coded in Spanish; no language setting; prompts in Spanish |
-| Switches | `team_features` covers sequence and roadmap; fury and personal space are global switches |
-| Branches | `wip` contains `main` since `83440a5`; `release-preview` reads the tags again (next: `v1.7.0`). |
-| Heat bug (fixed 2026-11-14) | `AddLink` (MCP `evidence_add`) recorded `link-added` twice; now once, through the `thread_links` hook. Earlier double rows stay in history. |
-| Metrics | `events` has 6 kinds, none for state changes; threads have `completed_at`, no `started_at`, no review state |

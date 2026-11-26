@@ -42,6 +42,7 @@ export type Route =
   | { kind: 'settings'; tab: string }
   | { kind: 'artifact'; id: string }
   | { kind: 'chat'; id: string }
+  | { kind: 'bwlogin'; code: string }
   | { kind: 'space' };
 
 export function parse(pathname: string): Route {
@@ -58,6 +59,9 @@ export function parse(pathname: string): Route {
   // is the link an agent gives the person to answer.
   const art = p.match(/^\/artifact\/([a-z0-9]+)$/);
   if (art) return { kind: 'artifact', id: art[1] };
+  // A `bw login` waiting for its person: the link bw prints.
+  const bw = p.match(/^\/bw\/([A-Za-z0-9]{4}-?[A-Za-z0-9]{4})$/);
+  if (bw) return { kind: 'bwlogin', code: bw[1].toUpperCase() };
   // A chat with the AI by its id; without one, a new chat.
   const chat = p.match(/^\/chats(?:\/([a-z0-9]+))?$/);
   if (chat) return { kind: 'chat', id: chat[1] ?? '' };
@@ -111,7 +115,7 @@ export const settingsUrl = (tab = '') => (tab ? `/settings/${tab}` : '/settings'
 // per team in view (`teams.leadsHere`), never the global role.
 
 /** The screens App draws; `shell` is the board and the views inside it. */
-export type Screen = 'planner' | 'readPlanner' | 'settings' | 'inventory' | 'prompts' | 'artifact' | 'thread' | 'wiki' | 'shell';
+export type Screen = 'planner' | 'readPlanner' | 'settings' | 'inventory' | 'prompts' | 'artifact' | 'bwlogin' | 'thread' | 'wiki' | 'shell';
 
 /** Who is looking: what the table needs to know about them. */
 export type Who = {
@@ -160,6 +164,8 @@ export const ROUTES: Record<Route['kind'], RouteRule> = {
   prompts: { screen: signedIn('prompts'), pin: 'prompts', ownPage: true },
   settings: { screen: (w) => (w.signedIn && w.me ? 'settings' : 'shell'), ownPage: true },
   artifact: { screen: signedIn('artifact'), ownPage: true },
+  // Approving a `bw login`: whoever is signed in, for their own account.
+  bwlogin: { screen: signedIn('bwlogin'), ownPage: true },
   space: { screen: () => 'shell', shell: true, projectless: true, pin: 'space' },
   // Chats are the person's own, in the shell: the sidebar lists them.
   chat: { screen: () => 'shell', shell: true, projectless: true },

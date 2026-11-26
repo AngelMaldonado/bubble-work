@@ -70,6 +70,10 @@ grepping.
   `NotFound`, or the sentinels `ErrDenied`, `ErrConflict`): a route answers
   `bubble.Fail(e, err)`, which picks the status. Not a lead is 403; a team's
   own thing hidden from a non-lead is `ErrDenied` (404).
+- **`bw`** (`cmd/bw`, [docs/bw.md](docs/bw.md)) is a client of the MCP
+  endpoint, standard library only: a new verb calls existing tools, never a
+  route of its own. The server embeds it (`internal/bwdist`, built by
+  `scripts/bwdist.sh` before the server) and serves it at `/bw/install`.
 - **Prompts:** `prompts/*.md` are embedded defaults; a lead may have edited them
   in the app, so the file is not always what agents receive.
 - **UI:** `frontend/`. `web/dist` is built, never committed. Which screen a

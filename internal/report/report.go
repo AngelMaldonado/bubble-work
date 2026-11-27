@@ -130,8 +130,10 @@ type View struct {
 	Items       []Item            `json:"items"`
 	Questions   []Question        `json:"questions"`
 	Answers     map[string]string `json:"answers"`
-	Parts       []Part            `json:"parts"`
-	Outcome     []Outcome         `json:"outcome,omitempty"`
+	// Questions answered in the person's own words instead of a choice.
+	Own     map[string]string `json:"own_answers"`
+	Parts   []Part            `json:"parts"`
+	Outcome []Outcome         `json:"outcome,omitempty"`
 	// required questions still unanswered
 	Missing []string `json:"missing_required"`
 	Mine    bool     `json:"mine"`
@@ -157,15 +159,20 @@ type stored struct {
 	items     []Item
 	questions []Question
 	answers   map[string]string
+	own       map[string]string
 	parts     []Part
 	outcome   []Outcome
 }
 
 func decode(rec *core.Record) *stored {
-	s := &stored{rec: rec, answers: map[string]string{}}
+	s := &stored{rec: rec, answers: map[string]string{}, own: map[string]string{}}
 	_ = json.Unmarshal([]byte(rec.GetString("items")), &s.items)
 	_ = json.Unmarshal([]byte(rec.GetString("questions")), &s.questions)
 	_ = json.Unmarshal([]byte(rec.GetString("answers")), &s.answers)
+	_ = json.Unmarshal([]byte(rec.GetString("own_answers")), &s.own)
+	if s.own == nil {
+		s.own = map[string]string{}
+	}
 	_ = json.Unmarshal([]byte(rec.GetString("parts")), &s.parts)
 	_ = json.Unmarshal([]byte(rec.GetString("outcome")), &s.outcome)
 	if s.answers == nil {
@@ -178,6 +185,7 @@ func (s *stored) save(app core.App) error {
 	s.rec.Set("items", s.items)
 	s.rec.Set("questions", s.questions)
 	s.rec.Set("answers", s.answers)
+	s.rec.Set("own_answers", s.own)
 	s.rec.Set("parts", s.parts)
 	s.rec.Set("outcome", s.outcome)
 	if s.rec.GetString("status") != "published" {
@@ -194,7 +202,7 @@ func (s *stored) save(app core.App) error {
 func (s *stored) missing() []string {
 	out := []string{}
 	for _, q := range s.questions {
-		if q.Required && s.answers[q.ID] == "" {
+		if q.Required && s.answers[q.ID] == "" && s.own[q.ID] == "" {
 			out = append(out, q.ID)
 		}
 	}
@@ -206,7 +214,7 @@ func (s *stored) view(app core.App, auth *core.Record) View {
 	v := View{ID: r.Id, Person: r.GetString("person"), Day: r.GetString("day"), Status: r.GetString("status"),
 		CheckoutAt: r.GetString("checkout_at"), ExpiresAt: r.GetString("expires_at"), PublishedAt: r.GetString("published_at"),
 		ByExpiry: r.GetBool("by_expiry"), Summary: r.GetString("summary"), Items: s.items, Questions: s.questions,
-		Answers: s.answers, Parts: s.parts, Outcome: s.outcome, Missing: s.missing(), Mine: auth != nil && auth.Id == r.GetString("person")}
+		Answers: s.answers, Own: s.own, Parts: s.parts, Outcome: s.outcome, Missing: s.missing(), Mine: auth != nil && auth.Id == r.GetString("person")}
 	if v.Items == nil {
 		v.Items = []Item{}
 	}
@@ -314,6 +322,9 @@ func (s *stored) merge(d Draft, p Part, summary string) {
 func (s *stored) choose() (chosen map[string]Choice, unanswered []string) {
 	chosen = map[string]Choice{}
 	for _, q := range s.questions {
+		if s.own[q.ID] != "" {
+			continue // answered in their own words: no choice, nothing to recommend
+		}
 		id := s.answers[q.ID]
 		if id == "" {
 			id = q.Recommendation
@@ -363,6 +374,29 @@ func (s *stored) effective() (items []Item, excluded map[string]bool, unanswered
 			}
 			if p.State != nil {
 				items[i].Proposed.State = *p.State
+			}
+		}
+	}
+	// Answered in their own words: the question's items (those its choices
+	// would change) stay as drafted, with the words on their Logbook line.
+	for _, q := range s.questions {
+		words := s.own[q.ID]
+		if words == "" {
+			continue
+		}
+		seen := map[string]bool{}
+		for _, c := range q.Choices {
+			for _, p := range c.Patch {
+				i, ok := byID[p.Item]
+				if !ok || seen[p.Item] {
+					continue
+				}
+				seen[p.Item] = true
+				if l := strings.TrimSpace(items[i].Proposed.Logbook); l != "" {
+					items[i].Proposed.Logbook = l + " (note: " + words + ")"
+				} else {
+					items[i].Proposed.Logbook = words
+				}
 			}
 		}
 	}

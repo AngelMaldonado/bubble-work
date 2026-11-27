@@ -36,7 +36,8 @@ type reportIn struct {
 type answerIn struct {
 	Report   string `json:"report" jsonschema:"the Report's id"`
 	Question string `json:"question"`
-	Choice   string `json:"choice"`
+	Choice   string `json:"choice,omitempty" jsonschema:"one of the question's choices"`
+	Text     string `json:"text,omitempty" jsonschema:"or an answer in your own words (at most 500 characters): the question's items are published as drafted, with these words on their Logbook line"`
 }
 
 type listIn struct {
@@ -108,7 +109,7 @@ func init() {
 
 	bubble.Declare(bubble.Op[answerIn, View]{
 		Name: "report_answer", Group: "Reports", Title: "Answer a Report question", Kind: bubble.OpSets,
-		Description: "Answers one of your Report's questions with one of its choices. Only its person answers.",
+		Description: "Answers one of your Report's questions: one of its choices, or `text` in your own words. Only its person answers.",
 		Routes:      []string{"POST /api/reports/{report}/answer"},
 		Run: func(c bubble.Ctx, in answerIn) (View, error) {
 			if err := person(c); err != nil {
@@ -118,19 +119,33 @@ func init() {
 			if err != nil {
 				return View{}, err
 			}
+			asked := false
 			ok := false
 			for _, q := range s.questions {
 				if q.ID != in.Question {
 					continue
 				}
+				asked = true
 				for _, ch := range q.Choices {
 					ok = ok || ch.ID == in.Choice
 				}
 			}
-			if !ok {
-				return View{}, bubble.Invalid(i18n.Errorf("that question has no choice %q", in.Choice))
+			if !asked {
+				return View{}, bubble.Invalid(i18n.Errorf("this Report has no question %q", in.Question))
 			}
-			s.answers[in.Question] = in.Choice
+			if words := strings.Join(strings.Fields(in.Text), " "); words != "" {
+				if len([]rune(words)) > 500 {
+					return View{}, bubble.Invalid(i18n.Errorf("an answer in your own words has at most 500 characters"))
+				}
+				s.own[in.Question] = words
+				delete(s.answers, in.Question)
+			} else {
+				if !ok {
+					return View{}, bubble.Invalid(i18n.Errorf("that question has no choice %q", in.Choice))
+				}
+				s.answers[in.Question] = in.Choice
+				delete(s.own, in.Question)
+			}
 			if err := s.save(c.App); err != nil {
 				return View{}, err
 			}

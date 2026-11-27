@@ -92,13 +92,33 @@ func TestDevices(t *testing.T) {
 			{"id": "q1", "text": "?", "required": true, "recommendation": "a", "choices": []map[string]any{
 				{"id": "a", "label": "a", "patch": []map[string]any{}}, {"id": "b", "label": "b", "patch": []map[string]any{}}}}}}
 		now := time.Now()
-		s.obj(200, "POST", "/api/reports", alice, map[string]any{"day": now.Format("2006-01-02"), "host": "laptop",
+		r := s.obj(200, "POST", "/api/reports", alice, map[string]any{"day": now.Format("2006-01-02"), "host": "laptop",
 			"checkout_at": now.UTC().Format(time.RFC3339), "draft": d})
-		devices.Remind(s.app, now.Add(30*time.Second))
+		// At once, not at the next minute.
 		_, payload := dev.read(t)
 		var rs devices.ReportState
 		if err := json.Unmarshal([]byte(payload), &rs); err != nil || !rs.Beep || rs.Required != 1 || rs.Waiting != 1 {
 			t.Errorf("beep %s", payload)
+		}
+		// An answer updates it at once, without a beep.
+		s.obj(200, "POST", "/api/reports/"+r["id"].(string)+"/answer", alice, map[string]any{"question": "p1-q1", "choice": "a"})
+		_, payload = dev.read(t)
+		rs = devices.ReportState{}
+		if err := json.Unmarshal([]byte(payload), &rs); err != nil || rs.Beep || rs.Required != 0 || rs.Waiting != 0 || rs.Published {
+			t.Errorf("after answering %s", payload)
+		}
+		// A reminder 20 minutes after the checkout beeps again.
+		devices.Remind(s.app, now.Add(20*time.Minute+10*time.Second))
+		_, payload = dev.read(t)
+		rs = devices.ReportState{}
+		if err := json.Unmarshal([]byte(payload), &rs); err != nil || !rs.Beep {
+			t.Errorf("reminder %s", payload)
+		}
+		// Publishing clears it at once.
+		s.obj(200, "POST", "/api/reports/"+r["id"].(string)+"/publish", alice, nil)
+		_, payload = dev.read(t)
+		if !strings.Contains(payload, `"published":true`) {
+			t.Errorf("after publishing %s", payload)
 		}
 	})
 	t.Run("revoking it cuts its session and its login", func(t *testing.T) {

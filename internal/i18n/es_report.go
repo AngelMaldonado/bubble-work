@@ -46,7 +46,15 @@ func init() {
 		"this instance does not serve devices: set BUBBLE_MQTT_ADDR":          "esta instancia no atiende dispositivos: configura BUBBLE_MQTT_ADDR",
 		"there is no such device":                                             "no existe ese dispositivo",
 		"a Report waits %d to %d minutes":                                     "un Reporte espera de %d a %d minutos",
-		"Checkout collect":                                                    "Recolección de salida",
+		"Devices":                                                             "Dispositivos",
+		"My devices":                                                          "Mis dispositivos",
+		"Your devices (the ESP collector): name, whether it is online, when it was last seen and its firmware. Claiming and removing one is done in the app.": "Tus dispositivos (el recolector ESP): nombre, si está conectado, cuándo se vio por última vez y su firmware. Reclamar o quitar uno se hace en la app.",
+		"this Report has no question %q":                         "este Reporte no tiene la pregunta %q",
+		"an answer in your own words has at most 500 characters": "una respuesta con tus palabras tiene como mucho 500 caracteres",
+		"Answers one of your Report's questions: one of its choices, or `text` in your own words. Only its person answers.": "Responde una de las preguntas de tu Reporte: una de sus opciones, o `text` con tus palabras. Solo su persona responde.",
+		"one of the question's choices": "una de las opciones de la pregunta",
+		"or an answer in your own words (at most 500 characters): the question's items are published as drafted, with these words on their Logbook line": "o una respuesta con tus palabras (como mucho 500 caracteres): los elementos de la pregunta se publican como se redactaron, con estas palabras en su línea de bitácora",
+		"Checkout collect": "Recolección de salida",
 		"What the AI on a person's machine reads to draft their Report from git, their AI sessions and their thread copies. The shape of the answer is fixed by the server.": "Lo que lee la IA en la máquina de una persona para redactar su Reporte a partir de git, sus sesiones de IA y sus copias de hilos. La forma de la respuesta la fija el servidor.",
 	})
 }

@@ -57,6 +57,8 @@ PLIST
   # The icon and menu-bar images. The .icns is what macOS shows for the app
   # (notification prompts, Finder), so it is made too, only when the PNG changed.
   cp "$pkg"/Assets/*.png "$app/Contents/Resources/" || return 1
+  # The notification sound (UNNotificationSound reads it from Resources).
+  cp "$pkg"/Assets/*.caf "$app/Contents/Resources/" || return 1
   local icns="$pkg/.build/dev/AppIcon.icns"
   if [[ ! -s "$icns" || "$pkg/Assets/AppIcon.png" -nt "$icns" ]]; then
     "$pkg/icns.sh" "$pkg/Assets/AppIcon.png" "$icns" || return 1

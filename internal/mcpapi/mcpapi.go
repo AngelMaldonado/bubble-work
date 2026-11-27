@@ -189,7 +189,7 @@ type toolEntry struct {
 // toolGroups is the order of the categories in the table (English; rendered
 // with i18n.T).
 var toolGroups = []string{"Guide", "Teams", "People and changes", "Projects", "Modules (bubbles)", "Threads",
-	"Documents", "Attachments", "Comments", "Dump (ideas)", "Pitches", "Reports", "Temporary artifacts", "Plan and sequence",
+	"Documents", "Attachments", "Comments", "Dump (ideas)", "Pitches", "Reports", "Devices", "Temporary artifacts", "Plan and sequence",
 	"My space", "Pins", "Infrastructure"}
 
 // toolbox gathers what is registered on a server.

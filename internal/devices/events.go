@@ -7,18 +7,43 @@ import (
 
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
-	"github.com/pocketbase/pocketbase/tools/types"
 )
 
-// A person's collectors are told about their Report: it beeps when the Report
-// starts waiting and again 20 and 40 minutes later (counted from the
-// checkout, so nothing is stored to remember it), and it is cleared once the
-// Report is published. A device that connects is sent what is current,
+// A person's collectors follow their Report as it changes: it beeps when the
+// Report starts waiting, shows each answer as it is given, and clears when it
+// is published (record hooks: at once, not at the next minute). Reminders beep
+// again 20 and 40 minutes after the checkout (counted from it, so nothing is
+// stored to remember them). A device that connects is sent what is current,
 // without a beep. Reports are read here, never written (internal/report is
 // their writer).
 
-// beepAt are the minutes after the checkout a waiting Report beeps at.
-var beepAt = map[int]bool{0: true, 20: true, 40: true}
+// beepAt are the minutes after the checkout a still-waiting Report beeps again.
+var beepAt = map[int]bool{20: true, 40: true}
+
+// follow sends a person's collectors their Report whenever it is created or
+// changes: a new waiting one beeps; an answer or the publishing updates them.
+func follow(app core.App) {
+	send := func(r *core.Record, beep bool) {
+		mu.Lock()
+		on := broker != nil
+		mu.Unlock()
+		if !on {
+			return
+		}
+		now := time.Now()
+		for _, d := range devicesOf(app, r.GetString("person")) {
+			publish(d.Id, "report", stateOf(r, beep, now))
+		}
+	}
+	app.OnRecordAfterCreateSuccess("reports").BindFunc(func(e *core.RecordEvent) error {
+		send(e.Record, e.Record.GetString("status") != "published")
+		return e.Next()
+	})
+	app.OnRecordAfterUpdateSuccess("reports").BindFunc(func(e *core.RecordEvent) error {
+		send(e.Record, false)
+		return e.Next()
+	})
+}
 
 // ReportState is what a collector shows.
 type ReportState struct {
@@ -37,14 +62,15 @@ func stateOf(r *core.Record, beep bool, now time.Time) ReportState {
 		ID       string `json:"id"`
 		Required bool   `json:"required"`
 	}
-	answers := map[string]string{}
+	answers, own := map[string]string{}, map[string]string{}
 	_ = json.Unmarshal([]byte(r.GetString("questions")), &qs)
 	_ = json.Unmarshal([]byte(r.GetString("answers")), &answers)
+	_ = json.Unmarshal([]byte(r.GetString("own_answers")), &own)
 	s := ReportState{MsgID: fmt.Sprintf("%s-%d", r.Id, now.Unix()), Report: r.Id, Day: r.GetString("day"),
 		ExpiresAt: r.GetDateTime("expires_at").Time().UTC().Format(time.RFC3339), Beep: beep,
 		Published: r.GetString("status") == "published"}
 	for _, q := range qs {
-		if answers[q.ID] == "" {
+		if answers[q.ID] == "" && own[q.ID] == "" {
 			s.Waiting++
 			if q.Required {
 				s.Required++
@@ -59,7 +85,7 @@ func devicesOf(app core.App, person string) []*core.Record {
 	return rows
 }
 
-// Remind runs every minute: the beeps that are due, and the clears.
+// Remind runs every minute: the reminders that are due.
 func Remind(app core.App, now time.Time) {
 	mu.Lock()
 	on := broker != nil
@@ -75,14 +101,6 @@ func Remind(app core.App, now time.Time) {
 		}
 		for _, d := range devicesOf(app, r.GetString("person")) {
 			publish(d.Id, "report", stateOf(r, true, now))
-		}
-	}
-	since, _ := types.ParseDateTime(now.Add(-time.Minute))
-	done, _ := app.FindRecordsByFilter("reports", "status = 'published' && published_at >= {:s}", "", 200, 0,
-		dbx.Params{"s": since.String()})
-	for _, r := range done {
-		for _, d := range devicesOf(app, r.GetString("person")) {
-			publish(d.Id, "report", stateOf(r, false, now))
 		}
 	}
 }

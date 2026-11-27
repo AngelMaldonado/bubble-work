@@ -7,7 +7,26 @@ import Foundation
 final class Instance {
     let config: BubbleConfig
     let client: BubbleClient
-    var snapshot = Snapshot(error: "Cargando…")
+    var snapshot = Snapshot(error: L("Loading…"))
+    /// The person's newest Report, when the token reads it.
+    var report: WaitingReport?
+    /// The person's devices, when the token lists them.
+    var devices: [DeviceInfo] = []
+    /// The person's name, from the instance (people_list), when it has one.
+    var name: String?
+    /// How to call the person: their name, the login's email, or the host.
+    var who: String { name ?? (config.who.isEmpty ? config.host : config.who) }
+
+    private var reportKey: String { "report:\(config.endpoint.absoluteString)" }
+
+    /// True the first time a Report id is seen waiting: notify once per Report,
+    /// across restarts.
+    func takeNewReport(_ id: String) -> Bool {
+        let d = UserDefaults.standard
+        if d.string(forKey: reportKey) == id { return false }
+        d.set(id, forKey: reportKey)
+        return true
+    }
 
     // Known bubble/thread ids, to spot new ones between polls. Persisted per
     // endpoint so a restart does not re-announce everything; didSeed = there
@@ -51,6 +70,7 @@ final class Instance {
 
     /// On logout: its history goes with it.
     func forget() {
+        UserDefaults.standard.removeObject(forKey: reportKey)
         UserDefaults.standard.removeObject(forKey: bubblesKey)
         UserDefaults.standard.removeObject(forKey: threadsKey)
     }

@@ -34,11 +34,25 @@
   const outcomes = $derived(new Map((report?.outcome ?? []).map((o) => [o.item, o])));
   const editable = $derived(!!report?.mine && report.status !== 'published');
 
+  // A question answered in the person's own words: the box being written, per question.
+  let writing = $state<Record<string, string | undefined>>({});
+
   async function answer(question: string, choice: string) {
+    await send(question, { choice });
+  }
+
+  async function answerOwn(question: string) {
+    const text = (writing[question] ?? '').trim();
+    if (!text) return;
+    await send(question, { text });
+    writing[question] = undefined;
+  }
+
+  async function send(question: string, a: { choice: string } | { text: string }) {
     if (!report || !editable) return;
     busy = true;
     try {
-      report = await api.reportAnswer(report.id, question, choice);
+      report = await api.reportAnswer(report.id, question, a);
     } catch (e) {
       error = (e as Error).message;
     } finally {
@@ -96,7 +110,8 @@
       <section class="card">
         <h2>{t('Questions')}</h2>
         {#each report.questions as q (q.id)}
-          {@const chosen = report.answers[q.id]}
+          {@const own = report.own_answers?.[q.id]}
+          {@const chosen = own ? '' : report.answers[q.id]}
           <fieldset class="q" disabled={!editable || busy}>
             <legend>
               {q.text}
@@ -105,13 +120,29 @@
             {#if q.why}<p class="why">{q.why}</p>{/if}
             <div class="choices">
               {#each q.choices as c (c.id)}
-                <button type="button" class="choice" class:on={chosen === c.id} class:rec={!chosen && q.recommendation === c.id}
+                <button type="button" class="choice" class:on={chosen === c.id} class:rec={!chosen && !own && q.recommendation === c.id}
                   aria-pressed={chosen === c.id} onclick={() => answer(q.id, c.id)}>
                   <span class="label">{c.label}</span>
                   {#if q.recommendation === c.id}<span class="tag">{t('recommended')}</span>{/if}
                   {#if c.effect}<span class="effect">{c.effect}</span>{/if}
                 </button>
               {/each}
+              <!-- Or their own words: the question's items keep their draft,
+                   with the words on their Logbook line. -->
+              {#if writing[q.id] !== undefined}
+                <div class="own-box">
+                  <textarea class="input" rows="2" maxlength="500" placeholder={t('In your own words…')} bind:value={writing[q.id]}></textarea>
+                  <div class="own-actions">
+                    <button type="button" class="btn btn-sm preset-tonal-surface" onclick={() => (writing[q.id] = undefined)}>{t('Cancel')}</button>
+                    <button type="button" class="btn btn-sm preset-filled-primary-500" disabled={!writing[q.id]?.trim()} onclick={() => answerOwn(q.id)}>{t('Save')}</button>
+                  </div>
+                </div>
+              {:else}
+                <button type="button" class="choice" class:on={!!own} onclick={() => (writing[q.id] = own ?? '')}>
+                  <span class="label">{own ? t('Your words') : t('Other…')}</span>
+                  <span class="effect">{own ? `“${own}”` : t('Answer in your own words: its items keep their draft, with your words on their Logbook line.')}</span>
+                </button>
+              {/if}
             </div>
           </fieldset>
         {/each}
@@ -180,6 +211,9 @@
   .choice.on { border-color: var(--accent); background: color-mix(in oklab, var(--accent) 12%, transparent); }
   .choice.rec { border-style: dashed; }
   .choice .effect { grid-column: 1 / -1; font-size: 0.78rem; color: var(--muted); }
+  .own-box { display: grid; gap: 0.4rem; }
+  .own-box textarea { width: 100%; resize: vertical; }
+  .own-actions { display: flex; justify-content: flex-end; gap: 0.4rem; }
   .items { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.6rem; }
   .items li { padding: 0.6rem 0.7rem; border-radius: 10px; border: 1px solid var(--line); }
   .items li.out { opacity: 0.55; }

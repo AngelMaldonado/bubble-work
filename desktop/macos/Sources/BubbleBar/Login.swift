@@ -21,6 +21,8 @@ struct BubbleConfig {
     let endpoint: URL   // …/mcp
     let token: String   // the bw_… value, without the "Bearer " prefix
     let source: String  // where it came from, shown in the menu
+    /// Who it acts as, when the login says so (bw's does).
+    var who: String = ""
 
     /// scheme://host[:port], for building web deep-links.
     var base: URL {
@@ -70,7 +72,7 @@ enum LoginStore {
         return list.compactMap { o in
             guard let s = o["endpoint"] as? String, let endpoint = URL(string: s),
                   let token = o["token"] as? String, token.hasPrefix("bw_") else { return nil }
-            return BubbleConfig(endpoint: endpoint, token: token, source: o["source"] as? String ?? "guardada")
+            return BubbleConfig(endpoint: endpoint, token: token, source: o["source"] as? String ?? L("saved"))
         }
     }
 
@@ -170,7 +172,16 @@ enum LoginDetector {
     static func bwLogins() -> [BubbleConfig] {
         let url = home.appendingPathComponent(bwLoginsPath)
         guard let data = try? Data(contentsOf: url), let text = String(data: data, encoding: .utf8) else { return [] }
-        return bwPairs(text).map { BubbleConfig(endpoint: $0.0, token: $0.1, source: "bw · ~/\(bwLoginsPath)") }
+        guard let root = parseJSON(text), let list = root["logins"] as? [[String: Any]] else { return [] }
+        let who = Dictionary(list.compactMap { o -> (String, String)? in
+            guard let e = o["endpoint"] as? String, let w = o["who"] as? String else { return nil }
+            return (e, w)
+        }, uniquingKeysWith: { a, _ in a })
+        return bwPairs(text).map {
+            var c = BubbleConfig(endpoint: $0.0, token: $0.1, source: "bw · ~/\(bwLoginsPath)")
+            c.who = who[$0.0.absoluteString] ?? ""
+            return c
+        }
     }
 
     // MARK: JSON configs
@@ -412,13 +423,13 @@ enum LoginPrompt {
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
         alert.icon = appIcon
-        alert.messageText = "Iniciar sesión en Bubble Work"
-        alert.informativeText = note + "\n\nPega la dirección de tu instancia y un token tuyo (empieza con bw_; se genera en Ajustes → Agente)."
-        alert.addButton(withTitle: "Conectar")
-        alert.addButton(withTitle: "Cancelar")
+        alert.messageText = L("Sign in to Bubble Work")
+        alert.informativeText = note + L("\n\nPaste your instance's address and one of your tokens (it starts with bw_; you create it in Settings → Agent).")
+        alert.addButton(withTitle: L("Connect"))
+        alert.addButton(withTitle: L("Cancel"))
 
         let urlField = NSTextField(frame: NSRect(x: 0, y: 30, width: 320, height: 24))
-        urlField.placeholderString = "https://bubble.ejemplo.com"
+        urlField.placeholderString = L("https://bubble.example.com")
         urlField.stringValue = url
         let tokenField = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
         tokenField.placeholderString = "bw_…"

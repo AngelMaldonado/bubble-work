@@ -698,6 +698,8 @@ export type Report = {
   items: ReportItem[];
   questions: ReportQuestion[];
   answers: Record<string, string>;
+  /** questions answered in the person's own words instead of a choice */
+  own_answers?: Record<string, string>;
   parts: { host: string; at: string; drafted_by?: string; sources?: string[] }[];
   outcome?: ReportOutcome[];
   missing_required: string[];
@@ -1345,8 +1347,9 @@ class Api {
     return this.call<Report>(id ? `/api/reports/${encodeURIComponent(id)}` : '/api/reports/mine');
   }
 
-  reportAnswer(id: string, question: string, choice: string) {
-    return this.call<Report>(`/api/reports/${encodeURIComponent(id)}/answer`, { method: 'POST', body: JSON.stringify({ question, choice }) });
+  /** Answers with one of the question's choices, or (`text`) in your own words. */
+  reportAnswer(id: string, question: string, answer: { choice: string } | { text: string }) {
+    return this.call<Report>(`/api/reports/${encodeURIComponent(id)}/answer`, { method: 'POST', body: JSON.stringify({ question, ...answer }) });
   }
 
   reportPublish(id: string) {

@@ -75,7 +75,8 @@ access.
 | Comments and files | `comment_list`, `comment_create`, `attachment_list`, `attachment_read`, `attachment_upload` |
 | Dump | `dump_list` (`faded` for the archived), `dump_read`, `dump_capture`, `dump_update`, `dump_triage`, `dump_delete` (also under their old `inbox_*` names for one release) |
 | Pitches | `pitch_list`, `pitch_read`, `pitch_write`, `hand_craft` (leads; no tool bets) |
-| Reports | `report_context`, `report_submit` (what `bw collect` calls), `report_get`, `report_answer`, `report_publish`, `report_list` |
+| Reports | `report_context`, `report_submit` (what `bw collect` calls), `report_get`, `report_answer` (a choice, or `text` in your own words), `report_publish`, `report_list` |
+| Devices | `device_list` (your collectors; claiming one is done in the app) |
 | Ephemeral artifacts | `artifact_create`, `artifact_append`, `artifact_read`, `artifact_wait`, `artifact_handoff`, `artifact_list`, `artifact_pin`, `artifact_delete` |
 | Personal | `brain_capture`, `pin_list`, `pin_add`, `pin_remove`, `space_note_list`, `space_note_create`, `space_note_update`, `space_note_arrange`, `space_note_delete` |
 | Repositories and inventory | `repo_list`, `repo_link`, `repo_unlink`, `inventory_list`, `inventory_group_*`, `inventory_item_*` |

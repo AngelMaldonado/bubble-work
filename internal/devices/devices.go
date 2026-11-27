@@ -64,6 +64,7 @@ func Register(app core.App, dev bool) {
 		return e.Next()
 	})
 	app.Cron().MustAdd("bubbleDeviceReports", "* * * * *", func() { Remind(app, time.Now()) })
+	follow(app)
 }
 
 func start(app core.App, addr string, dev bool) error {
@@ -165,9 +166,12 @@ type deviceIn struct {
 }
 
 func init() {
-	// REST only (no tool): a person claims their hardware in the app.
+	// Listing is also a tool (BubbleBar shows them); claiming and removing
+	// are REST only: a person claims their hardware in the app.
 	bubble.Declare(bubble.Op[none, []View]{
-		Routes: []string{"GET /api/devices"},
+		Name: "device_list", Group: "Devices", Title: "My devices", Kind: bubble.OpReads,
+		Description: "Your devices (the ESP collector): name, whether it is online, when it was last seen and its firmware. Claiming and removing one is done in the app.",
+		Routes:      []string{"GET /api/devices"},
 		Run: func(c bubble.Ctx, _ none) ([]View, error) {
 			if !bubble.IsPerson(c.Auth) {
 				return nil, bubble.ErrNotAPerson

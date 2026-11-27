@@ -34,3 +34,11 @@ test('minutes left', () => {
   expect(minutesLeft('2026-11-26 18:00:00.000Z', Date.parse('2026-11-26T18:30:00Z'))).toBe(0);
   expect(minutesLeft('')).toBeNull();
 });
+
+test('an answer in their own words keeps the draft and notes the words', () => {
+  const out = effectiveItems({ items: [item('i1', ['sheet']), item('i2')], questions, answers: { q2: 'b' }, own_answers: { q1: 'half done' } });
+  expect(out[0].proposed.ticks).toEqual(['sheet']);
+  expect(out[0].proposed.logbook).toBe('did i1 (note: half done)');
+  expect(out[0].byRecommendation).toBe(false);
+  expect(out[1].excluded).toBe(true);
+});

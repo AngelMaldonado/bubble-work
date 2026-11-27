@@ -1004,7 +1004,7 @@ chk ">>> agents_md carries the Bubble guide" \
 chk ">>> ...the entities, with wiki, artifacts and pins" \
   "$(mcptext "$A" agents_md '{}' | grep -cE '^- \*\*(Proyecto|Módulo|Hilo|Artefactos temporales|Pines)\*\*')" 5
 chk ">>> ...and the tools table, generated from the registry" \
-  "$(mcptext "$A" agents_md '{}' | grep -cE '^\| `[a-z_]+` \|')" 79
+  "$(mcptext "$A" agents_md '{}' | grep -cE '^\| `[a-z_]+` \|')" 80
 chk ">>> ...by category" \
   "$(mcptext "$A" agents_md '{}' | grep -c '^### Módulos (burbujas)$')" 1
 chk ">>> ...and the grilling protocol does NOT: it arrives when the artifact is created" \

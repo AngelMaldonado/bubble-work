@@ -1,6 +1,7 @@
 package apitest_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"strings"
@@ -215,5 +216,54 @@ func TestReportExpiryPerTeam(t *testing.T) {
 	exp, err := time.Parse("2006-01-02 15:04:05.000Z", r["expires_at"].(string))
 	if err != nil || !exp.Equal(at.Add(20*time.Minute)) {
 		t.Errorf("expires at %v, want %v (the shorter wait)", r["expires_at"], at.Add(20*time.Minute))
+	}
+}
+
+// A question answered in the person's own words: it counts as answered, and
+// publishing keeps the question's items as drafted with the words noted.
+func TestReportOwnAnswer(t *testing.T) {
+	s := boot(t)
+	_, alice := s.person("alice@bubble.test", "Alice", "member")
+	ws := s.obj(200, "POST", "/api/collections/workspaces/records", alice, map[string]any{"name": "Core", "slug": "core"})["id"].(string)
+	th := s.obj(200, "POST", "/api/collections/threads/records", alice, map[string]any{"workspace": ws, "name": "Checkout"})["id"].(string)
+	draft := map[string]any{"summary": "x", "items": []map[string]any{
+		{"id": "i1", "title": "Checkout", "kind": "work", "what": "y", "destination": "thread", "thread": th,
+			"proposed": map[string]any{"logbook": "Reworked the checkout."}}},
+		"questions": []map[string]any{{"id": "q1", "text": "Done?", "required": true, "recommendation": "b", "choices": []map[string]any{
+			{"id": "a", "label": "Yes", "patch": []map[string]any{{"item": "i1", "state": "completed"}}},
+			{"id": "b", "label": "No", "patch": []map[string]any{{"item": "i1", "include": false}}}}}}}
+	r := s.obj(200, "POST", "/api/reports", alice, map[string]any{"day": "2026-11-26", "host": "x", "draft": draft})
+	id := r["id"].(string)
+	answer := func(body map[string]any) (int, map[string]any) {
+		body["question"] = "p1-q1"
+		c, raw := s.do("POST", "/api/reports/"+id+"/answer", alice, body)
+		out := map[string]any{}
+		_ = json.Unmarshal(raw, &out)
+		return c, out
+	}
+	if c, _ := answer(map[string]any{"text": strings.Repeat("x", 501)}); c != 400 {
+		t.Errorf("a 501-character answer: %d", c)
+	}
+	if c := s.code("POST", "/api/reports/"+id+"/answer", alice, map[string]any{"question": "nope", "text": "hi"}); c != 400 {
+		t.Errorf("an unknown question: %d", c)
+	}
+	// A choice, then their own words: the words replace it, and count.
+	answer(map[string]any{"choice": "a"})
+	c, v := answer(map[string]any{"text": "  Half done:   payments still missing "})
+	if c != 200 || v["status"] != "ready" || fmt.Sprint(v["answers"]) != "map[]" ||
+		v["own_answers"].(map[string]any)["p1-q1"] != "Half done: payments still missing" {
+		t.Fatalf("after answering in their words: %d %v", c, v)
+	}
+	p := s.obj(200, "POST", "/api/reports/"+id+"/publish", alice, nil)
+	if p["status"] != "published" || p["by_expiry"] == true {
+		t.Fatalf("publish: %v", p)
+	}
+	doc := s.toolText(fullToken(s, alice), "document_read", map[string]any{"thread": th})
+	if !strings.Contains(doc, "Report: Reworked the checkout. (note: Half done: payments still missing)") {
+		t.Errorf("the document:\n%s", doc)
+	}
+	// Neither choice's patch was applied: still open, not left out.
+	if g := s.toolText(fullToken(s, alice), "thread_get", map[string]any{"thread": th}); strings.Contains(g, `"state_group": "completed"`) {
+		t.Error("a choice's patch was applied")
 	}
 }

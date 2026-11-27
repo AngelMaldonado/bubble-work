@@ -636,4 +636,8 @@ export default {
   '{n} required question(s)': '{n} pregunta(s) obligatoria(s)',
   'publishes itself in {n} min': 'se publica solo en {n} min',
   'Answer': 'Responder',
+  'In your own words…': 'Con tus palabras…',
+  'Your words': 'Tus palabras',
+  'Other…': 'Otra…',
+  'Answer in your own words: its items keep their draft, with your words on their Logbook line.': 'Responde con tus palabras: sus elementos conservan su borrador, con tus palabras en su línea de bitácora.',
 } as Record<string, string>;

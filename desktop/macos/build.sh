@@ -63,6 +63,8 @@ cp "$(swift build -c release --package-path "$here" --show-bin-path)/$exe" "$app
 # App icon and menu-bar images from Assets/ (Assets/src/make.py makes them).
 # Without Assets/AppIcon.png, the binary renders the plain orb headlessly.
 cp "$here"/Assets/*.png "$app/Contents/Resources/" 2>/dev/null || true
+# The notification sound (UNNotificationSound reads it from Resources).
+cp "$here"/Assets/*.caf "$app/Contents/Resources/" 2>/dev/null || true
 icon="$here/Assets/AppIcon.png"
 if [ ! -s "$icon" ]; then
   icon="$tmp/orb.png"

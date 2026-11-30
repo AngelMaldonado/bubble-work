@@ -21,6 +21,12 @@
 
   export type Note = {
     id: string; text: string; from: string; when: string; body?: string;
+    /** who sent it, when that is known (lib/dumpAuthors): their id, name and face */
+    by?: string; byName?: string; byAvatar?: string;
+    /** from a WhatsApp number nobody linked */
+    unknown?: boolean;
+    /** the channel or integration it came by; empty, written in the app */
+    source?: string;
     /** false: a teammate's, which this person reads but may not discard */
     deletable?: boolean;
     /** its team (empty: the global bucket), for the Dumper's labels */
@@ -242,7 +248,7 @@
             {/if}
             {#if ondelete && note.deletable !== false}
               <button class="danger" onclick={() => { ondelete?.(note.id); open = false; }}>
-                <Icon of="trash" /> {t('discard')}
+                <Icon of="trash" danger /> {t('discard')}
               </button>
             {/if}
           </footer>{/if}

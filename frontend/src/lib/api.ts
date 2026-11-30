@@ -47,6 +47,8 @@ export type ThreadHeat = {
   priority?: string;
   /** its step in the department's sequence; 0 or absent, outside it */
   sequence?: number;
+  /** its order inside that step, 1 first; 0 or absent, unranked */
+  sequence_rank?: number;
   /** its place in the whole department's live line: 1 = now; 0 if it is not
    *  in the sequence or already finished */
   step?: number;
@@ -132,6 +134,8 @@ export type BubbleHeat = {
   /** its step in the MODULES line, which is not the threads' line: that one
    *  orders pieces and this one bodies of work. 0 or absent, outside it. */
   sequence?: number;
+  /** its order inside that step, 1 first; 0 or absent, unranked */
+  sequence_rank?: number;
   due_date?: string;
   heat: Heat;
   /** AI fury: its own and its open threads', the most serious */
@@ -371,6 +375,8 @@ export type ThreadRecord = {
   priority?: string;
   /** its step in the department's sequence */
   sequence?: number;
+  /** its order inside that step, 1 first; 0 or absent, unranked */
+  sequence_rank?: number;
   assignees?: string[];
 };
 
@@ -401,6 +407,11 @@ export type DumpItem = {
   source?: string;
   /** who sent it over that channel, as the channel puts it */
   source_from?: string;
+  /** signed by whoever linked the channel, for a sender nobody linked: then
+   *  `captured_by` is not who sent it */
+  sender_unknown?: boolean;
+  /** who it is signed by, expanded by `dump()` for their name and face */
+  expand?: { captured_by?: { id: string; name?: string; email?: string; avatar?: string } };
   /** the team, the context it was born in; empty: the global bucket */
   team?: string;
   /** a voice note (file name), and what was heard of it */
@@ -1891,9 +1902,22 @@ class Api {
    *  global bucket. What was captured before anybody decided it is work. */
   async dump() {
     const out = await this.call<{ items: DumpItem[] }>(
-      '/api/collections/dump_items/records?perPage=500&sort=-created',
+      '/api/collections/dump_items/records?perPage=500&sort=-created&expand=captured_by',
     );
     return out.items;
+  }
+
+  /** This person's own WhatsApp number (hidden from everyone else), and
+   *  setting it: what they send to a team's WhatsApp is then signed by them,
+   *  and what they sent before is claimed (`claimed`). Empty unlinks it. */
+  myWhatsApp() {
+    return this.call<{ number: string }>('/api/me/whatsapp');
+  }
+  setMyWhatsApp(number: string) {
+    return this.call<{ number: string; claimed?: number }>('/api/me/whatsapp', {
+      method: 'PUT',
+      body: JSON.stringify({ number }),
+    });
   }
 
   private async list<T>(collection: string, workspace: string, sort: string) {

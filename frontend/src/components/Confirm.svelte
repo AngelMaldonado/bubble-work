@@ -16,7 +16,10 @@
     /** where the thing about to be destroyed lived. Filled by the writer, who
      *  knows which project and module it hangs from. */
     crumbs?: (string | null | undefined)[];
-    go: () => void;
+    /** a second thing the person may choose to destroy as well, off unless
+     *  ticked: deleting a bubble's threads with it. `go` receives the choice. */
+    also?: string;
+    go: (also?: boolean) => void;
   } | null;
 </script>
 
@@ -38,11 +41,17 @@
   import { t } from '../lib/i18n';
 
   let { ask = $bindable(null) }: { ask?: Doom } = $props();
+  // Off each time it is asked: a choice that destroys more is never remembered.
+  let also = $state(false);
+  $effect(() => {
+    if (ask) also = false;
+  });
 
   function yes() {
     const go = ask?.go;
+    const more = !!ask?.also && also;
     ask = null;
-    go?.();
+    go?.(more);
   }
 </script>
 
@@ -60,6 +69,12 @@
           </div>
           {#if ask.body}
             <Dialog.Description class="muted text-sm">{ask.body}</Dialog.Description>
+          {/if}
+          {#if ask.also}
+            <label class="flex items-center gap-2 text-sm">
+              <input type="checkbox" class="checkbox" bind:checked={also} />
+              <span>{ask.also}</span>
+            </label>
           {/if}
           <div class="flex justify-end gap-2">
             <button class="btn btn-sm preset-tonal-surface" onclick={() => (ask = null)}>

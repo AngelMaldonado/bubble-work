@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
+  import { named } from '../lib/people';
   // The planner, against the real server.
   //
   // `PlannerView` draws; this owns the data and every write. The mapping is the
@@ -311,6 +312,7 @@
       bubble: bubbleName(t.bubble),
       priority: t.priority ?? '',
       sequence: t.sequence ?? 0,
+      rank: t.sequence_rank ?? 0,
       done: t.heat.lifecycle === 'closed',
       review: t.state_group === 'review',
       assignees: (t.assignees ?? []).map((id) => ({
@@ -338,6 +340,7 @@
       bubble: '',
       priority: b.priority ?? '',
       sequence: b.sequence ?? 0,
+      rank: b.sequence_rank ?? 0,
       done: b.closed,
       assignees: (b.owners ?? []).map((id) => ({
         id,
@@ -511,10 +514,14 @@
     );
   }
 
-  function openThreadById(id: string) {
+  /** `seen`: what the caller already knows of it (the sequence's tray is paged
+   *  apart, so its threads need not be among the loaded cards). */
+  function openThreadById(id: string, seen?: { workspace?: string; seq?: number }) {
     const t = heated.find((x) => x.id === id);
-    const slug = t ? slugs[t.workspace] : '';
-    if (t && slug) onopenthread?.(slug, t.seq);
+    const ws = t?.workspace ?? seen?.workspace ?? '';
+    const seq = t?.seq ?? seen?.seq;
+    const slug = slugs[ws];
+    if (slug && seq != null) onopenthread?.(slug, seq);
   }
 
   /** The objective's ROW id, from the number the view shows. The view numbers
@@ -638,17 +645,30 @@
       // Out with the triaged ones, to a thread or to a bubble: they already
       // belong somewhere, and the inbox is what does not yet.
       .filter((n) => !n.thread && !n.bubble)
-      .map((n) => ({
+      .map((n) => {
+        const who = n.expand?.captured_by;
+        const mine = n.captured_by === api.me?.id;
+        // Who sent it: the person it is signed by, unless it came from a
+        // WhatsApp number nobody linked (then whoever linked the channel only
+        // stands in for them, and a lead still reads the sender's name).
+        const known = !n.sender_unknown;
+        // Their name, else their email if they show it (lib/people), never an id.
+        const whoName = who ? named({ display_name: who.name, email: who.email }, '') : '';
+        return {
         id: n.id,
         text: n.note,
         body: n.body ?? '',
-        // What came in through a channel says who sent it there; what was
-        // written in the app, who captured it.
-        from: n.source_from || (n.captured_by === api.me?.id ? t('you') : t('somebody')),
+        from: known ? (mine ? t('you') : whoName || n.source_from || t('somebody')) : n.source_from || 'WhatsApp',
+        by: known ? n.captured_by : undefined,
+        byName: known ? (mine ? t('you') : whoName) : undefined,
+        byAvatar: known && who?.avatar ? api.fileUrl('users', who.id, who.avatar) : undefined,
+        unknown: !known,
+        source: n.source ?? '',
         audio: n.audio ? api.fileUrl('dump_items', n.id, n.audio) : undefined, transcript: n.transcript_state,
         team: n.team ?? '', labels: labels[n.id],
         when: new Date(n.created).toLocaleDateString(),
-      })),
+        };
+      }),
   );
 
   // The calendar shows what is PLANNED: each bubble with a date, the day it
@@ -831,11 +851,12 @@
     });
   }
 
-  const deleteCard = (id: string) => {
+  /** `name`: from the sequence's tray, where the card is not in `heated`. */
+  const deleteCard = (id: string, name?: string) => {
     if (tasksMode) {
       const th = heated.find((x) => x.id === id);
       doom = {
-        title: t('Delete the task «{name}»?', { name: th?.name ?? id }),
+        title: t('Delete the task «{name}»?', { name: th?.name ?? name ?? id }),
         body: t("The task goes, and its document in the repository. What was written stays in git's history, which is where it is recovered from if needed."),
         crumbs: [places[th?.workspace ?? ''] ?? '', bubbleName(th?.bubble)],
         go: () => write(() => api.deleteThread(id)),
@@ -843,13 +864,20 @@
       return;
     }
     const b = bubbles.find((x) => x.id === id);
-    const n = pieces[id] ?? 0;
+    const mine = threads.filter((x) => x.bubble === id).map((x) => x.id);
+    const n = pieces[id] ?? mine.length;
     doom = {
-      title: t('Delete the bubble «{name}»?', { name: b?.name ?? id }),
+      title: t('Delete the bubble «{name}»?', { name: b?.name ?? name ?? id }),
       body: n
-        ? t('Its {n} threads are NOT deleted: they are left without a bubble on their project\'s board, which is exactly what happened.', { n })
+        ? t('Unless you tick below, its {n} threads are kept: they are left without a bubble on their project\'s board.', { n })
         : t("It leaves the plan and its project's board."),
-      go: () => write(() => api.remove('bubbles', id)),
+      also: mine.length ? t('Also delete its {n} threads', { n: mine.length }) : undefined,
+      // Its threads first: deleted after the bubble, they would flash as
+      // loose ones in between.
+      go: (also) => write(async () => {
+        if (also) for (const th of mine) await api.deleteThread(th);
+        await api.remove('bubbles', id);
+      }),
     };
   };
 
@@ -1359,7 +1387,12 @@
               ),
             )}
           oncomplete={(id) => (tasksMode ? heatWrite(() => api.completeThread(id)) : closeModule(id))}
-          onopen={(t) => (tasksMode ? openThreadById(t.id) : openModule(t.id))}
+          onopen={(t) => (tasksMode ? openThreadById(t.id, t) : openModule(t.id))}
+          ondelete={(t) => deleteCard(t.id, t.name)}
+          onrank={(changes) =>
+            heatWrite(() =>
+              Promise.all(changes.map((c) => api.update(tasksMode ? 'threads' : 'bubbles', c.id, { sequence_rank: c.rank }))),
+            )}
           onnew={() => (newTask = { title: '', onThread: false, ...blankWhere() })}
           entries={whatsapp}
           entriesOn={seqTray === 'whatsapp'}

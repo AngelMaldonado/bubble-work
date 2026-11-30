@@ -23,9 +23,10 @@
   import { Navigation, Menu, Portal } from '@skeletonlabs/skeleton-svelte';
   import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
   import CheckIcon from '@lucide/svelte/icons/check';
+  import BackIcon from '@lucide/svelte/icons/undo-2';
   import Loading from './Loading.svelte';
   import { api } from '../lib/api';
-  import { sequenceLayers, connectSequence, insertStep, sequenceChanges } from '../lib/sequencePlan';
+  import { sequenceLayers, connectSequence, insertStep, sequenceChanges, rankChanges } from '../lib/sequencePlan';
   import { autoLayout, linkPath, parallelFrames, sequenceLinks, type Point } from '../lib/sequenceLayout';
   import { bounds, fitView, toWorld as worldAt, zoomAround } from '../lib/canvas';
   import { projectColors } from '../lib/projectColors.svelte';
@@ -38,6 +39,8 @@
     onreorder,
     oncomplete,
     onopen,
+    ondelete,
+    onrank,
     onnew,
     title = t('🧭 Sequence'),
     what = 'módulos',
@@ -63,6 +66,13 @@
     onreorder?: (changes: { id: string; sequence: number }[]) => void | Promise<void>;
     oncomplete?: (id: string) => void | Promise<void>;
     onopen?: (t: SeqThread) => void;
+    /** Delete it for good (the caller asks first). The ✕ only takes it out of
+     *  the line, back to the tray: without this, something with no module left
+     *  had no way out of the planner. */
+    ondelete?: (t: SeqThread) => void;
+    /** Reorder inside a parallel step: which goes first (rank 1). Only the
+     *  rows whose rank changes. */
+    onrank?: (changes: { id: string; rank: number }[]) => void | Promise<void>;
     onnew?: () => void;
     title?: string;
     what?: string;
@@ -370,7 +380,7 @@
       if (g && ids.length) cut = { ids, x: g.x, y: g.y + 22 };
       return;
     }
-    if (el.closest('button, a, input, .toolbox, .ctrl-wrap, .head, .read-modes')) return;
+    if (el.closest('button, a, input, select, .toolbox, .ctrl-wrap, .head, .read-modes')) return;
     e.preventDefault();
     window.getSelection()?.removeAllRanges();
     const node = el.closest<HTMLElement>('[data-node]');
@@ -479,6 +489,24 @@
     stagedIds = [...stagedIds, t.id];
   }
 
+  /** Its place inside its parallel step (1 first), or nothing alone in it. */
+  function placeIn(th: SeqThread): { at: number; of: number; li: number } | null {
+    const li = layerOf.get(th.id);
+    if (li === undefined || layers[li].length < 2) return null;
+    return { at: layers[li].findIndex((x) => x.id === th.id) + 1, of: layers[li].length, li };
+  }
+
+  /** Move it to place `to` in its step. The step's saved positions go, so the
+   *  cards flow left to right in the new order. */
+  function setRank(th: SeqThread, to: number) {
+    const p = placeIn(th);
+    if (!p || !onrank || to === p.at) return;
+    const row = layers[p.li];
+    const changes = rankChanges(row.map((x) => ({ id: x.id, rank: x.rank })), th.id, to);
+    for (const x of row) delete pos[x.id];
+    void onrank(changes);
+  }
+
   function stepTag(th: SeqThread) {
     const i = layerOf.get(th.id);
     if (i === undefined) return readonly ? t('unordered') : t('unconnected');
@@ -530,14 +558,22 @@
               {/each}
             {:else}
               {#each tray as th (th.id)}
-                <Navigation.Trigger class="item" draggable="true" data-cursor="grab" ondragstart={(e: DragEvent) => dragStart(e, th)}
-                  title={`${th.name}${th.project ? ` — ${th.project}${!isModules ? ` · ${th.bubble || t('No module')}` : ''}` : ''} · ${t('drag it onto the canvas')}`}>
-                  <Icon of={isModules ? 'bubble' : 'thread'} size="26px" tint />
-                  <span class="txt">
-                    <Navigation.TriggerText class="iname">{th.name}</Navigation.TriggerText>
-                    {#if toolboxOpen && th.project}<span class="iproj">{th.project}{#if !isModules} · {th.bubble || t('No module')}{/if}</span>{/if}
-                  </span>
-                </Navigation.Trigger>
+                <!-- Click to open it (to read, edit or delete), drag it onto the canvas to place it. -->
+                <div class="tray-row" class:with-trash={toolboxOpen && !!ondelete && !readonly}>
+                  <Navigation.Trigger class="item" draggable="true" data-cursor="grab" ondragstart={(e: DragEvent) => dragStart(e, th)}
+                    onclick={() => onopen?.(th)}
+                    title={`${th.name}${th.project ? ` — ${th.project}${!isModules ? ` · ${th.bubble || t('No module')}` : ''}` : ''} · ${t('click to open it, drag it onto the canvas')}`}>
+                    <Icon of={isModules ? 'bubble' : 'thread'} size="26px" tint />
+                    <span class="txt">
+                      <Navigation.TriggerText class="iname">{th.name}</Navigation.TriggerText>
+                      {#if toolboxOpen && th.project}<span class="iproj">{th.project}{#if !isModules} · {th.bubble || t('No module')}{/if}</span>{/if}
+                    </span>
+                  </Navigation.Trigger>
+                  {#if toolboxOpen && ondelete && !readonly}
+                    <button class="tray-trash" title={t('Delete…')} aria-label={t('Delete «{name}»…', { name: th.name })}
+                      onclick={() => ondelete?.(th)}><Icon of="trash" danger size="17px" /></button>
+                  {/if}
+                </div>
               {:else}
                 {#if toolboxOpen}<p class="none">{t('Everything is on the canvas.')}</p>{/if}
               {/each}
@@ -547,12 +583,7 @@
         </Navigation.Group>
         {#if toolboxOpen}
           <Navigation.Footer>
-            {#if entriesOn}
-              <p class="help">{t('Click to read an entry. Drag it onto the canvas to make it a task: you choose project and module, and it stays where you dropped it.')}</p>
-            {:else}
-              <p class="help">{t('Drag onto the canvas. Hold the')} <b>+</b> {t('and drop on another node to put it after; from a loose task, it goes before that one. Two targets from the same')} <b>+</b> {t('go in parallel. Drop on')} <b>{t('+ step')}</b> {t('to insert a step in between. Click an arrow to cut it.')}</p>
-              {#if onnew}<button class="new" onclick={() => { find = ''; onnew?.(); }}>{t('+ new')}</button>{/if}
-            {/if}
+            {#if !entriesOn && onnew}<button class="new" onclick={() => { find = ''; onnew?.(); }}>{t('+ new')}</button>{/if}
           </Navigation.Footer>
         {/if}
       </Navigation.Content>
@@ -704,13 +735,54 @@
             <span class="review-tag" title={t('Waiting for a review')}><span class="in-review">👀 {t('In review')}</span><span class="stem" aria-hidden="true"></span></span>
           {/if}
           <div class="top">
+            {#if !plain}
+              {@const place = placeIn(th)}
+              {#if place}
+                {#if !readonly && onrank}
+                  <!-- A menu, not a native select: its trigger is a button, which the
+                       canvas leaves alone instead of taking the press for the card. -->
+                  <Menu positioning={{ placement: 'bottom-start' }} onSelect={(e: { value: string }) => setRank(th, Number(e.value))}>
+                    <Menu.Trigger>
+                      {#snippet element(attributes: Record<string, unknown>)}
+                        <button {...attributes} class="order pick" title={t('Order in this step: which goes first')}
+                          aria-label={t('Order of «{name}» in its step', { name: th.name })}>{place.at}.<ChevronDownIcon class="size-3" aria-hidden="true" /></button>
+                      {/snippet}
+                    </Menu.Trigger>
+                    <Portal>
+                      <Menu.Positioner>
+                        <Menu.Content class="shell-menu order-menu">
+                          {#each Array.from({ length: place.of }, (_, i) => i + 1) as n (n)}
+                            <Menu.Item value={String(n)}>
+                              <Menu.ItemText>{n === 1 ? t('{n}. first', { n }) : `${n}.`}</Menu.ItemText>
+                              {#if n === place.at}<CheckIcon class="size-4 check" aria-label={t('current')} />{/if}
+                            </Menu.Item>
+                          {/each}
+                        </Menu.Content>
+                      </Menu.Positioner>
+                    </Portal>
+                  </Menu>
+                {:else}
+                  <span class="order" title={t('Order in this step: which goes first')}>{place.at}.</span>
+                {/if}
+              {/if}
+            {/if}
             <span class="step">{stepTag(th)}</span>
             {#if plain}
               <!-- The proposal: the project at the top right; priority and module, at the foot. -->
               {#if th.project}<span class="proj top-proj" title={th.project}>{#if th.workspace && projectColors.get(th.workspace)}<span class="swatch" style:background={projectColors.get(th.workspace)}></span>{/if}{th.project}</span>{/if}
-            {:else if th.priority}<span class="prio p-{th.priority.toLowerCase()}">{th.priority}</span>{/if}
-            {#if !readonly}<button class="x" title={li === undefined ? t('Remove from the canvas') : t('Take out of the sequence')}
-              onclick={() => remove(th.id)}>×</button>{/if}
+            {/if}
+            <!-- On the right, together: its priority, then its two verbs. Delete is
+                 the app's danger trash (Icon `danger`), always shown; back to the
+                 tray is an arrow, not a ✕, so it does not read as delete. -->
+            <span class="acts">
+              {#if !plain && th.priority}<span class="prio p-{th.priority.toLowerCase()}">{th.priority}</span>{/if}
+              {#if !readonly && ondelete}<button class="trash-btn" title={t('Delete…')} aria-label={t('Delete «{name}»…', { name: th.name })}
+                onclick={() => ondelete?.(th)}><Icon of="trash" danger size="15px" /></button>{/if}
+              {#if !readonly}<button class="x"
+                title={li === undefined ? t('Remove from the canvas') : t('Take out of the sequence')}
+                aria-label={li === undefined ? t('Remove from the canvas') : t('Take out of the sequence')}
+                onclick={() => remove(th.id)}><BackIcon class="size-3.5" aria-hidden="true" /></button>{/if}
+            </span>
           </div>
           <button class="name" title={t('Open')}
             aria-describedby={li !== undefined && layers[li].length > 1 ? `parallel-step-${li}` : undefined}
@@ -917,15 +989,69 @@
   .node.clickable:is(:hover, :focus-within) .name { color: var(--accent); }
   .node.target { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 35%, transparent); }
   .top { display: flex; align-items: center; gap: 0.4rem; }
-  .step { font-size: 0.68rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint); }
+  .step { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.68rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint); }
+  .acts { flex: none; margin-left: auto; display: inline-flex; align-items: center; gap: 0.3rem; }
   .node.now .step { color: var(--accent); }
   .prio { padding: 0 0.35rem; border-radius: 5px; font-size: 0.66rem; font-weight: 800; color: white; background: var(--muted); }
   .p-p1 { background: oklch(0.55 0.2 25); }
   .p-p2 { background: oklch(0.6 0.16 55); }
   .p-p3 { background: oklch(0.6 0.12 95); }
   .p-p4 { background: oklch(0.55 0.12 150); }
-  .x { margin-left: auto; border: 0; background: none; color: var(--faint); font-size: 1rem; line-height: 1; cursor: pointer; }
-  .x:hover { color: var(--text); }
+  /* Its order inside a parallel step: the number a person reads first. */
+  .order {
+    flex: none;
+    min-width: 1.7rem;
+    padding: 0.05rem 0.3rem;
+    border: 1px solid color-mix(in oklab, var(--accent) 45%, transparent);
+    border-radius: 7px;
+    background: color-mix(in oklab, var(--accent) 16%, transparent);
+    color: var(--text);
+    font-size: 0.78rem;
+    font-weight: 800;
+    text-align: center;
+  }
+  .x { display: inline-grid; place-items: center; padding: 0.15rem; border: 0; border-radius: 6px; background: none; color: var(--faint); cursor: pointer; }
+  .x:hover { color: var(--text); background: var(--hover); }
+  /* Delete sits before the ✕, faint until the card is hovered: it is the rarer
+     and the heavier of the two, so it does not shout. */
+  /* Delete: the app's danger icon button (as the Brain's): round, clear, a
+     red tint on hover. Not called `del`: Skeleton has a utility by that name
+     (a red block with a "−" before it, for deleted text). */
+  .trash-btn {
+    display: inline-grid;
+    place-items: center;
+    width: 1.45rem;
+    height: 1.45rem;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    transition: background 0.15s ease;
+  }
+  .trash-btn:hover, .trash-btn:focus-visible { background: color-mix(in oklab, var(--color-error-500) 14%, transparent); }
+  .order.pick { display: inline-flex; align-items: center; gap: 0.1rem; cursor: pointer; }
+  .order.pick:hover { background: color-mix(in oklab, var(--accent) 26%, transparent); }
+  .tray-row { position: relative; }
+  /* Room at the end of the row for its trash: the name stops before it. */
+  .tray-row.with-trash :global(.item) { padding-right: 2.3rem; }
+  .tray-trash {
+    position: absolute;
+    top: 50%;
+    right: 0.35rem;
+    translate: 0 -50%;
+    display: inline-grid;
+    place-items: center;
+    width: 1.7rem;
+    height: 1.7rem;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    opacity: 0;
+    transition: opacity 0.15s ease, background 0.15s ease;
+  }
+  .tray-row:hover .tray-trash, .tray-trash:focus-visible { opacity: 1; }
+  .tray-trash:hover { background: color-mix(in oklab, var(--color-error-500) 14%, transparent); }
   .name {
     border: 0;
     background: none;

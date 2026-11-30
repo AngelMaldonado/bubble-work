@@ -1031,4 +1031,12 @@ export default {
   'Reports wait': 'Los Reportes esperan',
   'How long Reports wait in {team}': 'Cuánto esperan los Reportes en {team}',
   '{n} min': '{n} min',
+
+  // My user: the WhatsApp number
+  'Your number': 'Tu número',
+  "With its country code. What you send to a team's WhatsApp is then signed by you, with your name on it, and what you sent before becomes yours too. Only you see the number.":
+    'Con su código de país. Lo que mandes al WhatsApp de un equipo queda firmado por ti, con tu nombre, y lo que mandaste antes también pasa a ser tuyo. Sólo tú ves el número.',
+  'Linked.': 'Vinculado.',
+  'Linked. {n} earlier captures are now yours.': 'Vinculado. {n} capturas anteriores ahora son tuyas.',
+  'Unlinked.': 'Desvinculado.',
 } as Record<string, string>;

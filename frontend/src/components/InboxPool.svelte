@@ -112,6 +112,15 @@
             <span class="sheen"></span>
           </span>
           <span class="label">{b.n.text}</span>
+          <!-- Who sent it: theirs at a glance, before opening it. -->
+          {#if b.n.unknown}
+            <span class="by" title={b.n.from}><Icon of="chat" size="0.9rem" /> WhatsApp</span>
+          {:else if b.n.byName}
+            <span class="by">
+              {#if b.n.byAvatar}<img src={b.n.byAvatar} alt="" />{:else}<span class="initial">{b.n.byName.slice(0, 1)}</span>{/if}
+              {b.n.byName}
+            </span>
+          {/if}
           {#if b.n.labels?.repeats}<span class="again" title={t('said {n} more times', { n: b.n.labels.repeats })}>×{b.n.labels.repeats + 1}</span>{/if}
           {#if b.n.artifacts?.length}
             <span class="ttl" title={t('The artifact expires; the note stays')}>
@@ -217,6 +226,27 @@
     filter: blur(1px);
     pointer-events: none;
   }
+  .by {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    max-width: 112px;
+    overflow: hidden;
+    color: var(--muted);
+    font-size: 0.72rem;
+    font-weight: 600;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .by img, .by .initial {
+    flex: none;
+    width: 1rem;
+    height: 1rem;
+    border-radius: 999px;
+    object-fit: cover;
+  }
+  .by .initial { display: inline-grid; place-items: center; background: var(--hover); font-size: 0.6rem; color: var(--text); }
   .label {
     position: relative;
     width: 108px;

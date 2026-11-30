@@ -252,8 +252,15 @@
   const canDelete = $derived(!!shown && mayDelete(shown.workspace));
   function removeBubble(b: BubbleHeat | null) {
     if (!b || !mayDelete(b.workspace)) return;
-    doom={title:t('Delete the bubble "{name}"?', { name: b.name }),body:t('The bubble is deleted, not its threads or its documents. Its threads are left loose and can be assigned to another bubble.'),crumbs:[projectOf(b.workspace)],go:async () => {
-      try { await api.deleteBubble(b.id); if(open?.id===b.id) {drawer=false;open=null;lastOpenBubble.set('');} await load(); }
+    const mine = threadsOf(b.id);
+    doom={title:t('Delete the bubble "{name}"?', { name: b.name }),
+      body: mine.length
+        ? t('Unless you tick below, its {n} threads are kept: they are left loose and can be assigned to another bubble.', { n: mine.length })
+        : t('The bubble is deleted, with nothing in it.'),
+      also: mine.length ? t('Also delete its {n} threads', { n: mine.length }) : undefined,
+      crumbs:[projectOf(b.workspace)],go:async (also) => {
+      // Its threads first: deleted after the bubble, they would flash as loose ones.
+      try { if (also) for (const th of mine) await api.deleteThread(th.id); await api.deleteBubble(b.id); if(open?.id===b.id) {drawer=false;open=null;lastOpenBubble.set('');} await load(); }
       catch(e) {error=String(e);}
     }};
   }

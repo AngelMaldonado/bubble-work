@@ -113,6 +113,9 @@ type ThreadHeat struct {
 	// Its step in the department's sequence; 0 is «not in it». Two threads
 	// with the same step run in parallel.
 	Sequence int `json:"sequence,omitempty"`
+	// Its order inside that step, 1 first, as the lead set it; 0 is «not
+	// ranked», after the ranked ones.
+	Rank int `json:"sequence_rank,omitempty"`
 	// Its place on the department's LIVE line: 1 is «now», 2 the next… Zero
 	// if it is not in the sequence or already finished. Computed against all
 	// projects at once —a line is one—, so a drawer that only sees one bubble
@@ -150,6 +153,8 @@ type BubbleHeat struct {
 	// threads': that one orders pieces and this one bodies of work. Zero is
 	// «not in it».
 	Sequence int `json:"sequence,omitempty"`
+	// Its order inside that step, 1 first; 0 is «not ranked».
+	Rank int `json:"sequence_rank,omitempty"`
 	// Accountability is a list. The 🪦 band asks whether ANYBODY is accountable,
 	// and an empty list answers that exactly as a missing name did.
 	Owners  []string `json:"owners,omitempty"`
@@ -332,6 +337,7 @@ func boardFor(app core.App, ws *core.Record, rules *fury.Rules) (Board, error) {
 	type plan struct {
 		priority string
 		sequence int
+		rank     int
 		due      string
 		tags     []string
 		words    int
@@ -347,7 +353,7 @@ func boardFor(app core.App, ws *core.Record, rules *fury.Rules) (Board, error) {
 	}
 	if recs, err := app.FindAllRecords("threads", dbx.HashExp{"workspace": ws.Id}); err == nil {
 		for _, t := range recs {
-			planned[t.Id] = plan{t.GetString("priority"), t.GetInt("sequence"), day(t.GetDateTime("due_date")), threadTags(t), t.GetInt("doc_words"), t.GetInt("doc_files")}
+			planned[t.Id] = plan{t.GetString("priority"), t.GetInt("sequence"), t.GetInt("sequence_rank"), day(t.GetDateTime("due_date")), threadTags(t), t.GetInt("doc_words"), t.GetInt("doc_files")}
 		}
 	}
 	byBubble := map[string][]heat.Result{}
@@ -385,6 +391,7 @@ func boardFor(app core.App, ws *core.Record, rules *fury.Rules) (Board, error) {
 			At:         at.UTC().Format(time.RFC3339),
 			Priority:   planned[r.Id].priority,
 			Sequence:   planned[r.Id].sequence,
+			Rank:       planned[r.Id].rank,
 			Due:        planned[r.Id].due,
 			Tags:       planned[r.Id].tags,
 			Words:      planned[r.Id].words,
@@ -416,6 +423,7 @@ func boardFor(app core.App, ws *core.Record, rules *fury.Rules) (Board, error) {
 			Outcome: b.GetString("outcome"), Closed: closed,
 			Objective: b.GetString("objective"),
 			Sequence:  b.GetInt("sequence"),
+			Rank:      b.GetInt("sequence_rank"),
 			Priority:  prio[b.Id],
 			Closure:   b.GetString("closure"), WarmAt: stamp(warmest[b.Id]), Heat: res,
 			Pitch: b.GetString("pitch"), BetCycle: b.GetInt("bet_cycle"), Appetite: b.GetString("appetite"),

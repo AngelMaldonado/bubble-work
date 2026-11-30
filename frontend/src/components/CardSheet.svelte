@@ -706,7 +706,7 @@
 
           <footer>
             <button class="danger" onclick={() => { ondelete?.(card.id); open = false; }}>
-              <Icon of="trash" /> {t('delete')}
+              <Icon of="trash" danger /> {t('delete')}
             </button>
           </footer>
           {/if}

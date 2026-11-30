@@ -852,4 +852,27 @@ export default {
   'Sequence filters': 'Filtros de la secuencia',
   Whose: 'De quién',
   What: 'Qué',
+
+  // The sequence: order inside a parallel step, deleting from it, a bubble's threads
+  'click to open it, drag it onto the canvas': 'clic para abrirlo, arrástralo al lienzo',
+  'Delete…': 'Eliminar…',
+  'Delete «{name}»…': 'Eliminar «{name}»…',
+  'Order in this step: which goes first': 'Orden en este paso: cuál va primero',
+  'Order of «{name}» in its step': 'Orden de «{name}» en su paso',
+  "Unless you tick below, its {n} threads are kept: they are left without a bubble on their project's board.":
+    'Salvo que marques abajo, sus {n} hilos se conservan: quedan sin burbuja en el tablero de su proyecto.',
+  'Also delete its {n} threads': 'Eliminar también sus {n} hilos',
+  'Unless you tick below, its {n} threads are kept: they are left loose and can be assigned to another bubble.':
+    'Salvo que marques abajo, sus {n} hilos se conservan: quedan sueltos y se pueden asignar a otra burbuja.',
+  'The bubble is deleted, with nothing in it.': 'Se elimina la burbuja, que no tiene nada dentro.',
+
+  // The Dump: whose
+  Everyone: 'Todos',
+  'WhatsApp, number not linked': 'WhatsApp, número sin vincular',
+  '{n}. first': '{n}. primero',
+  'In the app': 'En la app',
+  'Dump filters': 'Filtros del Dump',
+  Source: 'Origen',
+  'Any source': 'Cualquier origen',
+  'Clear filters': 'Quitar filtros',
 } as Record<string, string>;

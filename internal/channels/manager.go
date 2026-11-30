@@ -385,7 +385,11 @@ func (s *sink) Capture(_ context.Context, kind string, in Inbound) error {
 	r := core.NewRecord(col)
 	r.Set("note", note)
 	r.Set("body", text)
-	r.Set("captured_by", owner)
+	// Signed by whoever linked the sender's number, if they are in this team;
+	// otherwise by whoever linked the channel, with the sender unknown.
+	signer, unknown := bubble.CaptureSender(s.app, s.team, owner, in.Number)
+	r.Set("captured_by", signer)
+	r.Set("sender_unknown", unknown)
 	r.Set("team", s.team)
 	r.Set("source", kind)
 	r.Set("source_ref", in.Ref)

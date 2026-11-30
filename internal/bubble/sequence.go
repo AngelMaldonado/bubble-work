@@ -85,6 +85,11 @@ func Next(app core.App, auth *core.Record, team string, now time.Time) (map[stri
 		s := r.GetInt("sequence")
 		byStep[s] = append(byStep[s], r)
 	}
+	// Inside a step, the order the lead set (1 first), then the unranked in
+	// their number's order: what to do first when they run with one person.
+	for _, rs := range byStep {
+		sort.SliceStable(rs, func(i, j int) bool { return rankKey(rs[i]) < rankKey(rs[j]) })
+	}
 	steps := make([]int, 0, len(byStep))
 	for s := range byStep {
 		steps = append(steps, s)
@@ -101,6 +106,9 @@ func Next(app core.App, auth *core.Record, team string, now time.Time) (map[stri
 			"id": r.Id, "seq": r.GetInt("seq"), "name": r.GetString("name"),
 			"workspace": slug, "bubble": r.GetString("bubble"),
 			"priority": r.GetString("priority"), "assignees": r.GetStringSlice("assignees"),
+		}
+		if n := r.GetInt("sequence_rank"); n > 0 {
+			out["order"] = n
 		}
 		// The AI fury, if it is on and some rule fired.
 		if f := furies.thread(r.GetString("workspace"), r.Id); f != nil {
@@ -168,4 +176,13 @@ func Next(app core.App, auth *core.Record, team string, now time.Time) (map[stri
 		}
 	}
 	return out, nil
+}
+
+// rankKey sorts a step: ranked first, by rank; the unranked after, in the
+// order they came (sort.SliceStable keeps it).
+func rankKey(r *core.Record) int {
+	if n := r.GetInt("sequence_rank"); n > 0 {
+		return n
+	}
+	return 1 << 30
 }

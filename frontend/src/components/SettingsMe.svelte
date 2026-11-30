@@ -135,6 +135,34 @@
   let savingPass = $state(false);
   let passMsg = $state('');
   let passErr = $state('');
+
+  // Their own WhatsApp number: what they send to a team's WhatsApp is signed by
+  // them (bubble.LinkWhatsApp). Hidden from everyone else; empty unlinks it.
+  let wa = $state('');
+  let waSaved = $state('');
+  let waBusy = $state(false);
+  let waMsg = $state('');
+  let waErr = $state('');
+  const asTyped = (n: string) => (n ? '+' + n : '');
+  api.myWhatsApp().then((r) => (wa = waSaved = asTyped(r.number))).catch(() => {});
+  async function saveWhatsApp(e: SubmitEvent) {
+    e.preventDefault();
+    waBusy = true;
+    waMsg = waErr = '';
+    try {
+      const r = await api.setMyWhatsApp(wa.trim());
+      wa = waSaved = asTyped(r.number);
+      waMsg = !r.number
+        ? t('Unlinked.')
+        : r.claimed
+          ? t('Linked. {n} earlier captures are now yours.', { n: r.claimed })
+          : t('Linked.');
+    } catch (err) {
+      waErr = (err as Error).message;
+    } finally {
+      waBusy = false;
+    }
+  }
   const passProblem = $derived(
     !newPass
       ? ''
@@ -353,6 +381,24 @@
       </div>
     </div>
   </div>
+
+  <form class="set-card" onsubmit={saveWhatsApp}>
+    <h3>WhatsApp</h3>
+    <div class="fields">
+      <label class="field">
+        <span class="name">{t('Your number')}</span>
+        <input class="input" type="tel" autocomplete="tel" placeholder="+52 55 1234 5678" bind:value={wa} />
+      </label>
+      <p class="help">{t("With its country code. What you send to a team's WhatsApp is then signed by you, with your name on it, and what you sent before becomes yours too. Only you see the number.")}</p>
+      <div class="set-row">
+        <button class="btn btn-sm preset-filled-primary-500" type="submit" disabled={waBusy || wa.trim() === waSaved}>
+          {#if waBusy}<Loading compact label={t('Saving')} />{:else}{t('Save')}{/if}
+        </button>
+        {#if waMsg}<span class="set-ok" role="status">{waMsg}</span>{/if}
+      </div>
+      {#if waErr}<p class="set-err" role="alert">{waErr}</p>{/if}
+    </div>
+  </form>
 
   <form class="set-card" onsubmit={savePass}>
     <h3>{t('Password')}</h3>

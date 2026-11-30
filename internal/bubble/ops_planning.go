@@ -143,11 +143,36 @@ func SetObjective(app core.App, auth *core.Record, id, team, name, outcome, due 
 // SetSequence puts a thread or a module in its team's sequence.
 // Mirrors `threads.UpdateRule`: `sequence` is written by a lead of the team.
 func SetSequence(app core.App, auth *core.Record, kind, id string, n int) (*core.Record, error) {
-	if !isPersonAuth(auth) {
-		return nil, ErrNotAPerson
-	}
 	if n < 0 {
 		return nil, i18n.Errorf("the sequence is 0 (out) or a positive step")
+	}
+	r, err := sequenceTarget(app, auth, kind, id)
+	if err != nil {
+		return nil, err
+	}
+	r.Set("sequence", n)
+	return r, app.Save(r)
+}
+
+// SetSequenceOrder sets where a thread (or module) goes inside its step: 1
+// first, 0 unranked (after the ranked ones). The same guard as the step.
+func SetSequenceOrder(app core.App, auth *core.Record, kind, id string, order int) (*core.Record, error) {
+	if order < 0 {
+		return nil, i18n.Errorf("the order is 0 (unranked) or a positive place in the step")
+	}
+	r, err := sequenceTarget(app, auth, kind, id)
+	if err != nil {
+		return nil, err
+	}
+	r.Set("sequence_rank", order)
+	return r, app.Save(r)
+}
+
+// sequenceTarget is the thread or module whose place in the line a lead of
+// its team may set.
+func sequenceTarget(app core.App, auth *core.Record, kind, id string) (*core.Record, error) {
+	if !isPersonAuth(auth) {
+		return nil, ErrNotAPerson
 	}
 	var r *core.Record
 	switch kind {
@@ -172,6 +197,5 @@ func SetSequence(app core.App, auth *core.Record, kind, id string, n int) (*core
 	if !LeadsWorkspaceTeam(app, auth, r.GetString("workspace")) {
 		return nil, i18n.Errorf("only a lead of the team orders its sequence")
 	}
-	r.Set("sequence", n)
-	return r, app.Save(r)
+	return r, nil
 }

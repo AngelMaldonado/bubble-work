@@ -22,6 +22,10 @@
   import BettingTable from './BettingTable.svelte';
   import TableToasts from './TableToasts.svelte';
   import { searchDump, shown } from '../lib/dumpMap';
+  import { APP_SOURCE, authorsOf, byAuthor, bySource, sourcesOf, UNKNOWN_SENDER } from '../lib/dumpAuthors';
+  import PopButton from './PopButton.svelte';
+  import FilterPick from './FilterPick.svelte';
+  import { api } from '../lib/api';
   import { dropNumbered } from '../lib/planner';
   import InboxSheet, { type Note } from './InboxSheet.svelte';
   import type { Snippet } from 'svelte';
@@ -330,7 +334,27 @@
   try { dumpFaded = localStorage.getItem('bubble.dump.faded') === '1'; } catch { /* private window */ }
   $effect(() => { try { localStorage.setItem('bubble.dump.faded', dumpFaded ? '1' : '0'); } catch { /* ignore */ } });
   const dumpShown = $derived(shown(inbox, dumpFaded));
-  const poolNotes = $derived(searchDump(dumpShown.visible, dumpQ));
+  // Whose (everyone's, mine, one person's or a sender nobody linked) and by
+  // what source (lib/dumpAuthors). For both views, the map and the pool.
+  let dumpWho = $state('');
+  let dumpSource = $state('');
+  const me = $derived(api.me?.id ?? '');
+  const dumpPeople = $derived(authorsOf(inbox, me));
+  const dumpSources = $derived(sourcesOf(inbox));
+  const narrowed = <N extends { by?: string; unknown?: boolean; source?: string }>(list: N[]) =>
+    bySource(byAuthor(list, dumpWho, me), dumpSource);
+  const inboxWho = $derived(narrowed(inbox));
+  const poolNotes = $derived(searchDump(narrowed(dumpShown.visible), dumpQ));
+  const whoItems = $derived([
+    { value: 'mine', label: t('Mine') },
+    ...dumpPeople.map((p) => ({
+      value: p.id,
+      label: `${p.id === UNKNOWN_SENDER ? t('WhatsApp, number not linked') : p.name || t('somebody')} (${p.n})`,
+    })),
+  ]);
+  const sourceName = (id: string) =>
+    id === APP_SOURCE ? t('In the app') : id === 'whatsapp' ? 'WhatsApp' : id.charAt(0).toUpperCase() + id.slice(1);
+  const sourceItems = $derived(dumpSources.map((s) => ({ value: s.id, label: `${sourceName(s.id)} (${s.n})` })));
 
   // The Dump as a map of themes, or as the floating pool: remembered here.
   let dumpView = $state<'map' | 'pool'>('map');
@@ -421,11 +445,30 @@
             {/each}
           </div>
           <span class="pill search"><Icon of="search" size="1rem" /><input bind:value={dumpQ} placeholder={t('Search the Dump…')} aria-label={t('Search the Dump')} /></span>
+          <!-- The board's filter button: whose and where from, with the app's dropdowns. -->
+          <PopButton label={t('Dump filters')} active={!!dumpWho || !!dumpSource}
+            badge={dumpWho || dumpSource ? poolNotes.length : ''}>
+            {#snippet children()}
+              <div class="dump-filters" role="dialog" aria-label={t('Dump filters')}>
+                <span class="df-field">
+                  <span class="df-name">{t('Whose')}</span>
+                  <FilterPick items={whoItems} bind:value={dumpWho} any={t('Everyone')} label={t('Whose')} portal={false} />
+                </span>
+                <span class="df-field">
+                  <span class="df-name">{t('Source')}</span>
+                  <FilterPick items={sourceItems} bind:value={dumpSource} any={t('Any source')} label={t('Source')} portal={false} />
+                </span>
+                {#if dumpWho || dumpSource}
+                  <button class="df-clear" onclick={() => { dumpWho = ''; dumpSource = ''; }}>{t('Clear filters')}</button>
+                {/if}
+              </div>
+            {/snippet}
+          </PopButton>
           <label class="pill toggle"><input type="checkbox" bind:checked={dumpFaded} /> {t('Include faded')}{#if !dumpFaded && dumpShown.hidden} <span class="faint">({dumpShown.hidden})</span>{/if}</label>
         </div>
         {#if dumpView === 'map'}
           <!-- The whole screen: the map runs under the blurred header. -->
-          <DumpMap notes={inbox} global={teams.global} q={dumpQ} faded={dumpFaded}
+          <DumpMap notes={inboxWho} global={teams.global} q={dumpQ} faded={dumpFaded}
             teams={readonly ? (teams.viewing ? teams.sharedTeams.map((tm) => tm.id) : [teams.current]) : teams.ledTeams}
             lead={!readonly && teams.leadsHere}
             onopen={(n) => { note = n; noteOpen = true; }}
@@ -871,7 +914,23 @@
     position: absolute; z-index: 5; top: calc(var(--topbar-h, 46px) + 0.75rem); left: 50%; transform: translateX(-50%);
     display: flex; align-items: center; gap: 0.6rem; flex-wrap: nowrap; white-space: nowrap; pointer-events: none;
   }
-  .dump-tools > * { pointer-events: auto; }
+  /* :global, so a child component's root (the filter button) takes clicks too. */
+  .dump-tools > :global(*) { pointer-events: auto; }
+  /* The Dump's filters, in the popover of the round button (as the sequence's). */
+  .dump-filters {
+    display: grid;
+    gap: 0.75rem;
+    width: min(20rem, calc(100vw - 2rem));
+    padding: 0.9rem 1rem;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--surface-solid);
+    box-shadow: 0 12px 40px rgb(0 0 0 / 0.3);
+  }
+  .df-field { display: grid; gap: 0.3rem; }
+  .df-name { font-size: 0.68rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+  .df-clear { justify-self: start; font-size: 0.82rem; color: var(--muted); text-decoration: underline; }
+  .df-clear:hover { color: var(--text); }
   .pill {
     box-sizing: border-box; height: 36px; display: inline-flex; align-items: center; gap: 0.35rem;
     border: 1px solid var(--line); border-radius: 999px; background: var(--surface-solid); box-shadow: 0 4px 16px rgb(0 0 0 / 0.16);

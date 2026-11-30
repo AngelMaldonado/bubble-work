@@ -558,10 +558,12 @@ func (w *WhatsApp) message(v *events.Message) {
 func (w *WhatsApp) inbound(ctx context.Context, cli *whatsmeow.Client, v *events.Message) (channels.Inbound, bool) {
 	lang := w.store.Lang()
 	msg := v.Message
+	from, number := sender(ctx, cli, v, lang)
 	in := channels.Inbound{
-		Ref:  v.Info.ID,
-		From: sender(ctx, cli, v, lang),
-		At:   v.Info.Timestamp,
+		Ref:    v.Info.ID,
+		From:   from,
+		Number: number,
+		At:     v.Info.Timestamp,
 	}
 	switch {
 	case msg.GetConversation() != "":
@@ -756,7 +758,7 @@ func (w *WhatsApp) albumAdd(id string, part channels.Inbound, v *events.Message)
 	}
 	if a.first == nil {
 		a.first = v
-		a.in = channels.Inbound{Ref: id, From: part.From, At: part.At}
+		a.in = channels.Inbound{Ref: id, From: part.From, Number: part.Number, At: part.At}
 	}
 	if t := strings.TrimSpace(part.Text); t != "" {
 		if a.in.Text != "" {
@@ -811,13 +813,14 @@ func (w *WhatsApp) ack(ctx context.Context, cli *whatsmeow.Client, v *events.Mes
 	_, _ = cli.SendMessage(ctx, v.Info.Chat, &waE2E.Message{Conversation: proto.String(i18n.T(w.store.Lang(), receivedText))})
 }
 
-// sender is who sent it, as it reads: their WhatsApp name and number.
+// sender is who sent it, as it reads (their WhatsApp name and number), and
+// the number alone, digits only ("" when WhatsApp does not give it).
 //
 // In groups WhatsApp identifies the sender by a LID — an internal id that is not
 // their phone — and sometimes brings the number apart (`SenderAlt`). If not, it
 // is looked up in the LID → number map whatsmeow keeps; with neither, the name
 // without a number is said rather than a number that is nobody's.
-func sender(ctx context.Context, cli *whatsmeow.Client, v *events.Message, lang string) string {
+func sender(ctx context.Context, cli *whatsmeow.Client, v *events.Message, lang string) (string, string) {
 	num := ""
 	switch {
 	case v.Info.Sender.Server == types.DefaultUserServer:
@@ -833,14 +836,14 @@ func sender(ctx context.Context, cli *whatsmeow.Client, v *events.Message, lang 
 	}
 	if num == "" {
 		if v.Info.PushName != "" {
-			return v.Info.PushName + " · WhatsApp"
+			return v.Info.PushName + " · WhatsApp", ""
 		}
-		return i18n.Sprintf(lang, "someone · WhatsApp")
+		return i18n.Sprintf(lang, "someone · WhatsApp"), ""
 	}
 	if v.Info.PushName != "" {
-		return fmt.Sprintf("%s (+%s) · WhatsApp", v.Info.PushName, num)
+		return fmt.Sprintf("%s (+%s) · WhatsApp", v.Info.PushName, num), num
 	}
-	return fmt.Sprintf("+%s · WhatsApp", num)
+	return fmt.Sprintf("+%s · WhatsApp", num), num
 }
 
 func ext(mime string) string {

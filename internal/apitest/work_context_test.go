@@ -112,9 +112,22 @@ func TestThreadCommentsPurged(t *testing.T) {
 	s := boot(t)
 	runner := core.NewMigrationsRunner(s.app, core.AppMigrations)
 	const purge = "1788574000_purge_thread_comments.go"
-	if down, err := runner.Down(2); err != nil || !slices.Contains(down, purge) {
-		t.Fatalf("roll back to before the purge: %v (%v)", down, err)
+	// Back to just before the purge, however many migrations came after it.
+	beforePurge := func() {
+		t.Helper()
+		down := []string{}
+		for i := 0; i < 50 && !slices.Contains(down, purge); i++ {
+			r, err := runner.Down(1)
+			if err != nil || len(r) == 0 {
+				t.Fatalf("roll back to before the purge: %v (%v)", down, err)
+			}
+			down = append(down, r...)
+		}
+		if !slices.Contains(down, purge) {
+			t.Fatalf("roll back to before the purge: %v", down)
+		}
 	}
+	beforePurge()
 	actor, alice := s.person("alice@bubble.test", "Alice", "member")
 	ws := s.obj(200, "POST", "/api/collections/workspaces/records", alice,
 		map[string]any{"name": "Alpha", "slug": "alpha"})["id"].(string)
@@ -155,9 +168,7 @@ func TestThreadCommentsPurged(t *testing.T) {
 			t.Errorf("purge changed %s from %q to %q", field, before.GetString(field), after.GetString(field))
 		}
 	}
-	if _, err := runner.Down(2); err != nil {
-		t.Fatal(err)
-	}
+	beforePurge()
 	if n, err := s.app.CountRecords("comments"); n != 0 || err != nil {
 		t.Errorf("rollback should restore only the empty collection, got %d rows (%v)", n, err)
 	}

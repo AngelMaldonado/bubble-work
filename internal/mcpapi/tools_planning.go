@@ -107,12 +107,13 @@ func addSequenceTools(tb *toolbox) {
 		Thread   string `json:"thread,omitempty" jsonschema:"the thread's id (or bubble)"`
 		Bubble   string `json:"bubble,omitempty" jsonschema:"the module's id (or thread)"`
 		Sequence int    `json:"sequence" jsonschema:"its step: 10, 20, 30…; the same number = in parallel; 0 takes it out"`
+		Order    *int   `json:"order,omitempty" jsonschema:"its place inside a parallel step: 1 first; 0 unranked (after the ranked). Omit to leave it"`
 	}
 	add(tb, "Plan and sequence", sets, "Order the sequence", &mcp.Tool{
 		Name: "sequence_set",
 		Description: "Puts a thread (or a module) on a step of its team's sequence. Only a team " +
-			"lead. Each team has its own line. Steps of 10; the same number runs in parallel; 0 takes it out. The sequence is the ORDER, " +
-			"not a dependency: dependencies are relations (`thread_relate`).",
+			"lead. Each team has its own line. Steps of 10; the same number runs in parallel; 0 takes it out. Inside a parallel step, " +
+			"`order` says which goes first (1 first). The sequence is the ORDER, not a dependency: dependencies are relations (`thread_relate`).",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in seqArg) (*mcp.CallToolResult, any, error) {
 		c, err := from(ctx)
 		if err != nil {
@@ -126,6 +127,11 @@ func addSequenceTools(tb *toolbox) {
 		if err != nil {
 			return nil, nil, err
 		}
-		return jsonOut(map[string]any{kind: r.Id, "name": r.GetString("name"), "sequence": r.GetInt("sequence")}), nil, nil
+		if in.Order != nil {
+			if r, err = bubble.SetSequenceOrder(c.app, c.auth, kind, id, *in.Order); err != nil {
+				return nil, nil, err
+			}
+		}
+		return jsonOut(map[string]any{kind: r.Id, "name": r.GetString("name"), "sequence": r.GetInt("sequence"), "order": r.GetInt("sequence_rank")}), nil, nil
 	})
 }

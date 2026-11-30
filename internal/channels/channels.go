@@ -26,7 +26,10 @@ type Inbound struct {
 	// Ref is the message's id in its channel: what prevents capturing it twice.
 	Ref string
 	// From is who sent it, said as the channel says it ("Ana (+52 55…)").
-	From   string
+	From string
+	// Number is the sender's phone, digits only, when the channel knows it:
+	// how the capture is signed by the person who linked that number.
+	Number string
 	Text   string
 	Images []Image
 	// Audio is a voice note: kept on the item and transcribed by the core.

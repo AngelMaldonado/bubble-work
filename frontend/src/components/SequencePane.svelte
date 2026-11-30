@@ -18,6 +18,9 @@
     /** its step in the sequence. 0 = not in it. Two threads with the same
      *  value are ONE step and run in parallel. */
     sequence: number;
+    /** its order inside a parallel step, 1 first; 0 or absent, unranked
+     *  (after the ranked ones) */
+    rank?: number;
     /** its place in the live line of the WHOLE department (1 = now), if known.
      *  A filtered view uses it so as not to renumber what it does not see. */
     step?: number;

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { connectSequence, insertStep, sequenceChanges, sequenceLayers } from '../src/lib/sequencePlan';
+import { connectSequence, insertStep, sequenceChanges, sequenceLayers, rankChanges } from '../src/lib/sequencePlan';
 const row = (id: string, sequence = 0, done = false) => ({ id, sequence, done });
 
 test('the first node starts step 1', () => {
@@ -53,4 +53,30 @@ test('Now is the first open step; unlinked nodes stay out', () => {
 });
 test('emits no writes when the order does not change', () => {
   expect(sequenceChanges([row('a', 10), row('b', 20)], [['a'], ['b']])).toEqual([]);
+});
+
+test('a parallel step comes in the lead\'s order: the ranked first, then the rest as they came', () => {
+  const rows = [
+    { id: 'a', sequence: 10, done: false },
+    { id: 'b', sequence: 10, done: false, rank: 2 },
+    { id: 'c', sequence: 10, done: false, rank: 1 },
+    { id: 'd', sequence: 20, done: false },
+  ];
+  expect(sequenceLayers(rows).map((l) => l.map((t) => t.id))).toEqual([['c', 'b', 'a'], ['d']]);
+  expect(rows.map((t) => t.id)).toEqual(['a', 'b', 'c', 'd']); // not mutated
+});
+
+test('moving one to a place numbers the whole step, and writes only what changes', () => {
+  const step = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+  // c first: the step becomes c, a, b.
+  expect(rankChanges(step, 'c', 1)).toEqual([
+    { id: 'c', rank: 1 },
+    { id: 'a', rank: 2 },
+    { id: 'b', rank: 3 },
+  ]);
+  // Already ranked c, a, b: moving b to 2 changes only a and b.
+  const ranked = [{ id: 'a', rank: 2 }, { id: 'b', rank: 3 }, { id: 'c', rank: 1 }];
+  expect(rankChanges(ranked, 'b', 2)).toEqual([{ id: 'b', rank: 2 }, { id: 'a', rank: 3 }]);
+  // A place past the end is the end.
+  expect(rankChanges(ranked, 'c', 9).map((c) => c.id)).toEqual(['a', 'b', 'c']);
 });

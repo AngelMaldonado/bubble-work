@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { ANY_TOKEN, genericNote, harnessCommands, placeholderNote, tokenPlaceholder } from '../src/lib/connect';
+import { ANY_TOKEN, genericNote, harnessCommands, placeholderNote, skillInstallCommand, tokenPlaceholder } from '../src/lib/connect';
 
 const url = 'https://bubble.example/mcp';
 const tok = 'bw_abc';
@@ -55,4 +55,10 @@ test('the generic note says what to paste in the placeholder', () => {
   expect(ANY_TOKEN).toBe('<YOUR_TOKEN>');
   expect(genericNote()).toContain('Replace <YOUR_TOKEN>');
   expect(genericNote()).toContain('bw_');
+});
+
+test('the skill install command fetches the instance installer, quoted', () => {
+  expect(skillInstallCommand('https://bubble.example.com')).toBe("curl -fsSL 'https://bubble.example.com/skill/install.sh' | bash");
+  // A quote in the address cannot break out of the shell string.
+  expect(skillInstallCommand("https://a'b.example")).toBe("curl -fsSL 'https://a'\\''b.example/skill/install.sh' | bash");
 });

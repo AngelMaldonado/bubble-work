@@ -10,6 +10,7 @@
   import { weekStart } from '../lib/weekStart.svelte';
   import { WEEKDAYS } from '../lib/week';
   import { onboarding } from '../lib/onboarding.svelte';
+  import { releaseWelcome } from '../lib/releaseWelcome.svelte';
   import { Switch } from '@skeletonlabs/skeleton-svelte';
   import Icon from './Icon.svelte';
   import SettingsSoul from './SettingsSoul.svelte';
@@ -348,6 +349,7 @@
       <p class="help">{t('The screens shown to whoever comes in for the first time: what an idea, a thread and heat are.')}</p>
       <div class="set-row">
         <button class="btn btn-sm preset-tonal-surface" onclick={() => onboarding.replay()}>{t('See the welcome again')}</button>
+        <button class="btn btn-sm preset-tonal-surface" onclick={() => releaseWelcome.replay()}>{t("See what's new in 2.0")}</button>
       </div>
     </div>
   </div>

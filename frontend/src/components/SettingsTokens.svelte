@@ -14,7 +14,7 @@
   import ClientLogo from './ClientLogo.svelte';
   import AgentsMdBadge from './AgentsMdBadge.svelte';
   import { api, type AgentReleases, type AgentToken, type Person, type TokenProfile } from '../lib/api';
-  import { ANY_TOKEN, connectVersion, genericNote, placeholderNote, setupPrompt, tokenPlaceholder } from '../lib/connect';
+  import { ANY_TOKEN, connectVersion, genericNote, placeholderNote, setupPrompt, skillInstallCommand, tokenPlaceholder } from '../lib/connect';
   import { agentHealth, short, wantedRelease } from '../lib/agentHealth';
   import { brandOf } from '../lib/agentClients';
   import HarnessCommands from './HarnessCommands.svelte';
@@ -120,8 +120,7 @@
     }
   }
   const mcpUrl = `${location.origin}/mcp`;
-  const skillUrl = `${location.origin}/skill/install.sh`;
-  const skillCommand = `curl -fsSL '${skillUrl.replaceAll("'", "'\\''")}' | bash`;
+  const skillCommand = skillInstallCommand(location.origin);
   let skillCopied = $state(false);
   async function copySkillCommand() {
     try {

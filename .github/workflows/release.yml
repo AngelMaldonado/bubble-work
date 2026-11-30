@@ -95,6 +95,8 @@ jobs:
       # published, and counting from it would give empty notes.
       - name: notes
         if: steps.version.outputs.next != ''
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.next }}
         run: |
           from=
           if [[ -n "${{ steps.version.outputs.resume }}" ]]; then

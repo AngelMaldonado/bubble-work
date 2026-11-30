@@ -14,6 +14,7 @@
   import { teams, ALL_TEAMS } from '../lib/teams.svelte';
   import { theme, type Mode } from '../lib/theme.svelte';
   import { i18n, t } from '../lib/i18n';
+  import { releaseWelcome } from '../lib/releaseWelcome.svelte';
 
   type Persona = { key: string; name: string; email: string; exists: boolean };
 
@@ -339,6 +340,19 @@
           </span>
         </div>
         <p class="hint">{kit?.dump ? t('{n} demo captures in the Dump now.', { n: kit.dump }) : t('Seeds the Dump of {team} and opens it; another use case replaces the demo captures, never yours.', { team: team?.name ?? '—' })}</p>
+      </section>
+
+      <section>
+        <h4>{t('Release welcome')}</h4>
+        <button class="btn btn-sm preset-filled-primary-500 wide" onclick={() => { open = false; releaseWelcome.replay(); }}>{t('Play the 2.0 welcome')}</button>
+        <div class="row">
+          <span class="name"></span>
+          <span class="seg">
+            <button disabled={!!busy} title={t('the next load shows it as to someone returning')}
+              onclick={() => act('release', () => api.setPrefs({ seen_release: '' }))}>{t('Forget I saw it')}</button>
+          </span>
+        </div>
+        <p class="hint">{t('Playing it marks nothing as seen. Forgetting it reloads, and it opens by itself as it will for people who were already here.')}</p>
       </section>
 
       <section>

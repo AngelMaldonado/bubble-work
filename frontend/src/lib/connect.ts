@@ -122,3 +122,10 @@ export function placeholderNote(name: string, prefix: string) {
     ) + '\n\n'
   );
 }
+
+/** The one command that installs the skills (and offers bw and BubbleBar)
+ *  from an instance: Settings → Tokens and the 2.0 welcome copy the same. */
+export function skillInstallCommand(origin: string): string {
+  const url = `${origin}/skill/install.sh`;
+  return `curl -fsSL '${url.replaceAll("'", "'\\''")}' | bash`;
+}

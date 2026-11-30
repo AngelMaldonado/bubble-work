@@ -5,6 +5,12 @@
 #
 # Grouped by type with each subject kept intact: only the prefix is stripped.
 # GitHub release notes are the changelog; there is no hand-written one.
+#
+# A release that needs words for people (a major one: what changed for them,
+# what is still switched off, what to do before updating) may carry an intro
+# in `scripts/release/intro/<version>.md`; it goes above the generated list.
+# The version is RELEASE_VERSION when the caller knows it (CI, which may be
+# finishing a tag), otherwise the next one from the commits.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -25,6 +31,15 @@ section() { # $1 title, $2 regex of types
     echo
   fi
 }
+
+version="${RELEASE_VERSION:-$(scripts/release/version.sh || true)}"
+intro="scripts/release/intro/${version}.md"
+if [[ -n "$version" && -f "$intro" ]]; then
+  cat "$intro"
+  echo
+  echo "## Every change"
+  echo
+fi
 
 breaking="$(git log --format='%s%n%b%n--' "$range" | sed -nE 's/^BREAKING CHANGE: (.*)/- \1/p')"
 if [[ -n "$breaking" ]]; then

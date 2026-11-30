@@ -487,6 +487,8 @@ export type Prefs = {
   week_start?: number;
   /** when they saw (or skipped) the welcome; without it, it opens on sign-in */
   onboarded_at?: string;
+  /** the last release whose welcome this person saw (lib/releaseWelcome) */
+  seen_release?: string;
   /** focus view: Everything and the boards show only what they are doing now */
   focus?: boolean;
   /** the optional places shown in the left column (lib/sidebar.svelte.ts) */

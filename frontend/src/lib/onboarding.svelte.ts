@@ -1,4 +1,5 @@
 import { api } from './api';
+import { RELEASE } from './release';
 
 // The welcome: opens ONCE, for whoever has no `onboarded_at` in their
 // preferences. Whoever already existed when it shipped was marked by the
@@ -25,10 +26,15 @@ class Onboarding {
       this.open = false;
     }
   }
-  /** Finishing or skipping it is the same: they have seen it. */
+  /** Finishing or skipping it is the same: they have seen it. Someone new
+   *  has also seen this release, as it is now: its "what's new" is not for
+   *  them (lib/releaseWelcome). A replay marks nothing new. */
   async done() {
+    const first = !this.replaying;
     this.open = false;
-    await api.setPrefs({ onboarded_at: new Date().toISOString() }).catch(() => {});
+    await api
+      .setPrefs(first ? { onboarded_at: new Date().toISOString(), seen_release: RELEASE } : { onboarded_at: new Date().toISOString() })
+      .catch(() => {});
   }
   /** Volver a verla, desde Ajustes → Yo. */
   replay() {

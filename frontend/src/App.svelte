@@ -35,6 +35,8 @@
   import NewWorkspace from './components/NewWorkspace.svelte';
   import Onboarding from './components/Onboarding.svelte';
   import { onboarding } from './lib/onboarding.svelte';
+  import ReleaseWelcome from './components/ReleaseWelcome.svelte';
+  import { releaseWelcome } from './lib/releaseWelcome.svelte';
   import { teams, ALL_TEAMS } from './lib/teams.svelte';
   import { boardView, LAYOUTS, type Layout } from './lib/boardView.svelte';
   import CycleBadge from './components/CycleBadge.svelte';
@@ -227,6 +229,7 @@
       projectColors.load().catch(() => {});
       weekStart.load().catch(() => {});
       onboarding.check();
+      releaseWelcome.check();
     }
     ready = true;
   }
@@ -1521,6 +1524,11 @@
     role={me?.role === 'lead' ? 'global' : teams.list.some((t) => t.role === 'lead') ? 'team' : 'member'}
     fury={!!globalFeatures.fury}
     onconnect={() => go(settingsUrl('tokens'))} />
+{/if}
+<!-- The 2.0 welcome: once, for whoever was already here (lib/releaseWelcome);
+     replayed from Settings → My user. Never over the first-run welcome. -->
+{#if signedIn && ready && releaseWelcome.open && !onboarding.open}
+  <ReleaseWelcome {features} />
 {/if}
 
 {#if signedIn && current}

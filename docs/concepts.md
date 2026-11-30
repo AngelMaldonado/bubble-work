@@ -58,8 +58,9 @@ These are recorded and warm nothing: state changes, renames, labels,
 tags, relations, assignments, priority, presence, writes to the wiki or a
 workspace `README.md`. A save that leaves the file identical records nothing.
 
-Thread comments were removed and their text deleted. Their events still count
-as historical pulse, not heat.
+Thread comments were removed. The upgrade kept their text as notes in each
+author's My space, one per thread (the thread's first assignee keeps those of
+somebody who left). Their events still count as historical pulse, not heat.
 
 Heat, priority and lifecycle are **never stored**. They are pure functions of
 the stored rows and the current time (`internal/heat`).

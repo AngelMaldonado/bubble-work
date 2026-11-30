@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/AngelMaldonado/bubble-work/internal/flow"
+	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
 )
 
@@ -112,22 +113,24 @@ func TestThreadCommentsPurged(t *testing.T) {
 	s := boot(t)
 	runner := core.NewMigrationsRunner(s.app, core.AppMigrations)
 	const purge = "1788574000_purge_thread_comments.go"
-	// Back to just before the purge, however many migrations came after it.
-	beforePurge := func() {
+	const keep = "1788573500_comments_to_notes.go"
+	// Back to just before `name`, however many migrations came after it.
+	rollBack := func(name string) {
 		t.Helper()
 		down := []string{}
-		for i := 0; i < 50 && !slices.Contains(down, purge); i++ {
+		for i := 0; i < 50 && !slices.Contains(down, name); i++ {
 			r, err := runner.Down(1)
 			if err != nil || len(r) == 0 {
-				t.Fatalf("roll back to before the purge: %v (%v)", down, err)
+				t.Fatalf("roll back to before %s: %v (%v)", name, down, err)
 			}
 			down = append(down, r...)
 		}
-		if !slices.Contains(down, purge) {
-			t.Fatalf("roll back to before the purge: %v", down)
+		if !slices.Contains(down, name) {
+			t.Fatalf("roll back to before %s: %v", name, down)
 		}
 	}
-	beforePurge()
+	beforePurge := func() { t.Helper(); rollBack(purge) }
+	rollBack(keep)
 	actor, alice := s.person("alice@bubble.test", "Alice", "member")
 	ws := s.obj(200, "POST", "/api/collections/workspaces/records", alice,
 		map[string]any{"name": "Alpha", "slug": "alpha"})["id"].(string)
@@ -145,6 +148,19 @@ func TestThreadCommentsPurged(t *testing.T) {
 	s.obj(200, "POST", "/api/collections/comments/records", s.su, map[string]any{
 		"thread": thread, "author": actor, "body": "Archived text",
 	})
+	// And one by somebody who has since left: the thread's owner keeps it.
+	goneID, _ := s.person("gone@bubble.test", "Gone", "member")
+	last := s.obj(200, "POST", "/api/collections/comments/records", s.su, map[string]any{
+		"thread": thread, "author": goneID, "body": "Left behind",
+	})
+	gone, err := s.app.FindRecordById("users", goneID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gone.Set("deleted_at", time.Now().UTC())
+	if err := s.app.Save(gone); err != nil {
+		t.Fatal(err)
+	}
 	event := s.obj(200, "POST", "/api/collections/events/records", s.su, map[string]any{
 		"workspace": ws, "target_type": "thread", "target": thread, "actor": actor,
 		"kind": "comment", "at": time.Now().UTC().Add(time.Minute),
@@ -153,8 +169,25 @@ func TestThreadCommentsPurged(t *testing.T) {
 	if before.GetString("last_any_at") != event["at"] || before.GetString("last_warm_at") == event["at"] {
 		t.Fatal("fixture comment must count as pulse, not heat")
 	}
-	if up, err := runner.Up(); err != nil || !slices.Contains(up, purge) {
+	if up, err := runner.Up(); err != nil || !slices.Contains(up, keep) || !slices.Contains(up, purge) {
 		t.Fatalf("apply the purge: %v (%v)", up, err)
+	}
+	// Both comments became one note of Alice's, dated by the last one.
+	notes, err := s.app.FindRecordsByFilter("personal_notes", "owner = {:o}", "", 0, 0, dbx.Params{"o": actor})
+	if err != nil || len(notes) != 1 {
+		t.Fatalf("Alice's notes: %d (%v)", len(notes), err)
+	}
+	n := notes[0]
+	if n.GetString("title") != "Existing thread" || n.GetString("workspace") != ws || n.GetString("kind") != "note" ||
+		!strings.Contains(n.GetString("body"), "Archived text") || !strings.Contains(n.GetString("body"), "Left behind") ||
+		strings.Index(n.GetString("body"), "Archived text") > strings.Index(n.GetString("body"), "Left behind") {
+		t.Errorf("the note: %q in %q: %q", n.GetString("title"), n.GetString("workspace"), n.GetString("body"))
+	}
+	if n.GetString("created") != last["created"] || n.GetString("updated") != last["created"] {
+		t.Errorf("the note is dated %s, not by its last comment", n.GetString("created"))
+	}
+	if c, _ := s.app.CountRecords("personal_notes", dbx.HashExp{"owner": goneID}); c != 0 {
+		t.Error("somebody who left got a note")
 	}
 	if _, err := s.app.FindCollectionByNameOrId("comments"); err == nil || s.app.HasTable("comments") {
 		t.Error("the comments collection and its table must be gone")

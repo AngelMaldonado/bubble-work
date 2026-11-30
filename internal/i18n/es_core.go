@@ -91,5 +91,7 @@ func init() {
 		// templates.go
 		"a template needs a name (and cannot be called «%s»)": "una plantilla necesita un nombre (y no puede llamarse «%s»)",
 		"the team has no template %q; it has: %s (or %s)":     "el equipo no tiene la plantilla %q; tiene: %s (o %s)",
+		// migrations/1788573500_comments_to_notes.go
+		"Comments on %s, kept as a note when comments were retired.": "Comentarios en %s, guardados como nota cuando se retiraron los comentarios.",
 	})
 }

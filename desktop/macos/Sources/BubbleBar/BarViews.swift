@@ -336,7 +336,7 @@ struct AboutPage: View {
         VStack(spacing: 10) {
             if let icon = NSApp.applicationIconImage { Image(nsImage: icon).resizable().frame(width: 72, height: 72) }
             Text("BubbleBar").font(.system(size: 18, weight: .semibold))
-            Text(String(format: L("Version %@"), Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"))
+            Text(String(format: L("Version %@"), AppVersion.current))
                 .foregroundStyle(.secondary)
             Text(L("Your work in Bubble Work, from the menu bar.")).foregroundStyle(.secondary)
         }

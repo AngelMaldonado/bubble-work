@@ -6,6 +6,11 @@
 # Usage:
 #   desktop/macos/build.sh [dest-dir]     # default dest: ~/Applications
 #   BUBBLEBAR_PACKAGE=1 desktop/macos/build.sh <staging-dir>  # universal, no registration
+#   BUBBLEBAR_VERSION=v9.9.9 …            # another version than VERSION (tests)
+#
+# BubbleBar's version is its own (VERSION, next to this script), apart from the
+# server's: bump it when the app changes. A followed instance that serves a
+# later one is offered as an update (Sources/BubbleBar/Updater.swift).
 #
 # BubbleBar lives in the macOS status bar (top-right, like Drive / Tailscale):
 # an icon that changes with Bubble Work's activity, and a native dropdown that
@@ -30,6 +35,9 @@ if [[ "$package" == 1 && $# == 0 ]]; then
 fi
 
 here="$(cd "$(dirname "$0")" && pwd)"
+version="${BUBBLEBAR_VERSION:-$(tr -d ' \n' < "$here/VERSION")}"
+# macOS wants numbers in CFBundle*Version; the tag itself goes in BubbleWorkVersion.
+if [[ "$version" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then short="${BASH_REMATCH[1]}"; else short="0.0.0"; fi
 app="$dest/$name.app"
 lsr="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 
@@ -54,8 +62,9 @@ cat > "$app/Contents/Info.plist" <<PLIST
 	<key>CFBundleIconFile</key><string>AppIcon</string>
 	<key>CFBundleIconName</key><string>AppIcon</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
-	<key>CFBundleVersion</key><string>1.0.0</string>
-	<key>CFBundleShortVersionString</key><string>1.0.0</string>
+	<key>CFBundleVersion</key><string>$short</string>
+	<key>CFBundleShortVersionString</key><string>$short</string>
+	<key>BubbleWorkVersion</key><string>$version</string>
 	<key>LSUIElement</key><true/>
 	<key>LSMinimumSystemVersion</key><string>13.0</string>
 </dict>

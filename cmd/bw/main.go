@@ -44,6 +44,7 @@ const usage = `bw — Bubble Work from the terminal
 
   bw install                 add the /bubble skill to this machine's agents
   bw update                  the bw your instance serves, if it is newer
+                             (bw says so once a day; BW_NO_UPDATE_NOTIFIER=1 silences it)
   bw uninstall               remove everything bw put on this machine
   bw version
 
@@ -80,7 +81,11 @@ func main() {
 	if cmd != "uninstall" {
 		autoPurge()
 	}
+	// A later bw at the instance: told after the command, at most once a day
+	// (notice.go).
+	notice := startNotice(cmd)
 	run(rest)
+	notice()
 }
 
 // flag takes a boolean flag out of args.

@@ -5,6 +5,7 @@
 #
 #   just test [all|fast|live]          on the test host (all by default)
 #   just test local [all|fast|live]    here, on this machine
+#   just test bubblebar                BubbleBar's self-update, here (macOS only)
 #
 # BUBBLE_TEST_HOST picks another host; `local` runs here. The copy leaves out
 # everything git ignores (node_modules, dist, pb_data…) and, always, .env:
@@ -14,6 +15,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 mode="${1:-all}"
+if [[ "$mode" == bubblebar ]]; then
+  exec scripts/bubblebar-update-test.sh
+fi
 if [[ "$mode" == local ]]; then
   exec scripts/check.sh "${2:-all}"
 fi
@@ -23,7 +27,7 @@ if [[ "$host" == local ]]; then
 fi
 case "$mode" in
   fast | all | live) ;;
-  *) echo "usage: just test [local] [all|fast|live]" >&2; exit 2 ;;
+  *) echo "usage: just test [local] [all|fast|live] | just test bubblebar" >&2; exit 2 ;;
 esac
 
 # Where it lives on the host, under the home of whoever we log in as.

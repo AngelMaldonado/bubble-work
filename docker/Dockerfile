@@ -30,8 +30,9 @@ COPY --from=ui /src/web/dist ./web/dist
 ARG VERSION=dev
 # Cross-compiled, not emulated: seconds instead of minutes under qemu.
 ARG TARGETARCH
-# bw for every target first: the server embeds it (internal/bwdist).
-RUN sh scripts/bwdist.sh "${VERSION}"
+# bw for every target first: the server embeds it (internal/bwdist). Its
+# version is its own (cmd/bw/VERSION), not VERSION.
+RUN sh scripts/bwdist.sh
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH \
     go build -trimpath -ldflags "-X main.version=${VERSION}" -o /out/bubble ./cmd/bubble
 

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 )
 
 // `bw install` puts the /bubble skill where each agent on this machine finds
@@ -278,6 +279,15 @@ func cmdDoctor(args []string) {
 		}
 		if names, err := c.Tools(); err == nil && !slices.Contains(names, "thread_create") {
 			say(false, "the token is lean (%d tools): bw needs a full one: bw login again", len(names))
+		}
+		// Whether this bw is the one its instance serves.
+		host := hostOf(c.login.Endpoint)
+		if v, err := servedVersion(baseOf(c.login.Endpoint), 5*time.Second); err != nil {
+			say(false, "the bw %s serves: %v", host, err)
+		} else if newerVersion(version, v) {
+			say(false, "bw %s is older than the one %s serves (%s): bw update", version, host, v)
+		} else {
+			say(true, "bw %s (%s serves %s)", version, host, v)
 		}
 	}
 	_, gerr := exec.LookPath("git")

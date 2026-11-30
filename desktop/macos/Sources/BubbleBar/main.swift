@@ -414,6 +414,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     private var status = L("Not signed in")
     private var timer: Timer?
     private var timerSeconds = 0
+    /// A later BubbleBar from a followed instance (Updater.swift).
+    private let updater = Updater()
+
+    #if DEBUG
+    /// Testing the whole update without a person: a DEBUG build started with
+    /// BUBBLEBAR_TEST_AUTOUPDATE=1 installs what it finds without asking and
+    /// says each step on stderr. Release builds have no such path.
+    private static let autoUpdate = ProcessInfo.processInfo.environment["BUBBLEBAR_TEST_AUTOUPDATE"] == "1"
+    #else
+    private static let autoUpdate = false
+    #endif
 
     /// Refresh every `refreshSeconds` (Settings).
     private func schedule() {
@@ -442,7 +453,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         let center = UNUserNotificationCenter.current()
         center.delegate = self
         _ = Self.sound // places it in ~/Library/Sounds before the first notification
-        center.requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        if !Self.autoUpdate { center.requestAuthorization(options: [.alert, .sound]) { _, _ in } }
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         let menu = NSMenu()
@@ -465,6 +476,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         saved.forEach { add($0, save: false) }
         fromBw.forEach { add($0) }
         schedule()
+        checkUpdates()
         // Settings change the icon and the interval: follow them.
         NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
             guard let self = self else { return }
@@ -500,6 +512,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         if save { LoginStore.saveAll(instances.map { $0.config }) }
         refreshInstance(inst)
         updateIcon()
+        // A new instance may already run a later release.
+        checkUpdates(force: true)
     }
 
     @objc private func logout(_ sender: NSMenuItem) {
@@ -591,7 +605,86 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
 
     // MARK: Data
 
-    @objc private func refresh() { instances.forEach(refreshInstance) }
+    @objc private func refresh() {
+        instances.forEach(refreshInstance)
+        checkUpdates()
+    }
+
+    // MARK: Updates
+
+    /// Throttled inside the updater (every few hours); `force` for a new instance.
+    private func checkUpdates(force: Bool = false) {
+        updater.check(instances.map { $0.config.base }, force: force) { [weak self] in
+            guard let self = self, let up = self.updater.available else {
+                if Self.autoUpdate { Self.say("update: none offered") }
+                return
+            }
+            if Self.autoUpdate { self.autoInstall(up); return }
+            self.announceUpdate(up)
+        }
+    }
+
+    /// The test path (DEBUG only): install without asking, report, relaunch or exit 1.
+    private func autoInstall(_ up: AvailableUpdate) {
+        Self.say("update: \(AppVersion.current) → \(up.version) from \(up.host)")
+        updater.install(up) { err in
+            if let err = err {
+                Self.say("update: failed: \(err.localizedDescription)")
+                exit(1)
+            }
+            Self.say("update: installed, relaunching")
+            Updater.relaunch()
+        }
+    }
+
+    private static func say(_ line: String) {
+        FileHandle.standardError.write(Data((line + "\n").utf8))
+    }
+
+    /// Once per version: a notification that leads to the menu's button.
+    private func announceUpdate(_ up: AvailableUpdate) {
+        let d = UserDefaults.standard
+        guard d.string(forKey: "announcedUpdate") != up.version else { return }
+        d.set(up.version, forKey: "announcedUpdate")
+        guard !Prefs.paused else { return }
+        let content = UNMutableNotificationContent()
+        content.title = String(format: L("BubbleBar %@ is available"), up.version)
+        content.body = String(format: L("%@ runs it. Click to update; BubbleBar restarts."), up.host)
+        content.sound = Self.sound
+        content.userInfo = ["action": "update"]
+        if let attachment = Self.orbAttachment() { content.attachments = [attachment] }
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "update-\(up.version)", content: content, trigger: nil))
+    }
+
+    @objc private func installUpdate() {
+        guard let up = updater.available, !updater.installing else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        let ask = NSAlert()
+        ask.icon = NSImage(named: "AppIcon")
+        ask.messageText = String(format: L("Update BubbleBar to %@?"), up.version)
+        ask.informativeText = String(format: L("It downloads from %@, checks it against the instance's checksums and its signature, and restarts BubbleBar."), up.host)
+        ask.addButton(withTitle: L("Update"))
+        ask.addButton(withTitle: L("Later"))
+        guard ask.runModal() == .alertFirstButtonReturn else { return }
+        updater.install(up) { [weak self] err in
+            guard let err = err else { Updater.relaunch(); return }
+            self?.updateFailed(err, up)
+        }
+    }
+
+    /// Nothing was replaced. The manual way: the same package, by hand.
+    private func updateFailed(_ err: Error, _ up: AvailableUpdate) {
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.icon = NSImage(named: "AppIcon")
+        alert.messageText = L("BubbleBar could not update")
+        alert.informativeText = err.localizedDescription + "\n\n" + L("You can download it, quit BubbleBar and put the new one in its place.")
+        alert.addButton(withTitle: L("Download it"))
+        alert.addButton(withTitle: L("Close"))
+        if alert.runModal() == .alertFirstButtonReturn {
+            NSWorkspace.shared.open(up.base.appendingPathComponent("bw/BubbleBar.zip"))
+        }
+    }
 
     private func refreshInstance(_ inst: Instance) {
         inst.client.fetchSnapshot { [weak self] snap in
@@ -968,6 +1061,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             self?.updateIcon()
         }, height: 50))
         menu.addItem(.separator())
+
+        // A later BubbleBar, first: whatever else the menu shows.
+        if let up = updater.available {
+            menu.addItem(updater.installing
+                ? disabled(String(format: L("Updating BubbleBar to %@…"), up.version))
+                : action(String(format: L("Update BubbleBar to %@…"), up.version), #selector(installUpdate)))
+            menu.addItem(.separator())
+        }
 
         guard let inst = shown else {
             menu.addItem(action(L("Detect sessions"), #selector(detectLoginFromMenu)))
@@ -1449,7 +1550,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                 didReceive response: UNNotificationResponse,
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
-        if let s = response.notification.request.content.userInfo["url"] as? String,
+        if response.notification.request.content.userInfo["action"] as? String == "update" {
+            DispatchQueue.main.async { self.installUpdate() }
+        } else if let s = response.notification.request.content.userInfo["url"] as? String,
            let url = URL(string: s) {
             NSWorkspace.shared.open(url)
         }

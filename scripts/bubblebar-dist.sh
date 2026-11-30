@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Stage the signed universal BubbleBar app for the server's native installer.
+# Its version is desktop/macos/VERSION (build.sh reads it).
 set -euo pipefail
 
 out=internal/bwdist/dist

@@ -25,6 +25,7 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+      # Its version is its own (desktop/macos/VERSION), not the server's.
       - run: bash scripts/bubblebar-dist.sh
       - uses: actions/upload-artifact@v4
         with:
@@ -133,8 +134,9 @@ jobs:
         if: steps.version.outputs.next != ''
         run: |
           mkdir -p dist/release
-          # bw first: every server binary embeds it (internal/bwdist).
-          sh scripts/bwdist.sh "${{ steps.version.outputs.next }}"
+          # bw first: every server binary embeds it (internal/bwdist), with
+          # its own version (cmd/bw/VERSION).
+          sh scripts/bwdist.sh
           for pair in linux/amd64 linux/arm64 darwin/arm64; do
             os="${pair%/*}"; arch="${pair#*/}"
             CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath \

@@ -19,8 +19,14 @@ configures Claude Code's checkout directory. The combined installer does not
 run that legacy setup.
 
 The instance serves the `bw` built with it (`internal/bwdist`), so `bw update`
-always brings the one that matches the server. `bw` is a client of the MCP
-endpoint: every operation is a server tool, and nothing bypasses a rule.
+always brings the one that matches the server. `bw` has a version of its own
+(`cmd/bw/VERSION`, apart from the server's; bump it when bw changes), and the
+instance says which one it serves in `/bw/versions.json`. When it serves a
+later one, bw says so once a day after a command, on stderr, with the command
+to run: only at a terminal, never in CI or into a pipe (an agent's
+context), and `BW_NO_UPDATE_NOTIFIER=1` silences it. `bw doctor` reports it
+too. `bw` is a client of the MCP endpoint: every operation is a server tool,
+and nothing bypasses a rule.
 
 ## Commands
 
@@ -56,7 +62,7 @@ Everything is under `~/.bubble` (`BW_HOME` overrides it):
 | `login.json` | logins (0600); BubbleBar follows them too |
 | `config.json` | `checkout_ttl_days` (default 7), `collect_repos`, `ai` (default `["claude", "codex"]`) |
 | `checkouts/<host>/<project>/` | `14-x.md` and its pages folder `14-x/`, as in the project's repository |
-| `state/` | each checkout's bases, the repository bindings, what `install` changed, the collect's repositories and last run (`collect.json`), the shell history (`history.log`) |
+| `state/` | the last update check (`update-check.json`), each checkout's bases, the repository bindings, what `install` changed, the collect's repositories and last run (`collect.json`), the shell history (`history.log`) |
 | `logs/collect.log` | what the scheduled collect printed |
 | `skill/bubble/SKILL.md` | the skill |
 

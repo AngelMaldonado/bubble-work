@@ -56,7 +56,9 @@ build` compiles `firmware/` on ESP Build; flash it from its page (or its MCP),
 then claim the board in Settings → Devices.
 
 Every recipe is a thin call into `scripts/`. `build.sh` builds `bw` for every
-target first (`bwdist.sh`, into `internal/bwdist/dist`, gitignored): the server
+target first (`bwdist.sh`, into `internal/bwdist/dist`, gitignored, with
+`versions.json`: bw and BubbleBar carry their own versions in `cmd/bw/VERSION`
+and `desktop/macos/VERSION`, bumped by hand when they change): the server
 embeds it and serves it at `/bw/install`.
 
 ```

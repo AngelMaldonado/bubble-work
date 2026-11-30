@@ -103,6 +103,13 @@ and an existing `~/Applications/BubbleBar.app` are left alone. Replacing `~/.bub
 shown in the review. The native files are checked against the instance's
 SHA-256 manifest before installing. The menu-bar app is ad-hoc signed, not
 notarized. Launch it yourself; installation never enables launch at login.
+From then on BubbleBar updates itself. Its version is its own
+(`desktop/macos/VERSION`, apart from the server's; bump it when the app
+changes), and each instance says which one it serves in `/bw/versions.json`.
+When an instance it follows serves a later one, its menu offers **Update
+BubbleBar to vX.Y.Z…**, which checks
+the download against the same manifest and its signature, replaces the app in
+place and restarts it.
 
 Guidance is separate: `e` edits the proposed text, `y` appends it, and `n`
 leaves instructions unchanged. If the instructions file is a symlink, the

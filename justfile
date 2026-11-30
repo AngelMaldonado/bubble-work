@@ -20,6 +20,7 @@ reset *args:
 
 # Every check, on reko-5 in a container (BUBBLE_TEST_HOST), as CI runs them.
 # `fast`: without the build and the live suite, as the pre-commit hook runs them. `live`: the live suite alone. `local …`: the same here.
+# `bubblebar`: BubbleBar's self-update end to end, on this Mac.
 test *args:
     @scripts/remote-test.sh "$@"
 

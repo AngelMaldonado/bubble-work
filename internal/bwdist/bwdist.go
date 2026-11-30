@@ -34,6 +34,9 @@ func Register(app core.App) {
 			return file(e, "BubbleBar.zip", "application/zip")
 		})
 		se.Router.GET("/bw/SHA256SUMS", func(e *core.RequestEvent) error { return file(e, "SHA256SUMS", "text/plain; charset=utf-8") })
+		// Which bw and BubbleBar this instance serves: their own versions, not
+		// the server's. They compare themselves with it to offer an update.
+		se.Router.GET("/bw/versions.json", func(e *core.RequestEvent) error { return file(e, "versions.json", "application/json") })
 		se.Router.GET("/bw/download/{os}/{arch}", func(e *core.RequestEvent) error {
 			target := e.Request.PathValue("os") + "/" + e.Request.PathValue("arch")
 			if !known(target) {

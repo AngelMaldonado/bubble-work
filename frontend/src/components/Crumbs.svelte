@@ -1,24 +1,25 @@
 <script lang="ts">
-  // Dónde estás, encima del título de un modal.
+  // Where you are, above a modal's title.
   //
-  // Encima y no EN el título porque dos de las hojas —la de la burbuja y la de
-  // la nota— tienen por título un `<input>` que se edita en vivo, y un
-  // breadcrumb no se edita.
+  // Above and not IN the title because two of the sheets —the bubble's and the
+  // note's— have a live-edited `<input>` as their title, and a breadcrumb is
+  // not edited.
   //
-  // Sólo los niveles que existen: una burbuja es `Proyecto > Módulo`, una tarea
-  // `Proyecto > Módulo > Tarea`, y un diálogo del departamento no tiene ninguno
-  // y no pinta nada. Un guion en el hueco de un nivel que no existe es una
-  // posición que el ojo aprende a buscar para encontrar siempre lo mismo.
+  // Only the levels that exist: a bubble is `Project > Module`, a task
+  // `Project > Module > Task`, and a department dialog has none and draws
+  // nothing. A dash in the slot of a missing level is a position the eye learns
+  // to look at to always find the same thing.
   //
-  // Es texto, no navegación: un breadcrumb que navega desde dentro de un modal
-  // tendría que decidir si lo cierra, y esa es otra decisión.
+  // It is text, not navigation: a breadcrumb that navigates from inside a modal
+  // would have to decide whether it closes it, and that is another decision.
+  import { t } from '../lib/i18n';
   let { parts = [] }: { parts?: (string | null | undefined)[] } = $props();
 
   const shown = $derived(parts.filter((p): p is string => !!p && !!p.trim()));
 </script>
 
 {#if shown.length}
-  <p class="crumbs" aria-label="dónde estás">
+  <p class="crumbs" aria-label={t('where you are')}>
     {#each shown as part, i}
       {#if i > 0}<span class="sep" aria-hidden="true">›</span>{/if}<span class="part">{part}</span>
     {/each}
@@ -37,7 +38,7 @@
     color: var(--faint);
   }
 
-  /* El último nivel es el que dice dónde estás; los de arriba son contexto. */
+  /* The last level is the one that says where you are; the ones above are context. */
   .part {
     min-width: 0;
     overflow: hidden;

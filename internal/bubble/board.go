@@ -13,6 +13,7 @@ import (
 
 	"github.com/AngelMaldonado/bubble-work/internal/fury"
 	"github.com/AngelMaldonado/bubble-work/internal/heat"
+	"github.com/AngelMaldonado/bubble-work/internal/i18n"
 )
 
 // The board: what floats, and why.
@@ -36,26 +37,27 @@ func registerBoard(app core.App) {
 			return e.JSON(http.StatusOK, b)
 		}).Bind(apis.RequireAuth())
 
-		// Todos: las burbujas de cada workspace que esta persona alcanza, en un
-		// solo board.
+		// All: the bubbles of every workspace this person reaches, in a single
+		// board.
 		//
-		// Agregado AQUI y no en el navegador. Pedir un board por workspace y
-		// concatenarlos serian N respuestas calculadas en N instantes distintos
-		// —el calor es funcion del tiempo, asi que dos filas se compararian
-		// contra dos "ahora"— y una segunda implementacion de "que flota". Aqui
-		// hay un solo reloj y una sola calibracion, que es lo que hace
-		// comparables dos burbujas de proyectos distintos.
+		// Aggregated HERE and not in the browser. Asking for one board per
+		// workspace and concatenating them would be N answers computed at N
+		// different instants —heat is a function of time, so two rows would be
+		// compared against two "nows"— and a second implementation of "what
+		// floats". Here there is one clock and one calibration, which is what
+		// makes two bubbles from different projects comparable.
 		//
-		// La frontera la aplica el servidor, como en todas partes: quien no es
-		// lead global ve exactamente los workspaces de los que es miembro, y un
-		// board vacio es la respuesta correcta para quien no es de ninguno.
+		// The server applies the boundary, as everywhere: whoever is not the
+		// global lead sees exactly the workspaces they are a member of, and an
+		// empty board is the right answer for someone who belongs to none.
 		//
-		// `?scope=shared` es «Todos los equipos»: la vista del lead global que
-		// junta los equipos COMPARTIDOS. Deja fuera todo proyecto de un equipo
-		// personal —también el suyo, y el de otro al que lo invitaron—, porque
-		// esa vista se enseña en una pantalla compartida y lo personal no se
-		// mezcla ahí. El cliente ya filtra; esto es para que filtrar mal en el
-		// navegador no baste para colarlo.
+		// `?scope=shared` is «All teams»: the view that gathers the SHARED
+		// teams, for anyone (a member gets their own projects, as on any
+		// board). It leaves out every project of a personal team —
+		// theirs too, and another's they were invited to—, because that view is
+		// shown on a shared screen and personal things don't mix there. The
+		// client already filters; this is so that filtering wrongly in the
+		// browser is not enough to sneak it in.
 		se.Router.GET("/api/board", func(e *core.RequestEvent) error {
 			var b Board
 			var err error
@@ -65,7 +67,8 @@ func registerBoard(app core.App) {
 			case "shared":
 				b, err = SharedBoards(e)
 			default:
-				return e.BadRequestError("scope es vacío o shared", nil)
+				err := i18n.Errorf("scope is empty or shared")
+				return e.BadRequestError(err.Error(), err)
 			}
 			if err != nil {
 				return err
@@ -91,36 +94,44 @@ type ThreadHeat struct {
 	Heat      heat.Result `json:"heat"`
 	Pulse     bool        `json:"pulse"`
 	// Who has it, and when anything last happened to it. Both are for the row a
-	// bubble's drawer draws — "🔥 produciendo · ana · hace 2 d" — which is the
+	// bubble's drawer draws — "🔥 producing · ana · 2 d ago" — which is the
 	// half of "should I open this?" the title cannot answer. The timestamp is
 	// sent raw: how long ago that reads in words is a question about a language,
 	// and the server does not have one.
 	Assignees []string `json:"assignees,omitempty"`
 	At        string   `json:"at,omitempty"`
-	// Los tags del frontmatter de su documento, en el orden escrito: la vista
-	// de blobs agrupa por ellos. Clasificación, no evidencia.
+	// The tags from its document's frontmatter, in written order: the blobs
+	// view groups by them. Classification, not evidence.
 	Tags []string `json:"tags,omitempty"`
-	// Cuánto tiene escrito: palabras de su Markdown (documento y páginas) y
-	// archivos (páginas e imágenes citadas). Para medir en Blobs; no es calor.
+	// How much it has written: words of its Markdown (document and pages) and
+	// files (pages and cited images). For measuring in Blobs; it is not heat.
 	Words int `json:"words,omitempty"`
 	Files int `json:"files,omitempty"`
-	// La prioridad de ESTA pieza (P1…P4), separada de la de su burbuja: la
-	// escribe el lead, no se deriva.
+	// The priority of THIS piece (P1…P4), separate from its bubble's: the
+	// lead writes it, it is not derived.
 	Priority string `json:"priority,omitempty"`
-	// Su paso en la secuencia del departamento; 0 es «no está en ella». Dos
-	// hilos con el mismo paso van en paralelo.
+	// Its step in the department's sequence; 0 is «not in it». Two threads
+	// with the same step run in parallel.
 	Sequence int `json:"sequence,omitempty"`
-	// Su lugar en la línea VIVA de todo el departamento: 1 es «ahora», 2 el
-	// siguiente… Cero si no está en la secuencia o ya terminó. Se calcula contra
-	// todos los proyectos a la vez —una línea es una—, así que un cajón que sólo
-	// ve una burbuja puede decir igual en qué paso va cada hilo.
+	// Its order inside that step, 1 first, as the lead set it; 0 is «not
+	// ranked», after the ranked ones.
+	Rank int `json:"sequence_rank,omitempty"`
+	// Its place on the department's LIVE line: 1 is «now», 2 the next… Zero
+	// if it is not in the sequence or already finished. Computed against all
+	// projects at once —a line is one—, so a drawer that only sees one bubble
+	// can still say which step each thread is on.
 	Step int `json:"step,omitempty"`
-	// Cuándo vence ESTA pieza. Independiente del plazo de su burbuja: aquélla
-	// es el compromiso, ésta es cómo se reparte entre las piezas.
+	// When THIS piece is due. Independent of its bubble's deadline: that one
+	// is the commitment, this one is how it is split among the pieces.
 	Due string `json:"due_date,omitempty"`
-	// La furia de IA (fury.go): sólo con la función encendida y si alguna regla
-	// disparó. No cambia el orden: el orden es el del calor.
+	// The AI fury (fury.go): only with the feature on and if some rule
+	// fired. It does not change the order: the order is heat's.
 	Fury *fury.Verdict `json:"fury,omitempty"`
+	// The group of its state (backlog, unstarted, started, review, completed,
+	// cancelled; empty without one): which verbs the thread offers next.
+	StateGroup string `json:"state_group,omitempty"`
+	// Its state's id: which one a thread's state menu marks as current.
+	State string `json:"state,omitempty"`
 }
 
 // day is a stored date as the ten characters a calendar reads. Empty stays
@@ -138,18 +149,22 @@ type BubbleHeat struct {
 	ID        string `json:"id"`
 	Workspace string `json:"workspace"`
 	Name      string `json:"name"`
-	// Su paso en la línea de MÓDULOS, que es otra que la de los hilos: aquélla
-	// ordena piezas y ésta cuerpos de trabajo. Cero es «no está en ella».
+	// Its step on the MODULES line, which is a different one from the
+	// threads': that one orders pieces and this one bodies of work. Zero is
+	// «not in it».
 	Sequence int `json:"sequence,omitempty"`
+	// Its order inside that step, 1 first; 0 is «not ranked».
+	Rank int `json:"sequence_rank,omitempty"`
 	// Accountability is a list. The 🪦 band asks whether ANYBODY is accountable,
 	// and an empty list answers that exactly as a missing name did.
 	Owners  []string `json:"owners,omitempty"`
 	Outcome string   `json:"outcome,omitempty"`
-	// Para qué sirve, y cuánto importa. Las dos subieron del thread a la
-	// burbuja: un objetivo describe un cuerpo de trabajo, y la prioridad la
-	// decide quien orquesta. `Priority` se deriva —impacto × urgencia— y por eso
-	// llega junto a la banda y nunca mezclada con ella: una dice si la realidad
-	// está cambiando, la otra cuánto importa que cambie.
+	// What it is for, and how much it matters. Both moved up from the thread
+	// to the bubble: an objective describes a body of work, and priority is
+	// decided by whoever orchestrates. `Priority` is derived —impact ×
+	// urgency— and that is why it arrives next to the band and never mixed
+	// with it: one says whether reality is changing, the other how much it
+	// matters that it does.
 	Objective string `json:"objective,omitempty"`
 	Priority  string `json:"priority,omitempty"`
 	Closed    bool   `json:"closed"`
@@ -162,8 +177,14 @@ type BubbleHeat struct {
 	// and how much of it is spent is this.
 	WarmAt string      `json:"warm_at,omitempty"`
 	Heat   heat.Result `json:"heat"`
-	// La furia de IA: la suya y la de sus hilos abiertos, la más grave.
+	// The AI fury: its own and its open threads', the most severe.
 	Fury *fury.Verdict `json:"fury,omitempty"`
+	// A bet: the pitch it carries, the cycle it was bet for and its appetite.
+	// Over its appetite once that cycle ended with it open (derived).
+	Pitch        string `json:"pitch,omitempty"`
+	BetCycle     int    `json:"bet_cycle,omitempty"`
+	Appetite     string `json:"appetite,omitempty"`
+	OverAppetite bool   `json:"over_appetite,omitempty"`
 }
 
 // Board is the whole answer, including the calibration it was computed against —
@@ -183,23 +204,23 @@ type Board struct {
 	Workspaces []BoardWorkspace `json:"workspaces"`
 	Bubbles    []BubbleHeat     `json:"bubbles"`
 	Threads    []ThreadHeat     `json:"threads"`
-	// Las relaciones declaradas entre hilos de ESTE tablero y del mismo equipo:
-	// las aristas del grafo. Sólo con los dos extremos aquí, así que nunca
-	// nombran un hilo que quien mira no ve.
+	// The declared relations between threads of THIS board and of the same
+	// team: the graph's edges. Only with both ends here, so they never name a
+	// thread the viewer does not see.
 	Links []BoardLink `json:"links"`
 }
 
-// BoardLink es una relación entre dos hilos, como la dibuja el grafo:
-// `dependency` va de lo que se hace antes a lo que espera; `related` no tiene
-// sentido, y sus extremos van en orden de id.
+// BoardLink is a relation between two threads, as the graph draws it:
+// `dependency` goes from what is done first to what waits; `related` has no
+// direction, and its ends go in id order.
 type BoardLink struct {
 	From string `json:"from"`
 	To   string `json:"to"`
 	Kind string `json:"kind"`
 }
 
-// linksAmong son las relaciones entre los hilos dados, de un mismo equipo.
-// `teamOf` dice el equipo de cada proyecto.
+// linksAmong is the relations among the given threads, within one team.
+// `teamOf` gives each project's team.
 func linksAmong(app core.App, threads []ThreadHeat, teamOf map[string]string) []BoardLink {
 	out := []BoardLink{}
 	if len(threads) == 0 {
@@ -259,19 +280,14 @@ type BoardWorkspace struct {
 	Slug string `json:"slug"`
 	Name string `json:"name"`
 	Team string `json:"team,omitempty"`
-	// el nombre del equipo, para que quien lee el tablero sepa el contexto
+	// the team's name, so whoever reads the board knows the context
 	TeamName string `json:"team_name,omitempty"`
 }
 
-// liveSteps: los pasos de la secuencia que tienen algo abierto, en orden, de
-// la línea de UN equipo (cada equipo tiene la suya). Sólo números: no dice de
-// qué hilos, así que no enseña nada de un proyecto que quien mira no alcanza.
+// liveSteps: the sequence steps that have something open, in order, on the
+// line of ONE team (each team has its own). Only numbers: it does not say
+// which threads, so it shows nothing of a project the viewer cannot reach.
 func liveSteps(app core.App, team string) map[int]int {
-	// Apagada, ningún hilo está en ningún paso: los datos se quedan, la línea
-	// no se enseña.
-	if !SequenceOn(app, team) {
-		return map[int]int{}
-	}
 	var seqs []int
 	_ = app.DB().NewQuery(
 		"SELECT DISTINCT t.sequence FROM threads t LEFT JOIN states s ON s.id = t.state " +
@@ -292,14 +308,14 @@ func stepOf(steps map[int]int, sequence int, done bool) int {
 	return steps[sequence]
 }
 
-// BoardFor computes both axes for a workspace, storing nothing. Con la furia de
-// IA encendida, también la furia (con las reglas guardadas).
+// BoardFor computes both axes for a workspace, storing nothing. With the AI
+// fury on, the fury too (with the saved rules).
 func BoardFor(app core.App, ws *core.Record) (Board, error) {
-	return boardFor(app, ws, activeFuryRules(app))
+	return boardFor(app, ws, teamFury(app, ws, activeFuryRules(app)))
 }
 
-// boardFor: `rules` nil es sin furia. La vista previa de Ajustes → Furia pasa
-// las reglas que se están editando, aunque la función esté apagada.
+// boardFor: `rules` nil is no fury. The preview in Settings → Fury passes the
+// rules being edited, even when the feature is off.
 func boardFor(app core.App, ws *core.Record, rules *fury.Rules) (Board, error) {
 	tun, err := tuningOf(app)
 	if err != nil {
@@ -313,13 +329,15 @@ func boardFor(app core.App, ws *core.Record, rules *fury.Rules) (Board, error) {
 	}
 
 	prio := priorityOf(app, ws.Id)
-	// Lo que el lead decidió de cada hilo —su prioridad y su paso en la
-	// secuencia— vive en la tabla de hilos, no en la vista de evidencia: la vista
-	// cuenta lo que pasó, y esto no es algo que pasó. Tampoco incluye el plazo:
-	// se lee de la misma fila que las otras decisiones sobre la pieza.
+	// What the lead decided about each thread —its priority and its sequence
+	// step— lives in the threads table, not in the evidence view: the view
+	// counts what happened, and this is not something that happened. Nor does
+	// it include the deadline: that is read from the same row as the other
+	// decisions about the piece.
 	type plan struct {
 		priority string
 		sequence int
+		rank     int
 		due      string
 		tags     []string
 		words    int
@@ -327,9 +345,15 @@ func boardFor(app core.App, ws *core.Record, rules *fury.Rules) (Board, error) {
 	}
 	planned := map[string]plan{}
 	steps := liveSteps(app, ws.GetString("team"))
+	groups := map[string]string{}
+	if sts, err := app.FindAllRecords("states", dbx.HashExp{"workspace": ws.Id}); err == nil {
+		for _, s := range sts {
+			groups[s.Id] = s.GetString("group")
+		}
+	}
 	if recs, err := app.FindAllRecords("threads", dbx.HashExp{"workspace": ws.Id}); err == nil {
 		for _, t := range recs {
-			planned[t.Id] = plan{t.GetString("priority"), t.GetInt("sequence"), day(t.GetDateTime("due_date")), threadTags(t), t.GetInt("doc_words"), t.GetInt("doc_files")}
+			planned[t.Id] = plan{t.GetString("priority"), t.GetInt("sequence"), t.GetInt("sequence_rank"), day(t.GetDateTime("due_date")), threadTags(t), t.GetInt("doc_words"), t.GetInt("doc_files")}
 		}
 	}
 	byBubble := map[string][]heat.Result{}
@@ -353,7 +377,7 @@ func boardFor(app core.App, ws *core.Record, rules *fury.Rules) (Board, error) {
 			warmest[b] = w
 		}
 		// The freshest thing that happened to it, warm or not: a comment is not
-		// evidence and never warms anything, but "hace 2 d" is still true.
+		// evidence and never warms anything, but "2 d ago" is still true.
 		at := ev.LastAnyAt
 		if at.IsZero() {
 			at = ev.CreatedAt
@@ -362,16 +386,19 @@ func boardFor(app core.App, ws *core.Record, rules *fury.Rules) (Board, error) {
 			ID: r.Id, Seq: r.GetInt("seq"), Workspace: ws.Id,
 			Name:   r.GetString("name"),
 			Bubble: b, Heat: res,
-			Pulse:     heat.HasPulse(ev, tun, now),
-			Assignees: r.GetStringSlice("assignees"),
-			At:        at.UTC().Format(time.RFC3339),
-			Priority:  planned[r.Id].priority,
-			Sequence:  planned[r.Id].sequence,
-			Due:       planned[r.Id].due,
-			Tags:      planned[r.Id].tags,
-			Words:     planned[r.Id].words,
-			Files:     planned[r.Id].files,
-			Step:      stepOf(steps, planned[r.Id].sequence, completedState(app, r.GetString("state"))),
+			Pulse:      heat.HasPulse(ev, tun, now),
+			Assignees:  r.GetStringSlice("assignees"),
+			At:         at.UTC().Format(time.RFC3339),
+			Priority:   planned[r.Id].priority,
+			Sequence:   planned[r.Id].sequence,
+			Rank:       planned[r.Id].rank,
+			Due:        planned[r.Id].due,
+			Tags:       planned[r.Id].tags,
+			Words:      planned[r.Id].words,
+			Files:      planned[r.Id].files,
+			Step:       stepOf(steps, planned[r.Id].sequence, completedState(app, r.GetString("state"))),
+			StateGroup: groups[r.GetString("state")],
+			State:      r.GetString("state"),
 		})
 	}
 	// Hottest first, and within a band the buoyancy score orders it — the model's
@@ -396,9 +423,14 @@ func boardFor(app core.App, ws *core.Record, rules *fury.Rules) (Board, error) {
 			Outcome: b.GetString("outcome"), Closed: closed,
 			Objective: b.GetString("objective"),
 			Sequence:  b.GetInt("sequence"),
+			Rank:      b.GetInt("sequence_rank"),
 			Priority:  prio[b.Id],
 			Closure:   b.GetString("closure"), WarmAt: stamp(warmest[b.Id]), Heat: res,
+			Pitch: b.GetString("pitch"), BetCycle: b.GetInt("bet_cycle"), Appetite: b.GetString("appetite"),
 		})
+		if b.GetString("pitch") != "" {
+			_, out[len(out)-1].OverAppetite = overAppetite(app, b, ws.GetString("team"), now)
+		}
 	}
 	sort.SliceStable(out, func(i, j int) bool { return floats(out[i].Heat) > floats(out[j].Heat) })
 
@@ -485,10 +517,12 @@ func stamp(t time.Time) string {
 // and TIME, so two rows compared against two different "now" are not comparable,
 // and comparison is the entire point of putting them on one board.
 func AllBoards(e *core.RequestEvent) (Board, error) {
-	return allBoards(e, activeFuryRules(e.App))
+	return allBoards(e, activeFuryRules(e.App), true)
 }
 
-func allBoards(e *core.RequestEvent, rules *fury.Rules) (Board, error) {
+// allBoards: with `gated`, fury only for teams that have it on; the preview in
+// Settings → Fury passes false to calibrate rules while fury is off.
+func allBoards(e *core.RequestEvent, rules *fury.Rules, gated bool) (Board, error) {
 	list, err := reachableWorkspaces(e)
 	if err != nil {
 		return Board{}, err
@@ -503,7 +537,11 @@ func allBoards(e *core.RequestEvent, rules *fury.Rules) (Board, error) {
 	teamOf := map[string]string{}
 
 	for _, ws := range list {
-		b, err := boardFor(e.App, ws, rules)
+		r := rules
+		if gated {
+			r = teamFury(e.App, ws, rules)
+		}
+		b, err := boardFor(e.App, ws, r)
 		if err != nil {
 			// One workspace that cannot be computed must not blank the other
 			// nine: it is missing from the board, and the rest still answers.
@@ -517,7 +555,7 @@ func allBoards(e *core.RequestEvent, rules *fury.Rules) (Board, error) {
 		out.Threads = append(out.Threads, b.Threads...)
 		teamOf[ws.Id] = ws.GetString("team")
 	}
-	// Entre proyectos del mismo equipo también: una dependencia cruza proyectos.
+	// Across projects of the same team too: a dependency crosses projects.
 	out.Links = linksAmong(e.App, out.Threads, teamOf)
 
 	// Re-sorted across workspaces, by the same rule each board sorts by: the
@@ -533,14 +571,11 @@ func allBoards(e *core.RequestEvent, rules *fury.Rules) (Board, error) {
 	return out, nil
 }
 
-// SharedBoards es «Todos los equipos»: el board de todos, sin un solo proyecto
-// de un equipo personal. Sólo para un lead global (o superusuario): es la
-// única persona que lidera todos los compartidos, así que para nadie más es
-// una vista que exista.
+// SharedBoards is «All teams»: everyone's board, without a single project of a
+// personal team. Only for a global lead (or superuser): they are the only
+// person who leads all the shared ones, so for nobody else is it a view that
+// exists.
 func SharedBoards(e *core.RequestEvent) (Board, error) {
-	if !isGlobalLead(e.Auth) && !IsSuperuser(e.Auth) {
-		return Board{}, e.ForbiddenError("«Todos los equipos» es una vista del lead global", nil)
-	}
 	b, err := AllBoards(e)
 	if err != nil {
 		return Board{}, err
@@ -573,9 +608,9 @@ func SharedBoards(e *core.RequestEvent) (Board, error) {
 	return b, nil
 }
 
-// linksWithin: las relaciones con los dos extremos entre estos hilos. Todo
-// recorte de un tablero pasa por aquí, para que una arista no nombre un hilo
-// que ya no está.
+// linksWithin: the relations with both ends among these threads. Every cut of
+// a board goes through here, so an edge never names a thread that is no
+// longer there.
 func linksWithin(links []BoardLink, threads []ThreadHeat) []BoardLink {
 	keep := make(map[string]bool, len(threads))
 	for _, t := range threads {
@@ -602,9 +637,9 @@ func reachableWorkspaces(e *core.RequestEvent) ([]*core.Record, error) {
 	if e.Auth == nil || (!isPersonAuth(e.Auth) && !IsSuperuser(e.Auth)) {
 		return nil, e.NotFoundError("", nil)
 	}
-	// Los proyectos de los equipos que lideras, más aquellos de los que eres
-	// miembro (también los de otro equipo al que te invitaron). Un equipo
-	// personal ajeno no entra, ni para el lead global.
+	// The projects of the teams you lead, plus those you are a member of
+	// (also those of another team you were invited to). Someone else's
+	// personal team does not get in, not even for the global lead.
 	all, err := e.App.FindAllRecords("workspaces")
 	if err != nil {
 		return nil, e.InternalServerError(err.Error(), err)

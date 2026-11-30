@@ -10,17 +10,17 @@ func TestTags(t *testing.T) {
 		name, doc string
 		want      []string
 	}{
-		{"lista", "---\ntags: [Pagos, '#Móvil', pagos]\n---\n# Hola\n", []string{"pagos", "móvil"}},
-		{"lista en bloque", "---\ntitle: x\ntags:\n  - Cliente/ACME\n  - ' infra  nube '\n---\nCuerpo", []string{"cliente/acme", "infra nube"}},
-		{"texto con comas", "---\ntags: pagos, Móvil ,\n---\n", []string{"pagos", "móvil"}},
-		{"números", "---\ntags: [2026, q4]\n---\n", []string{"2026", "q4"}},
-		{"jerarquía con barras sobrantes", "---\ntags: ['/cliente//acme/']\n---\n", []string{"cliente/acme"}},
+		{"list", "---\ntags: [Pagos, '#Móvil', pagos]\n---\n# Hola\n", []string{"pagos", "móvil"}},
+		{"block list", "---\ntitle: x\ntags:\n  - Cliente/ACME\n  - ' infra  nube '\n---\nCuerpo", []string{"cliente/acme", "infra nube"}},
+		{"comma-separated text", "---\ntags: pagos, Móvil ,\n---\n", []string{"pagos", "móvil"}},
+		{"numbers", "---\ntags: [2026, q4]\n---\n", []string{"2026", "q4"}},
+		{"hierarchy with stray slashes", "---\ntags: ['/cliente//acme/']\n---\n", []string{"cliente/acme"}},
 		{"NFC", "---\ntags: [\"A\u0301rea\", \"ÁREA\"]\n---\n", []string{"área"}},
-		{"sin frontmatter", "# Título\ntags: [no]\n", []string{}},
-		{"sin cierre", "---\ntags: [a]\nsigue", []string{}},
-		{"YAML roto", "---\ntags: [a\n---\n", nil},
-		{"sin tags", "---\ntitle: x\n---\n", []string{}},
-		{"CRLF y BOM", "\ufeff---\r\ntags: [a]\r\n---\r\nx", []string{"a"}},
+		{"no frontmatter", "# Título\ntags: [no]\n", []string{}},
+		{"unclosed", "---\ntags: [a]\nsigue", []string{}},
+		{"broken YAML", "---\ntags: [a\n---\n", nil},
+		{"no tags", "---\ntitle: x\n---\n", []string{}},
+		{"CRLF and BOM", "\ufeff---\r\ntags: [a]\r\n---\r\nx", []string{"a"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := Tags(tc.doc); !reflect.DeepEqual(got, tc.want) {
@@ -47,14 +47,14 @@ func TestOnlyTagsChanged(t *testing.T) {
 		name, prev, next string
 		want             bool
 	}{
-		{"agregar frontmatter sólo con tags", body, "---\ntags: [a]\n---\n" + body, true},
-		{"cambiar tags", "---\ntags: [a]\ntitle: X\n---\n" + body, "---\ntitle: X\ntags: [a, b]\n---\n" + body, true},
-		{"quitar los tags", "---\ntags: [a]\n---\n" + body, body, true},
-		{"tags y cuerpo", "---\ntags: [a]\n---\n" + body, "---\ntags: [b]\n---\n" + body + "más\n", false},
-		{"otra clave del frontmatter", "---\ntags: [a]\ntitle: X\n---\n" + body, "---\ntags: [a]\ntitle: Y\n---\n" + body, false},
-		{"sólo el cuerpo", body, body + "x", false},
-		{"idéntico", body, body, false},
-		{"YAML roto", "---\ntags: [a]\n---\n" + body, "---\ntags: [a\n---\n" + body, false},
+		{"add frontmatter with only tags", body, "---\ntags: [a]\n---\n" + body, true},
+		{"change tags", "---\ntags: [a]\ntitle: X\n---\n" + body, "---\ntitle: X\ntags: [a, b]\n---\n" + body, true},
+		{"remove the tags", "---\ntags: [a]\n---\n" + body, body, true},
+		{"tags and body", "---\ntags: [a]\n---\n" + body, "---\ntags: [b]\n---\n" + body + "más\n", false},
+		{"another frontmatter key", "---\ntags: [a]\ntitle: X\n---\n" + body, "---\ntags: [a]\ntitle: Y\n---\n" + body, false},
+		{"only the body", body, body + "x", false},
+		{"identical", body, body, false},
+		{"broken YAML", "---\ntags: [a]\n---\n" + body, "---\ntags: [a\n---\n" + body, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := OnlyTagsChanged(tc.prev, tc.next); got != tc.want {

@@ -1,6 +1,7 @@
 package migrations
 
 import (
+	"github.com/AngelMaldonado/bubble-work/internal/testapp"
 	"slices"
 	"testing"
 
@@ -14,13 +15,13 @@ func TestOnboardedBackfill(t *testing.T) {
 	if err := app.Bootstrap(); err != nil {
 		t.Fatal(err)
 	}
-	defer app.ResetBootstrapState()
+	defer testapp.Close(app)
 	runner := core.NewMigrationsRunner(app, core.AppMigrations)
 	if _, err := runner.Up(); err != nil {
 		t.Fatal(err)
 	}
 	reverted := []string{}
-	for i := 0; i < 20 && !slices.Contains(reverted, "1788546000_onboarded.go"); i++ {
+	for i := 0; i < 60 && !slices.Contains(reverted, "1788546000_onboarded.go"); i++ {
 		r, err := runner.Down(1)
 		if err != nil {
 			t.Fatal(err)

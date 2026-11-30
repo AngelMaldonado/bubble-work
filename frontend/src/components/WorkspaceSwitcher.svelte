@@ -1,18 +1,18 @@
 <script lang="ts">
-  // Alt+Tab, para workspaces.
+  // Alt+Tab, for workspaces.
   //
-  // Shift es la tecla que se MANTIENE y Tab la que avanza, igual que Windows usa
-  // Alt: Shift+Tab abre y da un paso, seguir tecleando Tab sigue avanzando,
-  // soltar Shift confirma. Las flechas mueven sin confirmar, una letra salta al
-  // siguiente workspace que empieza por ella, y Esc devuelve dónde estabas.
+  // Shift is the key you HOLD and Tab the one that advances, as Windows uses
+  // Alt: Shift+Tab opens and takes a step, more Tabs keep advancing, releasing
+  // Shift confirms. Arrows move without confirming, a letter jumps to the next
+  // workspace starting with it, and Esc takes you back where you were.
   //
-  // Shift+Tab es TAMBIÉN como un usuario de teclado camina el foco hacia atrás, y
-  // ese no es un atajo que valga la pena romper. Por eso sólo se toma cuando el
-  // foco está en el board: dentro de un campo, un editor o un menú se lo queda el
-  // navegador.
+  // Shift+Tab is ALSO how a keyboard user walks focus backwards, and that is not
+  // a shortcut worth breaking. So it is only taken when focus is on the board:
+  // inside a field, an editor or a menu the browser keeps it.
   import { api } from '../lib/api';
   import { isEditable } from '../lib/keys';
   import { allUrl, boardUrl } from '../lib/routes';
+  import { t } from '../lib/i18n';
 
   let {
     workspaces,
@@ -21,10 +21,10 @@
     onpick,
   }: {
     workspaces: { id: string; slug: string; name: string }[];
-    /** el slug en pantalla, o «» cuando lo que se mira es Todos */
+    /** the slug on screen, or "" when what is shown is All */
     current: string;
-    /** el board lo suprime mientras un modal, el omnibar o un menú son dueños
-     *  del teclado: esos tienen su propia idea de qué significan Tab y Escape */
+    /** the board suppresses it while a modal, the omnibar or a menu owns the
+     *  keyboard: those have their own idea of what Tab and Escape mean */
     enabled?: boolean;
     onpick: (url: string) => void;
   } = $props();
@@ -34,8 +34,8 @@
   const RECENT_CAP = 12;
   const KEY = 'bw.recent-workspaces';
 
-  // El anillo de recencia vive en el navegador porque es de ESTE navegador: en
-  // cuál de tus proyectos estuviste hace un minuto no es un hecho del equipo.
+  // The recency ring lives in the browser because it belongs to THIS browser:
+  // which of your projects you were in a minute ago is not a team fact.
   let recent = $state<string[]>(read());
   function read(): string[] {
     try {
@@ -45,27 +45,27 @@
       return [];
     }
   }
-  /** Anota la visita: mueve el destino al frente del anillo.
+  /** Records the visit: moves the destination to the front of the ring.
    *
-   *  Colgado de `current` y no de este panel a propósito: se cambia de workspace
-   *  desde la columna, desde ⌘K y desde aquí, y un anillo que sólo cuenta sus
-   *  propios saltos deriva en silencio hasta señalar a donde ya no estás. */
+   *  Hung on `current` and not on this panel on purpose: workspaces change from
+   *  the column, from ⌘K and from here, and a ring that only counts its own
+   *  jumps silently drifts until it points where you no longer are. */
   function touch(slug: string): void {
     if (recent[0] === slug) return;
     recent = [slug, ...recent.filter((s) => s !== slug)].slice(0, RECENT_CAP);
     try {
       localStorage.setItem(KEY, JSON.stringify(recent));
     } catch {
-      // Un navegador que no deja guardar deja el anillo en memoria, que sirve
-      // durante la sesión. No es motivo para no cambiar de workspace.
+      // A browser that cannot store keeps the ring in memory, which serves for
+      // the session. No reason not to switch workspace.
     }
   }
 
   $effect(() => touch(current));
 
-  // Cuántas burbujas tiene cada uno. Se pregunta al ABRIR el panel y una sola
-  // vez: estando dentro de un workspace, el board en pantalla sólo sabe de ese,
-  // y una cifra que dice 0 para los demás miente peor que una casilla sin cifra.
+  // How many bubbles each one has. Asked when the panel OPENS, and once: inside
+  // a workspace, the board on screen only knows about that one, and a figure
+  // saying 0 for the others lies worse than a tile with no figure.
   let counts = $state<Record<string, number> | null>(null);
   let asked = false;
   async function countBubbles(): Promise<void> {
@@ -77,26 +77,26 @@
       for (const x of b.bubbles) n[x.workspace] = (n[x.workspace] ?? 0) + 1;
       counts = n;
     } catch {
-      counts = null; // sin cifras, con casillas: el panel sigue sirviendo
+      counts = null; // no figures, just tiles: the panel still works
     }
   }
 
-  // «Todos» está EN el anillo, y no aparte: es un destino real, y sin él no hay
-  // forma de volver al board entero sin ir por el ratón.
+  // "All" is IN the ring, not apart: it is a real destination, and without it
+  // there is no way back to the whole board without the mouse.
   //
-  // ORDENADO POR RECENCIA, el actual primero — la propiedad que hace de esto un
-  // Alt+Tab y no una lista. Por orden alfabético, el vecino que nunca visitas
-  // queda junto al que usas todo el día, así que un Shift+Tab rápido aterrizaba
-  // en cualquier parte y había que leer el panel para volver. Ahora la segunda
-  // casilla es siempre de donde vienes: un toque para salir, uno para volver.
+  // ORDERED BY RECENCY, current first — the property that makes this an Alt+Tab
+  // and not a list. Alphabetically, the neighbour you never visit sits next to
+  // the one you use all day, so a quick Shift+Tab landed anywhere and you had
+  // to read the panel to get back. Now the second tile is always where you came
+  // from: one tap to leave, one to return.
   //
-  // Lo nunca visitado en este navegador va detrás, conservando su propio orden —
-  // un sitio estable donde buscar, en vez de uno arbitrario.
+  // What was never visited in this browser goes last, keeping its own order —
+  // a stable place to look, instead of an arbitrary one.
   const entries = $derived.by<Entry[]>(() => {
     const c = counts;
     const all: Entry = {
       slug: '',
-      name: 'Todos',
+      name: t('All'),
       count: c ? Object.values(c).reduce((n, x) => n + x, 0) : null,
     };
     const live: Entry[] = [
@@ -110,9 +110,9 @@
     const rank = new Map(recent.map((s, i) => [s, i]));
     const seen = rank.size;
     return live
-      // Lo no visitado indexa en `seen + i`, que está pasado todo rango visitado,
-      // así que cae detrás conservando su orden. Cada clave es distinta, así que
-      // el orden es total y no puede rebarajarse entre dibujados.
+      // Unvisited ones index at `seen + i`, past every visited rank, so they
+      // fall behind keeping their order. Every key is distinct, so the order is
+      // total and cannot reshuffle between renders.
       .map((e, i) => ({ e, key: rank.get(e.slug) ?? seen + i }))
       .sort((a, b) => a.key - b.key)
       .map((x) => x.e);
@@ -120,16 +120,16 @@
 
   let open = $state(false);
   let idx = $state(0);
-  /** qué se miraba cuando esto se abrió — lo que Escape devuelve */
+  /** what was shown when this opened — what Escape goes back to */
   let before = $state('');
 
   function show(): void {
     before = current;
     countBubbles();
-    // El anillo va con el actual primero, así que esto es 0 en el caso normal —
-    // pero se deriva en vez de suponerse, porque un workspace borrado bajo los
-    // pies puede dejar el foco en otro sitio, y dar un paso desde la casilla
-    // equivocada te manda a un proyecto en el que nunca estuviste.
+    // The ring has the current one first, so this is 0 normally — but it is
+    // derived rather than assumed, because a workspace deleted underfoot can
+    // leave focus elsewhere, and stepping from the wrong tile sends you to a
+    // project you were never in.
     idx = Math.max(
       0,
       entries.findIndex((e) => e.slug === current),
@@ -157,8 +157,8 @@
     if (current !== before) onpick(urlOf(before));
   }
 
-  // Salta a la SIGUIENTE entrada que empieza por esa letra — «siguiente» y no
-  // «primera», para que repetir la tecla camine entre las que la comparten.
+  // Jumps to the NEXT entry starting with that letter — "next" and not
+  // "first", so repeating the key walks among those that share it.
   function jump(letter: string): void {
     const n = entries.length;
     for (let i = 1; i <= n; i++) {
@@ -170,11 +170,10 @@
     }
   }
 
-  // Dos letras, siempre. Un nombre de workspace es texto libre y los de verdad
-  // llegan a ser hostnames, que no caben en ninguna casilla cuadrada — y una
-  // casilla que cambia de tamaño por workspace deja de leerse como una rejilla.
-  // Las iniciales son decoración que ancla el ojo; el nombre debajo es lo que
-  // identifica.
+  // Two letters, always. A workspace name is free text and real ones can be
+  // hostnames, which fit in no square tile — and a tile that resizes per
+  // workspace stops reading as a grid. The initials are decoration that anchors
+  // the eye; the name underneath is what identifies.
   const initials = (e: Entry) =>
     e.name
       .replace(/[^\p{L}\p{N}]/gu, '')
@@ -184,8 +183,8 @@
   function onKeyDown(e: KeyboardEvent): void {
     if (!open) {
       if (!enabled || !e.shiftKey || e.key !== 'Tab') return;
-      if (isEditable(e.target)) return; // tabular hacia atrás sigue siendo del navegador
-      if (entries.length < 2) return; // no hay entre qué cambiar
+      if (isEditable(e.target)) return; // tabbing backwards still belongs to the browser
+      if (entries.length < 2) return; // nothing to switch between
       e.preventDefault();
       show();
       step(1);
@@ -193,9 +192,8 @@
     }
 
     switch (e.key) {
-      // Shift se MANTIENE todo el rato, así que Tab no puede significar también
-      // «hacia atrás» como hace Alt+Shift+Tab en Windows. Las flechas son la
-      // vuelta.
+      // Shift is HELD the whole time, so Tab cannot also mean "backwards" as
+      // Alt+Shift+Tab does on Windows. The arrows are the way back.
       case 'Tab':
       case 'ArrowRight':
       case 'ArrowDown':
@@ -230,25 +228,25 @@
     }
   }
 
-  // Soltar la tecla que se mantenía confirma — el sentido entero de la metáfora.
+  // Releasing the held key confirms — the whole point of the metaphor.
   function onKeyUp(e: KeyboardEvent): void {
     if (open && e.key === 'Shift') commit();
   }
 
-  // Una ventana que pierde el foco a media conmutación no puede dejar el panel
-  // clavado sobre el board sin una tecla con la que quitarlo.
+  // A window losing focus mid-switch cannot leave the panel stuck over the
+  // board with no key to dismiss it.
   function onBlur(): void {
     if (open) cancel();
   }
 </script>
 
-<!-- En fase de CAPTURA.
+<!-- In the CAPTURE phase.
 
-     En la de burbuja, cualquiera que esté en medio y llame a `stopPropagation`
-     —un menú de Zag que quedó escuchando, una capa de diálogo que no se
-     desmontó— apaga el atajo en toda la aplicación sin dejar rastro: deja de
-     funcionar y no hay error que mirar. En captura llega antes que nadie, y
-     quien de verdad es dueño del teclado ya está cubierto por `isEditable`. -->
+     In the bubble phase, anyone in between calling `stopPropagation` —a Zag
+     menu left listening, a dialog layer not unmounted— switches the shortcut
+     off app-wide without a trace: it stops working and there is no error to
+     look at. In capture it arrives before anyone, and whoever really owns the
+     keyboard is already covered by `isEditable`. -->
 <svelte:window onkeydowncapture={onKeyDown} onkeyup={onKeyUp} onblur={onBlur} />
 
 {#if open}
@@ -260,7 +258,7 @@
       role="dialog"
       tabindex="-1"
       aria-modal="true"
-      aria-label="Cambiar de proyecto"
+      aria-label={t('Switch project')}
       onclick={(e) => e.stopPropagation()}>
       <div class="tiles">
         {#each entries as e, i (e.slug)}
@@ -275,12 +273,12 @@
             </span>
             <span class="name">{e.name}</span>
             <span class="count">
-              {#if e.count !== null}{e.count} {e.count === 1 ? 'burbuja' : 'burbujas'}{/if}
+              {#if e.count !== null}{e.count === 1 ? t('1 bubble') : t('{n} bubbles', { n: e.count })}{/if}
             </span>
           </button>
         {/each}
       </div>
-      <p class="hint">Tab avanza · ← → mueven · suelta Shift para ir · Esc cancela</p>
+      <p class="hint">{t('Tab advances · ← → move · release Shift to go · Esc cancels')}</p>
     </div>
   </div>
 {/if}
@@ -327,12 +325,12 @@
     font-family: inherit;
     cursor: pointer;
   }
-  /* El anillo de selección ES la interfaz entera: tiene que leerse de un
-     vistazo, con el rabillo del ojo, mientras se mantiene una tecla.
-     Con `--hot` porque es el acento más vivo del sistema y el único que ya
-     significa «esto es lo que está pasando»; v0 usaba un `--wip` que aquí no
-     existe, y un color-mix sobre una variable que no existe es una declaración
-     inválida: la casilla elegida no se distinguía de las demás. */
+  /* The selection ring IS the whole interface: it must read at a glance, from
+     the corner of the eye, while a key is held. With `--hot` because it is the
+     liveliest accent in the system and the only one that already means "this is
+     what is happening"; v0 used a `--wip` that does not exist here, and a
+     color-mix over a missing variable is an invalid declaration: the chosen
+     tile looked like the rest. */
   .tile.on {
     background: color-mix(in oklab, var(--hot) 14%, transparent);
     border-color: color-mix(in oklab, var(--hot) 55%, var(--line));
@@ -358,8 +356,8 @@
   .allmark {
     font-size: 1.1rem;
   }
-  /* Dos líneas, partidas donde sea, con la altura reservada de todos modos para
-     que las cifras de abajo queden en la misma línea base. */
+  /* Two lines, broken anywhere, with the height reserved anyway so the figures
+     below sit on the same baseline. */
   .name {
     width: 100%;
     min-height: 2.5em;

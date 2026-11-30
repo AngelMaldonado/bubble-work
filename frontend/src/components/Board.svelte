@@ -11,7 +11,7 @@
   import { Dialog, Portal } from '@skeletonlabs/skeleton-svelte';
   import BlobGraph from './BlobGraph.svelte';
   import Graph3D from './Graph3D.svelte';
-  import EncodingPanel from './EncodingPanel.svelte';
+  import FilterBubble from './FilterBubble.svelte';
   import EncodingLegend from './EncodingLegend.svelte';
   import { encode, readEncoding, COLOR_LABELS, DEFAULT_ENCODING, type Encoding } from '../lib/encoding';
   import { boardGraph, visibleNodes } from '../lib/boardGraph';
@@ -26,7 +26,9 @@
   import { lastOpenBubble } from '../lib/filters.svelte';
   import { named } from '../lib/people';
   import { teams } from '../lib/teams.svelte';
+  import { boardView } from '../lib/boardView.svelte';
   import { limited } from '../lib/limits.svelte';
+  import { t } from '../lib/i18n';
 
   let {
     workspace,
@@ -36,12 +38,12 @@
     onnew,
     scroller = null,
   }: {
-    /** El workspace en pantalla, o `null` cuando el board es TODOS.
+    /** The workspace on screen, or `null` when the board is ALL.
      *
-     *  Null y no un workspace inventado: los verbos de esta pantalla —crear una
-     *  burbuja, un thread, renombrar, cerrar— necesitan saber DÓNDE aterrizan, y
-     *  una vista de varios proyectos no puede contestar cuál. Así que en Todos
-     *  se mira y se abre, y lo que se escribe se escribe desde su proyecto. */
+     *  Null and not an invented workspace: this screen's verbs —create a
+     *  bubble, a thread, rename, close— need to know WHERE they land, and a
+     *  view of several projects cannot say which. So in All you look and open,
+     *  and writing happens from the item's own project. */
     workspace: Workspace | null;
     /** The board, fetched by whoever owns the screen.
      *
@@ -62,11 +64,11 @@
   let error = $state('');
   const load = () => onreload?.();
 
-  /** Todos: más de un proyecto en la misma pantalla. Es lo que decide si esto es
-   *  un board donde se trabaja o un mirador donde se compara. */
+  /** All: more than one project on the same screen. It decides whether this is
+   *  a board you work on or a lookout where you compare. */
   const all = $derived(!workspace);
-  // En «Todos los equipos» dos equipos pueden tener un «Soporte»: el
-  // proyecto se nombra con su equipo delante.
+  // In "All teams" two teams can each have a "Support": the project is named
+  // with its team in front.
   const projectOf = (id: string) => {
     const w = (board?.workspaces ?? []).find((x) => x.id === id);
     if (!w) return '';
@@ -74,66 +76,49 @@
   };
 
   const threadsOf = (bubble: string) => (board?.threads ?? []).filter((t) => t.bubble === bubble);
-  const boardTitle = $derived(workspace?.name ?? (teams.viewing ? 'Todos los equipos' : 'Todos los proyectos'));
+  const boardTitle = $derived(workspace?.name ?? (teams.viewing ? t('All teams') : t('Everything')));
 
-  // ---- nivel y disposición ----------------------------------------------------
+  // ---- level and layout ------------------------------------------------------
   //
-  // Dos ejes independientes (§10 del diseño): QUÉ es cada punto —Burbujas o
-  // Hilos— y CÓMO se acomoda —Flotabilidad, por evidencia, o Blobs, por los
-  // tags de sus documentos—, en la barra de abajo. Se recuerdan por persona en
-  // este navegador. Flotabilidad es la de siempre y la de partida.
-  type Layout = 'flotation' | 'blobs' | '3d';
-  const viewKey = () => `bubble.board.view.${api.me?.id ?? 'local'}`;
-  function readView(): { level: MapKind; layout: Layout; closed: boolean } {
-    try {
-      const v = JSON.parse(localStorage.getItem(viewKey()) ?? '{}');
-      // «contexts» era el nombre anterior de la misma disposición.
-      return { level: v.level === 'threads' ? 'threads' : 'bubbles',
-        layout: v.layout === 'blobs' || v.layout === 'contexts' ? 'blobs' : v.layout === '3d' ? '3d' : 'flotation', closed: v.closed === true };
-    } catch {
-      return { level: 'bubbles', layout: 'flotation', closed: false };
-    }
-  }
-  const savedView = readView();
-  let level = $state<MapKind>(savedView.level);
-  let layout = $state<Layout>(savedView.layout);
-  /** las cerradas sólo si se piden: no dominan el inicio */
-  let showClosed = $state(savedView.closed);
+  // Two independent axes (§10 of the design): WHAT each point is —Bubbles or
+  // Threads— and HOW it is arranged —Buoyancy, by evidence, or Blobs, by the
+  // tags of their documents—, or 3D. Switched by the HUD's buttons (App) and
+  // remembered per person in this browser (lib/boardView). Buoyancy is the
+  // usual one and the default.
+  boardView.load(api.me?.id ?? '');
+  const level = $derived(boardView.level);
+  const layout = $derived(boardView.layout);
+  const showClosed = $derived(boardView.closed);
+  // A point of another level is another entity: changing level, from here or
+  // from the HUD, does not drag an open drawer along.
+  let seenLevel = boardView.level;
   $effect(() => {
-    const v = JSON.stringify({ level, layout, closed: showClosed });
-    try { localStorage.setItem(viewKey(), v); } catch { /* sin almacenamiento, dura la pestaña */ }
+    if (boardView.level === seenLevel) return;
+    seenLevel = boardView.level;
+    drawer = false;
+    open = null;
   });
 
-  // Los blobs salen de los tags que trae el tablero: no hay nada más que leer.
+  // Blobs come from the tags the board carries: nothing else to read.
   const graph = $derived(board ? boardGraph(board, projectOf, { me: api.me?.id ?? '', teamName: (t) => teams.name(t) }) : null);
-  // La disposición se calcula sobre TODO el nivel, cerradas incluidas: mostrar u
-  // ocultar cerradas no mueve a nadie de su sitio.
+  // The layout is computed over the WHOLE level, closed included: showing or
+  // hiding closed ones moves nobody from their place.
   const universe = $derived(graph ? visibleNodes(graph, level, true) : []);
   const levelNodes = $derived(graph ? visibleNodes(graph, level, showClosed) : []);
 
-  // Qué dicen el tamaño y el color, y qué se resalta (lib/encoding). De cada
-  // persona, en este navegador, y lo mismo en Blobs y en 3D.
+  // What size and color say, and what is highlighted (lib/encoding). Per
+  // person, in this browser, and the same in Blobs and in 3D.
   const encKey = () => `bubble.board.encoding.${api.me?.id ?? 'local'}`;
   let encoding = $state<Encoding>((() => { try { return readEncoding(JSON.parse(localStorage.getItem(encKey()) ?? 'null')); } catch { return { ...DEFAULT_ENCODING }; } })());
-  $effect(() => { const v = JSON.stringify(encoding); try { localStorage.setItem(encKey(), v); } catch { /* dura la pestaña */ } });
-  let encOpen = $state(false);
+  $effect(() => { const v = JSON.stringify(encoding); try { localStorage.setItem(encKey(), v); } catch { /* lasts for the tab */ } });
   const levelLinks = $derived(graph ? projectLinks(level, levelNodes, graph.threads, graph.relations) : []);
   const encoded = $derived(encode(levelNodes, levelLinks, encoding));
   const filtering = $derived(encoding.presets.length > 0 || encoding.text.trim() !== '');
-  // «Ocultar» quita del dibujo lo que no pasa; la disposición sigue calculada
-  // sobre todo el universo, así que nada se reacomoda.
+  // "Hide" removes from the drawing what does not pass; the layout is still
+  // computed over the whole universe, so nothing rearranges.
   const shownNodes = $derived(encoding.mode === 'hide' && filtering ? levelNodes.filter((n) => encoded.looks.get(n.id)?.match) : levelNodes);
   const links = $derived(graph ? projectLinks(level, shownNodes, graph.threads, graph.relations) : []);
   const graphGroups = $derived(graph ? groupsFor(universe, graph.groups) : []);
-
-  function changeLevel(next: string) {
-    if (next !== 'bubbles' && next !== 'threads') return;
-    if (next === level) return;
-    level = next;
-    // Un punto de otro nivel es otra entidad: no arrastra un cajón abierto.
-    drawer = false;
-    open = null;
-  }
 
   function openNode(n: GraphNode) {
     if (n.kind === 'bubbles') {
@@ -149,8 +134,8 @@
   // Who works here. Read once per workspace, for the one field on this screen
   // that needs a person: who is accountable for a bubble.
   //
-  // En Todos el orbe lleva el proyecto, pero su drawer necesita nombres.
-  // Una lectura del directorio autorizado evita N peticiones de roster.
+  // In All the orb carries the project, but its drawer needs names.
+  // One read of the authorized directory avoids N roster requests.
   let roster = $state<{ id: string; name: string; avatar?: string }[]>([]);
   $effect(() => {
     const id = workspace?.id;
@@ -163,15 +148,15 @@
           name: named(p),
           avatar: avatarUrl(p, '64x64'),
         })));
-    reading.then((r) => { if (active) roster=r; }).catch(() => { if (active) error='No se pudieron cargar los nombres de los encargados.'; });
+    reading.then((r) => { if (active) roster=r; }).catch(() => { if (active) error=t('Could not load the names of the owners.'); });
     return () => { active=false; };
   });
   const nameOf = (id: string) => roster.find((p) => p.id === id)?.name ?? '';
 
-  // Sin filtro por proyecto. Lo hubo —unas fichas sobre las bandas para
-  // limitarse a unos cuantos— y se quitó: en Todos, lo que se está pidiendo es
-  // ver TODO junto, y limitarlo es volver a mirar un proyecto, que es lo que
-  // hace la columna de la izquierda con un clic y sin esconder nada.
+  // No filter by project. There was one —chips over the bands to narrow to a
+  // few— and it went: in All, what is asked for is to see EVERYTHING together,
+  // and narrowing it is looking at one project again, which the left column
+  // does in one click without hiding anything.
   const orbs = $derived<BoardBubble[]>(
     (board?.bubbles ?? []).map((b) => ({
       id: b.id,
@@ -180,8 +165,8 @@
       // The orb carries the initials of whoever is accountable. A band tells
       // you a bubble went quiet; the initials tell you who to ask, which is the
       // other half of what 😴 means.
-      // Sólo los que ya tienen nombre: el roster llega por su cuenta, y un
-      // avatar sin nombre no dice nada que valga la pena dibujar.
+      // Only those already named: the roster arrives on its own, and an avatar
+      // without a name says nothing worth drawing.
       owner: all ? '' : nameOf((b.owners ?? [])[0] ?? ''),
       people: all ? [] : (b.owners ?? []).map(nameOf).filter(Boolean),
       faces: all
@@ -198,34 +183,34 @@
     })),
   );
 
-  // Flotabilidad en el nivel Hilos: el mismo tablero de orbes, uno por hilo,
-  // con su burbuja dicha debajo. Aquí sí van los sueltos: es el nivel que los
-  // pide, y su origen dice «sin burbuja».
+  // Buoyancy at the Threads level: the same board of orbs, one per thread, with
+  // its bubble said underneath. Loose threads do go here: it is the level that
+  // asks for them, and their origin says "no bubble".
   const threadOrbs = $derived<BoardBubble[]>(
-    (board?.threads ?? []).map((t) => ({
-      id: t.id,
-      name: t.name,
-      life: t.heat.lifecycle,
-      priority: t.priority ?? '',
-      owner: all ? '' : nameOf((t.assignees ?? [])[0] ?? ''),
-      people: all ? [] : (t.assignees ?? []).map(nameOf).filter(Boolean),
-      project: [all ? projectOf(t.workspace) : '', t.bubble ? (board?.bubbles.find((b) => b.id === t.bubble)?.name ?? '') : 'sin burbuja']
+    (board?.threads ?? []).map((th) => ({
+      id: th.id,
+      name: th.name,
+      life: th.heat.lifecycle,
+      priority: th.priority ?? '',
+      owner: all ? '' : nameOf((th.assignees ?? [])[0] ?? ''),
+      people: all ? [] : (th.assignees ?? []).map(nameOf).filter(Boolean),
+      project: [all ? projectOf(th.workspace) : '', th.bubble ? (board?.bubbles.find((b) => b.id === th.bubble)?.name ?? '') : t('no bubble')]
         .filter(Boolean).join(' · '),
     })),
   );
 
   const visibleOrbs = $derived((level === 'bubbles' ? orbs : threadOrbs).filter((n) => showClosed || n.life !== 'closed'));
-  // El minimapa lee lo que dibuja Flotabilidad. En Blobs se navega con la cámara.
+  // The minimap reads what Buoyancy draws. In Blobs you navigate with the camera.
   const mapItems = $derived<MapItem[]>(visibleOrbs.map((b) => ({ id: b.id, name: b.name, life: b.life })));
 
   let open = $state<BubbleHeat | null>(null);
 
-  // Volver de un thread devuelve el cajón donde estaba.
+  // Coming back from a thread brings the drawer back where it was.
   //
-  // Un thread se abre DESDE una burbuja, así que volver al board y encontrarlo
-  // cerrado obliga a buscar otra vez la burbuja de la que acababas de salir. Se
-  // guarda al irse y se consume al volver — una vez, no en cada dibujado, o
-  // cerrar el cajón a mano lo reabriría en el siguiente cambio del board.
+  // A thread is opened FROM a bubble, so coming back to the board and finding
+  // it closed forces you to look for the bubble you just left. Saved on leaving
+  // and consumed on return — once, not on every render, or closing the drawer
+  // by hand would reopen it on the next board change.
   let restored = $state(false);
   $effect(() => {
     if (restored || !board) return;
@@ -235,17 +220,16 @@
     if (!b) return;
     open = b;
     drawer = true;
-    // Y se ve dónde está: el cajón tapa media pantalla, y abrirlo sobre una
-    // burbuja que quedó fuera de vista cuenta la mitad de la historia.
+    // And show where it is: the drawer covers half the screen, and opening it
+    // over a bubble left out of view tells half the story.
     requestAnimationFrame(() =>
       document.getElementById('bw-' + b.id)?.scrollIntoView({ block: 'center' }),
     );
   });
 
-  // De ahí en adelante, lo guardado ES el estado del cajón: abierto se recuerda,
-  // cerrado se olvida. Una sola regla en un solo sitio, en vez de anotarlo en
-  // cada puerta por la que se puede salir — y las puertas son cuatro: el thread,
-  // la ×, Escape y el clic fuera.
+  // From then on, what is saved IS the drawer's state: open is remembered,
+  // closed is forgotten. One rule in one place, instead of noting it at every
+  // exit — and there are four: the thread, the ×, Escape and the click outside.
   $effect(() => {
     if (!restored) return;
     lastOpenBubble.set(drawer && open ? open.id : '');
@@ -255,9 +239,6 @@
   // a panel showing the snapshot would keep displaying what you just changed.
   const shown = $derived(board?.bubbles.find((b) => b.id === open?.id) ?? open);
   let drawer = $state(false);
-  // La barra del HUD se monta en la columna del pane (ver el marcado).
-  let hudAnchor = $state<HTMLElement>();
-  const hudTarget = $derived((hudAnchor?.closest('.pane')?.parentElement as HTMLElement | null | undefined) ?? undefined);
   let deleteRoles = $state<Record<string, boolean>>({});
   const mayDelete = (ws: string) => api.me?.role === 'lead' || !!deleteRoles[ws];
   $effect(() => {
@@ -271,8 +252,15 @@
   const canDelete = $derived(!!shown && mayDelete(shown.workspace));
   function removeBubble(b: BubbleHeat | null) {
     if (!b || !mayDelete(b.workspace)) return;
-    doom={title:`¿Eliminar «${b.name}»?`,body:'Se elimina la burbuja, no sus hilos ni sus documentos. Sus hilos quedan sueltos y pueden asignarse a otra burbuja.',crumbs:[projectOf(b.workspace)],go:async () => {
-      try { await api.deleteBubble(b.id); if(open?.id===b.id) {drawer=false;open=null;lastOpenBubble.set('');} await load(); }
+    const mine = threadsOf(b.id);
+    doom={title:t('Delete the bubble "{name}"?', { name: b.name }),
+      body: mine.length
+        ? t('Unless you tick below, its {n} threads are kept: they are left loose and can be assigned to another bubble.', { n: mine.length })
+        : t('The bubble is deleted, with nothing in it.'),
+      also: mine.length ? t('Also delete its {n} threads', { n: mine.length }) : undefined,
+      crumbs:[projectOf(b.workspace)],go:async (also) => {
+      // Its threads first: deleted after the bubble, they would flash as loose ones.
+      try { if (also) for (const th of mine) await api.deleteThread(th.id); await api.deleteBubble(b.id); if(open?.id===b.id) {drawer=false;open=null;lastOpenBubble.set('');} await load(); }
       catch(e) {error=String(e);}
     }};
   }
@@ -322,13 +310,13 @@
   }
 
   function removeThread(seq: number) {
-    const t = threadsOf(open?.id ?? '').find((x) => x.seq === seq);
-    if (!t) return;
+    const th = threadsOf(open?.id ?? '').find((x) => x.seq === seq);
+    if (!th) return;
     doom = {
-      title: `¿Borrar «${t.name}»?`,
-      body: 'El hilo #' + t.seq + ' sale de la burbuja y del planeador. Su documento sigue en la historia de git, que es de donde se recupera si hacía falta.',
+      title: t('Delete the thread "{name}"?', { name: th.name }),
+      body: t('Thread #{seq} leaves the bubble and the planner. Its document stays in the git history, which is where it is recovered from if needed.', { seq: th.seq }),
       crumbs: [projectOf(open?.workspace ?? '') || workspace?.name || '', open?.name],
-      go: () => write(() => api.deleteThread(t.id)),
+      go: () => write(() => api.deleteThread(th.id)),
     };
   }
 
@@ -339,9 +327,9 @@
     const bubble = board?.bubbles.find((x) => x.id === b.id) ?? null;
     if (!bubble) return;
     if (what === 'delete') { removeBubble(bubble); return; }
-    // En Todos el menú del orbe abre, y nada más. Renombrar o cerrar una burbuja
-    // desde una pantalla que no es la de su proyecto es escribir a ciegas: lo
-    // que cambia no está delante.
+    // In All the orb's menu opens, nothing more. Renaming or closing a bubble
+    // from a screen that is not its project's is writing blind: what changes is
+    // not in front of you.
     if (all && what !== 'open') return;
     if (what === 'open' || what === 'thread') {
       open = bubble;
@@ -396,6 +384,12 @@
 {#if !board}
   <Loading />
 {:else}
+  <!-- Size, color and filters in Blobs and 3D: a button under the view's
+       zoom (FilterBubble), the same in both. -->
+  {#snippet filters()}
+    <FilterBubble bind:value={encoding} {level} {filtering} shown={encoded.legend.filtered}
+      changed={!encoding.size.includes('uniform') || encoding.color !== 'state'} />
+  {/snippet}
   <div class="model-board" class:canvas-mode={layout !== 'flotation'}>
     {#key level}
       {#if layout === 'flotation'}
@@ -409,18 +403,18 @@
       {:else if layout === '3d'}
         <div class="blob-board">
           <Graph3D nodes={shownNodes} {universe} groups={graphGroups} {links} kind={level} title={boardTitle}
-            looks={encoded.looks}
-            empty={`No hay ${level === 'bubbles' ? 'burbujas' : 'hilos'} en este alcance.`}
+            looks={encoded.looks} tools={filters}
+            empty={level === 'bubbles' ? t('No bubbles in this scope.') : t('No threads in this scope.')}
             resetKey={`${level}/${workspace?.id ?? 'all'}/${teams.current}/${teams.viewing}`}
             onopen={openNode} />
           <EncodingLegend legend={encoded.legend} colorLabel={COLOR_LABELS[encoding.color]} {filtering} />
         </div>
       {:else}
-        <!-- Un lienzo que llena el pane, como la secuencia: el título flota arriba. -->
+        <!-- A canvas that fills the pane, like the sequence: the title floats on top. -->
         <div class="blob-board">
           <BlobGraph nodes={shownNodes} {universe} groups={graphGroups} {links}
-            kind={level} fury={false} canvas title={boardTitle} looks={encoded.looks}
-            empty={`No hay ${level === 'bubbles' ? 'burbujas' : 'hilos'} en este alcance.`}
+            kind={level} fury={false} canvas title={boardTitle} looks={encoded.looks} tools={filters}
+            empty={level === 'bubbles' ? t('No bubbles in this scope.') : t('No threads in this scope.')}
             resetKey={`${level}/${workspace?.id ?? 'all'}/${teams.current}/${teams.viewing}`}
             onopen={openNode} />
           <EncodingLegend legend={encoded.legend} colorLabel={COLOR_LABELS[encoding.color]} {filtering} />
@@ -429,38 +423,6 @@
     {/key}
   </div>
 
-  <!-- Los controles del tablero, abajo al centro y con la forma de los de la
-       secuencia: qué se ve, cómo se acomoda y si entran las cerradas. Van en la
-       franja del HUD, a la altura de las esquinas: montados en la columna del
-       pane (como el cerebro), no dentro de él, para que no se muevan con el
-       scroll ni los desvanezca la máscara del borde del pane. -->
-  <span class="hud-anchor" aria-hidden="true" bind:this={hudAnchor}></span>
-  {#snippet hud()}
-  <div class="board-hud">
-    <div class="seg" role="group" aria-label="Qué mostrar en el tablero">
-      <button class:on={level === 'bubbles'} aria-pressed={level === 'bubbles'} onclick={() => changeLevel('bubbles')}>Burbujas</button>
-      <button class:on={level === 'threads'} aria-pressed={level === 'threads'} onclick={() => changeLevel('threads')}>Hilos</button>
-    </div>
-    <div class="seg" role="group" aria-label="Disposición del tablero">
-      <button class:on={layout === 'blobs'} aria-pressed={layout === 'blobs'} onclick={() => (layout = 'blobs')}>Blobs</button>
-      <button class:on={layout === '3d'} aria-pressed={layout === '3d'} onclick={() => (layout = '3d')}>3D</button>
-      <button class:on={layout === 'flotation'} aria-pressed={layout === 'flotation'} onclick={() => (layout = 'flotation')}>Flotabilidad</button>
-    </div>
-    <div class="seg">
-      <button class:on={showClosed} aria-pressed={showClosed} onclick={() => (showClosed = !showClosed)}>Incluir cerradas</button>
-    </div>
-    {#if layout !== 'flotation'}
-      <div class="seg">
-        <button class:on={encOpen || filtering || !encoding.size.includes('uniform') || encoding.color !== 'state'} aria-expanded={encOpen}
-          onclick={() => (encOpen = !encOpen)}>Tamaño y color{filtering ? ` · ${encoded.legend.filtered}` : ''}</button>
-      </div>
-    {/if}
-    {#if encOpen && layout !== 'flotation'}
-      <div class="enc-pop"><EncodingPanel bind:value={encoding} {level} onclose={() => (encOpen = false)} /></div>
-    {/if}
-  </div>
-  {/snippet}
-  {#if hudTarget}<Portal target={hudTarget}>{@render hud()}</Portal>{:else}{@render hud()}{/if}
 
   <BubbleDrawer
     bind:open={drawer}
@@ -471,6 +433,7 @@
     owners={shown?.owners ?? []}
     closed={shown?.closed ?? false}
     closure={shown?.closure ?? ''}
+    bet={shown?.pitch ? { cycle: shown.bet_cycle ?? 0, appetite: shown.appetite ?? 'big', over: !!shown.over_appetite } : null}
     people={roster}
     ondelete={canDelete ? () => removeBubble(shown) : undefined}
     threads={threadsOf(shown?.id ?? '').map((t) => ({
@@ -484,14 +447,14 @@
       age: ago(t.at ?? ''),
       priority: t.priority ?? '',
       step: t.step ?? 0,
+      review: t.state_group === 'review',
     }))}
     cyclePct={cycle?.pct ?? null}
     cycleLeft={cycle?.words ?? ''}
     onopenthread={(seq) => {
       const t = threadsOf(open?.id ?? '').find((x) => x.seq === seq);
-      // El cajón NO se cierra al salir: esta pantalla se va entera, y dejarlo
-      // abierto es lo que hace que «dónde estaba» siga siendo verdad cuando se
-      // vuelva.
+      // The drawer does NOT close on leaving: this whole screen goes, and
+      // leaving it open is what keeps "where I was" true on the way back.
       if (t) onOpen(t);
     }}
     onnewthread={all ? undefined : newThread}
@@ -511,10 +474,10 @@
     onreopen={all ? undefined : () => shown && reopen(shown)}
     bubble={shown?.id ?? ''}
     loadBrief={(id) => api.bubbleBrief(id)}
-    // Con su workspace, para que las imágenes de `assets/` se resuelvan.
+    // With its workspace, so images under `assets/` resolve.
     renderBrief={(md) => api.renderMarkdown(md, shown?.workspace ?? '')}
-    // Editar el plan es del lead global: es quien da forma a esa capa, y el
-    // planeador ya se lo reserva a él.
+    // Editing the plan belongs to the global lead: they shape that layer, and
+    // the planner already reserves it for them.
     saveBrief={api.me?.role === 'lead'
       ? async (id, md) => {
           await api.update('bubbles', id, { brief: md });
@@ -529,8 +492,8 @@
 <Confirm bind:ask={doom} />
 
 {#if closing}
-  <!-- Cerrar no borra: baja a la banda de cerradas con todo lo que tiene
-       dentro, y reabrirla es una escritura. Lo que sí se pide es la frase. -->
+  <!-- Closing does not delete: it drops to the closed band with everything in
+       it, and reopening is a write. What is asked for is the sentence. -->
   <Dialog open onOpenChange={() => (closing = null)}>
     <Portal>
       <Dialog.Backdrop class="scrim" style="z-index: var(--z-drawer-scrim)" />
@@ -540,24 +503,23 @@
         <Dialog.Content class="card bg-surface-100-900 w-full max-w-md space-y-4 p-5 shadow-xl">
           <div>
             <Crumbs parts={[projectOf(closing.workspace) || workspace?.name || '']} />
-            <Dialog.Title class="text-lg font-bold">¿Cerrar «{closing.name}»?</Dialog.Title>
+            <Dialog.Title class="text-lg font-bold">{t('Close the bubble "{name}"?', { name: closing.name })}</Dialog.Title>
           </div>
           <Dialog.Description class="muted text-sm">
-            Baja a la banda de cerradas con sus hilos. No se borra nada, y se
-            puede reabrir desde el mismo cajón.
+            {t('It drops to the closed band with its threads. Nothing is deleted, and it can be reopened from the same drawer.')}
           </Dialog.Description>
           <form onsubmit={(e) => { e.preventDefault(); closeBubble(); }}>
             <input
               class="input"
-              placeholder="¿Cómo terminó? (opcional)"
+              placeholder={t('How did it end? (optional)')}
               autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
               bind:value={closure} {@attach limited('bubbles.closure')}
               {@attach (el: HTMLInputElement) => el.focus()} />
             <div class="mt-4 flex justify-end gap-2">
               <button type="button" class="btn btn-sm preset-tonal-surface" onclick={() => (closing = null)}>
-                Cancelar
+                {t('Cancel')}
               </button>
-              <button class="btn btn-sm preset-filled-error-500">Cerrar</button>
+              <button class="btn btn-sm preset-filled-error-500">{t('Close')}</button>
             </div>
           </form>
         </Dialog.Content>
@@ -578,7 +540,7 @@
         <Dialog.Content class="card bg-surface-100-900 w-full max-w-sm space-y-4 p-5 shadow-xl">
           <div>
             <Crumbs parts={[projectOf(renaming.workspace) || workspace?.name || '', renaming.name]} />
-            <Dialog.Title class="text-lg font-bold">Renombrar la burbuja</Dialog.Title>
+            <Dialog.Title class="text-lg font-bold">{t('Rename the bubble')}</Dialog.Title>
           </div>
           <form onsubmit={(e) => { e.preventDefault(); rename(); }}>
             <input
@@ -588,9 +550,9 @@
               {@attach (el: HTMLInputElement) => el.select()} />
             <div class="mt-4 flex justify-end gap-2">
               <button type="button" class="btn btn-sm preset-tonal-surface" onclick={() => (renaming = null)}>
-                Cancelar
+                {t('Cancel')}
               </button>
-              <button class="btn btn-sm preset-filled-primary-500" disabled={!fresh.trim()}>Renombrar</button>
+              <button class="btn btn-sm preset-filled-primary-500" disabled={!fresh.trim()}>{t('Rename')}</button>
             </div>
           </form>
         </Dialog.Content>
@@ -601,18 +563,7 @@
 
 <style>
   .model-board { padding-bottom: 4.5rem; }
-  /* En Blobs no hay página que desplazar: el lienzo es el pane entero. */
+  /* In Blobs there is no page to scroll: the canvas is the whole pane. */
   .model-board.canvas-mode { height: 100%; padding-bottom: 0; }
   .blob-board { position: relative; height: 100%; }
-  .enc-pop { position: absolute; bottom: calc(100% + 0.6rem); left: 50%; transform: translateX(-50%); }
-  .hud-anchor { display: none; }
-  /* La fila de las esquinas: `bottom: 1rem` y 42 px de alto, como .float-btn y
-     .corner-dock; los grupos quedan centrados en ella. */
-  .board-hud { position: absolute; left: 50%; bottom: 1rem; transform: translateX(-50%); min-height: 42px; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0.5rem; width: max-content; max-width: calc(100% - 2rem); z-index: var(--z-chrome); }
-  /* Sin lugar al centro entre las esquinas: sube sobre ellas (igual que la secuencia). 1320 px: con el cerebro, la cabeza de la furia y el pin, las esquinas ya no dejan sitio a 1280. */
-  @media (max-width: 1320px) { .board-hud { bottom: 4.75rem; } }
-  .seg { display: flex; flex-wrap: wrap; max-width: 100%; padding: 3px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-solid); }
-  .seg button { padding: 0.3rem 0.7rem; border-radius: 7px; font-size: 0.85rem; }
-  .seg button.on { background: var(--hover); font-weight: 700; }
-  .seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 </style>

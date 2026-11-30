@@ -1,6 +1,7 @@
 package migrations
 
 import (
+	"github.com/AngelMaldonado/bubble-work/internal/testapp"
 	"slices"
 	"testing"
 
@@ -15,7 +16,7 @@ func TestThreadTeamAndCounterBackfill(t *testing.T) {
 	if err := app.Bootstrap(); err != nil {
 		t.Fatal(err)
 	}
-	defer app.ResetBootstrapState()
+	defer testapp.Close(app)
 	runner := core.NewMigrationsRunner(app, core.AppMigrations)
 	if _, err := runner.Up(); err != nil {
 		t.Fatal(err)
@@ -23,7 +24,7 @@ func TestThreadTeamAndCounterBackfill(t *testing.T) {
 	// Hasta antes del contador, sin importar cuántas migraciones vengan
 	// después: todo lo revertido se vuelve a aplicar abajo.
 	reverted := []string{}
-	for i := 0; i < 20 && !slices.Contains(reverted, "1788537000_thread_counters.go"); i++ {
+	for i := 0; i < 200 && !slices.Contains(reverted, "1788537000_thread_counters.go"); i++ {
 		r, err := runner.Down(1)
 		if err != nil {
 			t.Fatal(err)

@@ -1,32 +1,32 @@
-// Del tablero que manda el servidor a los puntos de la vista Blobs.
+// From the board the server sends to the points of the Blobs view.
 //
-// Puro, para fijarlo con pruebas. Los blobs son TAGS: los del frontmatter del
-// documento de cada hilo, que escriben la persona y su IA. No hay catálogo que
-// mantener.
-// - Hilos: un punto por hilo, en el blob de su PRIMER tag (el que su autor
-//   puso primero). Sin tags, «Sin tags».
-// - Burbujas: un punto por burbuja, en el blob que más se repite como primer
-//   tag entre sus hilos (empate: el primero por orden alfabético). Sin hilos
-//   con tags, «Sin tags». La burbuja no tiene documento propio en git.
-// - Un tag es una palabra, no un registro con dueño: en «Todos los equipos»
-//   el mismo tag de dos equipos es el mismo blob. Las aristas siguen sin
-//   cruzar equipos.
-// - Furia: no hay evaluador todavía, así que todo punto es `calm`. Nunca se
-//   deduce del calor.
+// Pure, so tests can pin it. Blobs are TAGS: those in the frontmatter of each
+// thread's document, written by the person and their AI. No catalogue to
+// maintain.
+// - Threads: one point per thread, in the blob of its FIRST tag (the one its
+//   author put first). Without tags, "No tags".
+// - Bubbles: one point per bubble, in the blob most repeated as first tag
+//   among its threads (tie: the first alphabetically). Without tagged threads,
+//   "No tags". A bubble has no document of its own in git.
+// - A tag is a word, not a record with an owner: in "All teams" the same tag
+//   from two teams is the same blob. Edges still do not cross teams.
+// - Fury: there is no evaluator yet, so every point is `calm`. It is never
+//   inferred from heat.
 import type { Board } from './api';
 import type { GraphGroup, GraphLink, MapKind } from './graph';
 import type { Encodable } from './encoding';
+import { t as tr } from './i18n';
 
 export type BoardGraph = {
   bubbles: Encodable[];
   threads: Encodable[];
-  /** las relaciones del servidor, como aristas entre hilos */
+  /** the server's relations, as edges between threads */
   relations: GraphLink[];
-  /** los blobs, del más poblado al menos, y «Sin tags» al final */
+  /** the blobs, most populated first, and "No tags" last */
   groups: GraphGroup[];
 };
 
-/** El blob de una burbuja: el primer tag más común entre sus hilos. */
+/** A bubble's blob: the most common first tag among its threads. */
 export function bubbleGroup(firstTags: readonly string[]): string {
   const count = new Map<string, number>();
   for (const t of firstTags) if (t) count.set(t, (count.get(t) ?? 0) + 1);
@@ -38,7 +38,7 @@ export function bubbleGroup(firstTags: readonly string[]): string {
   return best;
 }
 
-/** El segundo tag más común (para colorear una burbuja por «tag secundario»). */
+/** The most common second tag (to colour a bubble by "secondary tag"). */
 function commonSecond(lists: readonly (readonly string[])[]): string | undefined {
   const count = new Map<string, number>();
   for (const l of lists) if (l[1]) count.set(l[1], (count.get(l[1]) ?? 0) + 1);
@@ -84,19 +84,19 @@ export function boardGraph(
     };
   });
   const relations: GraphLink[] = (board.links ?? []).map((l) => ({ source: l.from, target: l.to, kind: l.kind, count: 1 }));
-  // Orden de los blobs: los más poblados primero (contando hilos), luego por
-  // nombre. Estable para la disposición: no depende del filtro.
+  // Blob order: most populated first (counting threads), then by name. Stable
+  // for the layout: it does not depend on the filter.
   const size = new Map<string, number>();
   for (const t of threads) if (t.group) size.set(t.group, (size.get(t.group) ?? 0) + 1);
   for (const b of bubbles) if (b.group && !size.has(b.group)) size.set(b.group, 0);
   const groups: GraphGroup[] = [...size.keys()]
     .sort((a, b) => (size.get(b)! - size.get(a)!) || a.localeCompare(b))
     .map((tag) => ({ id: tag, name: tag }));
-  groups.push({ id: '', name: 'Sin tags' });
+  groups.push({ id: '', name: tr('No tags') });
   return { bubbles, threads, relations, groups };
 }
 
-/** Lo que se ve de un nivel: sin cerradas, salvo que se pidan. */
+/** What a level shows: no closed ones, unless asked for. */
 export function visibleNodes(g: BoardGraph, kind: MapKind, closed: boolean): Encodable[] {
   return (kind === 'bubbles' ? g.bubbles : g.threads).filter((n) => closed || n.life !== 'closed');
 }

@@ -1,9 +1,9 @@
 import { api } from './api';
 import { DEFAULT_WEEK_START, validWeekStart } from './week';
 
-// El día en que empieza la semana de quien mira, guardado en sus preferencias
-// (`prefs.value.week_start`). Lo leen el roadmap, el calendario del planeador y
-// los selectores de fecha. Mientras no se carga, el lunes de siempre.
+// The day the viewer's week starts on, kept in their preferences
+// (`prefs.value.week_start`). Read by the roadmap, the planner's calendar and
+// the date pickers. Until it loads, Monday as always.
 class WeekStart {
   owner = '';
   day = $state(DEFAULT_WEEK_START);

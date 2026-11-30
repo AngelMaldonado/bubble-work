@@ -1,11 +1,12 @@
 <script lang="ts">
  import type {MarkdownEditor} from '../lib/editor';
+ import { t } from '../lib/i18n';
  let {editor}:{editor:MarkdownEditor|null}=$props();
- const buttons=[{label:'Negrita',key:'B',marker:'**'},{label:'Cursiva',key:'I',marker:'*'},{label:'Subrayado',key:'U',marker:'++'}];
+ const buttons=[{label:t('Bold'),key:'B',marker:'**'},{label:t('Italic'),key:'I',marker:'*'},{label:t('Underline'),key:'U',marker:'++'}];
 </script>
-<div class="format-bar" role="toolbar" aria-label="Formato del texto">
- {#each buttons as b}<button type="button" aria-label={b.label} title={`${b.label} · Ctrl/Cmd+${b.key}`} disabled={!editor} onpointerdown={(e)=>e.preventDefault()} onclick={()=>editor?.wrap(b.marker,'texto')}><span class:italic={b.key==='I'} class:underlined={b.key==='U'}>{b.key}</span></button>{/each}
- <span class="hint">/ para insertar</span>
+<div class="format-bar" role="toolbar" aria-label={t('Text formatting')}>
+ {#each buttons as b}<button type="button" aria-label={b.label} title={`${b.label} · Ctrl/Cmd+${b.key}`} disabled={!editor} onpointerdown={(e)=>e.preventDefault()} onclick={()=>editor?.wrap(b.marker,t('text'))}><span class:italic={b.key==='I'} class:underlined={b.key==='U'}>{b.key}</span></button>{/each}
+ <span class="hint">{t('/ to insert')}</span>
 </div>
 <style>
  .format-bar{display:flex;align-items:center;gap:.25rem;padding:.3rem;}

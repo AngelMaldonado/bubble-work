@@ -1,37 +1,38 @@
-// Una conexión para toda la aplicación, y muchos temas encima.
+// One connection for the whole app, and many topics on top of it.
 //
-// PocketBase abre un stream por `EventSource` y le cuelga las suscripciones que
-// se le manden: cada pantalla que quiera enterarse de algo no necesita su propia
-// conexión, necesita decir de qué tema quiere saber. Con una por pantalla
-// tendríamos dos manejos de reconexión, dos ventanas de "me perdí lo que pasó
-// mientras tanto", y el navegador contando conexiones contra el mismo origen.
+// PocketBase opens a stream over `EventSource` and hangs the subscriptions it
+// is sent on it: a screen that wants to hear about something does not need its
+// own connection, it needs to say which topic. With one per screen we would
+// have two reconnection handlers, two "I missed what happened meanwhile"
+// windows, and the browser counting connections against the same origin.
 //
-// Dos cosas que este cliente hace y que son fáciles de olvidar:
+// Two things this client does that are easy to forget:
 //
-//   · La suscripción se manda con el TOKEN, y el `EventSource` es anónimo. El
-//     stream no vale nada hasta que se devuelve el `clientId` por POST — y ese
-//     id cambia en cada reconexión, así que el envío cuelga del mensaje de
-//     conexión y no del arranque.
-//   · Una suscripción empieza en AHORA. Lo que pasó mientras estabas
-//     desconectado no viaja por el stream, así que cada (re)conexión avisa a
-//     todos los interesados para que relean.
+//   · The subscription is sent with the TOKEN, and the `EventSource` is
+//     anonymous. The stream is worthless until the `clientId` is sent back by
+//     POST — and that id changes on every reconnection, so the send hangs off
+//     the connect message, not off start-up.
+//   · A subscription starts NOW. What happened while you were disconnected
+//     does not travel through the stream, so every (re)connection tells all
+//     interested parties to re-read.
 //
-// Las reglas siguen siendo del servidor: PocketBase filtra cada evento por la
-// regla de lectura de su colección, así que abrir un stream no abre una puerta.
+// The rules are still the server's: PocketBase filters each event by its
+// collection's read rule, so opening a stream opens no door.
 import { api } from './api';
 
 type Watcher = (data: unknown) => void;
 
 class Live {
   private stream: EventSource | null = null;
-  /** temas que YA tienen su oyente en este stream. Sin esto, cada `sync`
-   *  agregaría otro y un evento se entregaría dos, tres, cuatro veces. */
+  /** topics that ALREADY have their listener on this stream. Without this,
+   *  each `sync` would add another and an event would be delivered two, three,
+   *  four times. */
   private attached = new Set<string>();
-  /** tema → quiénes lo escuchan */
+  /** topic → who listens to it */
   private watchers = new Map<string, Set<Watcher>>();
   private clientId = '';
 
-  /** Escucha un tema — una colección, o `colección/id`. Devuelve su baja. */
+  /** Listens to a topic — a collection, or `collection/id`. Returns its unsubscribe. */
   watch(topic: string, fn: Watcher): () => void {
     const set = this.watchers.get(topic) ?? new Set<Watcher>();
     set.add(fn);
@@ -42,8 +43,8 @@ class Live {
       set.delete(fn);
       if (!set.size) this.watchers.delete(topic);
       this.sync();
-      // La conexión se cierra cuando ya no queda nadie escuchando: un stream
-      // abierto sin temas es una conexión que el servidor mantiene para nada.
+      // The connection closes when nobody is left listening: an open stream
+      // without topics is a connection the server keeps for nothing.
       if (!this.watchers.size) this.close();
     };
   }
@@ -68,8 +69,8 @@ class Live {
       this.sync(true);
     });
 
-    // Un solo oyente por tema, agregado cuando el tema aparece. El SDK manda el
-    // nombre del tema como nombre del evento.
+    // A single listener per topic, added when the topic appears. The SDK sends
+    // the topic's name as the event's name.
     for (const topic of this.watchers.keys()) this.listen(es, topic);
   }
 
@@ -87,8 +88,8 @@ class Live {
     });
   }
 
-  /** Manda al servidor la lista de temas. Reenviarla la REEMPLAZA, que es el
-   *  contrato de PocketBase: se manda entera o no se manda. */
+  /** Sends the server the list of topics. Resending it REPLACES it, which is
+   *  PocketBase's contract: it is sent whole or not at all. */
   private sent = '';
   private sync(reconnected = false) {
     if (!this.stream || !this.clientId) return;
@@ -99,8 +100,8 @@ class Live {
     for (const topic of topics) this.listen(this.stream, topic);
     api
       .subscribe(this.clientId, topics)
-      // Cada (re)conexión invita a releer: la suscripción empieza en ahora, y lo
-      // que pasó mientras no estábamos no llega por aquí.
+      // Every (re)connection invites a re-read: the subscription starts now, and
+      // what happened while we were away does not arrive this way.
       .then(() => {
         if (reconnected) {
           for (const set of this.watchers.values()) for (const fn of set) fn(null);

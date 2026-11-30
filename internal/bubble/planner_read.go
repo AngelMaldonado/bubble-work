@@ -1,7 +1,6 @@
 package bubble
 
 import (
-	"fmt"
 	"net/http"
 	"slices"
 
@@ -48,7 +47,7 @@ func participantBoard(board Board, user string) Board {
 	return board
 }
 
-type readInboxItem struct {
+type readDumpItem struct {
 	ID         string `json:"id"`
 	Note       string `json:"note"`
 	Body       string `json:"body"`
@@ -56,6 +55,15 @@ type readInboxItem struct {
 	Created    string `json:"created"`
 	SourceFrom string `json:"source_from,omitempty"`
 	Team       string `json:"team"`
+	Audio      string `json:"audio,omitempty"`
+	// What the Dumper says of it, and how faded it is.
+	Title      string `json:"title,omitempty"`
+	Kind       string `json:"kind,omitempty"`
+	ThemeLabel string `json:"theme_label,omitempty"`
+	Repeats    int    `json:"repeats,omitempty"`
+	Fade       string `json:"fade,omitempty"`
+	// TranscriptState: pending, done, failed or off.
+	TranscriptState string `json:"transcript_state,omitempty"`
 }
 
 func registerReadPlanner(app core.App) {
@@ -68,49 +76,41 @@ func registerReadPlanner(app core.App) {
 			if err != nil {
 				return err
 			}
-			// Quien lidera un equipo ve el tablero entero de lo que alcanza; los
-			// demás, lo suyo. El inbox y los artefactos: lo propio y lo de los
-			// equipos que lidera, nunca el de otro equipo.
-			led := LedTeams(e.App, e.Auth)
-			if len(led) == 0 {
+			// A team lead sees the whole board of what they reach; everyone
+			// else, their own. The Dump: what the person sees of it (their
+			// teams', the bucket for the global lead), undecided. Artifacts:
+			// only one's own, they are the Brain.
+			if len(LedTeams(e.App, e.Auth)) == 0 {
 				board = participantBoard(board, e.Auth.Id)
 			}
-			params := dbx.Params{"u": e.Auth.Id}
-			filter, artFilter := "captured_by = {:u}", "creator = {:u}"
-			for i, t := range led {
-				k := fmt.Sprintf("t%d", i)
-				params[k] = t
-				filter += " || team = {:" + k + "}"
-				artFilter += " || inbox_item.team = {:" + k + "}"
-			}
-			rows, err := e.App.FindRecordsByFilter("inbox_items", filter, "-created", 0, 0, params)
+			ideas, err := Ideas(e.App, e.Auth, "", "", false)
 			if err != nil {
-				return e.InternalServerError("could not read inbox", err)
+				return e.InternalServerError("could not read the Dump", err)
 			}
-			ars, err := e.App.FindRecordsByFilter("artifacts", artFilter, "-touched_at", 0, 0, params)
+			ars, err := e.App.FindRecordsByFilter("artifacts", "creator = {:u}", "-touched_at", 0, 0, dbx.Params{"u": e.Auth.Id})
 			if err != nil {
 				return e.InternalServerError("could not read artifacts", err)
 			}
 			artifacts := []ArtifactView{}
-			attached := map[string]bool{}
 			for _, art := range ars {
 				entries, err := loadEntries(e.App, art.Id)
 				if err != nil {
 					return e.InternalServerError("could not read artifact", err)
 				}
 				artifacts = append(artifacts, viewOf(e.App, art, entries, false))
-				attached[art.GetString("inbox_item")] = true
 			}
-			notes := []readInboxItem{}
-			for _, n := range rows {
-				// Triaged notes normally leave Inbox. A surviving artifact still needs a
-				// landing place from the brain, even after its work was handed off.
-				if (n.GetString("thread") != "" || n.GetString("bubble") != "") && !attached[n.Id] {
+			notes := []readDumpItem{}
+			for _, i := range ideas {
+				r, err := e.App.FindRecordById("dump_items", i.ID)
+				if err != nil {
 					continue
 				}
-				notes = append(notes, readInboxItem{ID: n.Id, Note: n.GetString("note"), Body: n.GetString("body"), CapturedBy: n.GetString("captured_by"), Created: n.GetString("created"), SourceFrom: n.GetString("source_from"), Team: n.GetString("team")})
+				notes = append(notes, readDumpItem{ID: i.ID, Note: i.Note, Body: r.GetString("body"), CapturedBy: r.GetString("captured_by"),
+					Created: r.GetString("created"), SourceFrom: i.From, Team: i.Team,
+					Audio: i.Audio, TranscriptState: i.TranscriptState,
+					Title: i.Title, Kind: i.Kind, ThemeLabel: i.ThemeLabel, Repeats: i.Repeats, Fade: i.Fade})
 			}
-			return e.JSON(http.StatusOK, map[string]any{"board": board, "inbox": notes, "artifacts": artifacts})
+			return e.JSON(http.StatusOK, map[string]any{"board": board, "dump": notes, "artifacts": artifacts})
 		}).Bind(apis.RequireAuth())
 		return se.Next()
 	})

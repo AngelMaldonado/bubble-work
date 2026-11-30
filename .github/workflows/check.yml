@@ -1,48 +1,44 @@
-# Lo mismo que corre antes de cada commit, corriendo también aquí.
+# The full check (`scripts/check.sh all`) on every pull request to main.
 #
-# `scripts/check.sh` y no una lista de pasos de Actions: dos definiciones de "qué
-# tiene que pasar" se separan, y la que se rompe siempre es la que nadie mira.
+# The steps live in the script, not here: two definitions of "what must pass"
+# drift apart, and the one that breaks is the one nobody reads.
 name: check
 
-# Al abrir o actualizar un PR hacia main, y sólo ahí.
-#
-# No en cada push a una rama de trabajo: mientras se está construyendo algo, lo
-# que dice si va bien es `just check` en la máquina de quien lo escribe — el hook
-# de commit ya lo corre. El push a main tampoco lo necesita: el release comprueba
-# antes de tagear, y si este mismo árbol ya pasó aquí, no lo repite.
+# Only pull requests to main. A push to wip runs nothing: the pre-commit hook
+# covers work in progress, and the release checks before it tags.
 on:
   pull_request:
     branches: [main]
 
-# Una corrida por PR; la nueva reemplaza a la que quedó vieja.
+# One run per PR; a new push replaces the stale run.
 concurrency:
   group: check-${{ github.ref }}
   cancel-in-progress: true
 
-# `contents: write` sólo para dejar la marca de «este árbol pasó» (ver abajo).
+# `contents: write` only to leave the "this tree passed" mark (below).
 permissions:
   contents: write
 
 jobs:
   check:
-    # Donde diga la variable RUNS_ON del repo (el self-hosted de reko-3); sin
-    # ella, en GitHub. Un PR desde un fork va SIEMPRE a GitHub: es código de
-    # cualquiera, y en reko-3 tendría docker privilegiado. Ver deploy/CI.md.
-    runs-on: ${{ (github.event.pull_request.head.repo.fork && 'ubuntu-latest') || fromJSON(vars.RUNS_ON || '"ubuntu-latest"') }}
+    # A fork's PR is skipped: it is anyone's code, and this runs on reko-3.
+    if: ${{ !github.event.pull_request.head.repo.fork }}
+    # Wherever the repo variable RUNS_ON says (the reko-3 self-hosted runner);
+    # without it, on GitHub. See docs/development.md.
+    runs-on: ${{ fromJSON(vars.RUNS_ON || '"ubuntu-latest"') }}
     steps:
       - uses: actions/checkout@v4
         with:
-          # El historial entero: `scripts/build.sh` sella la versión con
-          # `git describe`, y un clon superficial no tiene tags que describir.
+          # Full history: `scripts/build.sh` stamps the version with
+          # `git describe`, and a shallow clone has no tags to describe.
           fetch-depth: 0
 
-      # Idempotente por CONTENIDO: el árbol del commit, no el commit. Un re-run,
-      # o el merge a main de un PR cuya base no se movió, tienen el mismo árbol
-      # que algo que ya pasó, y comprobarlo otra vez no puede dar otra respuesta.
-      # La marca es una ref (`refs/ci/check/<árbol>`) y no la caché de Actions,
-      # porque la caché de un PR no la puede leer un push a main.
+      # Idempotent by CONTENT: the commit's tree, not the commit. A re-run, or a
+      # merge whose tree equals a PR that passed, cannot give another answer.
+      # The mark is a ref (`refs/ci/check/<tree>`), not the Actions cache,
+      # because a push to main cannot read a PR's cache.
       - id: seen
-        run: scripts/ci-seen.sh
+        run: scripts/release/ci-seen.sh
 
       - uses: actions/setup-go@v5
         if: steps.seen.outputs.hit != '1'
@@ -50,20 +46,18 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      # bun para el type-check de la interfaz. `check.sh` se lo salta si no está,
-      # y saltárselo aquí sería no comprobarlo en ningún sitio.
+      # bun for the frontend checks. `check.sh` skips them without it, and
+      # skipping them here would mean checking them nowhere.
       - uses: oven-sh/setup-bun@v2
         if: steps.seen.outputs.hit != '1'
       - if: steps.seen.outputs.hit != '1'
         run: cd frontend && bun install --frozen-lockfile
 
       - if: steps.seen.outputs.hit != '1'
-        run: scripts/check.sh
+        run: scripts/check.sh all
 
-      # Sólo el CI escribe la marca: lo que pasó en la máquina de alguien no
-      # cuenta, o `--no-verify` se saltaría también esta puerta. Un PR desde un
-      # fork no tiene permiso de escribir refs, y entonces simplemente no deja
-      # marca.
+      # Only CI writes the mark: a pass on someone's machine does not count, or
+      # `--no-verify` would skip this gate too.
       - if: steps.seen.outputs.hit != '1'
         continue-on-error: true
         run: git push origin "HEAD:${{ steps.seen.outputs.ref }}"

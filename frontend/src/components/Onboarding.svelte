@@ -1,19 +1,20 @@
 <script lang="ts">
-  // La bienvenida: lo que alguien nuevo tiene que entender antes de su primer
-  // tablero, en pantallas de dos líneas. Una pantalla propia y no un modal sobre
-  // el tablero: es un momento aparte, con el clima de la puerta (SignIn).
-  // Explica y no bloquea: se salta con un clic y no exige fundar nada —
-  // pertenecer a nada todavía es un estado normal (ver el estado vacío de App),
-  // y el último paso ofrece las mismas dos salidas que ese estado.
+  // The welcome: what somebody new has to understand before their first board,
+  // in two-line screens. A screen of its own and not a modal over the board: it
+  // is a moment apart, with the mood of the door (SignIn).
+  // It explains and does not block: it is skipped with one click and demands
+  // founding nothing — belonging to nothing yet is a normal state (see App's
+  // empty state), and the last step offers the same two exits as that state.
   //
-  // El orden es el del modelo: dónde se ve el trabajo (equipos) y quién decide
-  // qué en él, luego proyecto → burbuja → hilo, cómo se desinfla una
-  // burbuja, y para qué es todo eso — terminar lo importante: la prioridad y la
-  // furia. Después, dónde se sueltan las ideas; para un lead, lo que decide.
+  // The order is the model's: where work is seen (teams) and who decides what
+  // in it, then project → bubble → thread, how a bubble deflates, and what all
+  // that is for — finishing what matters: priority and fury. Then, where ideas
+  // are dropped; for a lead, what they decide.
   //
-  // Cada ícono entra en barro y se enciende a su color al llegar a su paso: el
-  // mismo gesto que hace `Icon` bajo el cursor, aquí sin cursor.
+  // Each icon enters in clay and lights up to its colour when its step
+  // arrives: the same gesture `Icon` makes under the cursor, here without one.
   import { Dialog, Portal } from '@skeletonlabs/skeleton-svelte';
+  import { t } from '../lib/i18n';
   import { fly } from 'svelte/transition';
   import { iconSrc, type IconName } from '../lib/icons';
   import { onboarding } from '../lib/onboarding.svelte';
@@ -29,13 +30,13 @@
     fury = false,
     onconnect,
   }: {
-    /** lead global o de algún equipo: recibe los pasos de planear */
+    /** global lead or lead of some team: gets the planning steps */
     lead?: boolean;
-    /** su papel más alto, para marcarlo con «tú» en el organigrama */
+    /** their highest role, to mark it «you» in the org chart */
     role?: 'global' | 'team' | 'member';
-    /** la furia de IA está encendida */
+    /** AI fury is on */
     fury?: boolean;
-    /** ir a conectar su IA (Ajustes → Tokens) */
+    /** go connect their AI (Settings → Tokens) */
     onconnect: () => void;
   } = $props();
 
@@ -46,67 +47,67 @@
     ([
       {
         scene: 'teams',
-        title: 'Trabajas en equipos',
-        body: 'Cada equipo tiene sus proyectos, sus metas y sus ideas, y lo de uno no se mezcla con otro. Un equipo personal es sólo tuyo: nadie más lo ve.',
+        title: t('You work in teams'),
+        body: t('Each team has its projects, its goals and its ideas, and one team\'s things do not mix with another\'s. A personal team is yours alone: nobody else sees it.'),
       },
       {
         scene: 'roles',
-        title: 'Quién ve y quién decide',
-        body: 'El lead global ve todos los equipos. Un lead de equipo decide qué va primero e invita a otros. Un miembro hace su parte. Un invitado ve sólo su proyecto.',
+        title: t('Who sees and who decides'),
+        body: t('The global lead sees every team. A team lead decides what goes first and invites others. A member does their part. A guest sees only their project.'),
       },
       {
         scene: 'project',
-        title: 'Un proyecto reúne un mismo trabajo',
-        body: 'Un proyecto reúne todo lo de un mismo trabajo: sus burbujas, sus hilos y sus documentos. Ves los proyectos a los que te invitaron.',
+        title: t('A project gathers one body of work'),
+        body: t('A project gathers everything of one body of work: its bubbles, its threads and its documents. You see the projects you were invited to.'),
       },
       {
         scene: 'bubble',
-        title: 'Una burbuja agrupa tareas con un mismo fin',
-        body: 'Dice qué es cierto cuando termine, quién responde por ella y para cuándo. Cuando se cumple, se cierra.',
+        title: t('A bubble groups tasks with one purpose'),
+        body: t('It says what is true when it is done, who answers for it and by when. When it is met, it is closed.'),
       },
       {
         scene: 'thread',
-        title: 'Un hilo es una tarea concreta',
-        body: 'Algo que se hace en horas o pocos días. Tiene su propia página con el plan, los pasos por marcar y las pruebas de lo hecho.',
+        title: t('A thread is one concrete task'),
+        body: t('Something done in hours or a few days. It has its own page with the plan, the steps to tick and the proof of what was done.'),
       },
       {
         scene: 'deflate',
-        title: 'Una burbuja sin avances se desinfla',
-        body: 'Avanzar un hilo, marcar un paso o agregar una prueba la infla. Si nadie avanza, se enfría: caliente, dormida, tumba. Comentar no cuenta como avance.',
+        title: t('A bubble without progress deflates'),
+        body: t('Moving a thread forward, ticking a step or adding proof inflates it. If nobody moves it, it cools down: hot, dormant, tombstone. Commenting does not count as progress.'),
       },
       {
         scene: 'finish',
-        title: 'El objetivo es terminar lo importante',
-        body: 'No se trata de estar ocupado, sino de cerrar. Cada burbuja tiene prioridad y fecha, y el tablero pone arriba lo que hay que terminar primero.',
+        title: t('The goal is to finish what matters'),
+        body: t('It is not about being busy, but about closing. Each bubble has a priority and a date, and the board puts on top what has to be finished first.'),
       },
       ...(fury
         ? [{
             scene: 'fury' as const,
-            title: 'La Furia señala lo importante que se rompe',
-            body: 'Una burbuja que crece sin terminarse, se vence, se olvida o se queda sin responsable se enoja. Se calma terminándola o dándole un responsable, no moviendo la fecha.',
+            title: t('Fury points at what matters and is breaking'),
+            body: t('A bubble that grows without finishing, goes overdue, is forgotten or is left without an owner gets angry. It calms down by finishing it or giving it an owner, not by moving the date.'),
           }]
         : []),
       {
         scene: 'ideas',
-        title: 'Y las ideas, suéltalas aquí',
-        body: 'En Mi espacio, en la bandeja de ideas del equipo o por WhatsApp. Una idea no es un pendiente: nadie la debe hasta que se decide hacerla.',
+        title: t('And ideas, drop them here'),
+        body: t('In your Brain, in the team\'s Dump or over WhatsApp. An idea is not a to-do: nobody owes it until it is decided to do it.'),
       },
       {
         scene: 'plan',
         lead: true,
-        title: 'Tú pones la prioridad y el orden',
-        body: 'Cada burbuja sirve a una meta del equipo. Tú decides qué tan importante y urgente es, para cuándo, y en qué orden se hace.',
+        title: t('You set the priority and the order'),
+        body: t('Each bubble serves a team goal. You decide how important and urgent it is, by when, and in what order it is done.'),
       },
       {
         scene: 'triage',
         lead: true,
-        title: 'Las ideas del equipo llegan a ti',
-        body: 'En el Planeador ves la bandeja de ideas y decides cuáles se vuelven trabajo y cuáles se descartan.',
+        title: t('The team\'s ideas reach you'),
+        body: t('In the Dump you see the team\'s ideas and decide which become work and which are discarded.'),
       },
       {
         scene: 'connect',
-        title: 'Configura tu IA',
-        body: 'Copia el prompt y pégalo en tu chat de IA (Claude, Codex o Antigravity): se configura solo y trabaja aquí contigo. Lo que haga queda a tu nombre.',
+        title: t('Set up your AI'),
+        body: t('Copy the prompt and paste it into your AI chat (Claude, Codex or Antigravity): it sets itself up and works here with you. What it does is done in your name.'),
       },
     ] satisfies Step[]).filter((s) => !('lead' in s) || lead),
   );
@@ -116,7 +117,7 @@
   const step = $derived(steps[Math.min(at, steps.length - 1)]);
   const last = $derived(at >= steps.length - 1);
 
-  // Sin movimiento: los pasos aparecen y ya. El CSS apaga lo suyo aparte.
+  // Reduced motion: the steps just appear. The CSS turns its own off separately.
   const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   function go(to: number) {
@@ -124,9 +125,9 @@
     dir = to > at ? 1 : -1;
     at = to;
   }
-  // La primera vez, la aplicación se abre al copiar el prompt: configurar la IA
-  // es la puerta. Saltar y Esc llevan a ese paso en vez de cerrar. Vista otra
-  // vez desde Ajustes, no se bloquea nada.
+  // The first time, the app opens when the prompt is copied: setting up the AI
+  // is the door. Skip and Esc lead to that step instead of closing. Seen again
+  // from Settings, nothing is blocked.
   function skip() {
     if (gated) go(steps.length - 1);
     else onboarding.done();
@@ -142,14 +143,15 @@
     onconnect();
   }
 
-  // Configurar la IA sin salir de aquí: lo mismo que Ajustes → Agente (un
-  // token y el prompt que lo configura), sin la palabra «token». La primera vez
-  // el token se crea solo al llegar al paso; vista otra vez, sólo si se pide,
-  // para no dejar un token nuevo cada vez que alguien la repasa. Copiar es un
-  // clic aparte porque el portapapeles sólo se deja escribir dentro del clic.
+  // Setting up the AI without leaving: the same as Settings → Agent (a token
+  // and the prompt that configures it), without the word «token». The first
+  // time the token is created on reaching the step; seen again, only when
+  // asked, so as not to leave a new token every time somebody reviews it.
+  // Copying is a separate click because the clipboard can only be written
+  // inside the click.
   //
-  // `failed`: no hubo token o no hubo portapapeles. Se abre igual — dejar a
-  // alguien encerrado por un fallo nuestro es peor que entrar sin IA.
+  // `failed`: no token or no clipboard. It opens anyway — locking somebody out
+  // over our own failure is worse than entering without AI.
   let link = $state<'idle' | 'busy' | 'ready' | 'copied' | 'failed'>('idle');
   let linkErr = $state('');
   let prompt = $state('');
@@ -157,11 +159,11 @@
   async function makeLink() {
     link = 'busy';
     try {
-      const t = await api.createToken('Mi asistente', 90);
-      prompt = await setupPrompt(`${location.origin}/mcp`, t.token ?? '');
+      const tok = await api.createToken(t('My assistant'), 90);
+      prompt = await setupPrompt(`${location.origin}/mcp`, tok.token ?? '');
       link = 'ready';
     } catch (e) {
-      linkErr = `No se pudo preparar tu prompt (${(e as Error).message}). Puedes configurarla después en Ajustes → Agente.`;
+      linkErr = t('Your prompt could not be prepared ({error}). You can set it up later in Settings → Agent.', { error: (e as Error).message });
       link = 'failed';
     }
   }
@@ -173,34 +175,34 @@
       await navigator.clipboard.writeText(prompt);
       link = 'copied';
     } catch {
-      linkErr = 'El navegador no dejó copiar. Selecciona el prompt de abajo, cópialo a mano y pégalo en tu chat de IA.';
+      linkErr = t('The browser did not allow copying. Select the prompt below, copy it by hand and paste it into your AI chat.');
       link = 'failed';
     }
   }
 
-  // Equipos de ejemplo, no los de quien mira: una persona nueva suele estar en
-  // uno solo, y con uno no se ve que son contextos aparte.
-  const sampleTeams = ['TI', 'Diseño', 'RH'];
-  // El organigrama de PAPELES, no de quién le reporta a quién: un equipo es
-  // dónde se ve el trabajo (README → Team).
+  // Sample teams, not the viewer's: a new person is usually in just one, and
+  // with one you cannot see they are separate contexts.
+  const sampleTeams = [t('IT'), t('Design'), t('HR')];
+  // The org chart of ROLES, not of who reports to whom: a team is where work
+  // is seen (README → Team).
   const chart: { key: 'global' | 'team' | 'member' | 'guest'; icon: IconName; name: string; n: number }[] = [
-    { key: 'global', icon: 'key', name: 'Lead global', n: 1 },
-    { key: 'team', icon: 'compass', name: 'Lead de equipo', n: 2 },
-    { key: 'member', icon: 'people', name: 'Miembro', n: 3 },
-    { key: 'guest', icon: 'door', name: 'Invitado a un proyecto', n: 1 },
+    { key: 'global', icon: 'key', name: t('Global lead'), n: 1 },
+    { key: 'team', icon: 'compass', name: t('Team lead'), n: 2 },
+    { key: 'member', icon: 'people', name: t('Member'), n: 3 },
+    { key: 'guest', icon: 'door', name: t('Guest on a project'), n: 1 },
   ];
   const sources: IconName[] = ['pin', 'chat', 'robot'];
-  // La misma burbuja, cada vez más chica y más hundida.
+  // The same bubble, smaller and more sunken each time.
   const deflate: { band: string; icon: IconName; name: string; s: number; y: number }[] = [
-    { band: 'hot', icon: 'fire', name: 'Caliente', s: 92, y: -18 },
-    { band: 'dormant', icon: 'dormant', name: 'Dormida', s: 64, y: 4 },
-    { band: 'rip', icon: 'tombstone', name: 'Tumba', s: 40, y: 26 },
+    { band: 'hot', icon: 'fire', name: t('Hot'), s: 92, y: -18 },
+    { band: 'dormant', icon: 'dormant', name: t('Dormant'), s: 64, y: 4 },
+    { band: 'rip', icon: 'tombstone', name: t('Tombstone'), s: 40, y: 26 },
   ];
   const moods: { icon: IconName; name: string; s: number }[] = [
-    { icon: 'zen', name: 'En calma', s: 48 },
-    { icon: 'irritated', name: 'Irritada', s: 56 },
-    { icon: 'furious', name: 'Furiosa', s: 66 },
-    { icon: 'unleashed', name: 'Desatada', s: 78 },
+    { icon: 'zen', name: t('Calm'), s: 48 },
+    { icon: 'irritated', name: t('Irritated'), s: 56 },
+    { icon: 'furious', name: t('Furious'), s: 66 },
+    { icon: 'unleashed', name: t('Unleashed'), s: 78 },
   ];
 </script>
 
@@ -224,7 +226,7 @@
         <RisingBubbles />
         <div class="top">
           <div class="brand"><BrandOrb size={26} /><span class="display">bubble.work</span></div>
-          <div class="dots" role="tablist" aria-label="Pasos">
+          <div class="dots" role="tablist" aria-label={t('Steps')}>
             {#each steps as s, i (s.scene)}
               <button
                 class="step-dot"
@@ -232,13 +234,13 @@
                 class:past={i < at}
                 role="tab"
                 aria-selected={i === at}
-                aria-label="Paso {i + 1} de {steps.length}"
+                aria-label={t('Step {n} of {total}', { n: i + 1, total: steps.length })}
                 onclick={() => go(i)}></button>
             {/each}
           </div>
           <span class="skip-slot">
             {#if !last}
-              <button class="skip" onclick={skip}>Saltar</button>
+              <button class="skip" onclick={skip}>{t('Skip')}</button>
             {/if}
           </span>
         </div>
@@ -268,7 +270,7 @@
                         {#each Array(c.n) as _, j (j)}
                           <div class="node" class:me={c.key === role && j === 0}>
                             {@render art(c.icon, c.key === 'global' ? 40 : 30, 200 + i * 280)}
-                            {#if c.key === role && j === 0}<span class="you">tú</span>{/if}
+                            {#if c.key === role && j === 0}<span class="you">{t('you')}</span>{/if}
                           </div>
                         {/each}
                         <span class="tier-name">{c.name}</span>
@@ -277,15 +279,15 @@
                   </div>
                 {:else if step.scene === 'project'}
                   <div class="trio">
-                    <div class="tag">{@render art('bubble', 56, 450)}<span>burbujas</span></div>
-                    <div class="tag">{@render art('board', 104, 150, 'bob')}<span>proyecto</span></div>
-                    <div class="tag">{@render art('book', 56, 750)}<span>documentos</span></div>
+                    <div class="tag">{@render art('bubble', 56, 450)}<span>{t('bubbles')}</span></div>
+                    <div class="tag">{@render art('board', 104, 150, 'bob')}<span>{t('project')}</span></div>
+                    <div class="tag">{@render art('book', 56, 750)}<span>{t('documents')}</span></div>
                   </div>
                 {:else if step.scene === 'bubble'}
                   <div class="trio">
-                    <div class="tag">{@render art('target', 56, 600)}<span>resultado</span></div>
-                    <div class="tag">{@render art('bubble', 112, 150, 'bob')}<span>burbuja</span></div>
-                    <div class="tag">{@render art('people', 56, 900)}<span>responsable</span></div>
+                    <div class="tag">{@render art('target', 56, 600)}<span>{t('outcome')}</span></div>
+                    <div class="tag">{@render art('bubble', 112, 150, 'bob')}<span>{t('bubble')}</span></div>
+                    <div class="tag">{@render art('people', 56, 900)}<span>{t('owner')}</span></div>
                   </div>
                 {:else if step.scene === 'thread'}
                   <div class="flow">
@@ -315,9 +317,9 @@
                   </div>
                 {:else if step.scene === 'finish'}
                   <div class="trio">
-                    <div class="tag">{@render art('numbers', 56, 450)}<span>prioridad</span></div>
-                    <div class="tag">{@render art('trophy', 108, 150, 'bob')}<span>terminada</span></div>
-                    <div class="tag">{@render art('calendar', 56, 750)}<span>fecha</span></div>
+                    <div class="tag">{@render art('numbers', 56, 450)}<span>{t('priority')}</span></div>
+                    <div class="tag">{@render art('trophy', 108, 150, 'bob')}<span>{t('finished')}</span></div>
+                    <div class="tag">{@render art('calendar', 56, 750)}<span>{t('date')}</span></div>
                   </div>
                 {:else if step.scene === 'fury'}
                   <div class="bands moods">
@@ -342,9 +344,9 @@
                   </div>
                 {:else if step.scene === 'plan'}
                   <div class="trio">
-                    <div class="tag">{@render art('numbers', 56, 450)}<span>importancia</span></div>
-                    <div class="tag">{@render art('target', 96, 150, 'bob')}<span>objetivo</span></div>
-                    <div class="tag">{@render art('compass', 56, 750)}<span>orden</span></div>
+                    <div class="tag">{@render art('numbers', 56, 450)}<span>{t('importance')}</span></div>
+                    <div class="tag">{@render art('target', 96, 150, 'bob')}<span>{t('objective')}</span></div>
+                    <div class="tag">{@render art('compass', 56, 750)}<span>{t('order')}</span></div>
                   </div>
                 {:else if step.scene === 'triage'}
                   <div class="flow">
@@ -368,7 +370,7 @@
               {#if step.scene === 'connect' && (link === 'copied' || link === 'failed')}
                 <p class="link-note" class:bad={link === 'failed'} role="status">
                   {#if link === 'copied'}
-                    ✓ Copiado. Pégalo en tu chat de IA y sigue lo que te diga. Esta conexión la ves o la quitas en Ajustes → Agente.
+                    {t('✓ Copied. Paste it into your AI chat and follow what it says. You can see or remove this connection in Settings → Agent.')}
                   {:else}
                     {linkErr}
                   {/if}
@@ -383,31 +385,31 @@
 
         <div class="actions">
           {#if at > 0}
-            <button class="btn preset-tonal-surface" onclick={() => go(at - 1)}>Atrás</button>
+            <button class="btn preset-tonal-surface" onclick={() => go(at - 1)}>{t('Back')}</button>
           {/if}
           <span class="grow"></span>
           {#if last}
             {#if link === 'copied'}
-              <button class="btn preset-tonal-surface" onclick={copyLink}>Copiar otra vez</button>
-              <button class="go" {@attach (el: HTMLButtonElement) => el.focus()} onclick={() => onboarding.done()}>Entrar a Bubble Work</button>
+              <button class="btn preset-tonal-surface" onclick={copyLink}>{t('Copy again')}</button>
+              <button class="go" {@attach (el: HTMLButtonElement) => el.focus()} onclick={() => onboarding.done()}>{t('Enter Bubble Work')}</button>
             {:else if link === 'failed'}
-              <button class="btn preset-tonal-surface" onclick={settings}>Ir a Ajustes</button>
-              <button class="go" onclick={() => onboarding.done()}>Entrar a Bubble Work</button>
+              <button class="btn preset-tonal-surface" onclick={settings}>{t('Go to Settings')}</button>
+              <button class="go" onclick={() => onboarding.done()}>{t('Enter Bubble Work')}</button>
             {:else if link === 'idle'}
-              <!-- Vista otra vez: el token sólo si se pide. -->
-              <button class="btn preset-tonal-surface" onclick={() => onboarding.done()}>Cerrar</button>
-              <button class="go" onclick={makeLink}>Crear mi prompt</button>
+              <!-- Seen again: the token only when asked. -->
+              <button class="btn preset-tonal-surface" onclick={() => onboarding.done()}>{t('Close')}</button>
+              <button class="go" onclick={makeLink}>{t('Create my prompt')}</button>
             {:else}
               {#if onboarding.replaying}
-                <button class="btn preset-tonal-surface" onclick={() => onboarding.done()}>Cerrar</button>
+                <button class="btn preset-tonal-surface" onclick={() => onboarding.done()}>{t('Close')}</button>
               {/if}
               <button class="go" {@attach (el: HTMLButtonElement) => el.focus()} disabled={link === 'busy'} onclick={copyLink}>
-                {#if link === 'busy'}<Loading compact label="Preparando tu prompt" />{:else}Copiar prompt{/if}
+                {#if link === 'busy'}<Loading compact label={t('Preparing your prompt')} />{:else}{t('Copy prompt')}{/if}
               </button>
             {/if}
           {:else}
             {#key at}
-              <button class="go" {@attach (el: HTMLButtonElement) => el.focus()} onclick={() => go(at + 1)}>Siguiente</button>
+              <button class="go" {@attach (el: HTMLButtonElement) => el.focus()} onclick={() => go(at + 1)}>{t('Next')}</button>
             {/key}
           {/if}
         </div>
@@ -417,8 +419,8 @@
 </Dialog>
 
 <style>
-  /* La pantalla entera, con el fondo de la página: encima del tablero, que
-     no se ve detrás. Tres filas: la marca y los pasos, el escenario, los botones. */
+  /* The whole screen, with the page's background: over the board, which is not
+     seen behind it. Three rows: the brand and the steps, the stage, the buttons. */
   :global(.welcome-screen) {
     position: fixed;
     inset: 0;
@@ -452,8 +454,8 @@
 
   .frame { position: relative; display: grid; place-items: center; overflow: hidden; padding: 0 1.5rem; }
   .slide { width: 100%; max-width: 44rem; text-align: center; }
-  /* El escenario, ampliado entero: cada escena está dibujada a tamaño de
-     tarjeta, y `zoom` la agranda con sus distancias y no sólo sus íconos. */
+  /* The stage, enlarged whole: each scene is drawn at card size, and `zoom`
+     enlarges it with its distances and not just its icons. */
   .scene {
     display: grid;
     place-items: center;
@@ -464,7 +466,7 @@
   .slide :global(.title) { font-size: 2.5rem; line-height: 1.1; margin-bottom: 0.75rem; }
   .slide :global(.body) {
     max-width: 34rem;
-    /* Tres líneas siempre: con dos, el texto saltaba de altura entre pasos. */
+    /* Always three lines: with two, the text jumped in height between steps. */
     min-height: 4.5em;
     margin: 0 auto;
     color: var(--muted);
@@ -483,7 +485,7 @@
     padding: 1.25rem 1.5rem 2rem;
   }
   .grow { flex: 1; }
-  /* El acento de la app, como el botón de la puerta (SignIn). */
+  /* The app's accent, like the door's button (SignIn). */
   .go {
     padding: 0.6rem 1.6rem;
     border-radius: 12px;
@@ -530,7 +532,7 @@
     .actions { gap: 0.4rem; padding-inline: 1rem; }
   }
 
-  /* ---- el ícono: entra en barro y se enciende ---------------------------- */
+  /* ---- the icon: enters in clay and lights up ---------------------------- */
   .art {
     position: relative;
     display: inline-block;
@@ -557,7 +559,7 @@
   .shake { animation: pop 0.45s ease both, shake 0.5s ease-in-out 1.6s 3; }
   @keyframes shake { 25% { rotate: -8deg; } 75% { rotate: 8deg; } }
 
-  /* ---- equipos: cada uno su tarjeta ----------------------------------- */
+  /* ---- teams: each its own card ----------------------------------------- */
   .teams { display: flex; gap: 1rem; }
   .team-card {
     display: flex;
@@ -574,7 +576,7 @@
   .team-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.8rem; font-weight: 700; }
   .team-stuff { display: flex; gap: 0.3rem; margin-top: 0.35rem; }
 
-  /* ---- organigrama de papeles ------------------------------------------- */
+  /* ---- org chart of roles ----------------------------------------------- */
   .chart { display: flex; flex-direction: column; align-items: center; gap: 0.45rem; }
   .tier {
     position: relative;
@@ -583,8 +585,8 @@
     gap: 0.6rem;
     animation: pop 0.45s ease var(--d) both;
   }
-  /* El nombre del nivel a la derecha, fuera del centro: los nodos quedan
-     alineados como un árbol. */
+  /* The tier's name on the right, off-centre: the nodes stay aligned like a
+     tree. */
   .tier-name {
     position: absolute;
     left: calc(100% + 0.7rem);
@@ -625,14 +627,14 @@
     font-weight: 700;
   }
 
-  /* ---- desinflarse: la burbuja encoge y se hunde ---------------------- */
+  /* ---- deflating: the bubble shrinks and sinks -------------------------- */
   .orb {
     display: grid;
     place-items: center;
     width: var(--s);
     height: var(--s);
     border-radius: 999px;
-    /* Los mismos degradados que las burbujas del tablero y de la puerta. */
+    /* The same gradients as the bubbles on the board and at the door. */
     background:
       radial-gradient(circle at 34% 30%, oklch(1 0 0 / 0.65), transparent 45%),
       radial-gradient(circle at 65% 80%, color-mix(in oklab, var(--accent) 60%, transparent), transparent 70%),
@@ -644,12 +646,12 @@
     from { transform: scale(0.3); opacity: 0; }
     to { transform: scale(1); opacity: 1; }
   }
-  /* La caliente respira: sigue viva. */
+  /* The hot one breathes: it is still alive. */
   .orb.band-hot { animation: inflate 0.6s cubic-bezier(0.34, 1.56, 0.64, 1) var(--d) both, breathe 2.8s ease-in-out 1s infinite alternate; }
   @keyframes breathe { to { transform: scale(1.06); } }
   .moods { align-items: flex-end; }
 
-  /* ---- ideas: caen al inbox -------------------------------------------- */
+  /* ---- ideas: they fall into the inbox ---------------------------------- */
   .ideas { display: flex; flex-direction: column; align-items: center; gap: 1.6rem; }
   .sources { display: flex; gap: 2.5rem; }
   .source { position: relative; display: grid; place-items: center; }
@@ -669,7 +671,7 @@
     100% { transform: translateY(3.2rem); opacity: 0; }
   }
 
-  /* ---- trabajo: el documento se va marcando ----------------------------- */
+  /* ---- work: the document gets ticked ----------------------------------- */
   .flow { display: flex; align-items: center; justify-content: center; gap: 0.9rem; }
   .doc {
     position: relative;
@@ -712,7 +714,7 @@
   }
   @keyframes tick { to { background: var(--hot); border-color: var(--hot); } }
 
-  /* ---- calor: cada banda flota a su altura ------------------------------ */
+  /* ---- heat: each band floats at its height ----------------------------- */
   .bands { display: flex; align-items: center; gap: 1.4rem; }
   .band { display: flex; flex-direction: column; align-items: center; gap: 0.35rem; translate: 0 var(--y); }
   .band-name, .tag span { color: var(--muted); font-size: 0.72rem; font-weight: 600; }

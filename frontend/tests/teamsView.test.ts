@@ -1,13 +1,13 @@
-// «Todos los equipos»: una vista del lead global que junta los equipos
-// compartidos. Lo personal no entra (tampoco el propio), nunca va a
-// `prefs.team`, y entrar a un equipo sale de la vista.
+// «All teams»: a view that merges the shared teams one belongs to. Personal
+// teams stay out (their own included), it never goes into `prefs.team`, and
+// entering a team leaves the view.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 
-// Por descriptor y no asignando: otro archivo de prueba puede haber dejado
-// `localStorage` como propiedad de sólo lectura, y una asignación falla según el
-// orden en que bun corra los archivos (en Linux no es el alfabético).
+// Via the descriptor, not by assignment: another test file may have left
+// `localStorage` as a read-only property, and an assignment then fails depending
+// on the order bun runs the files in (on Linux it is not alphabetical).
 const prevLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
-// El store usa runas; fuera del compilador de Svelte, `$state` es el valor.
+// The store uses runes; outside the Svelte compiler, `$state` is the value.
 (globalThis as Record<string, unknown>).$state = <T>(v: T) => v;
 const store = new Map<string, string>();
 Object.defineProperty(globalThis, 'localStorage', {
@@ -24,7 +24,7 @@ type Mod = typeof import('../src/lib/teams.svelte');
 let teams: Mod['teams'];
 let api: typeof import('../src/lib/api')['api'];
 const prefsWrites: unknown[] = [];
-// `api` es un singleton que otros archivos de prueba usan: se devuelve como estaba.
+// `api` is a singleton other test files use: it is restored as it was.
 const saved: Record<string, unknown> = {};
 
 const TEAMS = [
@@ -60,26 +60,41 @@ beforeEach(async () => {
   await teams.load();
 });
 
-describe('Todos los equipos', () => {
-  test('se ofrece al lead global con dos equipos compartidos', () => {
+describe('All teams', () => {
+  test('is offered to a global lead with two shared teams', () => {
     expect(teams.canAll).toBe(true);
     expect(teams.sharedTeams.map((t) => t.id)).toEqual(['ti', 'ops']);
   });
 
-  test('no se ofrece a un member', async () => {
+  test('is offered to a member in two shared teams, and keeps what they were invited to', async () => {
+    (api as unknown as { me: unknown }).me = { id: 'bob', email: 'b@x', role: 'member' };
+    await teams.load();
+    teams.showAll(true);
+    expect(teams.canAll).toBe(true);
+    expect(teams.viewing).toBe(true);
+    expect(teams.inScope({ team: 'ti' })).toBe(true);
+    // a team missing from a member's list is a project they were invited to
+    expect(teams.inScope({ team: 'elsewhere' })).toBe(true);
+  });
+
+  test('is not offered with only one shared team', async () => {
+    const a = api as unknown as Record<string, unknown>;
+    const before = a.teams;
+    a.teams = async () => ({ teams: [TEAMS[0], TEAMS[2]], default: 'ti' });
     (api as unknown as { me: unknown }).me = { id: 'bob', email: 'b@x', role: 'member' };
     await teams.load();
     teams.showAll(true);
     expect(teams.canAll).toBe(false);
     expect(teams.viewing).toBe(false);
+    a.teams = before;
   });
 
-  test('junta los compartidos y deja fuera lo personal, también el propio', () => {
+  test('merges the shared teams and leaves personal ones out, their own included', () => {
     teams.showAll(true);
     expect(teams.inScope({ team: 'ti' })).toBe(true);
     expect(teams.inScope({ team: 'ops' })).toBe(true);
     expect(teams.inScope({ team: 'mine' })).toBe(false);
-    // un equipo fuera de la lista de un lead global es el personal de otro
+    // a team missing from a global lead's list is someone else's personal team
     expect(teams.inScope({ team: 'personal-de-gina' })).toBe(false);
     expect(teams.inScope({})).toBe(true);
     expect(teams.inView('ops')).toBe(true);
@@ -87,7 +102,7 @@ describe('Todos los equipos', () => {
     expect(teams.inView(undefined)).toBe(false);
   });
 
-  test('fuera de la vista, sólo el equipo elegido y lo invitado de otro', () => {
+  test('outside the view, only the chosen team and what was shared from another', () => {
     expect(teams.current).toBe('ops');
     expect(teams.inScope({ team: 'ops' })).toBe(true);
     expect(teams.inScope({ team: 'ti' })).toBe(false);
@@ -97,7 +112,7 @@ describe('Todos los equipos', () => {
     expect(teams.inView('ti')).toBe(false);
   });
 
-  test('nunca va a prefs.team, y se recuerda aparte por persona', async () => {
+  test('never goes into prefs.team, and is remembered separately per person', async () => {
     teams.showAll(true);
     expect(prefsWrites).toEqual([]);
     expect(teams.current).toBe('ops');
@@ -106,7 +121,15 @@ describe('Todos los equipos', () => {
     expect(teams.viewing).toBe(true);
   });
 
-  test('entrar a un equipo sale de la vista, también al que ya era el actual', async () => {
+  test('picking where new items go keeps the view open', async () => {
+    teams.showAll(true);
+    await teams.pick('ti');
+    expect(teams.viewing).toBe(true);
+    expect(teams.current).toBe('ti');
+    expect(prefsWrites).toEqual([{ team: 'ti' }]);
+  });
+
+  test('entering a team leaves the view, even the one that was already current', async () => {
     teams.showAll(true);
     await teams.set('ops');
     expect(teams.viewing).toBe(false);

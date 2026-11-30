@@ -2,6 +2,7 @@ package bubble
 
 import (
 	"encoding/json"
+	"math"
 	"net/http"
 	"sort"
 	"time"
@@ -10,20 +11,42 @@ import (
 	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
 
+	"github.com/AngelMaldonado/bubble-work/internal/flow"
 	"github.com/AngelMaldonado/bubble-work/internal/fury"
+	"github.com/AngelMaldonado/bubble-work/internal/i18n"
 )
 
-// Furia de IA: lo que sabe leer la base para el motor puro (`internal/fury`).
+// AI fury: what knows how to read the database for the pure engine
+// (`internal/fury`).
 //
-// Se calcula dentro del tablero (`boardFor`), así que `project_board`, el
-// tablero de la app, «Todos los equipos», `thread_get` y `sequence_next` dicen
-// lo mismo: hay un solo cálculo. Con `features.fury` apagado no se calcula
-// nada. Hilo #6 de Burbujas.
+// It is computed inside the board (`boardFor`), so `project_board`, the app's
+// board, "All teams", `thread_get` and `sequence_next` say the same thing:
+// there is one computation. With `features.fury` off nothing is computed.
+// Thread #6 of Bubbles. Its reasons and level names are written in the
+// instance's language: the board is computed with no request at hand.
 
-// FuryOn: la función del departamento.
-func FuryOn(app core.App) bool { return globalFeature(app, "fury") }
+// FuryOn says whether fury is on anywhere: the department default, or any team
+// that switched it on. Each board then applies it only for its own team
+// (boardFor).
+func FuryOn(app core.App) bool {
+	if globalFeature(app, "fury") {
+		return true
+	}
+	n, err := app.CountRecords("team_features", dbx.HashExp{"fury": "on"})
+	return err == nil && n > 0
+}
 
-// FuryRules son las reglas guardadas, o las de serie si no hay o no se leen.
+// teamFury: the rules if fury is on for the workspace's team, nil otherwise.
+// Fury is a per-team switch.
+func teamFury(app core.App, ws *core.Record, rules *fury.Rules) *fury.Rules {
+	if rules == nil || !FeatureOn(app, ws.GetString("team"), "fury") {
+		return nil
+	}
+	return rules
+}
+
+// FuryRules are the stored rules, or the defaults if there are none or they
+// cannot be read.
 func FuryRules(app core.App) fury.Rules {
 	r := fury.Defaults()
 	row, err := app.FindFirstRecordByFilter("fury_rules", "id != ''")
@@ -34,15 +57,15 @@ func FuryRules(app core.App) fury.Rules {
 	if raw == "" || raw == "null" {
 		return r
 	}
-	// Sobre las de serie: una regla que se agregue después tiene valores aunque
-	// la fila guardada sea anterior a ella.
+	// Over the defaults: a rule added later has values even if the stored row
+	// predates it.
 	if err := json.Unmarshal([]byte(raw), &r); err != nil || r.Validate() != nil {
 		return fury.Defaults()
 	}
 	return r
 }
 
-// activeFuryRules: las reglas si la función está encendida; nil si no.
+// activeFuryRules: the rules if the feature is on; nil otherwise.
 func activeFuryRules(app core.App) *fury.Rules {
 	if !FuryOn(app) {
 		return nil
@@ -51,8 +74,8 @@ func activeFuryRules(app core.App) *fury.Rules {
 	return &r
 }
 
-// activeDays: por burbuja, cuántos días distintos hubo evidencia (lo que
-// calienta) en cualquiera de sus hilos.
+// activeDays: per bubble, on how many distinct days there was evidence (what
+// warms) in any of its threads.
 func activeDays(app core.App, ws string) map[string]int {
 	var rows []struct {
 		Bubble string `db:"bubble"`
@@ -72,7 +95,48 @@ func activeDays(app core.App, ws string) map[string]int {
 	return out
 }
 
-// applyFury pone la furia en los hilos y burbujas de un tablero de un proyecto.
+// cycleNow is where `now` falls in a team's cycle, for the cycle rules: the
+// kind of period, the whole days left in a cycle, and the plan the work is
+// measured against (the current cycle's or, in a cooldown, that of the cycle
+// it follows). Zero when the team has no cycle.
+type cycleNow struct {
+	period   string
+	daysLeft int
+	plan     map[string]bool
+}
+
+// teamCycleNow reads the cycle of the workspace's team and this workspace's
+// flow log: the plan is per thread, so the project's moves are enough.
+func teamCycleNow(app core.App, ws *core.Record, now time.Time) cycleNow {
+	team, err := app.FindRecordById("teams", ws.GetString("team"))
+	if err != nil {
+		return cycleNow{}
+	}
+	anchor := team.GetDateTime("cycle_start")
+	if anchor.IsZero() {
+		return cycleNow{}
+	}
+	// With n = 1: [cycle], or [cooldown, the cycle it follows].
+	ps := flow.Cycles(anchor.Time(), team.GetInt("cycle_weeks"), team.GetInt("cooldown_weeks"), now, 1)
+	if len(ps) == 0 {
+		return cycleNow{}
+	}
+	cycle := ps[len(ps)-1]
+	out := cycleNow{period: ps[0].Kind, plan: map[string]bool{}}
+	if ps[0].Kind == flow.KindCycle {
+		out.daysLeft = int(math.Ceil(cycle.End.Sub(now).Hours() / 24))
+	}
+	moves, err := flowMoves(app, []any{ws.Id})
+	if err != nil {
+		return out
+	}
+	for _, id := range flow.Measure(moves, cycle, now, nil).Plan {
+		out.plan[id] = true
+	}
+	return out
+}
+
+// applyFury puts the fury on the threads and bubbles of a project's board.
 func applyFury(app core.App, ws *core.Record, rules fury.Rules, now time.Time, threads []ThreadHeat, bubbles []BubbleHeat) {
 	type acc struct {
 		threads, words int
@@ -80,15 +144,21 @@ func applyFury(app core.App, ws *core.Record, rules fury.Rules, now time.Time, t
 		ids, names     []string
 	}
 	per := map[string]*acc{}
+	lang := InstanceLang(app)
+	var cyc cycleNow
+	if rules.Late.On || rules.Spill.On {
+		cyc = teamCycleNow(app, ws, now)
+	}
 	for i := range threads {
 		t := &threads[i]
 		done := t.Heat.Lifecycle == "closed"
 		v := fury.Evaluate(fury.Facts{
 			Kind: fury.Thread, Priority: t.Priority, Due: t.Due, Done: done,
-			People: len(t.Assignees), Lifecycle: string(t.Heat.Lifecycle),
+			People: len(t.Assignees), Lifecycle: string(t.Heat.Lifecycle), Lang: lang,
+			Group: t.StateGroup, Period: cyc.period, InPlan: cyc.plan[t.ID], DaysLeft: cyc.daysLeft,
 		}, rules, now)
 		if v.Level.Level > fury.Zen {
-			vv := v
+			vv := v.In(lang)
 			t.Fury = &vv
 		}
 		if t.Bubble == "" {
@@ -123,19 +193,20 @@ func applyFury(app core.App, ws *core.Record, rules fury.Rules, now time.Time, t
 		own := fury.Evaluate(fury.Facts{
 			Kind: fury.Bubble, Priority: b.Priority, Due: b.DueDate, Done: b.Closed,
 			People: len(b.Owners), Lifecycle: string(b.Heat.Lifecycle),
-			Threads: a.threads, Words: a.words, ActiveDays: days[b.ID], Created: created[b.ID],
+			Threads: a.threads, Words: a.words, ActiveDays: days[b.ID], Created: created[b.ID], Lang: lang,
 		}, rules, now)
 		if b.Closed {
 			continue
 		}
 		if v := fury.Merge(own, a.open, a.ids, a.names); v.Level.Level > fury.Zen {
+			v = v.In(lang)
 			b.Fury = &v
 		}
 	}
 }
 
-// ThreadFury es la furia de un hilo, del mismo cálculo que el tablero de su
-// proyecto. nil: apagada, o en calma.
+// ThreadFury is a thread's fury, from the same computation as its project's
+// board. nil: off, or calm.
 func ThreadFury(app core.App, ws *core.Record, thread string) *fury.Verdict {
 	if !FuryOn(app) {
 		return nil
@@ -152,8 +223,8 @@ func ThreadFury(app core.App, ws *core.Record, thread string) *fury.Verdict {
 	return nil
 }
 
-// furyCache: la furia de los hilos por proyecto, calculada una vez por
-// pregunta (`sequence_next` lee hilos de varios proyectos).
+// furyCache: the threads' fury per project, computed once per question
+// (`sequence_next` reads threads from several projects).
 type furyCache struct {
 	app core.App
 	on  bool
@@ -185,7 +256,7 @@ func (c *furyCache) thread(wsID, thread string) *fury.Verdict {
 	return m[thread]
 }
 
-// FuryPreviewItem es algo que dispararía con las reglas dadas.
+// FuryPreviewItem is something that would fire with the given rules.
 type FuryPreviewItem struct {
 	Kind      string        `json:"kind"`
 	ID        string        `json:"id"`
@@ -195,22 +266,25 @@ type FuryPreviewItem struct {
 	Fury      *fury.Verdict `json:"fury"`
 }
 
-// MyFury es la furia de una persona: la de los hilos asignados a ella y las
-// burbujas de las que responde. Lo que enseña su cabeza en el dock y, cuando
-// llegue, la luz de su semáforo (hilo #6, historia 3).
+// MyFury is a person's fury: that of the threads assigned to them and the
+// bubbles they are accountable for. What their head shows in the dock and the
+// light of their traffic light (thread #6, story 3).
 type MyFury struct {
 	On    bool              `json:"on"`
 	Level fury.Level        `json:"level"`
 	Items []FuryPreviewItem `json:"items"`
+	// The Watcher's factor on top of the items, and why: always shown to the
+	// person it moves.
+	Watcher *WatcherNote `json:"watcher,omitempty"`
 }
 
 func myFury(e *core.RequestEvent) (MyFury, error) {
-	out := MyFury{On: FuryOn(e.App), Level: fury.Levels[fury.Zen], Items: []FuryPreviewItem{}}
+	out := MyFury{On: FuryOn(e.App), Level: fury.Levels[fury.Zen].In(RequestLang(e)), Items: []FuryPreviewItem{}}
 	if !out.On {
 		return out, nil
 	}
 	r := FuryRules(e.App)
-	b, err := allBoards(e, &r)
+	b, err := allBoards(e, &r, true)
 	if err != nil {
 		return out, err
 	}
@@ -241,6 +315,10 @@ func myFury(e *core.RequestEvent) (MyFury, error) {
 	if len(out.Items) > 0 {
 		out.Level = out.Items[0].Fury.Level
 	}
+	if n, ok := WatcherNoteOf(e.App, me, time.Now()); ok {
+		out.Watcher = &n
+		out.Level = fury.Levels[withFactor(out.Level.Level, n.Factor)].In(RequestLang(e))
+	}
 	return out, nil
 }
 
@@ -248,7 +326,7 @@ func registerFury(app core.App) {
 	app.OnServe().BindFunc(func(se *core.ServeEvent) error {
 		person := apis.RequireAuth("users")
 
-		// Mi furia: el ánimo de la IA respecto a lo mío.
+		// My fury: the AI's mood about what is mine.
 		se.Router.GET("/api/fury/me", func(e *core.RequestEvent) error {
 			out, err := myFury(e)
 			if err != nil {
@@ -257,29 +335,32 @@ func registerFury(app core.App) {
 			return e.JSON(http.StatusOK, out)
 		}).Bind(person)
 
-		// Las reglas, para quien quiera entender por qué algo está furioso.
+		// The rules, for whoever wants to understand why something is furious.
 		se.Router.GET("/api/fury/rules", func(e *core.RequestEvent) error {
 			return e.JSON(http.StatusOK, map[string]any{
-				"on": FuryOn(e.App), "rules": FuryRules(e.App), "defaults": fury.Defaults(), "levels": fury.Levels,
+				"on": FuryOn(e.App), "rules": FuryRules(e.App), "defaults": fury.Defaults(), "levels": fury.LevelsIn(RequestLang(e)),
 			})
 		}).Bind(person)
 
-		// Sólo el lead global escribe las reglas, iguales para todos los equipos.
+		// Only the global lead writes the rules, the same for every team.
 		se.Router.POST("/api/fury/rules", func(e *core.RequestEvent) error {
 			if !isGlobalLead(e.Auth) {
-				return e.ForbiddenError("las reglas de la furia las define el lead global", nil)
+				err := i18n.Errorf("the fury rules are defined by the global lead")
+				return e.ForbiddenError(err.Error(), err)
 			}
 			var body struct {
 				Rules *fury.Rules `json:"rules"`
 				Reset bool        `json:"reset"`
 			}
 			if err := e.BindBody(&body); err != nil {
-				return e.BadRequestError("no se pudo leer", err)
+				err := i18n.Errorf("could not read")
+				return e.BadRequestError(err.Error(), err)
 			}
 			r := fury.Defaults()
 			if !body.Reset {
 				if body.Rules == nil {
-					return e.BadRequestError("faltan las reglas", nil)
+					err := i18n.Errorf("the rules are missing")
+					return e.BadRequestError(err.Error(), err)
 				}
 				r = *body.Rules
 			}
@@ -301,12 +382,13 @@ func registerFury(app core.App) {
 			return e.JSON(http.StatusOK, map[string]any{"on": FuryOn(e.App), "rules": FuryRules(e.App)})
 		}).Bind(person)
 
-		// Vista previa: qué dispararía ahora con estas reglas (o las guardadas),
-		// aunque la función esté apagada. Para calibrar con datos reales antes de
-		// que nada brille. Del lead global: ve lo de todos los equipos que lidera.
+		// Preview: what would fire now with these rules (or the stored ones),
+		// even with the feature off. To calibrate with real data before anything
+		// glows. The global lead's: sees what all the teams they lead have.
 		se.Router.POST("/api/fury/preview", func(e *core.RequestEvent) error {
 			if !isGlobalLead(e.Auth) {
-				return e.ForbiddenError("la vista previa es del lead global", nil)
+				err := i18n.Errorf("the preview belongs to the global lead")
+				return e.ForbiddenError(err.Error(), err)
 			}
 			var body struct {
 				Rules *fury.Rules `json:"rules"`
@@ -319,7 +401,7 @@ func registerFury(app core.App) {
 			if err := r.Validate(); err != nil {
 				return e.BadRequestError(err.Error(), err)
 			}
-			b, err := allBoards(e, &r)
+			b, err := allBoards(e, &r, false)
 			if err != nil {
 				return err
 			}

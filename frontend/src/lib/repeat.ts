@@ -1,47 +1,46 @@
 /**
- * Una repetición, desplegada en los días que caen dentro de una ventana.
+ * A repetition, unfolded into the days that fall inside a window.
  *
- * Se guarda UNA fila con su primera fecha y cómo se repite; las siguientes se
- * calculan aquí. Guardar una fila por ocurrencia sería una tabla que crece sola
- * y que alguien tiene que podar, y mover la junta de los lunes obligaría a
- * reescribir todas las filas futuras en vez de una.
+ * ONE row is stored with its first date and how it repeats; the rest are
+ * computed here. A row per occurrence would be a table that grows by itself
+ * and someone has to prune, and moving the Monday meeting would mean rewriting
+ * every future row instead of one.
  *
- * Todo en días, sin horas y sin zonas horarias: lo que el calendario muestra es
- * «el 30», no «el 30 a las 9». Con horas habría que decidir la zona de quién, y
- * eso es otra decisión y otro campo.
+ * Everything in days, no hours and no time zones: what the calendar shows is
+ * "the 30th", not "the 30th at 9". With hours we would have to decide whose
+ * zone, and that is another decision and another field.
  */
 
-/** Cómo se repite. Menú cerrado; ver la migración `calendar_events`. */
+/** How it repeats. Closed menu; see the `calendar_events` migration. */
 export type Repeat = '' | 'daily' | 'weekly' | 'biweekly' | 'monthly';
 
-/** Cuántas ocurrencias se devuelven como mucho por evento.
+/** At most how many occurrences are returned per event.
  *
- *  Un tope y no una ventana infinita: una repetición no tiene fin de serie, así
- *  que sin esto una diaria llenaría la memoria en cuanto alguien navegara a
- *  2050. Con la ventana que usa el planeador, 600 son más de año y medio de una
- *  diaria. */
+ *  A cap and not an infinite window: a repetition has no end of series, so
+ *  without this a daily one would fill memory as soon as someone navigated to
+ *  2050. With the planner's window, 600 is over a year and a half of a daily. */
 const MAX = 600;
 
 const DAY = 86_400_000;
 
-/** `2026-09-21` desde una fecha, en hora local: `toISOString` pasa por UTC y en
- *  México eso mueve el día al anterior durante seis horas cada noche. */
+/** `2026-09-21` from a date, in local time: `toISOString` goes through UTC and
+ *  in Mexico that moves the day back for six hours every night. */
 export function isoDay(d: Date): string {
   const p = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
-/** Un `YYYY-MM-DD` como fecha local, sin que la zona horaria lo corra un día. */
+/** A `YYYY-MM-DD` as a local date, without the time zone shifting it a day. */
 export function fromDay(day: string): Date {
   const [y, m, d] = day.slice(0, 10).split('-').map(Number);
   return new Date(y, (m ?? 1) - 1, d ?? 1);
 }
 
 /**
- * Los días en que cae `start` repetido, dentro de `[from, to]` inclusive.
+ * The days on which `start`, repeated, falls within `[from, to]` inclusive.
  *
- * Sin repetición devuelve el propio día si está dentro, y nada si no: una fecha
- * suelta es una repetición de una.
+ * Without repetition it returns the day itself if inside, and nothing if not:
+ * a single date is a repetition of one.
  */
 export function occurrences(start: string, repeat: Repeat, from: string, to: string): string[] {
   const first = fromDay(start);
@@ -55,9 +54,9 @@ export function occurrences(start: string, repeat: Repeat, from: string, to: str
 
   const out: string[] = [];
   if (repeat === 'monthly') {
-    // El mismo día del mes. Si el mes no lo tiene —un 31 en febrero— se usa el
-    // último día: la alternativa es saltarse el mes entero, y una junta que
-    // desaparece de febrero sin decir nada es peor que una que cae el 28.
+    // The same day of the month. If the month lacks it — a 31st in February —
+    // the last day is used: the alternative is skipping the whole month, and a
+    // meeting that silently vanishes from February is worse than one on the 28th.
     const dom = first.getDate();
     let y = first.getFullYear();
     let mo = first.getMonth();
@@ -76,9 +75,9 @@ export function occurrences(start: string, repeat: Repeat, from: string, to: str
   }
 
   const step = { daily: 1, weekly: 7, biweekly: 14 }[repeat] * DAY;
-  // Arrancar en la primera ocurrencia que alcanza la ventana en vez de contar
-  // desde el principio: una junta semanal de hace tres años son 150 vueltas
-  // antes de la primera que se va a dibujar.
+  // Start at the first occurrence that reaches the window instead of counting
+  // from the beginning: a weekly meeting from three years ago is 150 loops
+  // before the first one to draw.
   let t = first.getTime();
   if (t < begin.getTime()) {
     t += Math.ceil((begin.getTime() - t) / step) * step;

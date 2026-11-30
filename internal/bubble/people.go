@@ -9,27 +9,29 @@ import (
 	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tools/types"
+
+	"github.com/AngelMaldonado/bubble-work/internal/i18n"
 )
 
-// Gestión de personas: el lead global da de alta, cambia el rol, borra y
-// restaura.
+// People management: the global lead adds, changes the role, deletes and
+// restores.
 //
-// Hasta aquí una persona sólo se creaba desde la terminal (`just person`), y no
-// se podía borrar: un comentario exige autor. Borrar es MARCAR (`deleted_at`),
-// ver la migración `soft_delete_users` para lo que eso implica.
+// Until this, a person could only be created from the terminal (`just dev person`)
+// and never deleted: a comment needs an author. Deleting is MARKING (`deleted_at`);
+// see the `soft_delete_users` migration for what that implies.
 //
-// Rutas propias y no la API de registros para lo que tiene candados que una
-// regla no sabe expresar: una regla contesta «¿puedes tocar esta fila?», nunca
-// «¿cuántos leads globales quedarían?».
+// Own routes rather than the records API for what has locks a rule cannot
+// express: a rule answers "may you touch this row?", never "how many global
+// leads would be left?".
 
-// deletedPersonKeep: cuánto se guardan los datos personales de una persona
-// borrada. Dentro de ese plazo, restaurarla la deja como estaba; después, el
-// job los purga y queda sólo la cuenta, como firma de lo que escribió.
+// deletedPersonKeep: how long a deleted person's personal data is kept. Within
+// that window, restoring them leaves them as they were; after it, the job
+// purges it and only the account remains, as the signature of what they wrote.
 const deletedPersonKeep = 30 * 24 * time.Hour
 
-// personalData: lo que es DE la persona y no del trabajo — se va con la purga.
-// Lo que escribió (hilos, comentarios, eventos, artefactos, versiones) se
-// queda: es la historia del departamento, y lleva su nombre.
+// personalData: what belongs to the PERSON and not to the work — it goes with
+// the purge. What they wrote (threads, comments, events, artifacts, versions)
+// stays: it is the department's history, and carries their name.
 var personalData = []struct{ collection, field string }{
 	{"agent_tokens", "owner"},
 	{"prefs", "user"},
@@ -41,8 +43,8 @@ var personalData = []struct{ collection, field string }{
 	{"team_members", "user"},
 }
 
-// sweepDeletedPeople purga a quien lleva más de `deletedPersonKeep` borrada y
-// no se ha purgado desde que la borraron. Devuelve a cuántas.
+// sweepDeletedPeople purges whoever has been deleted for more than
+// `deletedPersonKeep` and was not purged since. Returns how many.
 func sweepDeletedPeople(app core.App, now time.Time) int {
 	cutoff := now.Add(-deletedPersonKeep).UTC().Format("2006-01-02 15:04:05.000Z")
 	rows, err := app.FindRecordsByFilter("users",
@@ -54,7 +56,7 @@ func sweepDeletedPeople(app core.App, now time.Time) int {
 	n := 0
 	for _, u := range rows {
 		if err := purgePerson(app, u, now); err != nil {
-			app.Logger().Error("no se pudo purgar a una persona borrada", "user", u.Id, "error", err)
+			app.Logger().Error("could not purge a deleted person", "user", u.Id, "error", err)
 			continue
 		}
 		n++
@@ -62,14 +64,14 @@ func sweepDeletedPeople(app core.App, now time.Time) int {
 	return n
 }
 
-// purgePerson borra sus datos personales, en una transacción: o todo o nada.
-// La cuenta se queda (nombre y correo), así lo que escribió sigue firmado.
+// purgePerson deletes their personal data, in one transaction: all or nothing.
+// The account stays (name and email), so what they wrote is still signed.
 func purgePerson(app core.App, u *core.Record, now time.Time) error {
 	return app.RunInTransaction(func(tx core.App) error {
 		for _, d := range personalData {
 			rows, err := tx.FindRecordsByFilter(d.collection, d.field+" = {:u}", "", 0, 0, dbx.Params{"u": u.Id})
 			if err != nil {
-				continue // la colección no existe en esta instancia
+				continue // the collection does not exist in this instance
 			}
 			for _, r := range rows {
 				if err := tx.Delete(r); err != nil {
@@ -77,8 +79,8 @@ func purgePerson(app core.App, u *core.Record, now time.Time) error {
 				}
 			}
 		}
-		// Su equipo personal se va con ella, salvo que tenga proyectos: esos
-		// son trabajo, y borrarlos sería borrar historia.
+		// Their personal team goes with them, unless it has projects: those are
+		// work, and deleting them would delete history.
 		teams, _ := tx.FindRecordsByFilter("teams", "personal = true && owner = {:u}", "", 0, 0, dbx.Params{"u": u.Id})
 		for _, t := range teams {
 			if ws, _ := tx.FindRecordsByFilter("workspaces", "team = {:t}", "", 1, 0, dbx.Params{"t": t.Id}); len(ws) > 0 {
@@ -111,7 +113,7 @@ func registerPeople(app core.App) {
 	})
 }
 
-// liveLeads cuenta los leads globales que no están borrados.
+// liveLeads counts the global leads that are not deleted.
 func liveLeads(app core.App) (int, error) {
 	var n int
 	err := app.DB().Select("count(*)").From("users").
@@ -121,9 +123,9 @@ func liveLeads(app core.App) (int, error) {
 	return n, err
 }
 
-// keepAGlobalLead: quitarse el rol a uno mismo, o quitárselo al último lead
-// global, deja el departamento sin nadie que dé forma al plan ni gestione a las
-// personas — y sólo un superuser desde el dashboard podría arreglarlo.
+// keepAGlobalLead: removing the role from yourself, or from the last global
+// lead, leaves the department with nobody to shape the plan or manage people —
+// and only a superuser from the dashboard could fix it.
 func keepAGlobalLead(e *core.RecordRequestEvent) error {
 	info, err := e.RequestInfo()
 	if err != nil {
@@ -134,27 +136,30 @@ func keepAGlobalLead(e *core.RecordRequestEvent) error {
 		return e.Next()
 	}
 	if e.Auth != nil && e.Auth.Id == e.Record.Id {
-		return e.BadRequestError("no puedes quitarte el rol de lead global a ti mismo: pídeselo a otro lead", nil)
+		err := i18n.Errorf("you cannot remove the global lead role from yourself: ask another lead")
+		return e.BadRequestError(err.Error(), err)
 	}
 	n, err := liveLeads(e.App)
 	if err != nil {
 		return err
 	}
 	if n <= 1 {
-		return e.BadRequestError("es el último lead global: nombra a otro antes de quitarle el rol", nil)
+		err := i18n.Errorf("this is the last global lead: name another before removing the role")
+		return e.BadRequestError(err.Error(), err)
 	}
 	return e.Next()
 }
 
 func requireGlobalLead(e *core.RequestEvent) error {
 	if !isGlobalLead(e.Auth) {
-		return e.ForbiddenError("sólo el lead global gestiona a las personas", nil)
+		err := i18n.Errorf("only the global lead manages people")
+		return e.ForbiddenError(err.Error(), err)
 	}
 	return nil
 }
 
-// createPerson da de alta a una persona, verificada: es alguien por quien el
-// lead responde, igual que con `just person` desde la terminal.
+// createPerson adds a verified person: someone the lead vouches for, as with
+// `just dev person` in the terminal.
 func createPerson(e *core.RequestEvent) error {
 	if err := requireGlobalLead(e); err != nil {
 		return err
@@ -166,18 +171,21 @@ func createPerson(e *core.RequestEvent) error {
 		Role     string `json:"role"`
 	}
 	if err := e.BindBody(&body); err != nil {
-		return e.BadRequestError("cuerpo ilegible", err)
+		err := i18n.Errorf("unreadable body")
+		return e.BadRequestError(err.Error(), err)
 	}
 	email := strings.TrimSpace(strings.ToLower(body.Email))
 	if email == "" || len(body.Password) < 8 {
-		return e.BadRequestError("hace falta un correo y una contraseña de al menos 8 caracteres", nil)
+		err := i18n.Errorf("an email and a password of at least 8 characters are needed")
+		return e.BadRequestError(err.Error(), err)
 	}
 	role := body.Role
 	if role != "lead" {
 		role = "member"
 	}
 	if _, err := e.App.FindAuthRecordByEmail("users", email); err == nil {
-		return e.BadRequestError("ya hay una cuenta con ese correo (si está borrada, restáurala)", nil)
+		err := i18n.Errorf("there is already an account with that email (if it is deleted, restore it)")
+		return e.BadRequestError(err.Error(), err)
 	}
 	col, err := e.App.FindCollectionByNameOrId("users")
 	if err != nil {
@@ -187,8 +195,8 @@ func createPerson(e *core.RequestEvent) error {
 	r.SetEmail(email)
 	r.SetPassword(body.Password)
 	r.SetVerified(true)
-	// Nombrable, como cualquier persona nueva (ver `nameable`): sin el correo
-	// visible no se la puede elegir para invitarla ni ponerla a cargo.
+	// Nameable, like any new person (see `nameable`): without a visible email
+	// they cannot be picked to be invited or put in charge.
 	r.SetEmailVisibility(true)
 	r.Set("display_name", strings.TrimSpace(body.Name))
 	r.Set("role", role)
@@ -209,9 +217,10 @@ func personJSON(r *core.Record) map[string]any {
 	}
 }
 
-// softDeletePerson marca a la persona y la saca de todas partes a la vez: se
-// rota su `tokenKey` —ninguna sesión abierta sobrevive— y sus tokens de agente
-// dejan de valer por el middleware. Sus membresías y lo que escribió se quedan.
+// softDeletePerson marks the person and removes them from everywhere at once:
+// their `tokenKey` is rotated — no open session survives — and their agent
+// tokens stop working through the middleware. Their memberships and what they
+// wrote stay.
 func softDeletePerson(e *core.RequestEvent) error {
 	if err := requireGlobalLead(e); err != nil {
 		return err
@@ -221,7 +230,8 @@ func softDeletePerson(e *core.RequestEvent) error {
 		return e.NotFoundError("", err)
 	}
 	if r.Id == e.Auth.Id {
-		return e.BadRequestError("no puedes borrarte a ti mismo", nil)
+		err := i18n.Errorf("you cannot delete yourself")
+		return e.BadRequestError(err.Error(), err)
 	}
 	if !r.GetDateTime("deleted_at").IsZero() {
 		return e.JSON(http.StatusOK, personJSON(r))
@@ -232,7 +242,8 @@ func softDeletePerson(e *core.RequestEvent) error {
 			return err
 		}
 		if n <= 1 {
-			return e.BadRequestError("es el último lead global: nombra a otro antes de borrarlo", nil)
+			err := i18n.Errorf("this is the last global lead: name another before deleting them")
+			return e.BadRequestError(err.Error(), err)
 		}
 	}
 	stamp, _ := types.ParseDateTime(time.Now())
@@ -244,9 +255,9 @@ func softDeletePerson(e *core.RequestEvent) error {
 	return e.JSON(http.StatusOK, personJSON(r))
 }
 
-// restorePerson vacía la marca. Vuelve con sus membresías y sus tokens tal como
-// estaban; tiene que iniciar sesión otra vez, porque las sesiones murieron al
-// borrarla.
+// restorePerson clears the mark. They come back with their memberships and
+// tokens as they were; they have to sign in again, because the sessions died
+// when they were deleted.
 func restorePerson(e *core.RequestEvent) error {
 	if err := requireGlobalLead(e); err != nil {
 		return err

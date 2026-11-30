@@ -3,25 +3,28 @@ package bubble
 import (
 	"net/http"
 	"sort"
+	"time"
 
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
+
+	"github.com/AngelMaldonado/bubble-work/internal/flow"
 )
 
-// La secuencia de ejecución del departamento.
+// The department's execution sequence.
 //
-// `threads.sequence` es el paso de un hilo en una sola línea para todo el
-// departamento; dos hilos con el mismo paso van en paralelo. La escribe el lead
-// global desde el planeador. Lo que NO se guarda es dónde va la línea: «ahora»
-// es el primer paso con algo abierto, así que terminar un hilo —desde la
-// secuencia, desde su pantalla o por MCP— la recorre sola.
+// `threads.sequence` is a thread's step on a single line for the whole
+// department; two threads with the same step run in parallel. The global lead
+// writes it from the planner. What is NOT stored is where the line is: «now»
+// is the first step with something open, so finishing a thread —from the
+// sequence, from its screen or via MCP— moves it along by itself.
 
 func registerSequence(app core.App) {
 	app.OnServe().BindFunc(func(se *core.ServeEvent) error {
-		// Terminar un hilo por REST, con la misma función que la tool del MCP:
-		// la secuencia lo necesita, y cambiar el estado a mano obliga a quien
-		// llama a saber cuál es el estado «completado» de cada proyecto.
+		// Finish a thread over REST, with the same function as the MCP tool:
+		// the sequence needs it, and changing the state by hand forces the
+		// caller to know which is each project's «completed» state.
 		se.Router.POST("/api/threads/{id}/complete", func(e *core.RequestEvent) error {
 			th, err := CompleteThread(e.App, e.Auth, e.Request.PathValue("id"))
 			if err != nil {
@@ -33,24 +36,18 @@ func registerSequence(app core.App) {
 	})
 }
 
-// SequenceOn dice si un equipo tiene encendida la secuencia de ejecución: lo
-// que decida el equipo (`team_features`) o, si no dice nada, el departamento
-// (`features.sequence`). Sin la fila global —una base a medio migrar— está
-// apagada.
-func SequenceOn(app core.App, team string) bool { return FeatureOn(app, team, "sequence") }
-
-// NextStep es un paso de la secuencia: los hilos que lo comparten.
+// NextStep is a step of the sequence: the threads that share it.
 type NextStep struct {
 	Sequence int              `json:"sequence"`
 	Threads  []map[string]any `json:"threads"`
 }
 
-// Next contesta «¿qué sigue?» en la secuencia de UN equipo (vacío: el equipo
-// por defecto de quien pregunta): el paso de ahora (sus hilos abiertos, en
-// paralelo), el siguiente, y el primer hilo abierto de la secuencia que es suyo
-// (asignado, o sin asignar en una burbuja a su cargo). Sólo con hilos que puede
-// ver. Cada equipo tiene su propia línea.
-func Next(app core.App, auth *core.Record, team string) (map[string]any, error) {
+// Next answers «what's next?» in the sequence of ONE team (empty: the asker's
+// default team): the current step (its open threads, in parallel), the next
+// one, and the first open thread of the sequence that is theirs (assigned, or
+// unassigned in a bubble they own). Only with threads they can see. Each team
+// has its own line and calendar, which may be in a build cycle or cooldown.
+func Next(app core.App, auth *core.Record, team string, now time.Time) (map[string]any, error) {
 	if !isPersonAuth(auth) {
 		return nil, ErrNotAPerson
 	}
@@ -67,12 +64,6 @@ func Next(app core.App, auth *core.Record, team string) (map[string]any, error) 
 				teamName = t.Name
 			}
 		}
-	}
-	if !SequenceOn(app, teamID) {
-		return map[string]any{
-			"enabled": false,
-			"note":    "La secuencia de ejecución está apagada en este equipo: un lead del equipo la enciende en Ajustes → Equipos (o el lead global, para todos, en Ajustes → Funciones).",
-		}, nil
 	}
 	rows, err := app.FindRecordsByFilter("threads", "sequence > 0", "sequence,seq", 0, 0, dbx.Params{})
 	if err != nil {
@@ -94,6 +85,11 @@ func Next(app core.App, auth *core.Record, team string) (map[string]any, error) 
 		s := r.GetInt("sequence")
 		byStep[s] = append(byStep[s], r)
 	}
+	// Inside a step, the order the lead set (1 first), then the unranked in
+	// their number's order: what to do first when they run with one person.
+	for _, rs := range byStep {
+		sort.SliceStable(rs, func(i, j int) bool { return rankKey(rs[i]) < rankKey(rs[j]) })
+	}
 	steps := make([]int, 0, len(byStep))
 	for s := range byStep {
 		steps = append(steps, s)
@@ -111,7 +107,10 @@ func Next(app core.App, auth *core.Record, team string) (map[string]any, error) 
 			"workspace": slug, "bubble": r.GetString("bubble"),
 			"priority": r.GetString("priority"), "assignees": r.GetStringSlice("assignees"),
 		}
-		// La furia de IA, si está encendida y alguna regla disparó.
+		if n := r.GetInt("sequence_rank"); n > 0 {
+			out["order"] = n
+		}
+		// The AI fury, if it is on and some rule fired.
 		if f := furies.thread(r.GetString("workspace"), r.Id); f != nil {
 			out["fury"] = f
 		}
@@ -128,9 +127,9 @@ func Next(app core.App, auth *core.Record, team string) (map[string]any, error) 
 		return out
 	}
 
-	// «Lo mío»: asignado a quien pregunta o, si el hilo no tiene a nadie, de una
-	// burbuja a su cargo — una pieza sin dueño propio es de quien responde por
-	// el cuerpo de trabajo. La misma regla que la pantalla «Secuencia».
+	// «Mine»: assigned to the asker or, if the thread has nobody, in a bubble
+	// they own — a piece with no owner of its own belongs to whoever answers for
+	// the body of work. The same rule as the «Sequence» screen.
 	owns := map[string]bool{}
 	isMine := func(r *core.Record) bool {
 		if a := r.GetStringSlice("assignees"); len(a) > 0 {
@@ -170,6 +169,20 @@ func Next(app core.App, auth *core.Record, team string) (map[string]any, error) 
 	out := map[string]any{"enabled": true, "now": step(0), "then": step(1), "mine": mine}
 	if teamID != "" {
 		out["team"] = map[string]any{"id": teamID, "name": teamName}
+		if c, ok := cycleOf(app, teamID); ok {
+			if periods := flow.Cycles(c.anchor, c.weeks, c.cooldown, now, 1); len(periods) > 0 {
+				out["period"] = periods[0]
+			}
+		}
 	}
 	return out, nil
+}
+
+// rankKey sorts a step: ranked first, by rank; the unranked after, in the
+// order they came (sort.SliceStable keeps it).
+func rankKey(r *core.Record) int {
+	if n := r.GetInt("sequence_rank"); n > 0 {
+		return n
+	}
+	return 1 << 30
 }

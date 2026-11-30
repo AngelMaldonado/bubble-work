@@ -1,34 +1,35 @@
 /**
- * Pegar o soltar un archivo dentro de un editor de markdown.
+ * Pasting or dropping a file into a markdown editor.
  *
- * Una sola vez, para todos los editores: el del documento de un thread, el del
- * brief de una burbuja y el del cuerpo de una nota del inbox. Tres copias de
- * «qué es una imagen pegada» se separan, y la que se queda atrás es la que un
- * día sube un PDF o escribe la referencia en el sitio equivocado.
+ * Once, for every editor: a thread's document, a bubble's brief and an inbox
+ * note's body. Three copies of "what a pasted image is" drift apart, and the
+ * one left behind is the one that one day uploads a PDF or writes the
+ * reference in the wrong place.
  *
- * Lo que NO decide es dónde se guarda: eso depende de quién es dueño de lo que
- * se está escribiendo. Un thread y una burbuja tienen workspace, así que la
- * imagen va a su `assets/`, y se cita por la ruta corta. Una nota no tiene
- * workspace —no tenerlo es lo que la hace una nota— así que se guarda en el
- * propio registro, y se cita por su URL. Quien llama da `upload`; esto sólo
- * pone la referencia donde está el cursor.
+ * What it does NOT decide is where it is stored: that depends on who owns what
+ * is being written. A thread and a bubble have a workspace, so the image goes
+ * to its `assets/`, cited by the short path. A note has no workspace — not
+ * having one is what makes it a note — so it is stored in the record itself,
+ * cited by its URL. The caller provides `upload`; this only puts the reference
+ * at the cursor.
  */
 import type { MarkdownEditor } from './editor';
+import { t } from './i18n';
 
-/** La imagen que viene en un pegado, o nada.
+/** The image a paste carries, or nothing.
  *
- *  Tres formas en que un portapapeles trae una imagen, y hay que mirar las tres:
+ *  Three ways a clipboard brings an image, and all three must be checked:
  *
- *  - como ARCHIVO (`files`): una captura de pantalla del sistema;
- *  - como ÍTEM de tipo archivo (`items`): algunos navegadores la ponen ahí y no
- *    en `files`;
- *  - como TEXTO, una URL `data:image/…;base64,…`: lo que copian varias
- *    herramientas de capturas y el «copiar imagen» de algunos navegadores.
+ *  - as a FILE (`files`): a system screenshot;
+ *  - as a file-kind ITEM (`items`): some browsers put it there and not in
+ *    `files`;
+ *  - as TEXT, a `data:image/…;base64,…` URL: what several screenshot tools and
+ *    some browsers' "copy image" copy.
  *
- *  La tercera es la que rompía: no llegaba como archivo, así que nadie la
- *  interceptaba, y el editor pegaba el base64 tal cual — cientos de miles de
- *  caracteres dentro del texto, que el servidor rechazaba por largo. Una imagen
- *  nunca debe acabar escrita DENTRO del markdown: se sube y se cita. */
+ *  The third is what broke: it did not arrive as a file, so nobody intercepted
+ *  it, and the editor pasted the base64 as is — hundreds of thousands of
+ *  characters inside the text, which the server refused as too long. An image
+ *  must never end up written INSIDE the markdown: it is uploaded and cited. */
 export function pastedImage(e: ClipboardEvent): File | null {
   const data = e.clipboardData;
   if (!data) return null;
@@ -51,20 +52,20 @@ export function pastedImage(e: ClipboardEvent): File | null {
   return url ? fromDataUrl(url) : null;
 }
 
-/** La imagen del portapapeles, leída a petición — sin evento `paste`.
+/** The clipboard's image, read on demand — without a `paste` event.
  *
- *  En una tablet no hay Cmd+V, y que el «Pegar» del sistema o el portapapeles
- *  del teclado lleguen como evento `paste` con la imagen depende del navegador
- *  y del teclado (en una Samsung, no llegaba). `clipboard.read()` lo pide
- *  directamente: Chrome pregunta el permiso una vez; Safari y Firefox enseñan
- *  un «Pegar» que hay que tocar. Sólo en HTTPS.
+ *  A tablet has no Cmd+V, and whether the system "Paste" or the keyboard's
+ *  clipboard arrives as a `paste` event with the image depends on the browser
+ *  and keyboard (on a Samsung, it did not). `clipboard.read()` asks directly:
+ *  Chrome asks for permission once; Safari and Firefox show a "Paste" to tap.
+ *  HTTPS only.
  *
- *  Se llama DENTRO del clic, sin un `await` antes: la activación del usuario
- *  es lo que la deja leer.
+ *  Called INSIDE the click, with no `await` before: the user activation is
+ *  what lets it read.
  *
- *  Devuelve `null` si no hay imagen; lanza si el navegador no deja leer. */
+ *  Returns `null` if there is no image; throws if the browser does not allow reading. */
 export async function clipboardImage(): Promise<File | null> {
-  if (!navigator.clipboard?.read) throw new Error('Este navegador no deja leer el portapapeles.');
+  if (!navigator.clipboard?.read) throw new Error(t('This browser does not allow reading the clipboard.'));
   for (const item of await navigator.clipboard.read()) {
     const type = item.types.find((t) => t.startsWith('image/'));
     if (type) {
@@ -72,7 +73,7 @@ export async function clipboardImage(): Promise<File | null> {
       const ext = type.split('/')[1].replace('jpeg', 'jpg').replace(/\+.*/, '');
       return new File([blob], `imagen.${ext}`, { type });
     }
-    // La misma tercera forma que en `pastedImage`: una URL base64 copiada como texto.
+    // The same third way as in `pastedImage`: a base64 URL copied as text.
     if (item.types.includes('text/plain')) {
       const text = (await (await item.getType('text/plain')).text()).trim();
       if (/^data:image\//i.test(text)) {
@@ -84,9 +85,9 @@ export async function clipboardImage(): Promise<File | null> {
   return null;
 }
 
-/** ¿Tiene sentido ofrecer «pegar imagen» como botón? Donde el puntero es un
- *  dedo y se puede leer el portapapeles. Con ratón y teclado, Cmd+V ya pega, y
- *  un botón más sería un permiso más que pedir. */
+/** Does offering "paste image" as a button make sense? Where the pointer is a
+ *  finger and the clipboard can be read. With mouse and keyboard, Cmd+V
+ *  already pastes, and one more button would be one more permission to ask. */
 export function canPasteByButton(): boolean {
   return (
     typeof navigator !== 'undefined' &&
@@ -96,8 +97,8 @@ export function canPasteByButton(): boolean {
   );
 }
 
-/** Una URL `data:` convertida en un archivo de verdad, para subirlo como
- *  cualquier otro. */
+/** A `data:` URL turned into a real file, to upload like any other. The
+ *  `imagen.*` file name is stored data, not UI text. */
 function fromDataUrl(url: string): File | null {
   const m = url.match(/^data:(image\/[a-z0-9.+-]+);base64,(.*)$/is);
   if (!m) return null;
@@ -112,22 +113,22 @@ function fromDataUrl(url: string): File | null {
   }
 }
 
-/** El archivo que se soltó encima, o nada. */
+/** The file dropped on it, or nothing. */
 export function droppedFile(e: DragEvent): File | null {
   return [...(e.dataTransfer?.files ?? [])][0] ?? null;
 }
 
-/** Sube y escribe la referencia donde está el cursor. Devuelve el markdown
- *  resultante, o nada si no se escribió.
+/** Uploads and writes the reference at the cursor. Returns the resulting
+ *  markdown, or nothing if nothing was written.
  *
- *  Una imagen se EMBEBE —`![nombre](ruta)`, se ve dentro del documento— y un
- *  documento adjunto se ENLAZA —`[informe.pdf](ruta)`, se abre—. Quien lo dice
- *  es el servidor, en `image`: la lista de qué extensión es una imagen vive en
- *  `internal/tree/layout.go` y una copia aquí sería una segunda lista que
- *  mantener.
+ *  An image is EMBEDDED — `![name](path)`, shown inside the document — and an
+ *  attached document is LINKED — `[report.pdf](path)`, opened —. The server
+ *  says which, in `image`: the list of image extensions lives in
+ *  `internal/tree/layout.go` and a copy here would be a second list to keep.
  *
- *  El nombre completo, con extensión, para un adjunto: `informe` no dice que
- *  sea un PDF, y es lo único que va a leer quien pase por ahí. */
+ *  The full name, with extension, for an attachment: `report` does not say it
+ *  is a PDF, and it is all a passer-by will read. The fallback labels are
+ *  written into the document, so they are data, not UI text. */
 export async function insertAttachment(
   editor: MarkdownEditor | null,
   file: File,

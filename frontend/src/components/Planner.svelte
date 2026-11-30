@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
+  import { named } from '../lib/people';
   // The planner, against the real server.
   //
   // `PlannerView` draws; this owns the data and every write. The mapping is the
@@ -10,7 +11,7 @@
   //     card    →  a BUBBLE, a body of work; its threads are how it is executed
   //     due     →  bubbles.due_date, which the calendar reads
   //     label   →  an objective, what the work is FOR
-  //     inbox   →  inbox_items, what is captured and not yet work
+  //     inbox   →  dump_items, what is captured and not yet work
   //
   // All of it is the DEPARTMENT's: stages, objectives and inbox are the lead's,
   // and the cards come from every project the viewer can see.
@@ -21,7 +22,8 @@
   import {
     api,
     type BubbleRecord,
-    type InboxItem,
+    type DumpItem,
+    type DumpLabels,
     type Objective as ObjectiveRecord,
     type ThreadRecord,
     type ThreadHeat,
@@ -46,31 +48,51 @@
   import { projectColors } from '../lib/projectColors.svelte';
   import { teams } from '../lib/teams.svelte';
   import { ago } from '../lib/when';
-  import { untrack, onDestroy } from 'svelte';
-  import { live } from '../lib/live.svelte';
+  import { untrack } from 'svelte';
+  import { resource } from '../lib/resource.svelte';
   import DueDate from './DueDate.svelte';
   import FilterPick from './FilterPick.svelte';
   import { plannerFilters, NO_FILTERS, lastOpenBubble, type PlannerFilters } from '../lib/filters.svelte';
   import { bandFace, bandName } from '../lib/bands';
   import Crumbs from './Crumbs.svelte';
   import { occurrences, isoDay } from '../lib/repeat';
+  import { t } from '../lib/i18n';
+  import { filterBubbles, filterThreads, objectiveShare, piecesOf, sortBubbles as byBubblePriority, sortTasks } from '../lib/planner';
 
   let {
     onback,
     onsearch,
     onopenthread,
     onopenboard,
-    sequenceEnabled = false,
+    inboxOnly = false,
+    startView,
+    onview,
+    onopenartifact,
+    onpitch,
+    onpitchtheme,
+    betting = false,
+    onopenbubble,
   }: {
     onback?: () => void;
     onsearch?: () => void;
-    /** abrir un hilo a pantalla completa, por su proyecto y su número */
+    /** open a thread full screen, by its project and its number */
     onopenthread?: (slug: string, seq: number) => void;
-    /** ir al board de un proyecto; la burbuja que quede abierta la dice
-     *  `lastOpenBubble`, como hace la agenda */
+    /** go to a project's board; the bubble left open is the one
+     *  `lastOpenBubble` says, as the agenda does */
     onopenboard?: (slug: string) => void;
-    /** el departamento tiene encendida la secuencia (Ajustes → Funciones) */
-    sequenceEnabled?: boolean;
+    /** only the inbox, with triage: the /inbox page */
+    inboxOnly?: boolean;
+    startView?: 'inbox' | 'cal' | 'sequence' | 'betting';
+    onview?: (v: 'inbox' | 'cal' | 'sequence' | 'betting') => void;
+    /** open an ephemeral artifact linked from an idea */
+    onopenartifact?: (id: string) => void;
+    /** shape a pitch from a Dump note */
+    onpitch?: (id: string) => void;
+    /** shape a pitch from a whole theme of the Dump */
+    onpitchtheme?: (theme: string) => void;
+    /** the betting table's tab (a lead of a team that works with it) */
+    betting?: boolean;
+    onopenbubble?: (bubble: string) => void;
   } = $props();
 
   // The planner has NO workspace. Not a default one, not the one you came from:
@@ -90,30 +112,31 @@
   // this project" — which bubble carries it is a decision for the board, later,
   // by whoever runs it.
 
-  // Lo que este tablero organiza son BURBUJAS.
+  // What this board organises are BUBBLES.
   //
-  // Un thread es ejecución: lo escribe quien opera, y cómo se organiza por
-  // dentro es suyo. Un lead plantea actividades a corto, mediano y largo plazo,
-  // y eso es una burbuja — un cuerpo de trabajo con un outcome. Los threads
-  // siguen aquí para una sola cosa: sus fechas, que es lo que el calendario
-  // muestra. Las fechas son de la ejecución.
+  // A thread is execution: whoever operates writes it, and how it is organised
+  // inside is theirs. A lead sets out short, medium and long term activities,
+  // and that is a bubble — a body of work with an outcome. Threads are still
+  // here for one thing only: their dates, which is what the calendar shows.
+  // Dates belong to execution.
   let bubbles = $state<BubbleRecord[]>([]);
   let dates = $state<CalendarEvent[]>([]);
-  // Cuánto dura un ciclo AHORA. El tablero dice «en silencio 2 ciclos» y sin
-  // esto nadie sabe si eso son dos días o dos semanas: `cycle_hours` se
-  // recalibra desde Ajustes y cambia el veredicto de todo sin migración.
+  // How long a cycle lasts NOW. The board says "silent for 2 cycles" and
+  // without this nobody knows whether that is two days or two weeks:
+  // `cycle_hours` is recalibrated from Settings and changes every verdict
+  // without a migration.
   let tuning = $state<Tuning | null>(null);
   const cycleWords = $derived.by(() => {
     const h = tuning?.cycle_hours ?? 0;
     if (!h) return '';
     if (h < 48) return `${Math.round(h)} h`;
     const d = Math.round(h / 24);
-    return d % 7 === 0 ? `${d / 7} sem` : `${d} d`;
+    return d % 7 === 0 ? t('{n} wk', { n: d / 7 }) : `${d} d`;
   });
 
-  /** La secuencia ordena módulos o hilos; se elige dentro de su toolbox.
-   *  Por persona y en el servidor (`prefs`): abrir el portátil y encontrarla
-   *  en el otro modo es volver a tomar una decisión ya tomada. */
+  /** The sequence orders modules or threads; it is chosen inside its toolbox.
+   *  Per person and on the server (`prefs`): opening the laptop and finding it
+   *  in the other mode is taking an already-taken decision again. */
   let mode = $state<'bubbles' | 'tasks'>('bubbles');
   const tasksMode = $derived(mode === 'tasks');
   function setMode(next: 'bubbles' | 'tasks') {
@@ -128,28 +151,51 @@
     })
     .catch(() => {});
 
-  /** La secuencia es una vista más del selector de abajo, si el departamento
-   *  la encendió; cuál se mira lo decide PlannerView. */
-  const seqView = $derived(sequenceEnabled);
 
   let threads = $state<ThreadRecord[]>([]);
   let objectiveRows = $state<ObjectiveRecord[]>([]);
-  let notes = $state<InboxItem[]>([]);
-  let artifacts = $state<Artifact[]>([]);
-  async function loadArtifacts() {
-    try { artifacts = (await api.artifacts('inbox')).artifacts; } catch { /* la nota sigue siendo legible */ }
-  }
-  loadArtifacts();
-  const offArtifacts = live.watch('artifacts', loadArtifacts);
-  const artifactTick = setInterval(loadArtifacts, 60_000);
-  // Lo que se termina o entra a la línea desde otro lado —un agente, otra
-  // pestaña, el hilo abierto en el teléfono— se entera aquí. Sólo el calor: la
-  // caja de «sin secuenciar» se filtra contra él, y recargar la cola paginada
-  // la vaciaría un instante a cada evento.
-  let heatTimer: ReturnType<typeof setTimeout> | undefined;
-  const offRows = ['threads', 'bubbles'].map((c) =>
-    live.watch(c, () => { clearTimeout(heatTimer); heatTimer = setTimeout(loadHeat, 400); }));
-  onDestroy(() => { offArtifacts(); offRows.forEach((off) => off()); clearTimeout(heatTimer); clearInterval(artifactTick); });
+  let notes = $state<DumpItem[]>([]);
+  // What the Dumper says of each note, and how faded it is (derived).
+  // Read after the notes (`load`); a failure keeps them as they were: the notes still read.
+  const labelsR = resource(
+    () => api.dumpLabels().then((r) => Object.fromEntries(r.items.map((l) => [l.id, l])) as Record<string, DumpLabels>),
+    { lazy: true, initial: {} as Record<string, DumpLabels> },
+  );
+  const labels = $derived(labelsR.data);
+  const loadLabels = () => labelsR.reload();
+  // What is finished or enters the line from elsewhere — an agent, another
+  // tab, the thread open on the phone — is heard here. Only the heat: the
+  // "unsequenced" box is filtered against it, and reloading the paged queue
+  // would empty it for an instant on every event.
+  //
+  // Threads with their heat, priority and step in the sequence: those of
+  // EVERYONE's board, which the server composes in a single instant. The
+  // `threads` records carry no band, and a card's threads face and the
+  // sequence need it. Read after the rows (`load`), whose projects it is
+  // filtered by when it lands.
+  const heat = resource(async () => {
+    const [all, ps] = await Promise.all([api.allBoard(), api.people()]);
+    const inT = (ws: string) => !teams.current || ws in places;
+    all.threads = all.threads.filter((t) => inT(t.workspace));
+    all.bubbles = all.bubbles.filter((b) => inT(b.workspace));
+    return {
+      threads: all.threads,
+      bubbles: all.bubbles,
+      // Each bubble's band, which already came in the same call and was thrown
+      // away. It is all the band filter needs: `allBubbles()` brings the row,
+      // not the heat, and heat is not stored — it is computed.
+      bands: Object.fromEntries(all.bubbles.map((b) => [b.id, b.heat.lifecycle])) as Record<string, string>,
+      people: Object.fromEntries(
+        ps.map((p) => [p.id, { name: p.display_name || p.email, avatar: avatarUrl(p, '64x64') }]),
+      ) as Record<string, { name: string; avatar: string }>,
+    };
+  }, {
+    lazy: true,
+    watch: ['threads', 'bubbles'],
+    debounce: 400,
+    onerror: (message) => (error = message),
+  });
+  const loadHeat = () => heat.reload();
   // Priority is DERIVED, so it is read like any other server answer rather than
   // recomputed here from the same square the server used.
   let prios = $state<Record<string, string>>({});
@@ -158,47 +204,35 @@
   // pieces of work.
   let places = $state<Record<string, string>>({});
   let slugs = $state<Record<string, string>>({});
-  // Los hilos con su calor, su prioridad y su paso en la secuencia: los del
-  // board de TODOS, que el servidor compone en un solo instante. Los registros
-  // de `threads` no traen banda, y la cara de hilos de una tarjeta y la
-  // secuencia la necesitan.
-  let heated = $state<ThreadHeat[]>([]);
-  let people = $state<Record<string, { name: string; avatar: string }>>({});
-  let heatedBubbles = $state<BubbleHeat[]>([]);
-  let bands = $state<Record<string, string>>({});
+  const heated = $derived<ThreadHeat[]>(heat.data?.threads ?? []);
+  const people = $derived<Record<string, { name: string; avatar: string }>>(heat.data?.people ?? {});
+  const heatedBubbles = $derived<BubbleHeat[]>(heat.data?.bubbles ?? []);
+  const bands = $derived<Record<string, string>>(heat.data?.bands ?? {});
 
-  // Sin barra de filtros (se quitó): todo a la vista. Lo que alguien dejó
-  // filtrado antes se olvida, o escondería cosas sin forma de quitarlo.
+  // No filter bar (it was removed): everything in view. Whatever somebody left
+  // filtered before is forgotten, or it would hide things with no way to undo it.
   const filters: PlannerFilters = { ...NO_FILTERS };
   plannerFilters.set(filters);
 
-  /** Las burbujas que pasan el filtro. En el cliente, sobre lo que ya se trajo:
-   *  `allBubbles()` viene entero de una vez, y pedirle al servidor lo mismo
-   *  otra vez por cada tecla sería más lento y no más cierto. */
-  const shownBubbles = $derived.by(() => {
-    const q = filters.q.trim().toLowerCase();
-    return bubbles.filter(
-      (b) =>
-        (!q || b.name.toLowerCase().includes(q)) &&
-        (!filters.project || b.workspace === filters.project) &&
-        (!filters.owner || (b.owners ?? []).includes(filters.owner)) &&
-        (!filters.objective ||
-          (filters.objective === 'none' ? !b.objective : b.objective === filters.objective)) &&
-        // La banda llega con el calor y puede tardar un instante más que la
-        // fila. Mientras no se sabe, no se esconde: un tablero que parpadea a
-        // vacío al cargar es peor que uno que filtra medio segundo tarde.
-        (!filters.band || !bands[b.id] || bands[b.id] === filters.band),
-    );
-  });
+  /** The bubbles that pass the filter. On the client, over what was already
+   *  fetched: `allBubbles()` comes whole at once, and asking the server for the
+   *  same again on every keystroke would be slower and no truer. */
+  const shownBubbles = $derived(filterBubbles(bubbles, filters, bands));
   let error = $state('');
   // Nothing is destroyed without being asked first, and the question is asked
   // HERE — the writer knows the name of what is about to go and what goes with
   // it. See `Confirm.svelte`.
   let doom = $state<Doom>(null);
 
-  // El planeador es de UN equipo: el elegido. Sus proyectos, objetivos,
-  // calendario, inbox y secuencia; lo de otro contexto no entra.
+  // The planner shows the chosen team —its projects, objectives, calendar,
+  // inbox and sequence— or, in "All teams", every shared team at once. What
+  // is created here goes to the chosen team (in "All teams", the one picked as
+  // "new items go to").
+  // Only the newest read lands: switching team during a slow read must not
+  // apply the previous team's rows.
+  let loadTurn = 0;
   async function load() {
+    const mine = ++loadTurn;
     try {
       const T = teams.current;
       const [bu0, ce0, th0, ob0, inb0, pr, ws0] = await Promise.all([
@@ -206,18 +240,25 @@
         api.calendarEvents(),
         api.allThreads(),
         api.objectives(),
-        api.inbox(),
+        api.dump(),
         api.allPriorities(),
         api.workspaces(),
       ]);
-      // Sin equipos (una base vieja) se ve todo, como antes.
-      const ws = T ? ws0.filter((w) => !w.team || w.team === T) : ws0;
+      if (mine !== loadTurn) return;
+      // Without teams (an old database) everything is shown, as before.
+      // `inScope` keeps out what was shared with you from another team: the
+      // planner is the team's, not yours. In "All teams" it gathers the teams
+      // this lead leads (all of them, for the global lead), not those they
+      // are only a member of (`ledInView`).
+      const ws = T ? ws0.filter((w) => !w.team || (teams.mine(w.team) && teams.inScope(w) && (!teams.viewing || teams.leads(w.team)))) : ws0;
       const inT = new Set(ws.map((w) => w.id));
       const bu = bu0.filter((b) => inT.has(b.workspace));
       const th = th0.filter((t) => inT.has(t.workspace));
-      const ce = T ? ce0.filter((e) => !e.team || e.team === T) : ce0;
-      const ob = T ? ob0.filter((o) => !o.team || o.team === T) : ob0;
-      const inb = T ? inb0.filter((n) => !n.team || n.team === T) : inb0;
+      const ce = T ? ce0.filter((e) => !e.team || teams.ledInView(e.team)) : ce0;
+      const ob = T ? ob0.filter((o) => !o.team || teams.ledInView(o.team)) : ob0;
+      // An item with no team is in the global bucket: only the global lead
+      // receives those.
+      const inb = T ? inb0.filter((n) => !n.team || teams.ledInView(n.team)) : inb0;
       bubbles = bu;
       dates = ce;
       threads = th;
@@ -226,6 +267,7 @@
       loadHeat();
       objectiveRows = ob;
       notes = inb;
+      loadLabels();
       prios = Object.fromEntries(pr.map((x) => [x.id, x.priority]));
       error = '';
     } catch (e) {
@@ -234,36 +276,16 @@
   }
   load();
 
-  // Las preferencias, una vez. Si fallan o no hay, se ve lo de siempre.
+  // The tuning, once. If it fails or there is none, the usual is shown.
   api
     .tuning()
     .then((t) => (tuning = t))
     .catch(() => {});
 
-  async function loadHeat() {
-    try {
-      const [all, ps] = await Promise.all([api.allBoard(), api.people()]);
-      const inT = (ws: string) => !teams.current || ws in places;
-      all.threads = all.threads.filter((t) => inT(t.workspace));
-      all.bubbles = all.bubbles.filter((b) => inT(b.workspace));
-      heated = all.threads;
-      // La banda de cada burbuja, que ya venía en la misma llamada y se tiraba.
-      // Es lo único que el filtro de banda necesita: `allBubbles()` trae la
-      // fila, no el calor, y el calor no se guarda — se calcula.
-      heatedBubbles = all.bubbles;
-      bands = Object.fromEntries(all.bubbles.map((b) => [b.id, b.heat.lifecycle]));
-      people = Object.fromEntries(
-        ps.map((p) => [p.id, { name: p.display_name || p.email, avatar: avatarUrl(p, '64x64') }]),
-      );
-    } catch (e) {
-      error = (e as Error).message;
-    }
-  }
-
   const bubbleName = (id?: string) => (id ? (bubbles.find((b) => b.id === id)?.name ?? '') : '');
 
-  /** Los hilos de una burbuja, para la otra cara de su tarjeta: como en su
-   *  cajón del board, el más reciente primero. */
+  /** A bubble's threads, for the other face of its card: as in its drawer on
+   *  the board, most recent first. */
   function threadsOf(card: Card): SheetThread[] {
     return heated
       .filter((t) => t.bubble === card.id)
@@ -279,7 +301,7 @@
       }));
   }
 
-  /** Todos los hilos, para el panel de secuencia. */
+  /** Every thread, for the sequence pane. */
   const sequenceThreads = $derived<SeqThread[]>(
     heated.map((t) => ({
       id: t.id,
@@ -290,7 +312,9 @@
       bubble: bubbleName(t.bubble),
       priority: t.priority ?? '',
       sequence: t.sequence ?? 0,
+      rank: t.sequence_rank ?? 0,
       done: t.heat.lifecycle === 'closed',
+      review: t.state_group === 'review',
       assignees: (t.assignees ?? []).map((id) => ({
         id,
         name: people[id]?.name ?? '',
@@ -299,14 +323,14 @@
     })),
   );
 
-  /** Los módulos, como filas de la línea. Dos líneas independientes: ésta
-   *  contesta «¿qué cuerpo de trabajo atacamos antes?» y la de hilos «¿qué
-   *  pieza se hace antes?». Un módulo en el paso 2 puede tener hilos en el
-   *  paso 5 de la suya, y está bien.
+  /** The modules, as rows of the line. Two independent lines: this one answers
+   *  "which body of work do we tackle first?" and the threads one "which piece
+   *  is done first?". A module at step 2 may have threads at step 5 of theirs,
+   *  and that is fine.
    *
-   *  Terminado es CERRADA: cerrar una burbuja ya es una decisión con fecha y
-   *  frase. Derivarlo de que no le queden hilos abiertos haría que un módulo
-   *  recién creado contara como terminado desde que nace. */
+   *  Done means CLOSED: closing a bubble is already a decision with a date and
+   *  a sentence. Deriving it from having no open threads left would count a
+   *  freshly created module as done from birth. */
   const sequenceModules = $derived<SeqThread[]>(
     heatedBubbles.map((b) => ({
       id: b.id,
@@ -316,6 +340,7 @@
       bubble: '',
       priority: b.priority ?? '',
       sequence: b.sequence ?? 0,
+      rank: b.sequence_rank ?? 0,
       done: b.closed,
       assignees: (b.owners ?? []).map((id) => ({
         id,
@@ -325,15 +350,15 @@
     })),
   );
 
-  /** Cerrar un módulo desde la línea. Sin frase: la pide el board, donde hay
-   *  sitio para escribirla, y obligar a redactarla aquí para avanzar la línea
-   *  sería cobrar un peaje por terminar algo. */
-  /** Abrir un módulo desde la línea.
+  /** Closing a module from the line. No sentence: the board asks for it, where
+   *  there is room to write it, and forcing it here to advance the line would
+   *  charge a toll for finishing something. */
+  /** Opening a module from the line.
    *
-   *  Al board de su proyecto con él abierto, como hace la agenda: la hoja de la
-   *  burbuja la dibuja `PlannerView` y abrirla desde fuera obligaría a que este
-   *  componente alcanzara su estado interno. La línea dice el ORDEN; lo que ese
-   *  cuerpo de trabajo ES se lee donde ya se leía. */
+   *  To its project's board with it open, as the agenda does: the bubble's
+   *  sheet is drawn by `PlannerView`, and opening it from outside would force
+   *  this component to reach into its internal state. The line says the ORDER;
+   *  what that body of work IS is read where it always was. */
   function openModule(id: string) {
     const b = heatedBubbles.find((x) => x.id === id);
     const slug = b ? slugs[b.workspace] : '';
@@ -342,22 +367,22 @@
     onopenboard?.(slug);
   }
 
-  /** Reabrir algo terminado, porque volvió a la línea.
+  /** Reopening something finished, because it came back to the line.
    *
-   *  Un módulo pierde su fecha de cierre —y su frase con ella: la frase decía
-   *  cómo terminó, y no terminó—. Un hilo vuelve al estado por defecto de su
-   *  proyecto, que es de donde salió: no hay un «estado anterior» guardado, y
-   *  el por defecto es el que significa «esto está por hacer». */
+   *  A module loses its closing date — and its sentence with it: the sentence
+   *  said how it ended, and it did not end. A thread goes back to its project's
+   *  default state, which is where it came from: no "previous state" is kept,
+   *  and the default is the one that means "this is to be done". */
   const reopenModule = (id: string) =>
     heatWrite(() => api.update('bubbles', id, { closed_at: '', closure: '' }));
 
   async function reopenThread(id: string) {
-    const t = heated.find((x) => x.id === id);
-    if (!t) return;
-    const states = await api.states(t.workspace);
+    const th = heated.find((x) => x.id === id);
+    if (!th) return;
+    const states = await api.states(th.workspace);
     const back = states.find((x) => x.is_default) ?? states.find((x) => x.group !== 'completed');
     if (!back) {
-      error = 'Ese proyecto no tiene ningún estado abierto al que volver.';
+      error = t('That project has no open state to go back to.');
       return;
     }
     await heatWrite(() => api.update('threads', id, { state: back.id }));
@@ -368,13 +393,12 @@
       api.update('bubbles', id, { closed_at: new Date().toISOString().replace('T', ' ') }),
     );
 
-  // ---- las dos columnas laterales de la línea ----
+  // ---- the line's two side columns ----
   //
-  // Paginadas en el servidor: lo que está fuera de la línea y lo que ya se
-  // terminó crecen sin techo, y `/api/board` compone el departamento entero
-  // para poder clasificarlo por calor. Esa respuesta es la correcta para un
-  // tablero que se lee de un vistazo, y la equivocada para una lista que se
-  // recorre.
+  // Paged on the server: what is off the line and what is already finished
+  // grow without a ceiling, and `/api/board` composes the whole department to
+  // classify it by heat. That answer is right for a board read at a glance,
+  // and wrong for a list one scrolls through.
   type Side = { items: QueueCard[]; page: number; more: boolean; loading: boolean };
   const emptySide = (): Side => ({ items: [], page: 0, more: true, loading: false });
   let queueOpen = $state<Side>(emptySide());
@@ -388,14 +412,16 @@
         kind: tasksMode ? 'threads' : 'bubbles',
         state,
         page: side.page + 1,
-        team: teams.current,
+        // In "All teams", every line: the server gives what the person
+        // reaches, and the planner keeps the projects in view.
+        team: teams.viewing ? '' : teams.current,
       });
-      side.items = [...side.items, ...out.items];
+      side.items = [...side.items, ...out.items.filter((c) => c.workspace in places || !Object.keys(places).length)];
       side.page = out.page;
       side.more = out.more;
     } catch (e) {
-      // Sin más páginas que pedir: un error aquí no puede dejar el centinela
-      // pidiendo la misma página para siempre.
+      // No more pages to ask for: an error here must not leave the sentinel
+      // asking for the same page forever.
       side.more = false;
       error = (e as Error).message;
     } finally {
@@ -403,38 +429,38 @@
     }
   }
 
-  /** Volver a empezar las dos columnas. Al cambiar de modo son otras listas
-   *  —hilos o módulos—, y al escribir algo puede haber entrado o salido de
-   *  ellas, así que se recargan en vez de parchearse: adivinar aquí en qué
-   *  columna cae una fila es reimplementar el filtro del servidor. */
+  /** Restart both columns. Changing mode makes them other lists — threads or
+   *  modules — and a write may have moved something in or out of them, so they
+   *  are reloaded instead of patched: guessing here which column a row falls
+   *  in is reimplementing the server's filter. */
   function refillSides() {
     queueOpen = emptySide();
     queueDone = emptySide();
-    if (!seqView) return;
     pull(queueOpen, 'open');
     pull(queueDone, 'done');
   }
-  // Otro equipo es otro planeador: se recarga todo.
-  let shownTeam = untrack(() => teams.current);
+  // Another team, or "All teams", is another planner: everything is reloaded.
+  // In "All teams", picking where new items go changes nothing on screen.
+  const scopeKey = () => (teams.viewing ? '*all' : teams.current);
+  let shownTeam = untrack(scopeKey);
   $effect(() => {
-    const t = teams.current;
-    if (t === shownTeam) return;
-    shownTeam = t;
+    const team = scopeKey();
+    if (team === shownTeam) return;
+    shownTeam = team;
     untrack(() => { load(); refillSides(); });
   });
   $effect(() => {
-    // Depende del modo y de si la línea está a la vista; nada más.
+    // Depends on the mode; nothing else.
     void mode;
-    void seqView;
-    // `untrack`, y no es un detalle: `refillSides` escribe `queueOpen` y
-    // `queueDone`, y `pull` los LEE para saber si ya está pidiendo y si queda
-    // otra página. Sin esto el efecto depende de lo que él mismo escribe y se
-    // repite sin fin — se ve como `/api/queue` pedido en bucle hasta que Svelte
-    // corta con «demasiada profundidad».
+    // `untrack`, and not as a detail: `refillSides` writes `queueOpen` and
+    // `queueDone`, and `pull` READS them to know whether it is already asking
+    // and whether another page is left. Without it the effect depends on what
+    // it writes itself and repeats forever — seen as `/api/queue` requested in
+    // a loop until Svelte stops it with "too much depth".
     untrack(() => refillSides());
   });
 
-  /** Una fila de una columna, como la dibuja la línea. */
+  /** A column's row, as the line draws it. */
   const asSeq = (c: QueueCard, done: boolean): SeqThread => ({
     id: c.id,
     seq: c.seq,
@@ -464,23 +490,23 @@
     refillSides();
   }
 
-  /** Una burbuja soltada en la columna de la secuencia: sus hilos abiertos que
-   *  aún no están en la línea entran al final, uno por paso, en su orden (#). */
+  /** A bubble dropped on the sequence column: its open threads not yet on the
+   *  line go in at the end, one per step, in their order (#). */
   function dropBubble(cardId: string) {
-    const name = bubbleName(cardId) || 'La burbuja';
+    const name = bubbleName(cardId) || t('The bubble');
     const mine = heated.filter((t) => t.bubble === cardId);
     const last = Math.max(0, ...heated.map((t) => t.sequence ?? 0));
     const fresh = mine
       .filter((t) => t.heat.lifecycle !== 'closed' && !(t.sequence ?? 0))
       .sort((a, b) => a.seq - b.seq);
-    // Soltar y que no pase nada parece una caída que no llegó. Se dice por qué.
+    // Dropping and nothing happening looks like a drop that missed. Say why.
     if (!fresh.length) {
-      const open = mine.filter((t) => t.heat.lifecycle !== 'closed').length;
+      const open = mine.filter((th) => th.heat.lifecycle !== 'closed').length;
       error = !mine.length
-        ? `«${name}» no tiene hilos: créalos desde su tarjeta (🧵 Hilos) y vuelve a soltarla.`
+        ? t('«{name}» has no threads: create them from its card (🧵 Threads) and drop it again.', { name })
         : open
-          ? `Los hilos abiertos de «${name}» ya están todos en la secuencia.`
-          : `«${name}» no tiene hilos abiertos: todos están terminados.`;
+          ? t('The open threads of «{name}» are all in the sequence already.', { name })
+          : t('«{name}» has no open threads: they are all finished.', { name });
       return;
     }
     heatWrite(() =>
@@ -488,10 +514,14 @@
     );
   }
 
-  function openThreadById(id: string) {
+  /** `seen`: what the caller already knows of it (the sequence's tray is paged
+   *  apart, so its threads need not be among the loaded cards). */
+  function openThreadById(id: string, seen?: { workspace?: string; seq?: number }) {
     const t = heated.find((x) => x.id === id);
-    const slug = t ? slugs[t.workspace] : '';
-    if (t && slug) onopenthread?.(slug, t.seq);
+    const ws = t?.workspace ?? seen?.workspace ?? '';
+    const seq = t?.seq ?? seen?.seq;
+    const slug = slugs[ws];
+    if (slug && seq != null) onopenthread?.(slug, seq);
   }
 
   /** The objective's ROW id, from the number the view shows. The view numbers
@@ -503,77 +533,40 @@
       n: i + 1,
       name: o.name,
       why: o.outcome ?? '',
-      // Qué parte del trabajo cuelga de él. Contado sobre las BURBUJAS, que es
-      // lo que un objetivo agrupa — contar threads decía «catorce» donde lo que
-      // hay son tres cosas en marcha. Y contado, no guardado: un número que vive
-      // en dos sitios es un número que deriva.
-      share: bubbles.length
-        ? Math.round((bubbles.filter((b) => b.objective === o.id).length / bubbles.length) * 100)
-        : 0,
+      // What share of the work hangs from it. Counted over BUBBLES, which is
+      // what an objective groups — counting threads said "fourteen" where there
+      // are three things under way. And counted, not stored: a number that
+      // lives in two places is a number that drifts.
+      share: objectiveShare(bubbles, o.id),
     })),
   );
 
-  /** Las burbujas en el orden que deriva su prioridad, y por nombre al empatar,
-   *  para que dos iguales no bailen entre recargas. */
-  function sortBubbles(rows: BubbleRecord[]): BubbleRecord[] {
-    return [...rows].sort((a, b) => {
-      const pa = prios[a.id] || 'P9';
-      const pb = prios[b.id] || 'P9';
-      if (pa !== pb) return pa < pb ? -1 : 1;
-      return a.name.localeCompare(b.name);
-    });
-  }
+  /** Bubbles in the order their priority derives, and by name on a tie. */
+  const sortBubbles = (rows: BubbleRecord[]) => byBubblePriority(rows, prios);
 
-  /** Los hilos que pasan el filtro, para el tablero en modo tareas.
+  /** The threads that pass the filter, for the board in tasks mode.
    *
-   *  Los MISMOS filtros que las burbujas, leídos sobre un hilo: su proyecto es
-   *  el suyo, su responsable es quien lo tiene asignado, y su objetivo es el de
-   *  su burbuja — un hilo no tiene objetivo propio, a propósito. */
-  const shownThreads = $derived.by(() => {
-    const q = filters.q.trim().toLowerCase();
-    const objOf = (id?: string) => (id ? (bubbles.find((b) => b.id === id)?.objective ?? '') : '');
-    return heated.filter(
-      (t) =>
-        (!q || t.name.toLowerCase().includes(q)) &&
-        (!filters.project || t.workspace === filters.project) &&
-        (!filters.owner || (t.assignees ?? []).includes(filters.owner)) &&
-        (!filters.objective ||
-          (filters.objective === 'none' ? !objOf(t.bubble) : objOf(t.bubble) === filters.objective)) &&
-        (!filters.band || t.heat.lifecycle === filters.band),
-    );
-  });
+   *  The SAME filters as bubbles, read on a thread: its project is its own,
+   *  its owner is whoever it is assigned to, and its objective is its
+   *  bubble's — a thread has no objective of its own, on purpose. */
+  const shownThreads = $derived(filterThreads(heated, bubbles, filters));
 
-  /** Cómo se ordena una columna de TAREAS.
+  /** How a TASKS column is ordered.
    *
-   *  Derivado, y sin `rank`: primero la prioridad que el lead ya les puso, luego
-   *  el paso de la secuencia —las dos cosas que existen justamente para decir
-   *  qué va antes— y al final el nombre, para que dos iguales no bailen entre
-   *  recargas. Añadir un orden a mano aquí sería un tercer sistema diciendo lo
-   *  mismo.  */
-  function sortTasks(rows: ThreadHeat[]): ThreadHeat[] {
-    return [...rows].sort((a, b) => {
-      const pa = a.priority || 'P9';
-      const pb = b.priority || 'P9';
-      if (pa !== pb) return pa < pb ? -1 : 1;
-      const sa = a.sequence || Number.MAX_SAFE_INTEGER;
-      const sb = b.sequence || Number.MAX_SAFE_INTEGER;
-      if (sa !== sb) return sa - sb;
-      return a.name.localeCompare(b.name);
-    });
-  }
+   *  Derived, and without `rank`: first the priority the lead already gave,
+   *  then the sequence step — the two things that exist precisely to say what
+   *  goes first — and last the name (`sortTasks`, lib/planner). Adding a
+   *  manual order here would be a third system saying the same thing. */
 
-  /** Cuántos threads tiene cada burbuja: lo que una tarjeta dice sin abrirse.
+  /** How many threads each bubble has: what a card says without opening.
    *
-   *  No es el detalle —eso vive en los threads y es de quien opera— sino su
-   *  tamaño: «esto son ocho piezas» y «esto es una» se planean distinto. */
-  const pieces = $derived.by(() => {
-    const n: Record<string, number> = {};
-    for (const t of threads) if (t.bubble) n[t.bubble] = (n[t.bubble] ?? 0) + 1;
-    return n;
-  });
+   *  Not the detail — that lives in the threads and belongs to whoever
+   *  operates — but its size: "this is eight pieces" and "this is one" are
+   *  planned differently. */
+  const pieces = $derived(piecesOf(threads));
 
-  /** Lo que el planeador puede abrir: las tareas, o los módulos. Ya no hay
-   *  columnas; esto es lo que el calendario y la secuencia abren por id. */
+  /** What the planner can open: the tasks, or the modules. There are no
+   *  columns any more; this is what the calendar and the sequence open by id. */
   const taskCards = $derived<Card[]>(
     sortTasks(shownThreads).map((t) => ({
       id: t.id,
@@ -597,7 +590,7 @@
       impact: b.impact,
       urgency: b.urgency,
       prio: prios[b.id] || undefined,
-      // El BRIEF: el cuaderno del plan, no el outcome de una frase.
+      // The BRIEF: the plan's notebook, not the one-sentence outcome.
       notes: b.brief,
       pieces: pieces[b.id] ?? 0,
       where: places[b.workspace],
@@ -610,26 +603,28 @@
 
   const cards = $derived(tasksMode ? taskCards : bubbleCards);
 
-  /** Lo que entró por WhatsApp y sigue sin decidirse: la pestaña «WhatsApp» de
-   *  la barra de Secuencia. Son las MISMAS notas del inbox —quien las ve lo
-   *  dicen sus reglas: quien encendió el canal y el lead global—, no una copia. */
+  /** What came in through WhatsApp and is still undecided: the "WhatsApp" tab
+   *  of the Sequence bar. They are the SAME inbox notes — who sees them is
+   *  their rules' call: whoever turned the channel on and the global lead —
+   *  not a copy. */
   const whatsapp = $derived<SeqEntry[]>(
     notes
       .filter((n) => n.source === 'whatsapp' && !n.thread && !n.bubble)
       .map((n) => ({ id: n.id, text: n.note, from: n.source_from || 'WhatsApp', when: new Date(n.created).toLocaleDateString() })),
   );
-  /** Qué muestra la barra de Secuencia: lo que falta por secuenciar, o lo que
-   *  llegó por WhatsApp. Sólo de esta pantalla. */
+  /** What the Sequence bar shows: what is left to sequence, or what came in
+   *  through WhatsApp. This screen's only. */
   let seqTray = $state<'queue' | 'whatsapp'>('queue');
-  /** Abrir una nota del inbox desde fuera de su vista (la barra de Secuencia). */
+  /** Open an inbox note from outside its view (the Sequence bar). */
   let peek = $state<{ note: Note; at: number } | null>(null);
   function openEntry(id: string) {
     const n = inbox.find((x) => x.id === id);
     if (n) peek = { note: n, at: Date.now() };
   }
-  /** Soltar una entrada en el lienzo: el mismo diálogo de «pasar al tablero»
-   *  (proyecto › módulo › nombre). Resuelve con el hilo creado, para que el
-   *  lienzo lo deje donde se soltó; con nada si se canceló o se paró en módulo. */
+  /** Dropping an entry on the canvas: the same "move to the board" dialog
+   *  (project › module › name). Resolves with the created thread, so the
+   *  canvas leaves it where it was dropped; with nothing if cancelled or
+   *  stopped at the module. */
   let seqResolve: ((id: string | null) => void) | null = null;
   function entryToTask(id: string): Promise<string | null> {
     const n = inbox.find((x) => x.id === id);
@@ -640,47 +635,59 @@
       newTask = { note: n, title: n.text, onThread: false, ...blankWhere(), fresh: n.text };
     });
   }
-  // Cerrar el diálogo sin crear también contesta: el lienzo no se queda esperando.
+  // Closing the dialog without creating also answers: the canvas is not left waiting.
   $effect(() => {
     if (!newTask && seqResolve) { const r = seqResolve; seqResolve = null; r(null); }
   });
 
   const inbox = $derived<Note[]>(
     notes
-      // Fuera las triadas, sea a un thread o a una burbuja: ya son de algún
-      // sitio, y el inbox es lo que todavía no lo es.
+      // Out with the triaged ones, to a thread or to a bubble: they already
+      // belong somewhere, and the inbox is what does not yet.
       .filter((n) => !n.thread && !n.bubble)
-      .map((n) => ({
+      .map((n) => {
+        const who = n.expand?.captured_by;
+        const mine = n.captured_by === api.me?.id;
+        // Who sent it: the person it is signed by, unless it came from a
+        // WhatsApp number nobody linked (then whoever linked the channel only
+        // stands in for them, and a lead still reads the sender's name).
+        const known = !n.sender_unknown;
+        // Their name, else their email if they show it (lib/people), never an id.
+        const whoName = who ? named({ display_name: who.name, email: who.email }, '') : '';
+        return {
         id: n.id,
         text: n.note,
         body: n.body ?? '',
-        // Lo que entró por un canal dice quién lo mandó por ahí; lo escrito en
-        // la app, quién lo capturó.
-        from: n.source_from || (n.captured_by === api.me?.id ? 'tú' : 'alguien'),
+        from: known ? (mine ? t('you') : whoName || n.source_from || t('somebody')) : n.source_from || 'WhatsApp',
+        by: known ? n.captured_by : undefined,
+        byName: known ? (mine ? t('you') : whoName) : undefined,
+        byAvatar: known && who?.avatar ? api.fileUrl('users', who.id, who.avatar) : undefined,
+        unknown: !known,
+        source: n.source ?? '',
+        audio: n.audio ? api.fileUrl('dump_items', n.id, n.audio) : undefined, transcript: n.transcript_state,
+        team: n.team ?? '', labels: labels[n.id],
         when: new Date(n.created).toLocaleDateString(),
-        artifacts: artifacts.filter((a) => a.inbox_item === n.id).map((a) => ({
-          id: a.id, title: a.title, expires_at: a.expires_at, pinned: a.pinned,
-        })),
-      })),
+        };
+      }),
   );
 
-  // El calendario enseña lo PLANEADO: cada burbuja con fecha, el día que tiene
-  // que estar. Leía las fechas de los threads, y enseñaba piezas sueltas en vez
-  // de los cuerpos de trabajo que el kanban de al lado organiza.
-  /** El calendario: los módulos con plazo y las tareas con fecha, juntos.
+  // The calendar shows what is PLANNED: each bubble with a date, the day it
+  // has to be ready. It used to read the threads' dates, and showed loose
+  // pieces instead of the bodies of work the kanban beside it organises.
+  /** The calendar: modules with a deadline and tasks with a date, together.
    *
-   *  Juntos y sin conmutador: son la misma pregunta —«¿qué vence?»— y esconder
-   *  la mitad detrás de un interruptor que hay que recordar es cómo se llega
-   *  tarde a algo que estaba escrito. Se distinguen por el prefijo y por la
-   *  prioridad, y si el calendario se llena, lo que lo acota son los filtros
-   *  del tablero, que valen para los dos.
+   *  Together and without a toggle: they are the same question — "what is
+   *  due?" — and hiding half of it behind a switch one has to remember is how
+   *  one arrives late to something that was written down. They are told apart
+   *  by the prefix and the priority, and if the calendar fills up, the board's
+   *  filters, which apply to both, are what narrow it.
    *
-   *  Una tarea terminada no aparece: su fecha ya es historia, no plazo. */
-  /** La ventana en la que se despliegan las repeticiones.
+   *  A finished task does not appear: its date is history, not a deadline. */
+  /** The window in which repetitions are expanded.
    *
-   *  datesSet informa el rango visible, también al saltar de año. El rango
-   *  inicial es sólo un fallback mientras el calendario carga; no limita las
-   *  repeticiones a catorce meses ni guarda filas por ocurrencia. */
+   *  datesSet reports the visible range, also when jumping a year. The initial
+   *  range is only a fallback while the calendar loads; it neither limits
+   *  repetitions to fourteen months nor stores rows per occurrence. */
   let window = $state((() => {
     const now = new Date();
     return {
@@ -690,12 +697,12 @@
   })());
 
   const events = $derived<CalEvent[]>([
-    // Lo que pasa en una fecha y NO es trabajo. Primero, porque es el marco:
-    // una entrega el día de la junta se lee distinto.
+    // What happens on a date and is NOT work. First, because it is the frame:
+    // a delivery on the day of the meeting reads differently.
     ...dates.flatMap((e) =>
       occurrences(e.start, e.repeat ?? '', window.from, window.to).map((day) => ({
-        // Un id por ocurrencia: el calendario necesita que dos días distintos
-        // de la misma junta sean dos eventos, o dibuja uno solo.
+        // One id per occurrence: the calendar needs two different days of the
+        // same meeting to be two events, or it draws just one.
         id: `cal:${e.id}:${day}`,
         title: `📅 ${e.name}`,
         start: day,
@@ -724,21 +731,22 @@
       })),
   ]);
 
-  // ---- las fechas del departamento ----
+  // ---- the department's dates ----
   //
-  // Una junta, un cierre, una visita: pasa en una fecha y NO es trabajo. No se
-  // completa, no produce evidencia y no calienta nada — por eso es una fila
-  // suya y no un hilo con fecha.
-  const isLead = $derived(api.me?.role === 'lead');
+  // A meeting, a close, a visit: it happens on a date and is NOT work. It is
+  // not completed, produces no evidence and warms nothing — which is why it is
+  // a row of its own and not a thread with a date.
+  // Dates and priorities are set by the leads of the team in view.
+  const isLead = $derived(teams.leadsHere);
   let datesOpen = $state(false);
   let dateDraft = $state({ name: '', start: '', repeat: '' as '' | 'daily' | 'weekly' | 'biweekly' | 'monthly' });
 
   const repeatNames: Record<string, string> = {
-    '': 'no se repite',
-    daily: 'cada día',
-    weekly: 'cada semana',
-    biweekly: 'cada dos semanas',
-    monthly: 'cada mes',
+    '': t('does not repeat'),
+    daily: t('every day'),
+    weekly: t('every week'),
+    biweekly: t('every two weeks'),
+    monthly: t('every month'),
   };
 
   function addDate() {
@@ -759,25 +767,25 @@
   function deleteDate(id: string) {
     const e = dates.find((x) => x.id === id);
     doom = {
-      title: `¿Borrar «${e?.name ?? id}»?`,
+      title: t('Delete «{name}»?', { name: e?.name ?? id }),
       body: e?.repeat
-        ? 'Se va la serie entera, no un día suelto.'
-        : 'Sale del calendario de todo el departamento.',
+        ? t('The whole series goes, not a single day.')
+        : t("It leaves the whole department's calendar."),
       go: () => write(() => api.remove('calendar_events', id)),
     };
   }
 
-  /** Arrastrar un evento a otro día. El calendario lleva módulos y tareas, así
-   *  que hay que preguntar de qué es el id ANTES de escribir: escribir la fecha
-   *  de una tarea en la fila de una burbuja no fallaría con un error claro —
-   *  guardaría el plazo equivocado en el sitio equivocado. */
+  /** Dragging an event to another day. The calendar carries modules and tasks,
+   *  so what the id belongs to must be asked BEFORE writing: writing a task's
+   *  date on a bubble's row would not fail with a clear error — it would save
+   *  the wrong deadline in the wrong place. */
   function moveEvent(id: string, day: string) {
-    // Una ocurrencia de algo que se repite no se mueve arrastrándola: mover UNA
-    // junta de la serie es una excepción, y las excepciones son justo lo que se
-    // dejó fuera al elegir un menú cerrado en vez de RRULE. Se cambia la serie
-    // entera, o no se cambia.
+    // An occurrence of something that repeats is not moved by dragging it:
+    // moving ONE meeting of the series is an exception, and exceptions are
+    // exactly what was left out by choosing a closed menu over RRULE. The
+    // whole series changes, or nothing does.
     if (id.startsWith('cal:')) {
-      error = 'Una junta que se repite se cambia entera, no un día suelto.';
+      error = t('A repeating meeting is changed whole, not a single day.');
       return;
     }
     const stamp = day ? `${day} 00:00:00.000Z` : '';
@@ -814,81 +822,91 @@
   async function create() {
     const b = born;
     if (!b || !bornIn) return;
-    // El título de la nota pasa a ser el NOMBRE de la burbuja, que cabe menos
-    // que una nota. Se dice antes de intentarlo, no con un rechazo después.
+    // The note's title becomes the bubble's NAME, which holds less than a
+    // note. Said before trying, not with a refusal afterwards.
     const long = tooLong('bubbles.name', b.title);
     if (long) {
       born = null;
-      error = `No se creó: el título se vuelve el nombre de la burbuja. ${long}`;
+      error = t('Not created: the title becomes the name of the bubble. {why}', { why: long });
       return;
     }
     born = null;
     await write(async () => {
-      // Nace una BURBUJA: lo que se planea es un cuerpo de trabajo. Sus threads
-      // los abre quien la ejecute, y ahí es donde se documenta el detalle.
-      // Lo que se entendió de la nota viaja a la burbuja como su brief — con sus
-      // imágenes, que siguen citando la nota por URL y siguen cargando porque
-      // la nota NO se borra.
+      // A BUBBLE is born: what is planned is a body of work. Its threads are
+      // opened by whoever executes it, and that is where the detail is written.
+      // What was understood from the note travels to the bubble as its brief —
+      // with its images, which still cite the note by URL and still load
+      // because the note is NOT deleted.
       const bub = await api.create<BubbleRecord>('bubbles', {
         workspace: bornIn,
         name: b.title,
         brief: b.note?.body ?? '',
       });
-      // Una nota triada guarda a qué se convirtió, y sale del inbox por eso —
-      // no porque se borre. Antes se borraba, y con ella se iban su cuerpo y
-      // sus imágenes: lo único que se había entendido de la captura. Dos
-      // escrituras en este orden: una nota que apunta a algo que no llegó a
-      // crearse es peor que algo que nadie enlazó.
-      if (b.note) await api.update('inbox_items', b.note.id, { bubble: bub.id });
+      // A triaged note keeps what it became, and leaves the inbox for that —
+      // not because it is deleted. It used to be deleted, taking its body and
+      // images with it: all that had been understood from the capture. Two
+      // writes in this order: a note pointing at something never created is
+      // worse than something nobody linked.
+      if (b.note) await api.update('dump_items', b.note.id, { bubble: bub.id });
     });
   }
 
-  const deleteCard = (id: string) => {
+  /** `name`: from the sequence's tray, where the card is not in `heated`. */
+  const deleteCard = (id: string, name?: string) => {
     if (tasksMode) {
-      const t = heated.find((x) => x.id === id);
+      const th = heated.find((x) => x.id === id);
       doom = {
-        title: `¿Borrar la tarea «${t?.name ?? id}»?`,
-        body: 'Se va la tarea y su documento del repositorio. Lo escrito sigue en la historia de git, que es de donde se recupera si hacía falta.',
-        crumbs: [places[t?.workspace ?? ''] ?? '', bubbleName(t?.bubble)],
+        title: t('Delete the task «{name}»?', { name: th?.name ?? name ?? id }),
+        body: t("The task goes, and its document in the repository. What was written stays in git's history, which is where it is recovered from if needed."),
+        crumbs: [places[th?.workspace ?? ''] ?? '', bubbleName(th?.bubble)],
         go: () => write(() => api.deleteThread(id)),
       };
       return;
     }
     const b = bubbles.find((x) => x.id === id);
-    const n = pieces[id] ?? 0;
+    const mine = threads.filter((x) => x.bubble === id).map((x) => x.id);
+    const n = pieces[id] ?? mine.length;
     doom = {
-      title: `¿Borrar la burbuja «${b?.name ?? id}»?`,
+      title: t('Delete the bubble «{name}»?', { name: b?.name ?? name ?? id }),
       body: n
-        ? `Sus ${n} hilos NO se borran: quedan sin burbuja en el board de su proyecto, que es exactamente lo que pasó.`
-        : 'Sale del plan y del board de su proyecto.',
-      go: () => write(() => api.remove('bubbles', id)),
+        ? t('Unless you tick below, its {n} threads are kept: they are left without a bubble on their project\'s board.', { n })
+        : t("It leaves the plan and its project's board."),
+      also: mine.length ? t('Also delete its {n} threads', { n: mine.length }) : undefined,
+      // Its threads first: deleted after the bubble, they would flash as
+      // loose ones in between.
+      go: (also) => write(async () => {
+        if (also) for (const th of mine) await api.deleteThread(th);
+        await api.remove('bubbles', id);
+      }),
     };
   };
 
-  const capture = (text: string) => write(() => api.create('inbox_items', { note: text, team: teams.current }));
+  // In "All teams", the global lead's capture goes to the global bucket: an
+  // idea that still has to find its team (the server reads an empty team so).
+  const capture = (text: string) => write(() => api.create('dump_items', { note: text, team: teams.global && teams.viewing ? '' : teams.current }));
 
-  /** Guardar lo escrito en una nota.
+  /** Save what was written in a note.
    *
-   *  Faltaba entero: el panel dejaba editar el título y el texto, los cambiaba
-   *  en el objeto de la lista y nadie los mandaba al servidor — así que
-   *  recargar los borraba. Es de las peores formas de perder algo, porque
-   *  mientras la pantalla está abierta parece guardado. */
+   *  It was missing entirely: the panel let you edit the title and the text,
+   *  changed them in the list's object and nobody sent them to the server — so
+   *  reloading erased them. One of the worst ways to lose something, because
+   *  while the screen is open it looks saved. */
   function saveNote(id: string, patch: { text: string; body: string }) {
     const n = notes.find((x) => x.id === id);
     if (!n) return;
     const note = patch.text.trim();
     if (!note || (note === n.note && patch.body === (n.body ?? ''))) return;
-    write(() => api.update('inbox_items', id, { note, body: patch.body }));
+    write(() => api.update('dump_items', id, { note, body: patch.body }));
   }
 
   const deleteNote = (id: string) => {
     const n = notes.find((x) => x.id === id);
     doom = {
-      title: '¿Borrar esta nota?',
+      title: t('Delete this note?'),
       body: n?.note
-        ? `«${n.note}» deja de existir: una nota no es trabajo y no queda en ningún otro lado.`
-        : 'Una nota no es trabajo y no queda en ningún otro lado.',
-      go: () => write(() => api.remove('inbox_items', id)),
+        ? t('«{text}» ceases to exist: a note is not work and is kept nowhere else.', { text: n.note })
+        : t('A note is not work and is kept nowhere else.'),
+      go: () => write(() => api.remove('dump_items', id)),
     };
   };
 
@@ -899,8 +917,8 @@
       newTask = {
         note,
         title: note.text,
-        // Lo capturado sirve de nombre para las dos cosas: quien lo triee como
-        // módulo no tiene que volver a escribir la misma frase.
+        // What was captured serves as the name for both: whoever triages it
+        // as a module does not have to write the same sentence again.
         onThread: false,
         ...blankWhere(),
         fresh: note.text,
@@ -910,44 +928,44 @@
     ask(note.text, note);
   };
 
-  /** Dónde empieza la elección. Con un solo proyecto no hay nada que elegir, así
-   *  que se salta el primer paso — igual que hace el modo módulos. */
+  /** Where the choice starts. With a single project there is nothing to
+   *  choose, so the first step is skipped — as the modules mode does. */
   const blankWhere = () => ({
     ws: Object.keys(places).length === 1 ? Object.keys(places)[0] : '',
     bubble: '',
     fresh: '',
   });
 
-  /** Promover una nota a TAREA: proyecto, y después módulo.
+  /** Promoting a note to a TASK: project, then module.
    *
-   *  Dos pasos y no dos listas encadenadas en un solo diálogo: con muchos
-   *  módulos la segunda lista es larga, y haber elegido mal el proyecto
-   *  obligaría a rehacer la elección entera dentro de la misma pantalla.
+   *  Two steps and not two chained lists in one dialog: with many modules the
+   *  second list is long, and having picked the wrong project would force
+   *  redoing the whole choice inside the same screen.
    *
-   *  Una tarea NO nace colgando de nada: un hilo sin burbuja no aparece en el
-   *  plan de nadie y es exactamente el trabajo que se pierde. */
-  /** Lo que se está creando, y hasta dónde se ha bajado.
+   *  A task is NOT born hanging from nothing: a thread without a bubble shows
+   *  up in nobody's plan and is exactly the work that gets lost. */
+  /** What is being created, and how far down it has gone.
    *
-   *  UN camino, siempre el mismo: Proyecto › Módulo › Hilo. Lo que nace lo
-   *  decide dónde te paras — quien quiere un módulo pulsa «Crear» en el segundo
-   *  paso y no llega al tercero. Antes eran dos flujos con un `kind` decidido
-   *  antes de empezar, y eso obligaba a saber qué querías crear antes de ver
-   *  qué había. */
+   *  ONE path, always the same: Project › Module › Thread. Where you stop
+   *  decides what is born — whoever wants a module presses "Create" at the
+   *  second step and never reaches the third. It used to be two flows with a
+   *  `kind` decided before starting, which forced you to know what you wanted
+   *  to create before seeing what there was. */
   let newTask = $state<{
-    /** la nota de la que sale, si sale de una */
+    /** the note it comes from, if it comes from one */
     note?: Note;
-    /** el nombre del HILO, en el tercer paso */
+    /** the THREAD's name, at the third step */
     title: string;
     ws: string;
     bubble: string;
     fresh: string;
-    /** ya se bajó al tercer paso */
+    /** already went down to the third step */
     onThread: boolean;
   } | null>(null);
 
-  /** En qué paso va el diálogo. Derivado de lo que hay, no un contador: un
-   *  número que hay que mantener en paso con tres campos es un número que se
-   *  desincroniza. */
+  /** Which step the dialog is at. Derived from what there is, not a counter: a
+   *  number that has to be kept in step with three fields is a number that
+   *  drifts. */
   const newStep = $derived<'project' | 'module' | 'thread'>(
     !newTask?.ws ? 'project' : newTask.onThread ? 'thread' : 'module',
   );
@@ -956,15 +974,15 @@
     newTask?.ws ? bubbles.filter((b) => b.workspace === newTask!.ws && !b.closed_at) : [],
   );
 
-  /** Crear donde se paró.
+  /** Create where it stopped.
    *
-   *  `stop: 'module'` crea sólo el módulo; `'thread'` crea el módulo si hacía
-   *  falta y dentro el hilo. Es una función y no dos porque el módulo nace
-   *  igual en los dos casos, y dos copias de «cómo nace un módulo» acabarían
-   *  naciendo distinto. */
+   *  `stop: 'module'` creates only the module; `'thread'` creates the module if
+   *  needed and the thread inside it. One function and not two because the
+   *  module is born the same way in both cases, and two copies of "how a module
+   *  is born" would end up being born differently. */
   async function createTask(stop: 'module' | 'thread') {
-    // Si el diálogo vino de soltar una entrada en la secuencia, se le contesta
-    // con el hilo creado. Se toma antes de cerrar el diálogo.
+    // If the dialog came from dropping an entry on the sequence, it is answered
+    // with the created thread. Taken before the dialog closes.
     const answer = seqResolve;
     seqResolve = null;
     let madeThread: string | null = null;
@@ -979,14 +997,14 @@
     const long = tooLong(stop === 'module' ? 'bubbles.name' : 'threads.name', name);
     if (long) {
       newTask = null;
-      error = `No pasó al tablero: el título se vuelve el nombre. ${long}`;
+      error = t('It did not move to the board: the title becomes the name. {why}', { why: long });
       return;
     }
     newTask = null;
     let created = false;
     await write(async () => {
-      // El módulo, si hay que crearlo. Sin outcome: el contrato lo pone quien
-      // orquesta, e inventarle uno aquí sería escribirlo por él.
+      // The module, if it has to be created. No outcome: whoever orchestrates
+      // sets the contract, and inventing one here would be writing it for them.
       let bubble = p.bubble;
       if (!bubble && p.fresh.trim()) {
         const made = await api.create<BubbleRecord>('bubbles', {
@@ -998,59 +1016,59 @@
       }
       if (stop === 'module' || !bubble) return;
 
-      const t = await api.createThread({ workspace: p.ws, bubble, name });
+      const th = await api.createThread({ workspace: p.ws, bubble, name });
       created = true;
-      made(t.id);
+      made(th.id);
       if (p.note) {
-        // Lo que se entendió de la nota viaja al documento de la tarea. La nota
-        // NO se borra: guarda a qué se convirtió, y sale del inbox por eso.
+        // What was understood from the note travels to the task's document. The
+        // note is NOT deleted: it keeps what it became, and leaves the inbox for that.
         const body = p.note.body?.trim();
         if (body) {
-          const doc = await api.readThread(t.id);
-          await api.patchThread(t.id, { base: doc.hash, content: `${body}\n` });
+          const doc = await api.readThread(th.id);
+          await api.patchThread(th.id, { base: doc.hash, content: `${body}\n` });
         }
-        await api.update('inbox_items', p.note.id, { thread: t.id });
+        await api.update('dump_items', p.note.id, { thread: th.id });
       }
     });
     if (created) setMode(stop === 'thread' ? 'tasks' : 'bubbles');
     await loadHeat();
-    // load() relee el board, no la cola paginada. Sin esto lo recién creado
-    // existía en el servidor pero no aparecía en la caja hasta cambiar de modo.
+    // load() rereads the board, not the paged queue. Without this the new item
+    // existed on the server but did not show in the box until the mode changed.
     refillSides();
   }
 
 
-  /** Abrir una tarjeta ya no pide nada: la descripción de una burbuja es su
-   *  outcome, y viene con la fila. Antes había que ir a buscar el documento del
-   *  thread — que es ejecución, y no es lo que se planea. */
+  /** Opening a card no longer fetches anything: a bubble's description is its
+   *  outcome, and comes with the row. It used to fetch the thread's document —
+   *  which is execution, and not what is planned. */
   function openCard(_card: Card) {}
 
-  /** Un campo editado en el panel, dicho en palabras del planeador y traducido
-   *  a las de la burbuja.
+  /** A field edited in the panel, said in the planner's words and translated
+   *  into the bubble's.
    *
-   *  `prio` no está: se DERIVA de impacto × urgencia en el servidor, y
-   *  escribirla aquí sería el único sitio del producto donde las dos se
-   *  contradicen a propósito. */
+   *  `prio` is not here: it is DERIVED from impact × urgency on the server, and
+   *  writing it here would be the one place in the product where the two
+   *  contradict each other on purpose. */
   function patchCard(id: string, fields: Record<string, unknown>) {
     const out: Record<string, unknown> = {};
     if ('title' in fields) out.name = fields.title;
-    // El brief de la burbuja: el cuaderno del plan. No el outcome —ése es una
-    // frase, el contrato— ni un documento de git, que son de los threads y son
-    // la ejecución.
+    // The bubble's brief: the plan's notebook. Not the outcome — that is one
+    // sentence, the contract — nor a git document, which belong to threads and
+    // are the execution.
     if ('notes' in fields) out.brief = String(fields.notes ?? '');
     if ('owners' in fields) out.owners = (fields.owners as string[] | undefined) ?? [];
     if ('impact' in fields) out.impact = fields.impact || '';
     if ('urgency' in fields) out.urgency = fields.urgency || '';
-    // Un día, o nada: lo que la tarjeta y el calendario dicen es «para el 30».
+    // A day, or nothing: what the card and the calendar say is "by the 30th".
     if ('due' in fields) out.due_date = fields.due ? `${fields.due} 00:00:00.000Z` : '';
     if ('obj' in fields) {
       const n = fields.obj as number | undefined;
       out.objective = n ? (objectiveAt(n)?.id ?? '') : '';
     }
-    // En modo tareas no se abre la hoja de la burbuja —una tarjeta lleva a su
-    // hilo—, así que esto no corre. La guarda está por si alguien cablea otra
-    // puerta: escribir campos de burbuja con el id de un hilo no fallaría con un
-    // error claro, guardaría en la fila equivocada.
+    // In tasks mode the bubble's sheet does not open — a card leads to its
+    // thread — so this does not run. The guard is there in case somebody wires
+    // another door: writing bubble fields with a thread's id would not fail
+    // with a clear error, it would save to the wrong row.
     if (tasksMode) return;
     if (Object.keys(out).length) write(() => api.update('bubbles', id, out));
   }
@@ -1059,8 +1077,8 @@
     if (!id) return; // "Sin objetivo" is not a row and cannot be deleted
     const o = objectiveRows.find((x) => x.id === id);
     doom = {
-      title: `¿Borrar el objetivo «${o?.name ?? id}»?`,
-      body: 'Las burbujas que colgaban de él no se borran: quedan sin objetivo, que es exactamente lo que pasó.',
+      title: t('Delete the objective «{name}»?', { name: o?.name ?? id }),
+      body: t('The bubbles that hung from it are not deleted: they are left without an objective, which is exactly what happened.'),
       go: () => write(() => api.remove('objectives', id)),
     };
   };
@@ -1086,7 +1104,7 @@
        write that did nothing. -->
   <p class="failed" role="alert">
     {error}
-    <button onclick={() => (error = '')} aria-label="cerrar">×</button>
+    <button onclick={() => (error = '')} aria-label={t('close')}>×</button>
   </p>
 {/if}
 
@@ -1098,10 +1116,9 @@
         class="fixed inset-0 flex items-center justify-center p-4"
         style="z-index: var(--z-drawer)">
         <Dialog.Content class="card bg-surface-100-900 w-full max-w-4xl space-y-4 p-6 shadow-xl">
-          <Dialog.Title class="text-lg font-bold">Fechas del departamento</Dialog.Title>
+          <Dialog.Title class="text-lg font-bold">{t('Department dates')}</Dialog.Title>
           <Dialog.Description class="muted text-sm">
-            Lo que pasa en una fecha y no es trabajo: una junta, un cierre, una
-            visita. No se completa y no calienta nada — para eso están los hilos.
+            {t('What happens on a date and is not work: a meeting, a close, a visit. It is not completed and warms nothing — that is what threads are for.')}
           </Dialog.Description>
 
           <ul class="dates">
@@ -1118,42 +1135,42 @@
                     onchange={(day) => patchDate(e.id, { start: day ? `${day} 00:00:00.000Z` : '' })} />
                 </div>
                 <div class="drep">
-                  <FilterPick portal={false} any={repeatNames['']} label="Repetición"
+                  <FilterPick portal={false} any={repeatNames['']} label={t('Repetition')}
                     items={Object.entries(repeatNames).filter(([v]) => v).map(([value, label]) => ({ value, label }))}
                     value={e.repeat ?? ''} onchange={(repeat) => patchDate(e.id, { repeat })} />
                 </div>
-                <button class="x" title="borrar" onclick={() => deleteDate(e.id)}>×</button>
+                <button class="x" title={t('delete')} onclick={() => deleteDate(e.id)}>×</button>
               </li>
             {/each}
             {#if !dates.length}
-              <li><p class="muted text-sm">Todavía no hay ninguna.</p></li>
+              <li><p class="muted text-sm">{t('There are none yet.')}</p></li>
             {/if}
           </ul>
 
           <form class="date" onsubmit={(e) => { e.preventDefault(); addDate(); }}>
             <input
               class="input dname"
-              placeholder="Junta semanal"
+              placeholder={t('Weekly meeting')}
               autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
               bind:value={dateDraft.name}
               {@attach limited('calendar_events.name')} />
             <div class="dwhen">
-              <DueDate value={dateDraft.start} placeholder="Elegir fecha"
+              <DueDate value={dateDraft.start} placeholder={t('Pick a date')}
                 onchange={(day) => (dateDraft.start = day)} />
             </div>
             <div class="drep">
-              <FilterPick portal={false} any={repeatNames['']} label="Repetición"
+              <FilterPick portal={false} any={repeatNames['']} label={t('Repetition')}
                 items={Object.entries(repeatNames).filter(([v]) => v).map(([value, label]) => ({ value, label }))}
                 bind:value={dateDraft.repeat} />
             </div>
             <button
               class="btn btn-sm preset-filled-primary-500"
-              disabled={!dateDraft.name.trim() || !dateDraft.start}>Añadir</button>
+              disabled={!dateDraft.name.trim() || !dateDraft.start}>{t('Add')}</button>
           </form>
 
           <div class="flex justify-end">
             <button class="btn btn-sm preset-tonal-surface" onclick={() => (datesOpen = false)}>
-              Listo
+              {t('Done')}
             </button>
           </div>
         </Dialog.Content>
@@ -1163,10 +1180,10 @@
 {/if}
 
 {#if newTask}
-  <!-- Dos pasos: proyecto, y después nombre y módulo. Con vuelta atrás, que es
-       la mitad del argumento para que sean dos. La misma pantalla sirve para el
-       «+» del tablero y para promover una nota: lo único que cambia es si el
-       nombre llega escrito. -->
+  <!-- Steps: project, then module and name. With a way back, which is half the
+       argument for having steps. The same screen serves the board's "+" and
+       promoting a note: the only difference is whether the name arrives
+       already written. -->
   <Dialog open onOpenChange={() => (newTask = null)}>
     <Portal>
       <Dialog.Backdrop class="scrim" style="z-index: var(--z-drawer-scrim)" />
@@ -1175,33 +1192,31 @@
         style="z-index: var(--z-drawer)">
         <Dialog.Content class="card bg-surface-100-900 w-full max-w-sm space-y-4 p-5 shadow-xl">
           <div>
-            <!-- El camino entero, siempre visible: dónde estás y cuánto falta.
-                 El nivel en el que vas va sin rellenar hasta que lo eliges. -->
+            <!-- The whole path, always visible: where you are and how much is
+                 left. The level you are on stays unfilled until you choose it. -->
             <Crumbs
               parts={[
-                places[newTask.ws] || 'Proyecto',
+                places[newTask.ws] || t('Project'),
                 newStep === 'project'
                   ? null
                   : bubbles.find((b) => b.id === newTask!.bubble)?.name ||
                     newTask.fresh ||
-                    'Módulo',
-                newStep === 'thread' ? newTask.title || 'Hilo' : null,
+                    t('Module'),
+                newStep === 'thread' ? newTask.title || t('Thread') : null,
               ]} />
             <Dialog.Title class="text-lg font-bold">
-              {#if newStep === 'project'}¿En qué proyecto nace?
-              {:else if newStep === 'module'}¿En qué módulo?
-              {:else}¿Cómo se llama el hilo?{/if}
+              {#if newStep === 'project'}{t('Which project is it born in?')}
+              {:else if newStep === 'module'}{t('In which module?')}
+              {:else}{t('What is the thread called?')}{/if}
             </Dialog.Title>
           </div>
           <Dialog.Description class="muted text-sm">
             {#if newStep === 'module'}
-              Elige uno o escribe uno nuevo. Si lo que querías era el módulo,
-              créalo aquí y ya está: al hilo se baja sólo si hace falta.
+              {t('Pick one or write a new one. If the module was what you wanted, create it here and that is it: going down to the thread is only if needed.')}
             {:else if newStep === 'thread'}
-              Un hilo es una pieza ejecutable, y su documento vive en el
-              repositorio de su proyecto.
+              {t("A thread is an executable piece, and its document lives in its project's repository.")}
             {:else}
-              Todo cuelga de un proyecto: su repositorio es donde acaba escrito.
+              {t('Everything hangs from a project: its repository is where it ends up written.')}
             {/if}
           </Dialog.Description>
 
@@ -1228,12 +1243,12 @@
                 </li>
               {/each}
               {#if !taskBubbles.length}
-                <li><p class="muted text-sm">Este proyecto no tiene ningún módulo todavía.</p></li>
+                <li><p class="muted text-sm">{t('This project has no module yet.')}</p></li>
               {/if}
             </ul>
             <input
               class="input"
-              placeholder="…o escribe un módulo nuevo"
+              placeholder={t('…or write a new module')}
               autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
               value={newTask.fresh}
               oninput={(e) => (newTask = { ...newTask!, fresh: e.currentTarget.value, bubble: '' })}
@@ -1241,7 +1256,7 @@
           {:else}
             <input
               class="input"
-              placeholder="¿Cómo se llama el hilo?"
+              placeholder={t('What is the thread called?')}
               autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
               value={newTask.title}
               oninput={(e) => (newTask = { ...newTask!, title: e.currentTarget.value })}
@@ -1254,38 +1269,38 @@
               <button
                 class="btn btn-sm preset-tonal-surface mr-auto"
                 onclick={() => (newTask = { ...newTask!, ws: '', bubble: '', fresh: '' })}>
-                ← Proyecto
+                {t('← Project')}
               </button>
             {:else if newStep === 'thread'}
               <button
                 class="btn btn-sm preset-tonal-surface mr-auto"
                 onclick={() => (newTask = { ...newTask!, onThread: false })}>
-                ← Módulo
+                {t('← Module')}
               </button>
             {/if}
             <button class="btn btn-sm preset-tonal-surface" onclick={() => (newTask = null)}>
-              Cancelar
+              {t('Cancel')}
             </button>
 
             {#if newStep === 'module'}
-              <!-- Parar aquí: lo que nace es el módulo. Sólo con uno NUEVO
-                   escrito — «crear» uno que ya existe no crea nada. -->
+              <!-- Stopping here: what is born is the module. Only with a NEW one
+                   written — "creating" one that exists creates nothing. -->
               <button
                 class="btn btn-sm preset-tonal-primary"
                 disabled={!newTask.fresh.trim()}
-                onclick={() => createTask('module')}>Crear el módulo</button>
+                onclick={() => createTask('module')}>{t('Create the module')}</button>
               <button
                 class="btn btn-sm preset-filled-primary-500"
                 disabled={!newTask.bubble && !newTask.fresh.trim()}
                 onclick={() =>
                   (newTask = { ...newTask!, onThread: true, title: newTask!.title })}>
-                Hilo →
+                {t('Thread →')}
               </button>
             {:else if newStep === 'thread'}
               <button
                 class="btn btn-sm preset-filled-primary-500"
                 disabled={!newTask.title.trim()}
-                onclick={() => createTask('thread')}>Crear el hilo</button>
+                onclick={() => createTask('thread')}>{t('Create the thread')}</button>
             {/if}
           </div>
         </Dialog.Content>
@@ -1303,9 +1318,9 @@
         class="fixed inset-0 flex items-center justify-center p-4"
         style="z-index: var(--z-drawer)">
         <Dialog.Content class="card bg-surface-100-900 w-full max-w-sm space-y-4 p-5 shadow-xl">
-          <Dialog.Title class="text-lg font-bold">¿En qué proyecto nace?</Dialog.Title>
+          <Dialog.Title class="text-lg font-bold">{t('Which project is it born in?')}</Dialog.Title>
           <Dialog.Description class="muted text-sm">
-            «{born.title}» — su documento vive en el repositorio de ese proyecto.
+            {t("«{title}» — its document lives in that project's repository.", { title: born.title })}
           </Dialog.Description>
           <ul class="places">
             {#each Object.entries(places) as [id, name] (id)}
@@ -1318,11 +1333,11 @@
           </ul>
 
           <div class="flex justify-end gap-2">
-            <button class="btn btn-sm preset-tonal-surface" onclick={() => (born = null)}>Cancelar</button>
+            <button class="btn btn-sm preset-tonal-surface" onclick={() => (born = null)}>{t('Cancel')}</button>
             <button
               class="btn btn-sm preset-filled-primary-500"
               onclick={create}
-              disabled={!bornIn}>Crear</button>
+              disabled={!bornIn}>{t('Create')}</button>
           </div>
         </Dialog.Content>
       </Dialog.Positioner>
@@ -1333,30 +1348,30 @@
 <Confirm bind:ask={doom} />
 
 {#snippet modeTabs()}
-  <!-- Qué contiene el toolbox: módulos (burbujas) o hilos. -->
-  <div class="mode" role="radiogroup" aria-label="Qué se ordena">
+  <!-- What the toolbox holds: modules (bubbles) or threads. -->
+  <div class="mode" role="radiogroup" aria-label={t('What is ordered')}>
     <button class="seg" class:on={!tasksMode && seqTray === 'queue'} role="radio" aria-checked={!tasksMode && seqTray === 'queue'}
-      onclick={() => { seqTray = 'queue'; setMode('bubbles'); }}><Icon of="bubble" tint /> Módulos</button>
+      onclick={() => { seqTray = 'queue'; setMode('bubbles'); }}><Icon of="bubble" tint /> {t('Modules')}</button>
     <button class="seg" class:on={tasksMode && seqTray === 'queue'} role="radio" aria-checked={tasksMode && seqTray === 'queue'}
-      onclick={() => { seqTray = 'queue'; setMode('tasks'); }}><Icon of="thread" tint /> Hilos</button>
-    <!-- Lo que llega por WhatsApp se vuelve TAREA al soltarlo: el lienzo pasa a
-         hilos. -->
+      onclick={() => { seqTray = 'queue'; setMode('tasks'); }}><Icon of="thread" tint /> {t('Threads')}</button>
+    <!-- What arrives through WhatsApp becomes a TASK when dropped: the canvas
+         switches to threads. -->
     <button class="seg" class:on={seqTray === 'whatsapp'} role="radio" aria-checked={seqTray === 'whatsapp'}
-      title="Entradas de WhatsApp sin decidir"
+      title={t('Undecided WhatsApp entries')}
       onclick={() => { seqTray = 'whatsapp'; setMode('tasks'); }}><Icon of="chat" tint /> WhatsApp{#if whatsapp.length}<span class="seg-n">{whatsapp.length}</span>{/if}</button>
   </div>
 {/snippet}
 
 {#snippet seqPane()}
-      <!-- El canvas conserva los mismos pasos del servidor; sólo las
-           posiciones y la vista pertenecen a este navegador. -->
+      <!-- The canvas keeps the server's same steps; only the positions and
+           the view belong to this browser. -->
       <div class="seq-pane">
         {#key mode}
         <SequenceCanvas
-          title="🧭 Secuencia"
+          title={t('🧭 Sequence')}
           modes={modeTabs}
           what={tasksMode ? 'tareas' : 'módulos'}
-          completeLabel={tasksMode ? '✓ Terminar' : '🏆 Cerrar'}
+          completeLabel={tasksMode ? t('✓ Finish') : t('🏆 Close')}
           threads={tasksMode ? sequenceThreads : sequenceModules}
           queue={queueOpen.items.map((c) => asSeq(c, false))}
           queueMore={queueOpen.more}
@@ -1372,7 +1387,12 @@
               ),
             )}
           oncomplete={(id) => (tasksMode ? heatWrite(() => api.completeThread(id)) : closeModule(id))}
-          onopen={(t) => (tasksMode ? openThreadById(t.id) : openModule(t.id))}
+          onopen={(t) => (tasksMode ? openThreadById(t.id, t) : openModule(t.id))}
+          ondelete={(t) => deleteCard(t.id, t.name)}
+          onrank={(changes) =>
+            heatWrite(() =>
+              Promise.all(changes.map((c) => api.update(tasksMode ? 'threads' : 'bubbles', c.id, { sequence_rank: c.rank }))),
+            )}
           onnew={() => (newTask = { title: '', onThread: false, ...blankWhere() })}
           entries={whatsapp}
           entriesOn={seqTray === 'whatsapp'}
@@ -1383,6 +1403,11 @@
 {/snippet}
 
 <PlannerView
+  {inboxOnly}
+  {startView}
+  {onview}
+  title={inboxOnly ? t('Dump') : t('Planner')}
+  {onopenartifact}
   {cards}
   {inbox}
   {peek}
@@ -1392,9 +1417,9 @@
   {priorityMap}
   render={(md, card) => api.renderMarkdown(md, card?.ws ?? '')}
   onattachcard={(card, file) =>
-    // Al `assets/` del workspace de la burbuja, como una imagen de thread: la
-    // burbuja tiene workspace, así que su imagen tiene dónde vivir y se cita por
-    // la ruta corta, la que sobrevive a una mudanza.
+    // To the bubble's workspace `assets/`, like a thread image: the bubble has
+    // a workspace, so its image has somewhere to live and is cited by the
+    // short path, the one that survives a move.
     card.ws ? api.uploadAsset(card.ws, file) : Promise.resolve(null)}
   onattachnote={(id, file) => api.attachToNote(id, file)}
   choosePriority={false}
@@ -1404,7 +1429,7 @@
   onpatchcard={patchCard}
   loadPeople={(card) => (card.ws ? api.roster(card.ws) : Promise.resolve([]))}
   {threadsOf}
-  canPrioritize={api.me?.role === 'lead'}
+  canPrioritize={teams.leadsHere}
   onthreadpriority={(id, p) => heatWrite(() => api.setThreadPriority(id, p))}
   onnewthread={(card, name) =>
     card.ws
@@ -1418,6 +1443,11 @@
   onpromote={promote}
   onsavenote={saveNote}
   ondeletenote={deleteNote}
+  onpitchnote={onpitch}
+  onlabelsnote={loadLabels}
+  {onpitchtheme}
+  {betting}
+  {onopenbubble}
   onpatchobjective={(n, fields) => {
     const row = objectiveAt(n);
     if (row) write(() => api.update('objectives', row.id, fields));
@@ -1426,7 +1456,7 @@
   ondeleteobjective={deleteObjective}
   cardsAreTasks={tasksMode}
   onopendates={isLead ? () => (datesOpen = true) : undefined}
-  boardPane={seqView ? seqPane : undefined}>
+  boardPane={seqPane}>
 </PlannerView>
 
 <style>
@@ -1446,7 +1476,7 @@
   }
   .date .x:hover { background: var(--hover); color: var(--text); }
 
-  /* Módulos / Hilos se ajusta a sus botones, no al ancho del toolbox. */
+  /* Modules / Threads fits its buttons, not the toolbox's width. */
   .mode {
     display: inline-flex;
     width: max-content;
@@ -1470,15 +1500,15 @@
   }
   .seg:hover { color: var(--text); }
   .seg.on { background: color-mix(in oklab, var(--accent) 22%, var(--surface-solid)); color: var(--text); }
-  /* Dentro de la barra de Secuencia, las tres pestañas se reparten el ancho. */
+  /* Inside the Sequence bar, the three tabs share the width. */
   :global(.seq-nav) .mode { display: flex; width: 100%; }
   :global(.seq-nav) .seg { flex: 1 1 auto; min-width: 0; justify-content: center; padding: 0.2rem 0.4rem; white-space: nowrap; }
-  /* Tres pestañas con icono no caben en la barra; la cabecera ya lleva el
-     icono de lo que se ve. */
+  /* Three tabs with icons do not fit in the bar; the header already carries
+     the icon of what is shown. */
   :global(.seq-nav) .seg > :global(:not(.seg-n)) { display: none; }
   .seg-n { margin-left: 0.25rem; padding: 0 0.4rem; border-radius: 999px; background: var(--accent); color: white; font-size: 0.68rem; font-weight: 800; }
 
-  /* La línea ocupa el panel entero, con su propio scroll dentro. */
+  /* The line fills the whole pane, with its own scroll inside. */
   .seq-pane { flex: 1; min-height: 0; }
 
   .places {

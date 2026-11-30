@@ -30,6 +30,11 @@
   import type { Card } from '../lib/cards';
   import Crumbs from './Crumbs.svelte';
   import DueDate from './DueDate.svelte';
+  import { t } from '../lib/i18n';
+  import SaveState from './SaveState.svelte';
+  import { untrack } from 'svelte';
+  import { Autosave } from '../lib/autosave.svelte';
+  import { LEVELS } from '../lib/priority';
 
   // Skeleton ships NO css for Dialog — its parts are styled with utilities, and
   // the shape below is the one its documentation uses. Writing our own scrim and
@@ -77,11 +82,11 @@
     objectives?: Objective[];
     priorityMap?: { cols: string[]; rows: string[][] };
     /** markdown → html; the server in the real app */
-    /** markdown → html. Recibe la tarjeta para que quien llama resuelva sus
-     *  imágenes contra el sitio donde viven: `assets/x.png` sólo existe dentro de
-     *  un workspace. */
+    /** markdown → html. Receives the card so the caller resolves its images
+     *  against where they live: `assets/x.png` only exists inside a
+     *  workspace. */
     render?: (md: string, card?: Card | null) => string | Promise<string>;
-    /** guardar una imagen pegada en esta tarjeta y decir cómo se la cita */
+    /** store an image pasted into this card and say how to cite it */
     onattach?: (card: Card, file: File) => Promise<{ path: string } | null | void>;
     ondelete?: (id: string) => void;
     /** Where an edited field GOES, when the card is a row on a server. Without
@@ -97,30 +102,30 @@
      *  reads it before refreshing the card from the server: everything else can
      *  be replaced under the sheet safely, text being typed cannot. */
     writing?: boolean;
-    /** quién puede estar a cargo de esta tarjeta: el roster de su proyecto.
-     *  Sin esto no se ofrece elegir responsables. */
+    /** who can be in charge of this card: its project's roster.
+     *  Without this, choosing owners is not offered. */
     loadPeople?: (card: Card) => Promise<{ id: string; name: string; avatar?: string }[]>;
-    /** los hilos de esta burbuja, para planearlos en la otra cara de la tarjeta */
+    /** this bubble's threads, to plan them on the card's other face */
     threadsOf?: (card: Card) => SheetThread[];
-    /** quien mira puede cambiar la prioridad de un hilo (el lead global) */
+    /** the viewer can change a thread's priority (the global lead) */
     canPrioritize?: boolean;
     onthreadpriority?: (threadId: string, priority: string) => void;
-    /** crear un hilo en esta burbuja con el nombre escrito aquí */
+    /** create a thread in this bubble with the name typed here */
     onnewthread?: (card: Card, name: string) => void | Promise<void>;
-    /** abrir un hilo a pantalla completa; `scroll` es dónde estaba la lista */
+    /** open a thread full screen; `scroll` is where the list was */
     onopenthread?: (card: Card, thread: SheetThread, scroll: number) => void;
-    /** qué cara se ve: el plan de la burbuja o sus hilos */
+    /** which face shows: the bubble's plan or its threads */
     face?: 'plan' | 'hilos';
-    /** al volver de un hilo: el scroll de la lista donde se quedó */
+    /** coming back from a thread: the list's scroll where it was left */
     backScroll?: number;
   } = $props();
 
-  // ---- la otra cara: los hilos ----
+  // ---- the other face: the threads ----
   //
-  // Planear una burbuja es también planear sus piezas. «Hilos» le da la vuelta a
-  // la tarjeta y enseña lo mismo que el cajón de la burbuja en el board, con la
-  // prioridad de cada hilo a mano. Voltearla y no abrir otro diálogo: es la
-  // misma burbuja vista por detrás, y el plan sigue a un clic.
+  // Planning a bubble is also planning its pieces. «Threads» flips the card and
+  // shows the same as the bubble's drawer on the board, with each thread's
+  // priority at hand. Flipping rather than opening another dialog: it is the
+  // same bubble seen from behind, and the plan is still one click away.
   const threadRows = $derived(card && threadsOf ? threadsOf(card) : []);
   let contentEl = $state<HTMLElement | null>(null);
   async function flip(to: 'plan' | 'hilos') {
@@ -142,14 +147,14 @@
       { duration: 160, easing: 'ease-out' },
     );
   }
-  // Volver de un hilo deja la lista donde estaba.
+  // Coming back from a thread leaves the list where it was.
   $effect(() => {
     if (face === 'hilos' && backScroll && contentEl) {
       const el = contentEl;
       requestAnimationFrame(() => (el.scrollTop = backScroll));
     }
   });
-  // Otra tarjeta empieza por su plan.
+  // Another card starts on its plan.
   let faceFor = '';
   $effect(() => {
     const id = card?.id ?? '';
@@ -169,13 +174,13 @@
     await onnewthread?.(card, name);
   }
 
-  // ---- responsables ----
+  // ---- owners ----
   //
-  // Los mismos que «a cargo» en el cajón de la burbuja: es el mismo campo
-  // (`bubbles.owners`), y quien planea es quien suele decidir a quién le toca.
-  // El roster es el del PROYECTO de la tarjeta: el planeador mezcla proyectos,
-  // y poner a cargo a alguien que no puede ver la burbuja sería una promesa
-  // que no puede cumplir.
+  // The same as «in charge» in the bubble's drawer: it is the same field
+  // (`bubbles.owners`), and whoever plans usually decides whose turn it is.
+  // The roster is the card's PROJECT's: the planner mixes projects, and putting
+  // in charge somebody who cannot see the bubble would be a promise that cannot
+  // be kept.
   type Someone = { id: string; name: string; avatar?: string };
   let people = $state<Someone[]>([]);
   let peopleFor = '';
@@ -203,16 +208,16 @@
   );
   const someone = (id: string) => people.find((p) => p.id === id);
 
-  // ---- el mapa, en un panel flotante ----
+  // ---- the map, in a floating panel ----
   //
-  // Estaba debajo de todo, como una sección más, y era lo que empujaba la
-  // tarjeta fuera de la pantalla. Se consulta al decidir la prioridad, así que
-  // se abre DESDE la prioridad, junto a ella, y se puede arrastrar para ver la
-  // tarjeta debajo. Elegir una casilla la aplica y lo cierra.
+  // It sat below everything, as one more section, and it was what pushed the
+  // card off screen. It is consulted when deciding the priority, so it opens
+  // FROM the priority, beside it, and can be dragged to see the card under it.
+  // Choosing a cell applies it and closes the panel.
   let mapOpen = $state(false);
   let mapTrigger = $state<HTMLElement | null>(null);
-  // Portado a <body>: fuera del contenido del diálogo. Sin esto, un clic en el
-  // panel contaba como un clic FUERA de la tarjeta y la cerraba.
+  // Portalled to <body>: outside the dialog's content. Without this, a click in
+  // the panel counted as a click OUTSIDE the card and closed it.
   const inPanel = (target: EventTarget | null) =>
     target instanceof Element && !!target.closest('[data-scope="floating-panel"]');
 
@@ -262,22 +267,22 @@
   // The description edits in place, driven from its section header the way
   // Trello does it: reading is the default and "Editar" is a decision.
   let editingNotes = $state(false);
-  // Empezar a editar es empezar a escribir, entre por donde entre: «Editar», un
-  // clic en el campo vacío o un doble clic en lo renderizado. Sólo lo marcaba
-  // «Editar», y entrando por el campo, al terminar, el efecto de arriba tomaba
-  // lo escrito por un documento que llegaba tarde y lo pisaba con el vacío del
-  // servidor — así que no había nada que guardar.
+  // Starting to edit is starting to write, whichever way in: «Edit», a click on
+  // the empty field or a double click on the rendered text. Only «Edit» used to
+  // mark it, and entering through the field, on finishing, the effect above
+  // took what was written for a late-arriving document and overwrote it with
+  // the server's empty one — so there was nothing to save.
   $effect(() => {
     if (editingNotes) touched = true;
   });
 
-  // Guardar la descripción es «Listo», pero no SÓLO «Listo»: la edición también
-  // termina con Escape dentro del campo o cerrando la tarjeta, y en esos dos
-  // caminos lo escrito se quedaba en la pantalla sin llegar nunca al servidor
-  // — hasta recargar, que es cuando alguien descubre que no estaba.
+  // Saving the description is «Done», but not ONLY «Done»: editing also ends
+  // with Escape inside the field or by closing the card, and on those two paths
+  // what was written stayed on screen without ever reaching the server — until
+  // a reload, which is when somebody finds out it was not there.
   //
-  // Lo que no cabe no se manda (el servidor rechazaría la escritura entera), y
-  // la tarjeta no se cierra con ello dentro: cerrarla sería perderlo callando.
+  // What does not fit is not sent (the server would refuse the whole write),
+  // and the card does not close with it inside: closing would lose it silently.
   const notesBlocked = $derived(tooLong('bubbles.brief', notes));
   const titleBlocked = $derived(card ? tooLong('bubbles.name', card.title) : null);
   const blocked = $derived(titleBlocked ?? notesBlocked);
@@ -286,7 +291,7 @@
     if (!blocked) refused = false;
   });
 
-  /** Manda la descripción si cambió y cabe. `false` si hay algo sin guardar. */
+  /** Sends the description if it changed and fits. `false` if something is unsaved. */
   function commitNotes(): boolean {
     if (!card) return true;
     if (notes === (card.notes ?? '')) return true;
@@ -294,7 +299,15 @@
     set({ notes });
     return true;
   }
-  /** Cerrar, o decir por qué no. */
+  // The notes save on their own a moment after typing stops (a commit per
+  // pause, not per keystroke), like a thread's document; «Done» and leaving
+  // save what is still pending.
+  const notesAuto = new Autosave(() => commitNotes());
+  $effect(() => {
+    void notes;
+    if (untrack(() => editingNotes && !!card && notes !== (card.notes ?? ''))) notesAuto.touch();
+  });
+  /** Close, or say why not. */
   function leave(): boolean {
     if (commitNotes() && !titleBlocked) return true;
     refused = true;
@@ -329,24 +342,15 @@
   });
 
 
-  /** The map's labels, in the two words the server stores. It reads the axes
-   *  from `impact` and `urgency`; the table says them in Spanish and at three
-   *  levels, and this is the one place the two vocabularies meet. */
-  const AXIS: Record<string, string> = {
-    'Impacto alto': 'high',
-    'Impacto medio': 'mid',
-    'Impacto bajo': 'low',
-    'Urgencia alta': 'high',
-    Media: 'mid',
-    Baja: 'low',
-  };
+  /** The map's levels, read by position (lib/priority). */
+  const AXIS = LEVELS;
 
   /** What each priority means, so the list says more than four letters. */
   const meaning: Record<string, string> = {
-    P1: 'crítica — operación detenida',
-    P2: 'alta — hay workaround',
-    P3: 'normal — entra en planeación',
-    P4: 'baja — backlog',
+    P1: t('critical — operation stopped'),
+    P2: t('high — there is a workaround'),
+    P3: t('normal — goes into planning'),
+    P4: t('low — backlog'),
   };
 
   // The objective is a Combobox rather than a <select>: the list grows with the
@@ -416,13 +420,13 @@
         class="card bg-surface-100-900 w-full max-w-3xl max-h-[calc(100dvh-2rem)] space-y-4 overflow-y-auto p-4 shadow-xl {anim}">
         {#if card}
           {#if refused && blocked}
-            <p class="unsaved" role="alert">No se guardó ni se cerró: {blocked}</p>
+            <p class="unsaved" role="alert">{t('Neither saved nor closed: {reason}', { reason: blocked })}</p>
           {/if}
           <div class="toprow">
             {#if threadsOf}
-              <!-- Le da la vuelta a la tarjeta: detrás del plan, sus hilos. -->
+              <!-- Flips the card: behind the plan, its threads. -->
               <button class="flipbtn" class:on={face === 'hilos'} onclick={() => flip(face === 'plan' ? 'hilos' : 'plan')}>
-                <Glyphs text={face === 'plan' ? `🧵 Hilos (${threadRows.length})` : '← Plan'} />
+                <Glyphs text={face === 'plan' ? t('🧵 Threads ({n})', { n: threadRows.length }) : t('← Plan')} />
               </button>
             {/if}
           </div>
@@ -440,7 +444,7 @@
                 oninput={(e) => (card.title = e.currentTarget.value)}
                 onchange={(e) => set({ title: e.currentTarget.value })}
                 {@attach limited('bubbles.name')}
-                aria-label="título" />
+                aria-label={t('title')} />
             </Dialog.Title>
             <Dialog.CloseTrigger class="btn-icon hover:preset-tonal">
               <XIcon class="size-4" />
@@ -448,39 +452,39 @@
           </header>
 
           {#if face === 'hilos' && threadsOf}
-            <!-- La otra cara: los hilos de esta burbuja, como en su cajón del
-                 board, con la prioridad de cada uno a mano. -->
+            <!-- The other face: this bubble's threads, as in its drawer on the
+                 board, with each one's priority at hand. -->
             <section class="hilos">
-              <p class="faint text-xs">{threadRows.length} hilos · el más reciente primero</p>
+              <p class="faint text-xs">{t('{n} threads · most recent first', { n: threadRows.length })}</p>
               <ul class="hlist">
-                {#each threadRows as t (t.id)}
-                  <li class="htile band-{t.lifecycle}">
+                {#each threadRows as th (th.id)}
+                  <li class="htile band-{th.lifecycle}">
                     <button
                       class="hopen"
-                      onclick={() => card && onopenthread?.(card, t, contentEl?.scrollTop ?? 0)}>
+                      onclick={() => card && onopenthread?.(card, th, contentEl?.scrollTop ?? 0)}>
                       <span class="hline">
-                        <span class="faint tabular-nums">#{t.seq}</span>
-                        <span class="min-w-0 flex-1 truncate">{t.name}</span>
+                        <span class="faint tabular-nums">#{th.seq}</span>
+                        <span class="min-w-0 flex-1 truncate">{th.name}</span>
                       </span>
                       <span class="faint hsub">
-                        <Icon of={bandFace(t.lifecycle)} tint /> {bandName(t.lifecycle)}{t.owner ? ` · ${t.owner}` : ''}{t.age ? ` · ${t.age}` : ''}
+                        <Icon of={bandFace(th.lifecycle)} tint /> {bandName(th.lifecycle)}{th.owner ? ` · ${th.owner}` : ''}{th.age ? ` · ${th.age}` : ''}
                       </span>
                     </button>
                     <PriorityBadge
                       size="xs"
-                      value={t.priority ?? ''}
+                      value={th.priority ?? ''}
                       canEdit={canPrioritize && !!onthreadpriority}
-                      onchange={(p) => onthreadpriority?.(t.id, p)} />
+                      onchange={(p) => onthreadpriority?.(th.id, p)} />
                   </li>
                 {:else}
-                  <li class="faint text-sm">Esta burbuja todavía no tiene hilos.</li>
+                  <li class="faint text-sm">{t('This bubble has no threads yet.')}</li>
                 {/each}
               </ul>
               {#if onnewthread}
                 {#if naming}
                   <input
                     class="input"
-                    placeholder="¿Cómo se llama?"
+                    placeholder={t('What is it called?')}
                     autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
                     bind:value={fresh}
                     {@attach limited('threads.name')}
@@ -494,7 +498,7 @@
                       }
                     }} />
                 {:else}
-                  <button class="btn btn-sm w-full preset-tonal-surface" onclick={() => (naming = true)}>+ hilo</button>
+                  <button class="btn btn-sm w-full preset-tonal-surface" onclick={() => (naming = true)}>{t('+ thread')}</button>
                 {/if}
               {/if}
             </section>
@@ -512,8 +516,8 @@
                   set({ obj: e.value[0] ? Number(e.value[0]) : undefined })}
                 onOpenChange={() => (objItems = objectives.map(asItem))}
                 onInputValueChange={onObjInput}
-                placeholder="sin objetivo">
-                <Combobox.Label class="cap">Objetivo</Combobox.Label>
+                placeholder={t('no objective')}>
+                <Combobox.Label class="cap">{t('Objective')}</Combobox.Label>
                 <Combobox.Control>
                   <Combobox.Input autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" />
                   <Combobox.Trigger />
@@ -537,21 +541,21 @@
                 <!-- Read-only, and it says where it comes from: the map below is
                      no longer something to consult before choosing, it is the
                      rule that produced this. -->
-                <span class="cap">Prioridad</span>
-                <!-- Se ELIGE en el mapa: la prioridad sale de impacto × urgencia,
-                     y el mapa es la única forma de decir los dos a la vez. -->
+                <span class="cap">{t('Priority')}</span>
+                <!-- CHOSEN on the map: the priority comes from impact × urgency,
+                     and the map is the only way to say both at once. -->
                 <button
                   bind:this={mapTrigger}
                   class="prio-read prio-{card.prio ?? ''}"
                   class:on={mapOpen}
-                  title={priorityMap ? 'elegir en el mapa' : card.prio ? meaning[card.prio] : ''}
+                  title={priorityMap ? t('choose on the map') : card.prio ? meaning[card.prio] : ''}
                   disabled={!priorityMap}
                   onclick={() => (mapOpen = !mapOpen)}>
                   {#if card.prio}
                     <span class="prio-chip prio-{card.prio}">{card.prio}</span>
                     <span class="what">{meaning[card.prio] ?? ''}</span>
                   {:else}
-                    <span class="what">sin impacto ni urgencia</span>
+                    <span class="what">{t('no impact or urgency')}</span>
                   {/if}
                   {#if priorityMap}<ChevronIcon class="ml-auto size-3.5 shrink-0" />{/if}
                 </button>
@@ -562,8 +566,8 @@
                 collection={prioCollection}
                 value={card.prio ? [card.prio] : []}
                 onValueChange={(e: { value: string[] }) => set({ prio: e.value[0] ?? '' })}
-                placeholder="sin prioridad">
-                <Combobox.Label class="cap">Prioridad</Combobox.Label>
+                placeholder={t('no priority')}>
+                <Combobox.Label class="cap">{t('Priority')}</Combobox.Label>
                 <Combobox.Control class="prio-{card.prio ?? ''}">
                   <Combobox.Input autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" />
                   <Combobox.Trigger />
@@ -594,15 +598,14 @@
                    exactly what it looked like: the calendar opened, a day did
                    nothing. Zag owns the selection while the sheet is open; the
                    key re-seeds it when a different card is opened. -->
-              <!-- La fecha es de la BURBUJA: cuándo tiene que estar este cuerpo
-                   de trabajo. Cómo se reparte entre sus threads es de quien
-                   ejecuta. -->
+              <!-- The date is the BUBBLE's: when this body of work has to be
+                   ready. How it is split among its threads is up to whoever
+                   executes. -->
               {#key card.id}
-              <!-- El mismo calendario que la entrega de un hilo. Era cincuenta
-                   líneas de marcado copiadas, y dos copias divergen a la primera
-                   corrección. -->
+              <!-- The same calendar as a thread's due date. It was fifty lines
+                   of copied markup, and two copies diverge at the first fix. -->
               <DueDate
-                label="Entrega"
+                label={t('Due')}
                 value={card.due ?? ''}
                 onchange={(d) => set({ due: d })} />
               {/key}
@@ -613,14 +616,14 @@
             <section>
               <div class="sec">
                 <UsersIcon class="size-4" />
-                <h3>Responsables</h3>
+                <h3>{t('Owners')}</h3>
               </div>
               <div class="owners">
                 <Combobox
                   openOnClick
                   class="min-w-0 flex-1"
                   multiple
-                  placeholder={(card.owners ?? []).length ? 'agregar a alguien…' : 'nadie a cargo'}
+                  placeholder={(card.owners ?? []).length ? t('add someone…') : t('nobody in charge')}
                   collection={roster}
                   value={card.owners ?? []}
                   inputValue={hunting}
@@ -641,7 +644,7 @@
                           </Combobox.Item>
                         {:else}
                           <p class="faint px-2 py-1 text-xs">
-                            {people.length ? 'nadie más con ese nombre' : 'nadie en este proyecto todavía'}
+                            {people.length ? t('nobody else by that name') : t('nobody in this project yet')}
                           </p>
                         {/each}
                       </Combobox.Content>
@@ -654,40 +657,40 @@
                   {#each card.owners ?? [] as id (id)}
                     <li class="chip">
                       {#if someone(id)?.avatar}<img class="chip-face" src={someone(id)?.avatar} alt="" />{/if}
-                      {someone(id)?.name ?? 'Persona no disponible'}
+                      {someone(id)?.name ?? t('Person unavailable')}
                       <button
-                        aria-label="quitar a {someone(id)?.name ?? 'esta persona'}"
+                        aria-label={t('remove {name}', { name: someone(id)?.name ?? t('this person') })}
                         onclick={() => set({ owners: (card!.owners ?? []).filter((x) => x !== id) })}>×</button>
                     </li>
                   {/each}
                 </ul>
               {:else}
-                <p class="faint mt-1 text-xs">nadie a cargo · si se enfría, cae a <Icon of="tombstone" /></p>
+                <p class="faint mt-1 text-xs">{t('nobody in charge · if it cools, it falls to')} <Icon of="tombstone" /></p>
               {/if}
 
           <section>
             <div class="sec">
               <AlignLeftIcon class="size-4" />
-              <h3>Descripción</h3>
-              <!-- "Listo" is the save. The description is a document on a server
-                   in the real planner, and a field that writes on every
-                   keystroke writes a commit per keystroke. -->
+              <h3>{t('Description')}</h3>
+              <!-- It saves on its own once typing stops; "Done" ends the edit and
+                   saves what is still pending. -->
+              {#if editingNotes}<SaveState state={notesAuto.state} />{/if}
               <button
                 class="edit"
                 onclick={() => {
-                  // «Listo» con algo que no cabe se queda editando: el aviso
-                  // debajo del campo dice por cuánto se pasa.
+                  // «Done» with something that does not fit stays editing: the
+                  // notice under the field says by how much it is over.
                   if (editingNotes && notesBlocked) {
                     refused = true;
                     return;
                   }
-                  // Terminar la edición guarda (ver el efecto de `wasEditing`).
+                  // Ending the edit saves (see the `wasEditing` effect).
                   editingNotes = !editingNotes;
                 }}>
-                {editingNotes ? 'Listo' : 'Editar'}
+                {editingNotes ? t('Done') : t('Edit')}
               </button>
             </div>
-            <MarkdownField
+            <MarkdownField aiWhat="the notes of a card"
               bind:value={notes}
               bind:editing={editingNotes}
               chrome={false}
@@ -695,7 +698,7 @@
               render={render ? (md) => render(md, card) : undefined}
               onattach={onattach && card ? (f) => onattach(card!, f) : undefined}
               minHeight="22rem"
-              placeholder="el plan de esto: por qué, qué incluye, lo que se sabe — pega imágenes o escribe /mermaid" />
+              placeholder={t('the plan for this: why, what it includes, what is known — paste images or type /mermaid')} />
           </section>
 
             </section>
@@ -703,7 +706,7 @@
 
           <footer>
             <button class="danger" onclick={() => { ondelete?.(card.id); open = false; }}>
-              <Icon of="trash" /> borrar
+              <Icon of="trash" danger /> {t('delete')}
             </button>
           </footer>
           {/if}
@@ -714,8 +717,8 @@
 </Dialog>
 
 {#if priorityMap && card}
-  <!-- El mapa, flotando junto a la prioridad. Arrastrable para destapar lo que
-       tapa; sin redimensionar, porque su tamaño es el de la tabla. -->
+  <!-- The map, floating beside the priority. Draggable to uncover what it
+       covers; not resizable, because its size is the table's. -->
   <FloatingPanel
     open={mapOpen}
     onOpenChange={(e: { open: boolean }) => (mapOpen = e.open)}
@@ -734,9 +737,9 @@
         <FloatingPanel.Content>
           <FloatingPanel.DragTrigger>
             <FloatingPanel.Header>
-              <FloatingPanel.Title>El mapa de prioridad</FloatingPanel.Title>
+              <FloatingPanel.Title>{t('The priority map')}</FloatingPanel.Title>
               <FloatingPanel.Control>
-                <FloatingPanel.CloseTrigger aria-label="cerrar el mapa"><XIcon class="size-4" /></FloatingPanel.CloseTrigger>
+                <FloatingPanel.CloseTrigger aria-label={t('close the map')}><XIcon class="size-4" /></FloatingPanel.CloseTrigger>
               </FloatingPanel.Control>
             </FloatingPanel.Header>
           </FloatingPanel.DragTrigger>
@@ -746,7 +749,7 @@
                     <tr><th></th>{#each priorityMap.cols as c (c)}<th>{c}</th>{/each}</tr>
                   </thead>
                   <tbody>
-                    {#each priorityMap.rows as row (row[0])}
+                    {#each priorityMap.rows as row, ri (row[0])}
                       <tr>
                         <th>{row[0]}</th>
                         {#each row.slice(1) as cell, i (i)}
@@ -756,7 +759,7 @@
                                  across, urgency down — and picking one is how the
                                  priority above changes at all. There was no other
                                  way to set the two axes, so the chip never moved
-                                 off "sin impacto ni urgencia".
+                                 off "no impact or urgency".
 
                                  Marked only in that mode, and for the same
                                  reason: the current cell is one pair, while three
@@ -765,16 +768,16 @@
                             <button
                               class="prio-chip prio-{cell}"
                               class:here={!choosePriority &&
-                                card.impact === AXIS[row[0]] &&
-                                card.urgency === AXIS[priorityMap.cols[i]]}
+                                card.impact === AXIS[ri] &&
+                                card.urgency === AXIS[i]}
                               title={choosePriority
-                                ? `poner ${cell}`
+                                ? t('set {priority}', { priority: cell })
                                 : `${row[0]} × ${priorityMap.cols[i]} → ${cell}`}
                               onclick={() => {
                                 set(
                                   choosePriority
                                     ? { prio: cell }
-                                    : { impact: AXIS[row[0]], urgency: AXIS[priorityMap.cols[i]] },
+                                    : { impact: AXIS[ri], urgency: AXIS[i] },
                                 );
                                 mapOpen = false;
                               }}>{cell}</button>
@@ -836,8 +839,8 @@
   button.prio-read:not(:disabled):hover,
   button.prio-read.on { border-color: color-mix(in oklab, var(--text) 35%, var(--line)); }
 
-  /* Responsables: el mismo control y las mismas fichas que «a cargo» en el
-     cajón de la burbuja. */
+  /* Owners: the same control and the same chips as «in charge» in the
+     bubble's drawer. */
   .owners :global([data-scope='combobox'][data-part='root']) { min-width: 0; width: 100%; }
   .owners :global([data-scope='combobox'][data-part='control']) {
     display: flex;
@@ -853,9 +856,9 @@
   .owners :global([data-scope='combobox'][data-part='control']:focus-within) {
     border-color: color-mix(in oklab, var(--accent, var(--text)) 60%, transparent);
   }
-  /* El campo de dentro NO es otra caja: Skeleton estiliza el `input` con su
-     propio borde y fondo, y dentro de un control que ya es la caja se leía
-     como una caja dibujada dentro de otra. */
+  /* The field inside is NOT another box: Skeleton styles the `input` with its
+     own border and background, and inside a control that is already the box it
+     read as a box drawn inside another. */
   .owners :global(input) {
     min-width: 0;
     flex: 1;
@@ -889,11 +892,10 @@
   .chip button { color: var(--faint); font-size: 0.9rem; line-height: 1; }
   .chip button:hover { color: var(--text); }
 
-  /* El panel del mapa: por encima de la tarjeta, que ya está por encima del
-     board. */
-  /* `pointer-events: auto` porque la tarjeta es un diálogo modal, y Zag le
-     quita los eventos de puntero a todo `body` mientras está abierta; el panel
-     vive portado ahí y, sin esto, se vería y no se podría pulsar. */
+  /* The map's panel: above the card, which is already above the board. */
+  /* `pointer-events: auto` because the card is a modal dialog, and Zag strips
+     pointer events from the whole `body` while it is open; the panel is
+     portalled there and, without this, would be visible but not clickable. */
   :global(.prio-panel) { z-index: calc(var(--z-drawer) + 2); pointer-events: auto; }
   :global(.prio-panel [data-part='body']) { padding: 0.5rem 0.75rem 0.6rem; overflow: hidden; }
   :global(.prio-panel [data-part='drag-trigger']) { cursor: grab; }
@@ -1124,7 +1126,7 @@
   /* The list is sized by what it SAYS. Zag anchors a combobox popup to the
      width of its field (`width: var(--reference-width)` on the positioner),
      which is right when the field is wide and absurd when it is not: the
-     priority field is 124px, so "P1 crítica — operación detenida" wrapped onto
+     priority field is 124px, so "P1 critical — operation stopped" wrapped onto
      four lines. `sameWidth: false` unpins it; the min keeps it from ever being
      narrower than the field it belongs to. */
   :global([data-scope='combobox'][data-part='content']) {

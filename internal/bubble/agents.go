@@ -5,13 +5,15 @@ import (
 
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
+
+	"github.com/AngelMaldonado/bubble-work/prompts"
 )
 
-// El AGENTS.md del departamento: la forma de trabajar que el lead escribe y que
-// cada agente lee al empezar su sesión. Una fila por versión en `agents_md`; la
-// vigente es la más reciente de su rol.
+// The department's AGENTS.md: the way of working the lead writes and every
+// agent reads when its session starts. One row per version in `agents_md`; the
+// one in force is the newest of its role.
 
-// AgentsDoc es la versión vigente de un rol, tal como la lee un agente.
+// AgentsDoc is the version in force of a role, as an agent reads it.
 type AgentsDoc struct {
 	Role    string `json:"role"`
 	Version string `json:"version"`
@@ -20,9 +22,9 @@ type AgentsDoc struct {
 	Content string `json:"content"`
 }
 
-// AgentsRole dice qué documento le toca a quien llama: el lead global planea;
-// todos los demás operan. Un superuser opera la máquina y no trabaja en ella,
-// pero leer no le cuesta nada a nadie, así que recibe el de operadores.
+// AgentsRole says which document the caller gets: the global lead plans;
+// everybody else operates. A superuser operates the box and does not work in
+// it, but reading costs nobody anything, so it gets the operators' one.
 func AgentsRole(auth *core.Record) string {
 	if isGlobalLead(auth) {
 		return "planner"
@@ -30,9 +32,9 @@ func AgentsRole(auth *core.Record) string {
 	return "operators"
 }
 
-// ReadAgents trae la versión vigente de un rol. Vacío `role` es el de quien
-// llama. Sin versiones devuelve un documento con `Version` vacía — no es un
-// error: es un departamento que todavía no ha escrito cómo trabaja.
+// ReadAgents fetches the version in force of a role. An empty `role` is the
+// caller's. Teams share the built-in guidelines until a lead publishes that
+// role's own text. The default has no version or author.
 func ReadAgents(app core.App, auth *core.Record, role string) (AgentsDoc, error) {
 	if auth == nil {
 		return AgentsDoc{}, ErrDenied
@@ -45,8 +47,12 @@ func ReadAgents(app core.App, auth *core.Record, role string) (AgentsDoc, error)
 	}
 	out := AgentsDoc{Role: role}
 	rows, err := app.FindRecordsByFilter("agents_md", "role = {:r}", "-created", 1, 0, dbx.Params{"r": role})
-	if err != nil || len(rows) == 0 {
+	if err != nil {
 		return out, err
+	}
+	if len(rows) == 0 {
+		out.Content = prompts.Text(InstanceLang(app), "agents-default.md")
+		return out, nil
 	}
 	r := rows[0]
 	out.Version = r.Id

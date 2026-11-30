@@ -1,7 +1,6 @@
 package bubble
 
 import (
-	"fmt"
 	"strings"
 	"time"
 	"unicode/utf16"
@@ -11,42 +10,40 @@ import (
 	"github.com/pocketbase/pocketbase/tools/types"
 )
 
-// Releases de lo que lee un agente, y lo que el servidor ve que tiene cada uno.
+// Releases of what an agent reads, and what the server sees each one has.
 //
-// Tres versiones, todas huellas del texto vigente, así que no cambian al
-// reiniciar y cambian con cualquier edición en Prompts:
+// Three versions, all fingerprints of the text in force, so they do not change
+// on restart and change when the corresponding text changes:
 //
-//   - la RELEASE de `agents_md`: la huella de lo que devuelve para un rol (guía,
-//     tabla de tools, markdown, sección y departamento). La calcula `mcpapi`,
-//     que es quien tiene la tabla de tools;
-//   - la de la SECCIÓN que el prompt de conexión instala en el `CLAUDE.md` /
-//     `AGENTS.md` del agente (`ConnectVersion`). Va marcada en la sección y en
-//     la cabecera `X-Bubble-Connect` de su configuración;
-//   - `instructions`, que no tiene versión propia: dice las otras dos.
+//   - the RELEASE of `agents_md`, computed by `mcpapi` from the orientation,
+//     profile guidance and department guidelines for the connection;
+//   - that of the SECTION the connect prompt installs in the agent's
+//     `CLAUDE.md` / `AGENTS.md` (`ConnectVersion`). It is marked in the section
+//     and in the `X-Bubble-Connect` header of its configuration;
+//   - `instructions`, which has no version of its own: it says the other two.
 //
-// Rechazado: un número que sube al guardar. `promptGen` ya existe, pero vive en
-// memoria y vuelve a cero con cada arranque, y un número correlativo tendría que
-// guardarse aparte para no repetirse. Una huella no se guarda: se recalcula.
-// Rechazado también: borrador y «publicar». Guardar en Prompts sigue siendo
-// publicar, como antes; esto sólo lo hace visible.
+// Rejected: a number that goes up on save. `promptGen` already exists, but it
+// lives in memory and goes back to zero on every start, and a sequential
+// number would have to be stored apart so as not to repeat. A fingerprint is
+// not stored: it is recomputed.
 
-// AgentTokenKey es donde `agentTokenAuth` deja el id del token de agente que
-// abrió esta petición; vacío si entró con una sesión del navegador.
+// AgentTokenKey is where `agentTokenAuth` leaves the id of the agent token that
+// opened this request; empty if it came in with a browser session.
 const AgentTokenKey = "bubbleAgentToken"
 
-// ConnectHeader es la cabecera con la que un agente dice con qué versión del
-// prompt de conexión se instaló.
+// ConnectHeader is the header an agent uses to say which version of the
+// connect prompt it installed.
 const ConnectHeader = "X-Bubble-Connect"
 
-// InstructionsLimit: Claude Code corta las `instructions` de un servidor MCP a
-// 2 048 caracteres (UTF-16, como cuenta JavaScript), sin avisar.
+// InstructionsLimit: Claude Code cuts an MCP server's `instructions` to 2 048
+// characters (UTF-16, as JavaScript counts), without warning.
 const InstructionsLimit = 2048
 
-// Fingerprint es la huella corta de un texto.
+// Fingerprint is a text's short fingerprint.
 func Fingerprint(s string) string { return fingerprint(s) }
 
-// sectionOf es la sección que el agente se instala: el primer bloque
-// ```markdown del prompt de conexión. Vacío si el lead lo quitó.
+// sectionOf is the section the agent installs: the first ```markdown block
+// of the connect prompt. Empty if the lead removed it.
 func sectionOf(tpl string) string {
 	const open, close = "```markdown\n", "\n```"
 	i := strings.Index(tpl, open)
@@ -61,10 +58,10 @@ func sectionOf(tpl string) string {
 	return rest[:j]
 }
 
-// ConnectVersion es la versión de la sección que instala el prompt de conexión:
-// la huella de la sección SIN rellenar. Editar la prosa de alrededor del prompt
-// no envejece ninguna instalación; editar la sección sí. Sin sección, la huella
-// del prompt entero.
+// ConnectVersion is the version of the section the connect prompt installs:
+// the fingerprint of the section NOT filled in. Editing the prose around it
+// ages no installation; editing the section does. With no section, the
+// fingerprint of the whole prompt.
 func ConnectVersion(app core.App) string {
 	tpl := SystemPrompt(app, "connect")
 	if sec := sectionOf(tpl); sec != "" {
@@ -73,26 +70,25 @@ func ConnectVersion(app core.App) string {
 	return fingerprint(tpl)
 }
 
-// ConnectText es el prompt de conexión con su versión puesta. `{{url}}` y
-// `{{token}}` se quedan: los pone el navegador.
+// ConnectText is the connect prompt with its version filled in. `{{url}}` and
+// `{{token}}` stay: the browser fills them.
 func ConnectText(app core.App) string {
 	return strings.ReplaceAll(SystemPrompt(app, "connect"), "{{version}}", ConnectVersion(app))
 }
 
-// ConnectSection es la sección vigente, ya con su versión, tal como el agente
-// la escribe en sus instrucciones (con `<SLUG>` por llenar).
+// ConnectSection is the section in force, with its version, as the agent
+// writes it in its instructions (with `<SLUG>` to fill).
 func ConnectSection(app core.App) string { return sectionOf(ConnectText(app)) }
 
 func fillInstructions(tpl, role, release, connect string) string {
 	return strings.NewReplacer("{{release}}", release, "{{role}}", role, "{{connect}}", connect).Replace(tpl)
 }
 
-// utf16Len cuenta como cuenta el cliente.
+// utf16Len counts as the client counts.
 func utf16Len(s string) int { return len(utf16.Encode([]rune(s))) }
 
-// Instructions es el texto de `instructions` para un rol y su release. Si una
-// edición se pasara del límite (la validación lo impide al guardar), se corta
-// aquí en vez de dejar que lo corte el cliente a ciegas.
+// Instructions fills the release metadata. Cap legacy overrides here rather
+// than letting the client truncate the text blindly.
 func Instructions(app core.App, role, release string) string {
 	s := fillInstructions(SystemPrompt(app, "instructions"), role, release, ConnectVersion(app))
 	if utf16Len(s) <= InstructionsLimit {
@@ -105,23 +101,12 @@ func Instructions(app core.App, role, release string) string {
 	return string(r) + "…"
 }
 
-// validateInstructions rechaza una edición que, rellenada con los valores más
-// largos posibles, no cabría en el límite.
-func validateInstructions(content string) error {
-	long := strings.Repeat("f", 16)
-	n := utf16Len(fillInstructions(content, "operators", long, long))
-	if n > InstructionsLimit {
-		return fmt.Errorf("las instructions miden %d caracteres ya rellenadas y el límite es %d: Claude Code corta lo demás sin avisar", n, InstructionsLimit)
-	}
-	return nil
-}
-
-// ---- lo que se ve de cada agente ----
+// ---- what is seen of each agent ----
 //
-// Escrituras directas, como `last_used_at`: guardar el registro dispararía
-// hooks y tiempo real para decir lo mismo otra vez. Y sólo cuando cambia algo.
+// Direct writes, like `last_used_at`: saving the record would fire hooks and
+// realtime to say the same thing again. And only when something changes.
 
-// NoteAgentClient guarda el `clientInfo` de un `initialize`.
+// NoteAgentClient stores the `clientInfo` of an `initialize`.
 func NoteAgentClient(app core.App, tokenID, client string) {
 	client = strings.TrimSpace(client)
 	if tokenID == "" || client == "" {
@@ -134,7 +119,7 @@ func NoteAgentClient(app core.App, tokenID, client string) {
 		Bind(dbx.Params{"c": client, "id": tokenID}).Execute()
 }
 
-// NoteAgentRelease guarda la release de `agents_md` que se le entregó.
+// NoteAgentRelease stores the `agents_md` release it was handed.
 func NoteAgentRelease(app core.App, tokenID, role, release string) {
 	if tokenID == "" || release == "" {
 		return
@@ -144,8 +129,8 @@ func NoteAgentRelease(app core.App, tokenID, role, release string) {
 		Bind(dbx.Params{"r": release, "role": role, "t": stamp.String(), "id": tokenID}).Execute()
 }
 
-// cleanVersion: una versión es corta y de letras, dígitos, `.`, `-` o `_`. Lo
-// demás se descarta: es una cabecera que escribe un modelo.
+// cleanVersion: a version is short and made of letters, digits, `.`, `-` or
+// `_`. Anything else is discarded: it is a header a model writes.
 func cleanVersion(v string) string {
 	v = strings.TrimSpace(v)
 	if v == "" || len(v) > 32 {
@@ -160,7 +145,7 @@ func cleanVersion(v string) string {
 	return v
 }
 
-// noteConnectHeader guarda la versión de instalación que manda el agente.
+// noteConnectHeader stores the install version the agent sends.
 func noteConnectHeader(app core.App, tok *core.Record, raw string) {
 	v := cleanVersion(raw)
 	if v == "" || v == tok.GetString("connect_version") {

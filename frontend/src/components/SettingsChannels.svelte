@@ -1,23 +1,24 @@
 <script lang="ts">
   import TeamPick from './TeamPick.svelte';
   import FilterPick from './FilterPick.svelte';
-  // Canales: por dónde entra al inbox lo que no se escribe en la app.
+  // Channels: where what is not written in the app enters the inbox.
   //
-  // Cada canal es un plugin del servidor; esta pantalla enseña los que el
-  // binario trae. Cada EQUIPO conecta el suyo —su propia cuenta, su propio
-  // grupo— y lo que entra va al inbox de ese equipo: las ideas se quedan en su
-  // contexto. WhatsApp escucha UN grupo: se vincula una cuenta (mejor un
-  // número dedicado), se elige el grupo, y cada mensaje que llega ahí entra al
-  // inbox y recibe 📥.
+  // Each channel is a server plugin; this screen shows the ones the binary
+  // ships. Each TEAM connects its own —its own account, its own group— and what
+  // comes in goes to that team's inbox: ideas stay in their context. WhatsApp
+  // listens to ONE group: an account is linked (better a dedicated number), the
+  // group is picked, and every message that arrives there enters the inbox and
+  // gets 📥.
   import { Switch } from '@skeletonlabs/skeleton-svelte';
   import { api, type ChannelStatus } from '../lib/api';
   import Confirm, { type Doom } from './Confirm.svelte';
   import { untrack } from 'svelte';
   import { teams } from '../lib/teams.svelte';
+  import { t } from '../lib/i18n';
 
-  /** Los equipos que lideras: de esos conectas el canal. */
-  const led = $derived(teams.list.filter((t) => t.role === 'lead'));
-  let team = $state(untrack(() => (teams.leads(teams.current) ? teams.current : (teams.list.find((t) => t.role === 'lead')?.id ?? ''))));
+  /** The teams you lead: those are the ones whose channel you connect. */
+  const led = $derived(teams.list.filter((tm) => tm.role === 'lead'));
+  let team = $state(untrack(() => (teams.leads(teams.current) ? teams.current : (teams.list.find((tm) => tm.role === 'lead')?.id ?? ''))));
 
   let rows = $state<ChannelStatus[]>([]);
   let error = $state('');
@@ -39,12 +40,12 @@
 
   const wa = $derived(rows.find((r) => r.kind === 'whatsapp'));
   const extra = (k: string) => String(wa?.extra?.[k] ?? '');
-  // Un primitivo, a propósito: el efecto de abajo recarga `rows` cada dos
-  // segundos, y depender del objeto lo volvería a disparar en cada recarga.
+  // A primitive, on purpose: the effect below reloads `rows` every two
+  // seconds, and depending on the object would fire it again on every reload.
   const waState = $derived(wa?.state ?? 'disabled');
 
-  // Mientras se vincula o conecta, el estado cambia solo (el QR rota cada ~20 s):
-  // se pregunta cada dos segundos, y sólo entonces.
+  // While linking or connecting, the state changes by itself (the QR rotates
+  // every ~20 s): ask every two seconds, and only then.
   let qrUrl = $state('');
   $effect(() => {
     const live = waState === 'pairing' || waState === 'connecting';
@@ -61,8 +62,8 @@
       }
     };
     tick();
-    const t = setInterval(tick, 2000);
-    return () => clearInterval(t);
+    const timer = setInterval(tick, 2000);
+    return () => clearInterval(timer);
   });
 
   async function run<T>(p: Promise<T>): Promise<T | undefined> {
@@ -78,7 +79,20 @@
     }
   }
 
-  // ---- vincular ----
+  // ---- linking ----
+  // The capture reaction: the account's owner reacting with it, in any chat,
+  // takes that message to the Dump.
+  let emoji = $state('');
+  // Only when the saved one changes: the status is polled, and resetting on
+  // every poll would undo what is being typed.
+  const savedEmoji = $derived(extra('react_emoji') || '💡');
+  $effect(() => { emoji = savedEmoji; });
+  const reactOn = $derived(wa?.extra?.react_capture !== false);
+  async function saveReact(on: boolean) {
+    await run(api.channelAction('whatsapp', 'react', { emoji: emoji.trim(), on }, team));
+    await load();
+  }
+
   let phone = $state('');
   let phoneCode = $state('');
   async function pairPhone() {
@@ -86,10 +100,10 @@
     if (out?.code) phoneCode = out.code;
   }
 
-  // ---- grupo ----
+  // ---- group ----
   let groups = $state<{ id: string; name: string }[]>([]);
-  // El dropdown: los grupos de la cuenta; si todavía no llegan, al menos el que
-  // se escucha, para que no aparezca vacío.
+  // The dropdown: the account's groups; if they have not arrived yet, at least
+  // the one being listened to, so it does not show up empty.
   const groupItems = $derived.by(() => {
     const out = groups.map((g) => ({ value: g.id, label: g.name || g.id }));
     const id = extra('group_id');
@@ -107,28 +121,26 @@
   }
 
   const stateText: Record<string, string> = {
-    disabled: 'apagado',
-    unlinked: 'sin cuenta vinculada',
-    pairing: 'vinculando…',
-    connecting: 'conectando…',
-    connected: 'conectado',
-    error: 'error',
+    disabled: t('off'),
+    unlinked: t('no linked account'),
+    pairing: t('linking…'),
+    connecting: t('connecting…'),
+    connected: t('connected'),
+    error: t('error'),
   };
 </script>
 
 <section class="set-section">
   <p class="set-lead">
-    Por dónde entra al inbox lo que no se escribe en la app. Cada equipo tiene su propio canal, con
-    su propia cuenta y su propio grupo: lo que llega va al inbox de ESE equipo, a nombre de quien
-    enciende el canal, y dice quién lo mandó.
+    {t('Where what is not written in the app enters the Dump. Each team has its own channel, with its own account and its own group: what arrives goes to THAT team\'s Dump, in the name of whoever turns the channel on, and says who sent it.')}
   </p>
   {#if led.length > 1}
     <div class="set-row team-row">
-      <span>Canal del equipo</span>
-      <TeamPick teams={led} value={team} label="Canal del equipo" onchange={(id) => (team = id)} />
+      <span>{t('Team channel')}</span>
+      <TeamPick teams={led} value={team} label={t('Team channel')} onchange={(id) => (team = id)} />
     </div>
   {:else if led.length === 1}
-    <p class="faint text-sm">Canal del equipo <b>{led[0].name}</b>.</p>
+    <p class="faint text-sm">{t('Team channel')} <b>{led[0].name}</b>.</p>
   {/if}
 
   {#if error}<p class="set-err" role="alert">{error}</p>{/if}
@@ -151,63 +163,60 @@
       </div>
 
       <p class="help">
-        Escucha <b>un grupo</b>: cada mensaje que llega ahí entra al inbox y recibe la reacción 📥.
-        Usa un número dedicado: la conexión no es la API oficial de WhatsApp, y una cuenta que manda
-        mensajes puede ser bloqueada. Este canal sólo escucha y reacciona.
+        {t('Listens to')} <b>{t('one group')}</b>{t(': every message that arrives there enters the Dump and gets the 📥 reaction. Use a dedicated number: the connection is not the official WhatsApp API, and an account that sends messages can be blocked. This channel only listens and reacts.')}
       </p>
 
       {#if wa.detail}<p class="detail">{wa.detail}</p>{/if}
 
-      <!-- El número: vinculado, se ve (y no se edita: para cambiarlo se
-           desvincula); si no, se dice que falta, sin rodeos. -->
+      <!-- The number: when linked, it shows (and is not edited: to change it,
+           unlink); if not, it says it is missing, plainly. -->
       <div class="block">
-        <span class="label">Número vinculado</span>
+        <span class="label">{t('Linked number')}</span>
         {#if account}
           <div class="set-row">
-            <input class="input grow" disabled value={extra('push_name') ? `${account} · ${extra('push_name')}` : account} aria-label="Número vinculado" />
+            <input class="input grow" disabled value={extra('push_name') ? `${account} · ${extra('push_name')}` : account} aria-label={t('Linked number')} />
             {#if wa.enabled}
               <button
                 class="btn btn-sm preset-tonal-surface"
                 disabled={busy}
                 onclick={() =>
                   (doom = {
-                    title: '¿Desvincular WhatsApp?',
-                    body: 'Se cierra la sesión de este dispositivo en la cuenta. Deja de entrar lo del grupo hasta que vuelvas a vincular.',
-                    verb: 'Desvincular',
+                    title: t('Unlink WhatsApp?'),
+                    body: t('This device\'s session on the account is closed. What comes from the group stops entering until you link again.'),
+                    verb: t('Unlink channel'),
                     go: () => {
                       phoneCode = '';
                       groups = [];
                       run(api.channelAction('whatsapp', 'unlink', {}, team));
                     },
                   })}>
-                Desvincular
+                {t('Unlink channel')}
               </button>
             {/if}
           </div>
         {:else}
           <p class="need" role="status">
-            <b>Falta vincular un número.</b>
-            {wa.enabled ? 'Sin cuenta vinculada no entra nada: vincúlala con el QR o con un código.' : 'Enciende el canal para vincular la cuenta.'}
+            <b>{t('A number still has to be linked.')}</b>
+            {wa.enabled ? t('Without a linked account nothing comes in: link it with the QR or with a code.') : t('Turn the channel on to link the account.')}
           </p>
           {#if wa.enabled && (wa.state === 'unlinked' || wa.state === 'pairing')}
             {#if wa.state === 'pairing' && qrUrl && !phoneCode}
-              <img class="qr" src={qrUrl} alt="Código QR para vincular WhatsApp" />
-              <p class="help">WhatsApp → Ajustes → Dispositivos vinculados → Vincular un dispositivo.</p>
+              <img class="qr" src={qrUrl} alt={t('QR code to link WhatsApp')} />
+              <p class="help">{t('WhatsApp → Settings → Linked devices → Link a device.')}</p>
             {:else if phoneCode}
               <p class="code">{phoneCode}</p>
               <p class="help">
-                WhatsApp → Dispositivos vinculados → Vincular un dispositivo → «Vincular con número de
-                teléfono», y escribe este código.
+                {t('WhatsApp → Linked devices → Link a device → “Link with phone number”, and type this code.')}
               </p>
             {:else}
               <div class="set-row">
                 <button class="btn btn-sm preset-filled-primary-500" disabled={busy} onclick={() => run(api.channelAction('whatsapp', 'pair', {}, team))}>
-                  Vincular con QR
+                  {t('Link with QR')}
                 </button>
-                <span class="faint text-xs">o</span>
-                <input class="input phone" placeholder="52 55 1234 5678" bind:value={phone} aria-label="Número para pedir el código" />
+                <span class="faint text-xs">{t('or')}</span>
+                <input class="input phone" placeholder="52 55 1234 5678" bind:value={phone} aria-label={t('Number to request the code')} />
                 <button class="btn btn-sm preset-tonal-surface" disabled={busy || !phone.trim()} onclick={pairPhone}>
-                  Pedir código
+                  {t('Request code')}
                 </button>
               </div>
             {/if}
@@ -217,26 +226,35 @@
 
       {#if account}
         <div class="block">
-          <span class="label">El grupo que se escucha</span>
+          <span class="label">{t('The group being listened to')}</span>
           {#if wa.enabled && wa.state === 'connected'}
             <div class="set-row">
               <span class="grow">
-                <FilterPick items={groupItems} value={extra('group_id')} any="Elige el grupo…" label="Grupo de WhatsApp"
+                <FilterPick items={groupItems} value={extra('group_id')} any={t('Pick the group…')} label={t('WhatsApp group')}
                   onchange={(id) => id && id !== extra('group_id') && chooseGroup({ id })} />
               </span>
-              <button class="btn btn-sm preset-tonal-surface" disabled={busy} onclick={loadGroups}>Actualizar la lista</button>
+              <button class="btn btn-sm preset-tonal-surface" disabled={busy} onclick={loadGroups}>{t('Refresh the list')}</button>
             </div>
-            {#if !extra('group_id')}<p class="need">Todavía no hay grupo: no entra nada.</p>{/if}
+            {#if !extra('group_id')}<p class="need">{t('No group yet: nothing comes in.')}</p>{/if}
           {:else if extra('group_id')}
-            <p class="help">«{extra('group_name')}» — se escucha cuando el canal está encendido y conectado.</p>
+            <p class="help">{t('“{group}” — listened to when the channel is on and connected.', { group: extra('group_name') })}</p>
           {:else}
-            <p class="help">Se elige cuando el canal está encendido y conectado.</p>
+            <p class="help">{t('Picked when the channel is on and connected.')}</p>
           {/if}
+        </div>
+        <div class="block">
+          <span class="label">{t('Capture with a reaction')}</span>
+          <div class="set-row">
+            <label class="text-sm"><input type="checkbox" checked={reactOn} disabled={busy} onchange={(e) => saveReact(e.currentTarget.checked)} /> {t('On')}</label>
+            <input class="input emoji" bind:value={emoji} maxlength="4" aria-label={t('Capture emoji')} disabled={busy || !reactOn} />
+            <button class="btn btn-sm preset-tonal-surface" disabled={busy || !reactOn || !emoji.trim() || emoji.trim() === extra('react_emoji')} onclick={() => saveReact(true)}>{t('Save')}</button>
+          </div>
+          <p class="help">{t('When the linked account reacts with it to a message in ANY chat, that message goes to this team’s Dump, quietly (no 📥: it would replace the reaction). Removing the reaction takes it back out, unless it already became work. Only what arrived while the channel was connected, for two days, can be captured; voice notes are transcribed if the AI has a voice model.')}</p>
         </div>
       {/if}
     </div>
   {:else if !error}
-    <p class="faint text-sm">Este servidor no trae canales.</p>
+    <p class="faint text-sm">{t('This server ships no channels.')}</p>
   {/if}
 </section>
 
@@ -244,21 +262,22 @@
 
 <style>
   .head h3 { margin: 0; }
-  /* El logo de WhatsApp (Simple Icons, una sola figura) en su verde. */
+  /* The WhatsApp logo (Simple Icons, a single shape) in its green. */
   .logo { width: 22px; height: 22px; flex: none; background: #25d366; -webkit-mask: url('/logos/whatsapp.svg') center / contain no-repeat; mask: url('/logos/whatsapp.svg') center / contain no-repeat; }
-  .state { padding: 0.15rem 0.6rem; border-radius: 999px; background: var(--hover); color: var(--muted); font-size: 0.78rem; font-weight: 700; }
+  .state { padding: 0.15rem 0.6rem; border-radius: 999px; background: var(--hover); color: var(--muted); font-size: 0.84rem; font-weight: 700; }
   .state.connected { background: color-mix(in oklab, var(--color-success-500) 22%, transparent); color: var(--text); }
   .state.error { background: color-mix(in oklab, var(--color-error-500) 18%, transparent); color: var(--text); }
-  .help { margin: 0.4rem 0; color: var(--faint); font-size: 0.8rem; line-height: 1.45; }
-  .detail { margin: 0.4rem 0; color: var(--muted); font-size: 0.82rem; }
+  .help { margin: 0.4rem 0; color: var(--faint); font-size: 0.88rem; line-height: 1.45; }
+  .detail { margin: 0.4rem 0; color: var(--muted); font-size: 0.9rem; }
   .block { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 1.1rem; }
-  .label { font-size: 0.85rem; font-weight: 700; }
-  .block p { margin: 0; font-size: 0.85rem; }
-  /* Lo que falta para que el canal sirva, dicho de frente. */
+  .label { font-size: 0.92rem; font-weight: 700; }
+  .block p { margin: 0; font-size: 0.92rem; }
+  /* What is missing for the channel to work, said plainly. */
   .need { padding: 0.5rem 0.75rem; border-radius: 8px; background: color-mix(in oklab, var(--color-warning-500) 16%, transparent); color: var(--text); }
   .qr { width: 240px; height: 240px; border-radius: 10px; background: white; padding: 8px; image-rendering: pixelated; }
   .code { margin: 0; font-family: ui-monospace, monospace; font-size: 1.6rem; font-weight: 700; letter-spacing: 0.15em; }
   .phone { width: 12rem; }
   .grow { flex: 1; min-width: 12rem; }
   .team-row { gap: 0.6rem; align-items: center; margin-bottom: 0.75rem; }
+  .emoji { width: 4rem; text-align: center; font-size: 1.1rem; }
 </style>

@@ -1,8 +1,8 @@
 <script lang="ts">
-  // Un ícono 3D: barro en reposo, color bajo el cursor. El color se enciende
-  // con el hover del CONTROL que lo lleva (botón, enlace) y no sólo del dibujo,
-  // que es lo que la mano señala; y con `lit`, para lo que está elegido.
-  // Sin ícono para lo que se pidió, se dibuja el texto tal cual.
+  // A 3D icon: clay at rest, colour under the pointer. The colour lights up on
+  // hover of the CONTROL carrying it (button, link), not only of the drawing,
+  // since that is what the hand points at; and with `lit`, for what is chosen.
+  // Without an icon for what was asked, the text is drawn as is.
   import { iconFor, iconSrc } from '../lib/icons';
 
   let {
@@ -13,27 +13,31 @@
     tint = false,
     clay = false,
     danger = false,
+    glow = 'color',
   }: {
-    /** un nombre (`fire`) o un emoji (`🔥`) */
+    /** a name (`fire`) or an emoji (`🔥`) */
     of: string;
-    /** CSS: `1.25em` sigue al texto; `28px` es fijo */
+    /** CSS: `1.25em` follows the text; `28px` is fixed */
     size?: string;
-    /** si el ícono es lo único que dice algo, lo que diría en voz alta */
+    /** if the icon is the only thing saying something, what it would say aloud */
     label?: string;
     lit?: boolean;
-    /** siempre a color, con los colores naturales del objeto */
+    /** always in colour, with the object's natural colours */
     tint?: boolean;
     /** A contextual dock is white while empty, even under the pointer. */
     clay?: boolean;
     /** Destructive actions keep the theme's danger color, including hover. */
     danger?: boolean;
+    /** What the clay turns into on hover: the brand gradient (`color`) or the
+     *  object's natural colours (`tint`), for a control whose "on" is tint. */
+    glow?: 'color' | 'tint';
   } = $props();
 
   const filterId = $props.id();
   const name = $derived(iconFor(of));
-  // Un archivo que falta no es una imagen rota: se dibuja el emoji de antes.
+  // A missing file is not a broken image: the emoji from before is drawn.
   let broken = $state(false);
-  // Sin variante natural todavía, la de color en su lugar.
+  // No natural variant yet: the colour one in its place.
   let tintSrc = $state<'tint' | 'color'>('tint');
 </script>
 
@@ -66,7 +70,7 @@
   <span class="icon" class:lit data-icon={name} style:--icon-size={size}
     role={label ? 'img' : undefined} aria-label={label || undefined} aria-hidden={label ? undefined : 'true'}>
     <img class="still" src={iconSrc(name, 'clay')} alt="" loading="lazy" decoding="async" onerror={() => (broken = true)} />
-    <img class="glow" src={iconSrc(name, 'color')} alt="" loading="lazy" decoding="async" />
+    <img class="glow" src={iconSrc(name, glow)} alt="" loading="lazy" decoding="async" />
   </span>
 {:else}
   <span aria-hidden={label ? undefined : 'true'} aria-label={label || undefined}>{of}</span>

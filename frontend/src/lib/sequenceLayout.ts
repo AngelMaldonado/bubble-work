@@ -1,21 +1,21 @@
-// Regiones visuales, no dependencias nuevas: un paso con varios nodos es
-// paralelo incluso si la persona los movió a diferentes alturas del canvas.
+// Visual regions, not new dependencies: a step with several nodes is parallel
+// even if the person moved them to different heights on the canvas.
 export type Point = { x: number; y: number };
 
-/** Un tramo de flecha. `cut` es la tarea en su punta: cortar el tramo la saca
- *  de la secuencia. Los tramos que salen de una tarea hacia un nudo no tienen
- *  punta, así que no se cortan. */
+/** An arrow segment. `cut` is the task at its tip: cutting the segment takes
+ *  it out of the sequence. Segments from a task into a knot have no tip, so
+ *  they are not cut. */
 export type Link = { key: string; from: Point; to: Point; arrow: boolean; cut?: string };
-/** Entre el paso `at - 1` y el `at`: soltar ahí crea un paso nuevo en medio. */
+/** Between step `at - 1` and step `at`: dropping there creates a new step in between. */
 export type Gap = { at: number; x: number; y: number };
 
-/** Las flechas entre pasos consecutivos.
+/** The arrows between consecutive steps.
  *
- *  El registro dice «todo lo del paso i va antes que todo lo del i+1». Dibujarlo
- *  de cada tarea a cada tarea son m×n flechas que se cruzan; con un nudo en
- *  medio son m+n, y dicen lo mismo. Entre dos pasos de una sola tarea, una
- *  flecha directa. El nudo (o el centro de la flecha) es también el hueco donde
- *  se inserta un paso. */
+ *  The record says "everything in step i goes before everything in i+1".
+ *  Drawing it from each task to each task is m×n crossing arrows; with a knot
+ *  in between it is m+n, saying the same. Between two single-task steps, a
+ *  direct arrow. The knot (or the arrow's middle) is also the gap where a step
+ *  is inserted. */
 export function sequenceLinks<T extends { id: string }>(
   layers: T[][], at: (t: T) => Point, width: number, height: number,
 ): { links: Link[]; gaps: Gap[] } {
@@ -27,17 +27,17 @@ export function sequenceLinks<T extends { id: string }>(
     const up = layers[i], down = layers[i + 1];
     const tails = up.map(out), heads = down.map(into);
     const all = [...tails, ...heads];
-    // Un paso en paralelo va dentro de su marco (ver `parallelFrames`: 44 px
-    // arriba para el rótulo, 36 abajo). El nudo va entre los marcos, no dentro
-    // de uno, para no caer encima del rótulo «En paralelo».
+    // A parallel step sits inside its frame (see `parallelFrames`: 44 px above
+    // for the label, 36 below). The knot goes between frames, not inside one,
+    // so it does not land on the "In parallel" label.
     const lo = Math.max(...tails.map((p) => p.y));
     const hi = Math.min(...heads.map((p) => p.y));
     let y = (lo + (up.length > 1 ? 22 : 0) + hi - (down.length > 1 ? 44 : 0)) / 2;
-    // Con los pasos juntos —alguien los acercó a mano, o la tarea recién
-    // conectada cayó en su sitio automático al lado de otras movidas— el aire de
-    // los marcos no cabe, y el nudo quedaba pegado a un puerto o por encima de
-    // él: los tramos hacia él daban la vuelta. Entonces, a medio camino de lo que
-    // sí hay.
+    // With the steps close together — someone moved them by hand, or a freshly
+    // connected task fell into its automatic spot next to moved ones — the
+    // frames' margin does not fit, and the knot ended up stuck to a port or
+    // above it: the segments into it looped around. Then, halfway across what
+    // room there is.
     if (!(y > lo && y < hi)) y = (lo + hi) / 2;
     const j = { x: all.reduce((s, p) => s + p.x, 0) / all.length, y };
     gaps.push({ at: i + 1, x: j.x, y: j.y });
@@ -50,17 +50,17 @@ export function sequenceLinks<T extends { id: string }>(
   }
   return { links, gaps };
 }
-/** El trazo de un tramo: sale hacia abajo de `a` y entra hacia abajo en `b`.
+/** A segment's path: leaves `a` downwards and enters `b` downwards.
  *
- *  Cada punto de control se separa la mitad del desnivel, y no más: con un
- *  mínimo fijo (eran 30 px), dos puntos a menos de 60 px de altura cruzaban sus
- *  controles y la curva hacía un bucle — la flecha «descontrolada» junto al nudo
- *  cuando los pasos quedan juntos. Las tangentes siguen verticales, así que la
- *  punta entra de frente aunque el tramo sea corto.
+ *  Each control point is offset by half the height difference, no more: with a
+ *  fixed minimum (it was 30 px), two points less than 60 px apart crossed their
+ *  controls and the curve looped — the "runaway" arrow by the knot when steps
+ *  sit close. Tangents stay vertical, so the tip enters head-on even when the
+ *  segment is short.
  *
- *  Hacia arriba (sólo pasa con la flecha que se está arrastrando, o con tarjetas
- *  fuera de orden) no hay forma de salir y entrar hacia abajo sin rodear: ahí
- *  se mantiene el rodeo de 30 px. */
+ *  Upwards (only with the arrow being dragged, or cards out of order) there is
+ *  no way to leave and enter downwards without going around: there the 30 px
+ *  detour stays. */
 export function linkPath(a: Point, b: Point): string {
   const span = b.y - a.y;
   const dy = span >= 0 ? span / 2 : 30;
@@ -78,4 +78,27 @@ export function parallelFrames<T>(layers: T[][], at: (t: T) => Point, width: num
     return [{ step, count: row.length, x: left - 20, y: top - 44,
       width: right - left + 40, height: bottom - top + 80 }];
   });
+}
+
+/** Where each node goes when nobody placed it by hand (`position`): a step
+ *  per row (`height` + 90 apart), its parallel tasks side by side and centred;
+ *  the unordered ones in a grid of `looseCols` (at least three) starting at
+ *  `looseTop`, below the last step. Anything else, at the origin. */
+export function autoLayout(layers: { id: string }[][], unordered: { id: string }[], width: number, height: number) {
+  const layerOf = new Map(layers.flatMap((l, i) => l.map((t) => [t.id, i] as [string, number])));
+  const looseCols = Math.max(3, ...layers.map((l) => l.length));
+  const looseTop = layers.length ? layers.length * (height + 90) + 50 : 0;
+  const position = (id: string): Point => {
+    const li = layerOf.get(id);
+    const u = li === undefined ? unordered.findIndex((x) => x.id === id) : -1;
+    if (u >= 0) {
+      const cols = Math.min(looseCols, unordered.length);
+      return { x: ((u % cols) - (cols - 1) / 2) * (width + 40), y: looseTop + Math.floor(u / cols) * (height + 40) };
+    }
+    if (li === undefined) return { x: 0, y: 0 };
+    const row = layers[li];
+    const i = row.findIndex((x) => x.id === id);
+    return { x: (i - (row.length - 1) / 2) * (width + 40), y: li * (height + 90) };
+  };
+  return { position, looseCols, looseTop };
 }

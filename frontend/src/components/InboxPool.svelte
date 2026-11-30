@@ -1,17 +1,18 @@
 <script lang="ts">
-  // Lo capturado y sin decidir, como un pool de esferas.
+  // What was captured and not yet decided, as a pool of spheres.
   //
-  // Ocupa el sitio del kanban, que se quitó: una nota no tiene etapa, ni
-  // columna, ni orden — está ahí hasta que alguien decide qué es.
+  // It takes the place of the kanban, which was removed: a note has no stage,
+  // no column, no order — it sits there until somebody decides what it is.
   //
-  // Las esferas son de la MISMA familia que las del board (Orb.svelte): el
-  // mismo degradado de tres paradas, la misma sombra interior y el mismo brillo.
-  // Lo que cambia es el tono, que sale del id de la nota en vez de la banda:
-  // una nota no tiene calor todavía, y pintarla de 🔥 o de 😴 diría algo falso.
-  // El tamaño dice cuánto se escribió; la posición y el vaivén también salen
-  // del id, así que una nota no cambia de sitio al recargar.
+  // The spheres are of the SAME family as the board's (Orb.svelte): the same
+  // three-stop gradient, the same inner shadow and the same sheen. What changes
+  // is the hue, which comes from the note's id instead of the band: a note has
+  // no heat yet, and painting it 🔥 or 😴 would say something false.
+  // The size says how much was written; the position and the sway also come
+  // from the id, so a note does not move on reload.
   import type { Note } from './InboxSheet.svelte';
   import Icon from './Icon.svelte';
+  import { t } from '../lib/i18n';
 
   import { onDestroy } from 'svelte';
   let { notes = [], onopen, readonly = false }: { notes?: Note[]; onopen?: (n: Note) => void; readonly?: boolean } = $props();
@@ -19,9 +20,9 @@
   const tick = setInterval(() => (now = Date.now()), 60_000);
   onDestroy(() => clearInterval(tick));
   function ttl(expires?: string) {
-    if (!expires) return 'fijado';
+    if (!expires) return t('pinned');
     const ms = new Date(expires).getTime() - now;
-    if (ms <= 0) return 'por caducar';
+    if (ms <= 0) return t('about to expire');
     if (ms >= 86_400_000) return `${Math.ceil(ms / 86_400_000)} d`;
     if (ms >= 3_600_000) return `${Math.ceil(ms / 3_600_000)} h`;
     return `${Math.ceil(ms / 60_000)} min`;
@@ -31,15 +32,15 @@
       .sort((a, b) => a.expires_at!.localeCompare(b.expires_at!))[0]?.expires_at;
   }
 
-  /** Un número estable por nota: 0..1, del id. */
+  /** A stable number per note: 0..1, from the id. */
   function seed(id: string, salt = 0) {
     let h = 2166136261 ^ salt;
     for (const c of id) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
     return ((h >>> 0) % 10000) / 10000;
   }
 
-  // Tonos de la paleta de los orbes (oklch): naranja, violeta, dorado, y los
-  // que la completan sin caer en el gris de la tumba.
+  // Hues from the orbs' palette (oklch): orange, violet, gold, and the ones
+  // that complete it without falling into the tombstone's grey.
   const HUES = [40, 300, 85, 200, 150, 340, 260];
 
   const bubbles = $derived(
@@ -57,10 +58,10 @@
     }),
   );
 
-  // La ficha del hover es UNA, fija contra la ventana y no dentro del pool: el
-  // pool hace scroll, así que todo lo que sale de él se recorta — y una burbuja
-  // en la orilla dejaba la mitad de su ficha fuera. Se coloca debajo de la
-  // burbuja y se empuja hacia dentro si no cabe.
+  // The hover card is ONE, fixed against the window and not inside the pool:
+  // the pool scrolls, so anything sticking out of it is clipped — and a bubble
+  // at the edge left half its card outside. It goes below the bubble and is
+  // pushed inward if it does not fit.
   let hover = $state<{ n: Note; x: number; y: number; above: boolean } | null>(null);
   let cardW = $state(0);
   let cardH = $state(0);
@@ -68,7 +69,7 @@
     const r = el.getBoundingClientRect();
     const below = r.bottom + 12;
     hover = { n, x: r.left + r.width / 2, y: below, above: false };
-    // Si no cabe abajo, arriba.
+    // If it does not fit below, above.
     requestAnimationFrame(() => {
       if (hover && hover.n.id === n.id && below + cardH > innerHeight - 8) {
         hover = { ...hover, y: r.top - 12 - cardH, above: true };
@@ -80,19 +81,20 @@
   );
 </script>
 
-<div class="pool">
+<!-- The whole pool scrolls —title included—: the title is the spheres'
+     header, not a fixed bar that takes their height. -->
+<div class="pool" onscroll={() => (hover = null)}>
   <header class="pool-head">
-    <h1 class="display text-2xl">
-      <Icon of="inbox" size="1.1em" tint /> Inbox <span class="count">{notes.length}</span>
-    </h1>
-    <p class="hint">{readonly ? 'Capturas y artefactos · clic en una esfera para leerlos' : 'lo capturado y sin decidir · clic en una esfera para abrirla y triarla'}</p>
+    <p class="hint">{readonly ? t('What the team captured · click a sphere to read it') : t('captured and undecided · click a sphere to open and triage it')}</p>
   </header>
 
   {#if notes.length}
-    <div class="water" onscroll={() => (hover = null)}>
+    <div class="water">
       {#each bubbles as b (b.n.id)}
         <button
           class="bub"
+          class:faint={b.n.labels?.fade === 'faint'}
+          class:archived={b.n.labels?.fade === 'archived'}
           style:--s="{b.size}px"
           style:--dx="{b.dx}px"
           style:--dy="{b.dy}px"
@@ -110,9 +112,19 @@
             <span class="sheen"></span>
           </span>
           <span class="label">{b.n.text}</span>
+          <!-- Who sent it: theirs at a glance, before opening it. -->
+          {#if b.n.unknown}
+            <span class="by" title={b.n.from}><Icon of="chat" size="0.9rem" /> WhatsApp</span>
+          {:else if b.n.byName}
+            <span class="by">
+              {#if b.n.byAvatar}<img src={b.n.byAvatar} alt="" />{:else}<span class="initial">{b.n.byName.slice(0, 1)}</span>{/if}
+              {b.n.byName}
+            </span>
+          {/if}
+          {#if b.n.labels?.repeats}<span class="again" title={t('said {n} more times', { n: b.n.labels.repeats })}>×{b.n.labels.repeats + 1}</span>{/if}
           {#if b.n.artifacts?.length}
-            <span class="ttl" title="Caduca el artefacto; la nota permanece">
-              <Icon of="brain" size="1em" tint /> {expiry(b.n) ? ttl(expiry(b.n)) : 'fijado'}
+            <span class="ttl" title={t('The artifact expires; the note stays')}>
+              <Icon of="brain" size="1em" tint /> {expiry(b.n) ? ttl(expiry(b.n)) : t('pinned')}
             </span>
           {/if}
         </button>
@@ -121,7 +133,7 @@
   {:else}
     <div class="empty">
       <Icon of="bubble" size="4rem" tint />
-      <p>Nada capturado. Lo que entre al inbox flota aquí hasta que alguien decida qué es.</p>
+      <p>{t('Nothing captured. Whatever comes into the Dump floats here until somebody decides what it is.')}</p>
     </div>
   {/if}
 </div>
@@ -135,36 +147,27 @@
     </span>
     <span class="meta"><Icon of="people" size="1.05em" tint /> {hover.n.from} · <Icon of="calendar" size="1.05em" tint /> {hover.n.when}</span>
     {#each hover.n.artifacts ?? [] as a (a.id)}
-      <span class="meta"><Icon of="brain" size="1.05em" tint /> {a.title} · {a.pinned ? 'fijado · sin caducidad' : `caduca en ${ttl(a.expires_at)}`}</span>
+      <span class="meta"><Icon of="brain" size="1.05em" tint /> {a.title} · {a.pinned ? t('pinned · never expires') : t('expires in {ttl}', { ttl: ttl(a.expires_at) })}</span>
     {/each}
-    {#if hover.n.artifacts?.length}<span class="meta">La nota permanece al caducar sus artefactos.</span>{/if}
+    {#if hover.n.artifacts?.length}<span class="meta">{t('The note stays when its artifacts expire.')}</span>{/if}
   </div>
 {/if}
 
 <style>
-  .pool { display: flex; flex-direction: column; height: 100%; min-height: 0; }
-  /* Como el título del board de burbujas: centrado, en la fuente display. */
-  .pool-head { text-align: center; padding: 1.4rem 1rem 0.2rem; }
-  .pool-head h1 { display: inline-flex; align-items: center; gap: 0.5rem; }
-  .count {
-    padding: 0 0.55rem;
-    border-radius: 999px;
-    background: var(--hover);
-    font-family: var(--sans, inherit);
-    font-size: 0.9rem;
-    font-weight: 700;
-  }
+  .pool { display: flex; flex-direction: column; height: 100%; min-height: 0; overflow-y: auto; }
+  /* No title. The pool runs under the planner's blurred header and its
+     floating toolbar: it starts below both, and scrolls beneath them. */
+  .pool-head { text-align: center; padding: calc(var(--topbar-h, 0px) + 4rem) 1rem 0.2rem; }
   .hint { margin: 0.3rem 0 0; color: var(--faint); font-size: 0.8rem; }
 
   .water {
-    flex: 1;
-    overflow: auto;
+    flex: 1 0 auto;
     display: flex;
     flex-wrap: wrap;
     align-content: flex-start;
     justify-content: center;
     gap: 1.6rem 2.2rem;
-    /* abajo, el aire de la barra de botones */
+    /* at the bottom, room for the button bar */
     padding: 2rem 1.5rem 6rem;
   }
 
@@ -187,7 +190,7 @@
   .bub:focus-visible { z-index: 5; animation-play-state: paused; }
   .bub:focus-visible { outline: none; }
 
-  /* La esfera del board (Orb.svelte), con el tono de la nota. */
+  /* The board's sphere (Orb.svelte), in the note's hue. */
   .sphere {
     --g1: oklch(0.82 0.14 var(--h));
     --g2: oklch(0.64 0.19 calc(var(--h) - 20));
@@ -223,6 +226,27 @@
     filter: blur(1px);
     pointer-events: none;
   }
+  .by {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    max-width: 112px;
+    overflow: hidden;
+    color: var(--muted);
+    font-size: 0.72rem;
+    font-weight: 600;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .by img, .by .initial {
+    flex: none;
+    width: 1rem;
+    height: 1rem;
+    border-radius: 999px;
+    object-fit: cover;
+  }
+  .by .initial { display: inline-grid; place-items: center; background: var(--hover); font-size: 0.6rem; color: var(--text); }
   .label {
     position: relative;
     width: 108px;
@@ -279,4 +303,8 @@
     .bub { animation: none; }
     .sphere { transition: none; }
   }
+  /* What nobody repeats fades (the Dumper's fade, derived on the server). */
+  .bub.faint { opacity: 0.55; }
+  .bub.archived { opacity: 0.28; }
+  .again { position: absolute; top: 0; right: 0; padding: 0 0.35rem; border-radius: 999px; background: var(--accent); color: var(--color-primary-contrast-500); font-size: 0.7rem; font-weight: 800; }
 </style>

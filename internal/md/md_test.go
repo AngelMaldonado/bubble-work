@@ -193,34 +193,34 @@ func TestMD_RenderHTML(t *testing.T) {
 func TestWindow(t *testing.T) {
 	doc := "uno\ndos\ntres\ncuatro\ncinco\n"
 
-	// Lo normal: un trozo, y la cuenta del ORIGINAL para saber que falta algo.
+	// The usual case: a slice, and the ORIGINAL's count so the caller knows something is missing.
 	got, first, last, total := Window(doc, 2, 2)
 	if got != "dos\ntres" || first != 2 || last != 3 || total != 5 {
-		t.Errorf("Window(2,2) = %q [%d-%d de %d]", got, first, last, total)
+		t.Errorf("Window(2,2) = %q [%d-%d of %d]", got, first, last, total)
 	}
 
-	// El salto final no es una línea: contarla haría que todo documento midiera
-	// uno de más, y «5 de 6» es una cuenta que nadie puede comprobar.
+	// The trailing newline is not a line: counting it would make every document
+	// one line too long, and "5 of 6" is a count nobody can check.
 	if _, _, _, n := Window(doc, 1, 0); n != 5 {
-		t.Errorf("total = %d, quería 5 — el salto final no es una línea", n)
+		t.Errorf("total = %d, want 5: the trailing newline is not a line", n)
 	}
 
-	// Pedir más de lo que hay devuelve lo que hay, no un error: es la pregunta
-	// razonable de quien no sabía cuánto medía.
+	// Asking for more than there is returns what there is, not an error: a
+	// reasonable question from someone who did not know the length.
 	got, first, last, _ = Window(doc, 4, 99)
 	if got != "cuatro\ncinco" || first != 4 || last != 5 {
 		t.Errorf("Window(4,99) = %q [%d-%d]", got, first, last)
 	}
 	if _, f, _, _ := Window(doc, 900, 3); f != 5 {
-		t.Errorf("una línea más allá del final se ajusta al final, y dio %d", f)
+		t.Errorf("a line past the end clamps to the end, got %d", f)
 	}
 	if _, f, l, _ := Window(doc, -3, 2); f != 1 || l != 2 {
-		t.Errorf("desde antes del principio empieza en 1, y dio %d-%d", f, l)
+		t.Errorf("before the start begins at 1, got %d-%d", f, l)
 	}
 
-	// Un documento vacío no tiene líneas, y decir «1 de 1» sería inventarse una.
+	// An empty document has no lines, and "1 of 1" would invent one.
 	if _, _, _, n := Window("", 1, 10); n != 0 {
-		t.Errorf("el vacío mide %d líneas", n)
+		t.Errorf("the empty document has %d lines", n)
 	}
 }
 
@@ -259,7 +259,7 @@ func TestRenderThreadHTMLShortDocHasNoTOC(t *testing.T) {
 func TestRenderMarksSourceLines(t *testing.T) {
 	src := "---\ntags: [a]\n---\n# Título\n\nUn párrafo\nen dos líneas.\n\n- uno\n- dos\n\n> cita\n"
 	if strings.Contains(RenderHTML(src), "data-line") {
-		t.Fatal("RenderHTML no marca líneas: sólo los documentos que se editan")
+		t.Fatal("RenderHTML marks no lines: only edited documents do")
 	}
 	out := RenderPageHTML(src)
 	for _, want := range []string{
@@ -269,7 +269,7 @@ func TestRenderMarksSourceLines(t *testing.T) {
 		`<blockquote data-line="12">`,
 	} {
 		if !strings.Contains(out, want) {
-			t.Fatalf("falta %s en:\n%s", want, out)
+			t.Fatalf("missing %s in:\n%s", want, out)
 		}
 	}
 }

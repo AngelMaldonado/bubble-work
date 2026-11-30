@@ -17,12 +17,15 @@
 // Closed sits at the BOTTOM of the board, where v0 put it: what is done is worth
 // seeing and is never what you look at first.
 import type { Lifecycle } from './api';
+import { t } from './i18n';
 
 const glyph: Record<Lifecycle, string> = {
   hot: '🔥', dormant: '😴', rip: '🪦', closed: '🏆',
 };
+// English keys chosen so they do not collide with the feminine forms
+// (Dormida, Cerrada) other screens use for a bubble.
 const name: Record<Lifecycle, string> = {
-  hot: 'Caliente', dormant: 'Dormido', rip: 'Abandonado', closed: 'Terminado',
+  hot: 'Hot', dormant: 'Asleep', rip: 'Abandoned', closed: 'Achieved',
 };
 
 export function bandFace(life: Lifecycle): string {
@@ -30,7 +33,7 @@ export function bandFace(life: Lifecycle): string {
 }
 
 export function bandName(life: Lifecycle): string {
-  return name[life] ?? '—';
+  return name[life] ? t(name[life]) : '—';
 }
 
 /** Buoyancy order — hottest first, finished last. */

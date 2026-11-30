@@ -1,0 +1,21 @@
+# Only what the image build reads.
+.git
+.github
+.codegraph
+.claude
+.pi
+**/.env
+**/.env.*
+dist
+internal/bwdist/dist/bw-*
+internal/bwdist/dist/SHA256SUMS
+!internal/bwdist/dist/BubbleBar.zip
+pb_data
+repos
+v0-reko
+docs
+frontend/node_modules
+frontend/public/logos
+web/dist
+**/__pycache__
+**/.DS_Store

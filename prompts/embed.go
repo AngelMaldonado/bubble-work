@@ -1,73 +1,81 @@
 // Package prompts holds what an agent is told, as MARKDOWN FILES embedded into
-// the binary at build time.
+// the binary at build time, one set per language: `en/` and `es/`.
 //
-// Files rather than string constants for one reason: prose that has to be
-// re-escaped into Go source stops getting edited. Here it can be read, diffed and
-// tuned like any other document.
+// Files rather than string constants: prose that has to be re-escaped into Go
+// source stops getting edited. Embedded rather than read from disk: the guide
+// makes promises about the API, and a guide deployed separately from the binary
+// drifts from it. There is no runtime reload: what an agent was told must be
+// reproducible from the commit that was deployed. Previously published overrides
+// remain in force as written, in their own language.
 //
-// Lo que lee un agente sale de aquí: `Guide` es la guía de Bubble Work (la
-// parte 1 de `agents_md`), `Markdown` cómo se escribe, `Grill` y
-// `EphemeralMarkdown` los protocolos que llegan al crear su artefacto, y
-// `Connect` lo que una persona copia para conectar su asistente (incluye la
-// sección breve que el agente se instala en su CLAUDE.md / AGENTS.md).
-//
-// Embedded rather than read from disk, for a different one: this guide makes
-// PROMISES about the API — which shapes a PATCH takes, what a conflict looks like
-// — and a guide deployed separately from the binary drifts from it. Then it lies,
-// and an agent believes it. Embedding makes "the guide describes the server that
-// is running" true by construction, at the price of a rebuild to edit one. That is
-// the right price for something that documents an interface.
-//
-// There is no runtime reload, deliberately: what an agent was told must be
-// reproducible from the commit that was deployed.
+//	agent-orientation.md   the common opening of `agents_md`
+//	bubble-work.md         the on-demand agent reference
+//	markdown.md            how to write markdown here
+//	instructions.md        the MCP server instructions sent on every session
+//	grill.md               the grill protocol, sent when one is created
+//	ephemeral-markdown.md  the ephemeral markdown protocol
+//	connect.md             what a person copies to connect their assistant
+//	grill-me*.md           what the server-side AI reads in Grill Me
+//	grill-skill.md         the shared skill, including the guidelines Grill Me reads
+//	watcher-*.md           what the Watcher reads in each of its steps
+//	dumper-*.md            what the Dumper reads to label an item and to tidy themes
 package prompts
 
 import (
-	_ "embed"
+	"embed"
+	"strings"
 )
 
-// Guide es la guía de Bubble Work para agentes: entidades, ciclo de trabajo,
-// cómo se escribe. Es la primera parte de cada respuesta de `agents_md`, antes
-// de la tabla de tools (generada) y de la forma de trabajar del departamento.
-//
-//go:embed bubble-work.md
-var Guide string
+//go:embed es/*.md all:en
+var files embed.FS
 
-// Connect is what a PERSON copies to configure their assistant. A template with
-// two holes, `{{url}}` and `{{token}}`, filled by the server that serves it.
-//
-// It lived as a string literal in the web app, which is exactly the shape prose
-// stops getting edited in: escaped into source, invisible in a diff of the
-// prompts, and impossible to tune without touching the client. It is the same
-// argument the rest of this package already made.
-//
-//go:embed connect.md
-var Connect string
+// Lang is the language prompts are served in: the instance's. The server sets
+// it at start (bubble.registerLanguage); Spanish until then, as before.
+var Lang = func() string { return "es" }
 
-// Grill es cómo un agente interroga a alguien A TRAVÉS de Bubble: preguntas
-// estructuradas que la persona contesta en la aplicación. Llega en la respuesta
-// de `artifact_create(kind: grill)`, justo cuando se usa; `agents_md` sólo dice
-// cuándo ofrecerlo.
-//
-//go:embed grill.md
-var Grill string
+// Text is a prompt file in a language, falling back to the other language when
+// a translation is missing.
+func Text(lang, name string) string {
+	for _, l := range []string{lang, "en", "es"} {
+		if b, err := files.ReadFile(l + "/" + name); err == nil {
+			return string(b)
+		}
+	}
+	return ""
+}
 
-// Markdown es cómo se escribe markdown aquí; va en cada respuesta de agents_md.
-//
-//go:embed markdown.md
-var Markdown string
+// The prompts, in the instance's language.
+func Guide() string             { return Text(Lang(), "bubble-work.md") }
+func Collect() string           { return Text(Lang(), "collect.md") }
+func Connect() string           { return Text(Lang(), "connect.md") }
+func Grill() string             { return Text(Lang(), "grill.md") }
+func Markdown() string          { return Text(Lang(), "markdown.md") }
+func Instructions() string      { return Text(Lang(), "instructions.md") }
+func EphemeralMarkdown() string { return Text(Lang(), "ephemeral-markdown.md") }
+func GrillMe() string           { return Text(Lang(), "grill-me.md") }
+func GrillMeSpec() string       { return Text(Lang(), "grill-me-spec.md") }
+func GrillMeChat() string       { return Text(Lang(), "grill-me-chat.md") }
+func GrillSkill() string        { return Text(Lang(), "grill-skill.md") }
+func CollectSkill() string      { return Text(Lang(), "collect-skill.md") }
 
-// Instructions es el campo `instructions` del `initialize` (y del `discover`)
-// de MCP: lo que el cliente pone en el contexto del agente en cada sesión, sin
-// que el modelo tenga que acordarse de nada. Claude Code lo corta a 2 048
-// caracteres sin avisar, así que es un cargador: dice la release vigente y
-// manda a `agents_md`. Lleva `{{release}}`, `{{role}}` y `{{connect}}`.
-//
-//go:embed instructions.md
-var Instructions string
+// WithGrillGuidelines supplies the shared method and optional rendering guide,
+// without the skill's front matter or MCP transport instructions.
+func WithGrillGuidelines(lang, template string) string {
+	_, body, _ := strings.Cut(Text(lang, "grill-skill.md"), "\n---\n")
+	shared, _, _ := strings.Cut(body, "<!-- external-grill -->")
+	guidelines := strings.TrimSpace(shared)
+	const slot = "{{grill_guidelines}}"
+	template = strings.ReplaceAll(template, "{{grill_diagrams}}", strings.TrimSpace(Text(lang, "grill-diagrams.md")))
+	if strings.Contains(template, slot) {
+		return strings.ReplaceAll(template, slot, guidelines)
+	}
+	// Existing overrides predate the method slot and keep their own diagram advice.
+	return strings.TrimSpace(template) + "\n\n" + guidelines
+}
 
-// EphemeralMarkdown es el protocolo del `.md` efímero; llega en la respuesta de
-// `artifact_create(kind: markdown)`.
-//
-//go:embed ephemeral-markdown.md
-var EphemeralMarkdown string
+func WatcherWrap() string   { return Text(Lang(), "watcher-wrap.md") }
+func WatcherAssess() string { return Text(Lang(), "watcher-assess.md") }
+func WatcherMember() string { return Text(Lang(), "watcher-member.md") }
+func DumperLabel() string   { return Text(Lang(), "dumper-label.md") }
+func DumperReorg() string   { return Text(Lang(), "dumper-reorg.md") }
+func AiEdit() string        { return Text(Lang(), "ai-edit.md") }

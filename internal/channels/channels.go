@@ -1,15 +1,15 @@
-// Package channels es por donde entra al inbox lo que no se escribe en la app.
+// Package channels is where what is not written in the app enters the Dump.
 //
-// Un canal es un plugin COMPILADO: un paquete que se registra con `Register`
-// desde su `init`, y que el binario incluye con un import. No es el paquete
-// `plugin` de Go —sólo funciona en Linux y se rompe entre versiones— ni un
-// servicio aparte: un canal que vive en otro proceso es otro proceso que
-// desplegar y vigilar. Si algún día hace falta, un canal «webhook» genérico
-// cabe en esta misma interfaz.
+// A channel is a COMPILED plugin: a package that registers itself with
+// `Register` from its `init`, and that the binary includes with an import. It
+// is not Go's `plugin` package — it only works on Linux and breaks between
+// versions — nor a separate service: a channel living in another process is
+// another process to deploy and watch. If it is ever needed, a generic
+// "webhook" channel fits this same interface.
 //
-// El canal no sabe qué es el inbox, y el inbox no sabe qué es WhatsApp: un
-// canal entrega mensajes normalizados (`Inbound`) a un `Sink`, y el núcleo los
-// convierte en notas.
+// The channel does not know what the Dump is, and the Dump does not know what
+// WhatsApp is: a channel hands normalized messages (`Inbound`) to a `Sink`, and
+// the core turns them into notes.
 package channels
 
 import (
@@ -21,51 +21,66 @@ import (
 	"time"
 )
 
-// Inbound es un mensaje que llegó por un canal, ya normalizado.
+// Inbound is a message that arrived through a channel, already normalized.
 type Inbound struct {
-	// Ref es el id del mensaje en su canal: lo que impide capturarlo dos veces.
+	// Ref is the message's id in its channel: what prevents capturing it twice.
 	Ref string
-	// From es quién lo mandó, dicho como lo dice el canal («Ana (+52 55…)»).
-	From   string
+	// From is who sent it, said as the channel says it ("Ana (+52 55…)").
+	From string
+	// Number is the sender's phone, digits only, when the channel knows it:
+	// how the capture is signed by the person who linked that number.
+	Number string
 	Text   string
 	Images []Image
-	At     time.Time
+	// Audio is a voice note: kept on the item and transcribed by the core.
+	Audio *Audio
+	// Quiet: captured without acknowledging it back in the chat (a 💡
+	// reaction: answering would replace the person's own reaction).
+	Quiet bool
+	At    time.Time
 }
 
-// Image es una imagen adjunta a un mensaje.
+// Audio is a voice note attached to a message.
+type Audio struct {
+	Name string
+	Data []byte
+}
+
+// Image is an image attached to a message.
 type Image struct {
 	Name string
 	Data []byte
-	// Ref es el mensaje que la trajo, cuando no es el de la nota entera (una
-	// foto de un álbum): borrar ese mensaje quita sólo esta imagen.
+	// Ref is the message that brought it, when it is not the whole note's (a
+	// photo of an album): deleting that message removes only this image.
 	Ref string
-	// Text es el pie de esa imagen, para poder reescribirlo si se edita.
+	// Text is that image's caption, so it can be rewritten if edited.
 	Text string
 }
 
-// Sink recibe lo que llega. Devuelve `ErrDuplicate` si ese mensaje ya entró.
+// Sink receives what arrives. Returns `ErrDuplicate` if that message already
+// came in.
 type Sink interface {
 	Capture(ctx context.Context, kind string, in Inbound) error
-	// Retract deshace lo capturado de un mensaje que se borró en su canal. Una
-	// nota que ya se trió no se toca: sobre ella ya hay trabajo.
+	// Retract undoes what was captured from a message deleted in its channel.
+	// A note already triaged is not touched: there is work on it already.
 	Retract(ctx context.Context, kind string, ref string) (Outcome, error)
-	// Revise reescribe el texto de un mensaje que se editó en su canal, con la
-	// misma regla: una nota ya triada no se toca.
+	// Revise rewrites the text of a message edited in its channel, with the
+	// same rule: a note already triaged is not touched.
 	Revise(ctx context.Context, kind string, ref string, text string) (Outcome, error)
 }
 
-// Outcome dice qué se hizo con un mensaje borrado o editado.
+// Outcome says what was done with a deleted or edited message.
 type Outcome string
 
 const (
-	OutcomeNone    Outcome = "none"    // no había nada de ese mensaje
-	OutcomeDeleted Outcome = "deleted" // la nota se borró
-	OutcomeTrimmed Outcome = "trimmed" // se quitó una imagen de la nota
-	OutcomeUpdated Outcome = "updated" // se reescribió el texto de la nota
-	OutcomeKept    Outcome = "kept"    // la nota ya se trió y se conserva
+	OutcomeNone    Outcome = "none"    // there was nothing of that message
+	OutcomeDeleted Outcome = "deleted" // the note was deleted
+	OutcomeTrimmed Outcome = "trimmed" // an image was removed from the note
+	OutcomeUpdated Outcome = "updated" // the note's text was rewritten
+	OutcomeKept    Outcome = "kept"    // the note was already triaged and is kept
 )
 
-// Status es cómo está un canal ahora, para enseñarlo.
+// Status is how a channel is now, to show it.
 type Status struct {
 	Kind    string `json:"kind"`
 	Enabled bool   `json:"enabled"`
@@ -73,34 +88,40 @@ type Status struct {
 	State  string         `json:"state"`
 	Detail string         `json:"detail,omitempty"`
 	Extra  map[string]any `json:"extra,omitempty"`
-	// QR es el código a escanear mientras se vincula. No sale en JSON: se sirve
-	// como imagen, para que el cliente no necesite una librería de QR.
+	// Note is Detail as a translatable message (i18n.Errorf); the manager
+	// renders it into Detail in the reader's language.
+	Note error `json:"-"`
+	// QR is the code to scan while linking. It is not in the JSON: it is
+	// served as an image, so the client needs no QR library.
 	QR string `json:"-"`
 }
 
-// Store es lo que un canal puede leer y escribir de su fila en `channels`.
+// Store is what a channel may read and write of its row in `channels`.
 type Store interface {
 	Config() map[string]any
 	SaveConfig(cfg map[string]any) error
-	// Logger escribe en los logs de la app (Dashboard → Logs), con el canal ya
-	// dicho. Lo que pasa con un mensaje tiene que poder verse después.
+	// Logger writes to the app's logs (Dashboard → Logs), with the channel
+	// already said. What happens to a message has to be visible later.
 	Logger() *slog.Logger
+	// Lang is the instance's language: what the channel writes into the Dump
+	// or sends back is in it.
+	Lang() string
 }
 
-// Channel es un canal. `Start` se llama al encenderlo y al arrancar el servidor
-// con él encendido; `Stop`, al apagarlo y al terminar.
+// Channel is a channel. `Start` is called when it is switched on and when the
+// server starts with it on; `Stop`, when it is switched off and on shutdown.
 type Channel interface {
 	Kind() string
 	Start(ctx context.Context, sink Sink) error
 	Stop()
 	Status() Status
-	// Action es lo propio de cada canal —vincular, elegir un grupo—, con su
-	// cuerpo en JSON. Las rutas son genéricas: `POST /api/channels/{kind}/{action}`.
+	// Action is what is specific to each channel — linking, picking a group —,
+	// with its body in JSON. The routes are generic: `POST /api/channels/{kind}/{action}`.
 	Action(ctx context.Context, action string, body json.RawMessage) (any, error)
 }
 
-// Factory construye un canal con el directorio donde puede guardar lo suyo
-// (credenciales, sesión) y su configuración.
+// Factory builds a channel with the directory where it can keep its own things
+// (credentials, session) and its configuration.
 type Factory func(dataDir string, store Store) Channel
 
 var (
@@ -108,14 +129,14 @@ var (
 	registry = map[string]Factory{}
 )
 
-// Register da de alta un tipo de canal. Se llama desde el `init` del plugin.
+// Register adds a channel type. Called from the plugin's `init`.
 func Register(kind string, f Factory) {
 	mu.Lock()
 	defer mu.Unlock()
 	registry[kind] = f
 }
 
-// Kinds son los tipos compilados en este binario, en orden.
+// Kinds are the types compiled into this binary, in order.
 func Kinds() []string {
 	mu.Lock()
 	defer mu.Unlock()

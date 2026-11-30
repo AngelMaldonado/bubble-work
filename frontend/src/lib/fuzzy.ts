@@ -25,10 +25,10 @@ export type Match = { score: number; ranges: Range[] };
 /** A word starts after a space, a slash, a dash or a case change. */
 function boundary(text: string, i: number): boolean {
   if (i === 0) return true;
-  // `i` es una posición en el texto PLEGADO, y aquí se lee el original. Si
-  // plegar cambió el largo (texto en NFD, o un alfabeto que se descompone),
-  // la posición puede caer fuera: se dice «no es inicio» en vez de leer una
-  // letra que no existe (y tronar en `.toLowerCase()` de undefined).
+  // `i` is a position in the FOLDED text, and the original is read here. If
+  // folding changed the length (NFD text, or an alphabet that decomposes), the
+  // position can fall outside: answer "not a start" instead of reading a letter
+  // that does not exist (and crashing on `.toLowerCase()` of undefined).
   if (i >= text.length) return false;
   const prev = text[i - 1];
   if (/[\s/\-_.#·:]/.test(prev)) return true;

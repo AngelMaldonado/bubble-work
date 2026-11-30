@@ -5,13 +5,13 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 )
 
-// El equipo de un hilo lo DERIVA el servidor (E1). Con proyecto, es el del
-// proyecto, y lo que mande el cliente se pisa: dejarlo elegir permitiría que un
-// hilo dijera pertenecer a un equipo que no es el de su proyecto, y cuando las
-// reglas lo lean eso sería una puerta.
+// A thread's team is DERIVED by the server (E1). With a project, it is the
+// project's, and whatever the client sends is overwritten: letting it choose
+// would allow a thread to claim a team other than its project's, and once the
+// rules read it that would be a door.
 //
-// Va en validación (no en el hook de la petición) para cubrir también
-// `app.Save`: MCP, canales y migraciones.
+// It lives in validation (not in the request hook) to also cover `app.Save`:
+// MCP, channels and migrations.
 func registerThreadTeam(app core.App) {
 	app.OnRecordValidate("threads").BindFunc(func(e *core.RecordEvent) error {
 		if ws := e.Record.GetString("workspace"); ws != "" {
@@ -24,8 +24,8 @@ func registerThreadTeam(app core.App) {
 		return e.Next()
 	})
 
-	// Mover un proyecto de equipo arrastra a sus hilos, en la misma
-	// transacción: si no se pueden actualizar, el proyecto no se mueve.
+	// Moving a project to another team drags its threads along, in the same
+	// transaction: if they cannot be updated, the project does not move.
 	app.OnRecordUpdate("workspaces").BindFunc(func(e *core.RecordEvent) error {
 		now := e.Record.GetString("team")
 		if now == e.Record.Original().GetString("team") {

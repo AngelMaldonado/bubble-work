@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Git is the content history. `events` (phase 2) is the queryable index — the two
@@ -282,6 +283,43 @@ func (t *Tree) Diff(repo, doc, since string) (string, error) {
 		// parent to diff against, so show it whole.
 		out, err = run(dir, "diff", "-M", "--unified=3",
 			"4b825dc642cb6eb9a060e54bf8d69288fbee4904", "HEAD", "--", rel)
+		if err != nil {
+			return "", nil
+		}
+	}
+	return out, nil
+}
+
+// DiffBetween is a unified diff of one document over a closed window: what
+// the commits made in [since, until] changed, and nothing after. `Diff` runs
+// up to HEAD, which is right for "what moved this cycle" and wrong for a
+// window wrapped up late, when later writes would read as the window's work.
+// Commit times are whole seconds: a window's edges are exact to the second.
+func (t *Tree) DiffBetween(repo, doc string, since, until time.Time) (string, error) {
+	full, err := t.resolve(repo, doc)
+	if err != nil {
+		return "", err
+	}
+	dir, err := t.repoDir(repo)
+	if err != nil {
+		return "", err
+	}
+	rel, err := filepath.Rel(dir, full)
+	if err != nil {
+		return "", err
+	}
+	shas, err := run(dir, "log", "-M", "--since="+since.UTC().Format(time.RFC3339),
+		"--until="+until.UTC().Format(time.RFC3339), "--format=%H", "--", rel)
+	if err != nil || shas == "" {
+		return "", nil // nothing changed in this window
+	}
+	lines := strings.Split(shas, "\n")
+	newest, oldest := strings.TrimSpace(lines[0]), strings.TrimSpace(lines[len(lines)-1])
+	out, err := run(dir, "diff", "-M", "--unified=3", oldest+"^", newest, "--", rel)
+	if err != nil {
+		// The oldest commit may be the file's first: diff against nothing.
+		out, err = run(dir, "diff", "-M", "--unified=3",
+			"4b825dc642cb6eb9a060e54bf8d69288fbee4904", newest, "--", rel)
 		if err != nil {
 			return "", nil
 		}

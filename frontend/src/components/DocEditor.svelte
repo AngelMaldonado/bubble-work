@@ -10,7 +10,7 @@
   // renderers, two slash menus and two sets of keys to learn, and they would
   // drift the week after somebody improved one of them.
   //
-  // What it owns: the renderizado/markdown switch, the vim preference, the
+  // What it owns: the rendered/markdown switch, the vim preference, the
   // editor itself, the slash menu, and saving. What it does NOT own is where
   // the text comes from or where it goes — that is the caller's, because one
   // writes a thread's document and the other a page.
@@ -28,6 +28,12 @@
   import { toggleMarkdownTodo } from '../lib/markdownTodo';
   import { rememberMarkdownScroll, scrollParent } from '../lib/markdownScroll';
   import { blocksOf, lineAt, topOf } from '../lib/docPosition';
+  import { t } from '../lib/i18n';
+  import AiEditBar, { type AiProposal } from './AiEditBar.svelte';
+  import InlineDiff from './InlineDiff.svelte';
+  import { ai, checkAi } from '../lib/aiReady.svelte';
+  import { api } from '../lib/api';
+  import { locate } from '../lib/textDiff';
 
   let {
     markdown = '',
@@ -43,41 +49,58 @@
     ontodo,
     scrollKey,
     autosave = true,
+    diffWindow = true,
+    onmode,
+    aiWhat = '',
+    aiDock = 'inline',
   }: {
+    /** where the "Edit with AI" bar sits: under the document, or floating in
+     *  the HUD at the bottom centre (a full page, such as a thread's) */
+    aiDock?: 'inline' | 'hud';
+    /** what this document is, for "Edit with AI" ("a thread's document"…) */
+    aiWhat?: string;
     markdown?: string;
+    /** Which document `markdown` is (`workspace/path` where there is one). It
+     *  keys the remembered scroll, and it is what every save names: a text is
+     *  written to the document it came from, whatever is open by then. */
     scrollKey?: string;
     ontodo?: (index: number, done: boolean) => void | Promise<void>;
     html?: string;
     editing?: boolean;
     elsewhere?: boolean;
-    /** Guardar. `false` (o un error) es «no se guardó»: el indicador lo dice
-     *  en vez de enseñar un ✓ que no es verdad. */
-    onsave?: (markdown: string) => void | boolean | Promise<void | boolean>;
-    /** Guardar solo mientras se escribe, con el indicador. Falso donde guardar
-     *  es un paso aparte (Prompts tiene su propio botón). */
+    /** Save `markdown` into the document `key` (the `scrollKey` it was read
+     *  under). `false` (or an error) means «not saved»: the indicator says so
+     *  instead of showing a ✓ that is not true. */
+    onsave?: (markdown: string, key: string) => void | boolean | Promise<void | boolean>;
+    /** Save on its own while typing, with the indicator. False where saving is
+     *  a separate step (Prompts has its own button). */
     autosave?: boolean;
     onreload?: () => void;
     onheadings?: (h: Heading[]) => void;
-    /** Los dos lados de un diff, tal como los da el servidor. Sin esto la
-     *  pestaña no se dibuja: un botón que abre una pantalla vacía es peor que
-     *  no tener el botón. */
+    /** Both sides of a diff, as the server gives them. Without this the tab is
+     *  not drawn: a button that opens an empty screen is worse than no button. */
     ondiff?: (since: string) => Promise<{ before: string; after: string; diff: string }>;
     /** Attach a file to the workspace and say what the document should call
      *  it. The caller owns the upload because it owns the workspace; this only
      *  puts the reference where the caret is. */
     onattach?: (file: File) => Promise<{ path: string } | null | void>;
+    /** Choose what to compare against («this cycle», «last change»). Without it
+     *  there is a single diff: a proposal against the document (Grill Me). */
+    diffWindow?: boolean;
+    /** The view changed (for a caller that also offers it in its own bar). */
+    onmode?: (m: 'read' | 'write' | 'diff') => void;
   } = $props();
 
-  // Tres modos, no dos: leer, escribir, y ver qué cambió. El tercero no es una
-  // variante del segundo — se mira, no se toca — así que vive en el mismo
-  // interruptor y no dentro del editor.
+  // Three modes, not two: read, write, and see what changed. The third is not a
+  // variant of the second (you look, you don't touch), so it lives in the same
+  // switch and not inside the editor.
   let mode = $state<'read' | 'write' | 'diff'>('read');
-  let since = $state('cycle');
+  let since = $state('window');
   let patch = $state<{ before: string; after: string; diff: string } | null>(null);
   let loadingDiff = $state(false);
 
-  // `editing` sigue siendo la verdad de quién escribe, porque es lo que el
-  // resto de la aplicación mira; el modo es la vista.
+  // `editing` stays the truth of who is writing, because it is what the rest of
+  // the app looks at; the mode is the view.
   $effect(() => {
     editing = mode === 'write';
   });
@@ -93,6 +116,33 @@
   });
 
   let editor = $state<MarkdownEditor | null>(null);
+
+  // ---- Edit with AI ----
+  // The bar under the document (AiEditBar). While a proposal stands, it is
+  // shown against the text instead of the read or write view (both stay
+  // mounted underneath: the editor keeps its undo); applying it puts the text
+  // in the draft and saves it the way typing does.
+  checkAi();
+  let aiProposal = $state<AiProposal | null>(null);
+  const aiText = () => (editor && editorKey === draftKey ? editor.value() : draft);
+  function aiSelection() {
+    if (mode === 'write' && editor) return editor.selection();
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || !readBox || !readBox.contains(sel.anchorNode)) return null;
+    return locate(aiText(), sel.toString());
+  }
+  async function applyAi(md: string) {
+    draft = md;
+    if (editor && editorKey === draftKey) editor.setDoc(md);
+    if (autosave) await save();
+    else saveState = 'dirty';
+  }
+  // Another document: a proposal for the one that left does not apply here.
+  $effect(() => {
+    void scrollKey;
+    untrack(() => (aiProposal = null));
+  });
+
   let attaching = $state(false);
   let picker = $state<HTMLInputElement | null>(null);
   let editorBox = $state<HTMLElement | null>(null);
@@ -100,39 +150,61 @@
   let draft = $state('');
   const slash = new SlashMenuState();
 
-  // Lo último que se mandó a guardar. Cuando el servidor lo devuelve, es el eco
-  // de este mismo editor y NO se vuelve a escribir en él: con autoguardado se
-  // sigue tecleando mientras viaja, y reescribir el documento con lo que se
-  // mandó borraba lo tecleado entre tanto.
+  // The last text sent to save. When the server returns it, it is this editor's
+  // own echo and is NOT written back into it: with autosave typing continues
+  // while it travels, and rewriting the document with what was sent erased
+  // what was typed meanwhile.
   let sentText: string | null = null;
+  // Which document the draft is, and that document's text as the server last
+  // gave it. One editor serves several documents (a thread's pages, the wiki),
+  // so "unsaved" is the draft against ITS document, never against whatever
+  // `markdown` holds now: comparing against the new one, and saving to it, is
+  // how a page's text landed on the thread's own document.
+  let draftKey = '';
+  let loaded = '';
+  // The document the open editor was built with.
+  let editorKey = '';
   $effect(() => {
-    const m = markdown;
+    const m = markdown, key = scrollKey ?? '';
     untrack(() => {
-      if (m === sentText) return;
+      if (key !== draftKey) {
+        // Another document. What was not saved belongs to the one leaving, so
+        // it goes there; the new one starts from what the server says.
+        flushTo(draftKey);
+        draftKey = key;
+        sentText = null;
+      } else if (m === sentText) {
+        loaded = m;
+        return;
+      }
+      loaded = m;
       draft = m;
       // And into the editor, if one is open. The editor is built ONCE (it reads
       // `draft` untracked, or every keystroke would rebuild it), so without this
       // a reload after a conflict changed the document underneath and left the
       // old text on screen — the reload appeared to do nothing.
-      editor?.setDoc(m);
+      if (editor) {
+        editor.setDoc(m);
+        editorKey = key;
+      }
       if (!inflight) saveState = 'saved';
     });
   });
 
   async function tickFromMarkdown(index: number, done: boolean) {
-    await onsave?.(toggleMarkdownTodo(markdown, index, done));
+    await onsave?.(toggleMarkdownTodo(markdown, index, done), scrollKey ?? '');
   }
 
-  // ---- guardar ----
+  // ---- saving ----
   //
-  // Solo, un momento después de dejar de teclear, y además con ⌘S, `:w`, al
-  // salir del editor y al cambiar de vista. Uno a la vez: dos escrituras con la
-  // misma base son un conflicto contra uno mismo. Lo que se escribe mientras
-  // una viaja sale en la siguiente.
+  // On its own, a moment after typing stops, and also with ⌘S, `:w`, on leaving
+  // the editor and on switching view. One at a time: two writes with the same
+  // base are a conflict against yourself. What is typed while one travels goes
+  // in the next.
   //
-  // El indicador dice lo que de verdad pasó: «Guardado» sólo cuando el dueño
-  // contestó que sí. Antes, un guardado que no llegaba —en una tableta, por
-  // ejemplo— no lo decía nadie, y el texto desaparecía al ir al renderizado.
+  // The indicator says what really happened: «Saved» only when the owner said
+  // yes. Before, a save that never arrived (on a tablet, say) went unreported,
+  // and the text vanished on switching to rendered.
   const AUTOSAVE_MS = 1200;
   const RETRY_MS = 5000;
   let saveState = $state<'saved' | 'dirty' | 'saving' | 'failed'>('saved');
@@ -148,19 +220,28 @@
 
   export function save(): Promise<void> {
     clearTimeout(autoTimer);
-    // Lo que tiene el editor, no lo último que avisó: un teclado táctil puede
-    // tener la palabra a medias todavía sin entregar.
-    if (editor) draft = editor.value();
+    // What the editor holds, not what it last reported: a touch keyboard may
+    // still have a half word not yet delivered.
+    // Only when it holds THIS document: an editor built for another one is
+    // not this draft.
+    if (editor && editorKey === draftKey) draft = editor.value();
     if (inflight) { again = true; return inflight; }
-    if (draft === markdown) { saveState = 'saved'; return Promise.resolve(); }
-    const sent = draft;
+    if (draft === loaded) { saveState = 'saved'; return Promise.resolve(); }
+    const sent = draft, key = draftKey;
     sentText = sent;
     saveState = 'saving';
     const run = (async () => {
       let ok = false;
-      try { ok = (await onsave?.(sent)) !== false; } catch { ok = false; }
+      try { ok = (await onsave?.(sent, key)) !== false; } catch { ok = false; }
       inflight = null;
-      if (!ok) { saveState = 'failed'; again = false; if (draft !== markdown) schedule(); return; }
+      if (key !== draftKey) {
+        // Another document opened meanwhile: this result was the old one's.
+        again = false;
+        saveState = draft === loaded ? 'saved' : 'dirty';
+        if (draft !== loaded) schedule();
+        return;
+      }
+      if (!ok) { saveState = 'failed'; again = false; if (draft !== loaded) schedule(); return; }
       if (draft === sent) { saveState = 'saved'; again = false; return; }
       saveState = 'dirty';
       if (again) { again = false; void save(); } else schedule();
@@ -168,27 +249,41 @@
     inflight = run;
     return run;
   }
+
+  /** What is unsaved of document `key`, to `key`, when another document
+   *  takes its place in this editor. After any save in flight, since the two
+   *  go to the same file. Best effort: the indicator is the new document's. */
+  function flushTo(key: string) {
+    clearTimeout(autoTimer);
+    again = false;
+    if (!key || draft === loaded) return;
+    const text = draft;
+    const send = () => { void onsave?.(text, key); };
+    if (inflight) void inflight.then(send);
+    else send();
+  }
+
   onDestroy(() => {
     clearTimeout(autoTimer);
-    // Irse a otra pantalla también es dejar de escribir.
-    if (draft !== markdown && !inflight) void save();
+    // Leaving for another screen is also stopping writing.
+    if (draft !== loaded && !inflight) void save();
   });
 
-  // ---- el mismo sitio en las dos vistas ----
+  // ---- the same place in both views ----
   //
-  // Al pasar a renderizado se lleva la línea que estaba arriba del editor; al
-  // volver, la que está arriba de lo leído. El cursor vuelve donde estaba si
-  // no se movió la lectura; si se leyó otra parte, va al principio de lo que
-  // se estaba leyendo — es ahí donde se quiere escribir.
+  // Switching to rendered carries the line at the top of the editor; switching
+  // back, the one at the top of what was read. The caret returns where it was
+  // if the reading did not move; if another part was read, it goes to the start
+  // of what was being read — that is where one wants to write.
   let bar = $state<HTMLElement | null>(null);
   let readBox = $state<HTMLElement | null>(null);
   let switched = $state(false);
-  let editorLine: number | null = null; // arriba del editor al salir de él
-  let readTarget: number | null = null; // a dónde llevar el renderizado
-  let readShown: number | null = null; // dónde quedó al llevarlo
+  let editorLine: number | null = null; // top of the editor when leaving it
+  let readTarget: number | null = null; // where to take the rendered view
+  let readShown: number | null = null; // where it landed
   let writeTarget: { line: number; caret: boolean } | null = null;
 
-  /** El borde de arriba de lo que se lee: bajo la barra, que va fija. */
+  /** The top edge of what is read: below the bar, which is sticky. */
   function viewTop(of: HTMLElement): { scroller: HTMLElement; top: number } {
     const scroller = scrollParent(of);
     const top = scroller === document.scrollingElement ? 0 : scroller.getBoundingClientRect().top;
@@ -211,6 +306,19 @@
     void save();
     if (mode === 'write' && editorLine !== null) { readTarget = editorLine; switched = true; }
     mode = 'read';
+  }
+
+  $effect(() => onmode?.(mode));
+  /** Switch view from outside: the same as the bar's tabs. */
+  export function view(m: 'read' | 'write' | 'diff') {
+    if (m === mode) return;
+    if (m === 'read') toRead();
+    else if (m === 'write') toWrite();
+    else if (ondiff) {
+      if (editor) editorLine = editor.topLine();
+      void save();
+      mode = 'diff';
+    }
   }
 
   function toWrite() {
@@ -237,8 +345,8 @@
     if (!file || !onattach || attaching) return;
     attaching = true;
     try {
-      // La misma inserción que el brief de una burbuja y el cuerpo de una nota:
-      // una sola definición de «qué es una imagen pegada».
+      // The same insertion as a bubble's brief and a note's body: a single
+      // definition of «what a pasted image is».
       const next = await insertAttachment(editor, file, onattach);
       if (next !== null) draft = next;
     } finally {
@@ -252,17 +360,17 @@
   function pasted(e: ClipboardEvent) {
     const file = onattach ? pastedImage(e) : null;
     if (file) {
-      // Antes que CodeMirror, y sin dejarle seguir: si la imagen viene como URL
-      // base64, pegarla como texto es escribir la imagen entera dentro del
-      // documento.
+      // Before CodeMirror, and without letting it continue: if the image comes
+      // as a base64 URL, pasting it as text writes the whole image into the
+      // document.
       e.preventDefault();
       e.stopPropagation();
-      // Se pega después de anotarla, o no se pega si se canceló.
+      // Pasted after annotating it, or not at all if cancelled.
       annotate(file).then((out) => out && attach(out));
     }
   }
 
-  /** «Pegar imagen» como botón, para la tablet: ver `clipboardImage`. */
+  /** «Paste image» as a button, for tablets: see `clipboardImage`. */
   const pasteButton = canPasteByButton();
   let clipNote = $state('');
   let clipNoteTimer: ReturnType<typeof setTimeout> | undefined;
@@ -272,17 +380,17 @@
     clipNoteTimer = setTimeout(() => (clipNote = ''), 3500);
   }
   function pasteFromClipboard() {
-    // Sin `await` antes de leer: la lectura tiene que nacer del clic.
+    // No `await` before reading: the read has to originate from the click.
     clipboardImage()
       .then((file) => {
-        if (!file) return noteClip('No hay ninguna imagen en el portapapeles.');
+        if (!file) return noteClip(t('There is no image on the clipboard.'));
         return annotate(file).then((out) => out && attach(out));
       })
       .catch((err) =>
         noteClip(
           err?.name === 'NotAllowedError'
-            ? 'El navegador no dejó leer el portapapeles.'
-            : err?.message || 'No se pudo leer el portapapeles.',
+            ? t('The browser did not allow reading the clipboard.')
+            : err?.message || t('Could not read the clipboard.'),
         ),
       );
   }
@@ -291,14 +399,14 @@
     const file = droppedFile(e);
     if (file) {
       e.preventDefault();
-      // Sólo una imagen pasa por el modal de anotar. Un PDF no se anota ni se
-      // recorta: se sube tal cual y se enlaza.
+      // Only an image goes through the annotate modal. A PDF is not annotated
+      // or cropped: it is uploaded as is and linked.
       if (file.type.startsWith('image/')) annotate(file).then((out) => out && attach(out));
       else attach(file);
     }
   }
 
-  /** El diff, con el mismo editor y el mismo tema que el markdown de al lado. */
+  /** The diff, with the same editor and theme as the markdown next to it. */
   function mountDiff(el: HTMLElement) {
     const p = patch;
     if (!p) return;
@@ -330,7 +438,13 @@
     // editor down and build a new one per character.
     const useVim = vimPref.on;
     const identity = scrollKey || location.pathname;
-    const doc = untrack(() => draft);
+    // Switching document rebuilds the editor (the scroll identity changed),
+    // and this can run before the draft has been moved to the new document:
+    // then the draft is still the old one's, and the new document is
+    // `markdown`. Building with the old draft put a page's text in the
+    // thread's own document, and the next save wrote it there.
+    const key = scrollKey ?? '';
+    const doc = untrack(() => (draftKey === key ? draft : markdown));
     let releaseScroll: (() => void) | undefined;
 
     let live = true;
@@ -350,8 +464,8 @@
           onChange: (next) => {
             if (next !== draft) {
               draft = next;
-              if (!inflight && saveState !== 'failed') saveState = next === markdown ? 'saved' : 'dirty';
-              if (next !== markdown) schedule();
+              if (!inflight && saveState !== 'failed') saveState = next === loaded ? 'saved' : 'dirty';
+              if (next !== loaded) schedule();
             }
             slash.detect(made, next);
           },
@@ -372,12 +486,13 @@
         if (!live) return made_.destroy();
         made = made_;
         editor = made_;
+        editorKey = key;
         made_.focus();
         const target = writeTarget;
         writeTarget = null;
         if (target) {
-          // La página conserva el scroll de la lectura, y el editor (de alto
-          // fijo) quedaría con su borde de arriba bajo la barra fija.
+          // The page keeps the reading's scroll, and the (fixed-height) editor
+          // would end up with its top edge under the sticky bar.
           const { scroller, top } = viewTop(el);
           scroller.scrollTop += el.getBoundingClientRect().top - top - 8;
           made_.revealLine(target.line, target.caret);
@@ -399,23 +514,23 @@
 <!-- Only the view switch lives in the document's own bar: it changes how you
      READ this page, so it belongs to the page. What you can DO to the thread or
      the page is in the HUD, where the board keeps its verbs. -->
-<!-- Fija arriba al hacer scroll: cambiar de vista, el indicador de guardado y
-     el formato se alcanzan desde cualquier parte de un documento largo. -->
-<div class="doc-bar" bind:this={bar}>
+<!-- Sticky on scroll: the view switch, the save indicator and formatting are
+     reachable from anywhere in a long document. -->
+<div class="doc-bar" class:writing={mode === 'write'} bind:this={bar}>
 <div class="edit-bar">
   {#if autosave && (mode === 'write' || saveState !== 'saved')}
     <span class="autosave" data-state={saveState} role="status" aria-live="polite">
-      {#if saveState === 'saving'}<Loading compact label="Guardando" /> Guardando…
-      {:else if saveState === 'saved'}<Icon of="check" /> Guardado
-      {:else if saveState === 'dirty'}<span class="dot" aria-hidden="true"></span> Sin guardar
-      {:else}⚠ No se guardó <button type="button" class="link" onclick={() => save()}>reintentar</button>{/if}
+      {#if saveState === 'saving'}<Loading compact label={t('Saving')} /> {t('Saving…')}
+      {:else if saveState === 'saved'}<Icon of="check" /> {t('Saved')}
+      {:else if saveState === 'dirty'}<span class="dot" aria-hidden="true"></span> {t('Unsaved')}
+      {:else}⚠ {t('Not saved')} <button type="button" class="link" onclick={() => save()}>{t('retry')}</button>{/if}
     </span>
   {/if}
-  <div class="seg" role="group" aria-label="modo de vista">
+  <div class="seg" role="group" aria-label={t('view mode')}>
     <button
       class:on={mode === 'read'}
       aria-pressed={mode === 'read'}
-      onclick={() => mode !== 'read' && toRead()}>renderizado</button>
+      onclick={() => mode !== 'read' && toRead()}>{t('rendered')}</button>
     <button
       class:on={mode === 'write'}
       aria-pressed={mode === 'write'}
@@ -428,20 +543,20 @@
           if (editor) editorLine = editor.topLine();
           save();
           mode = 'diff';
-        }}>cambios</button>
+        }}>{t('changes')}</button>
     {/if}
   </div>
   {#if editing && onattach}
-    <!-- Adjuntar vive donde se escribe, porque lo que produce es una línea de
-         markdown en el documento. Arrastrar y pegar hacen lo mismo; el botón
-         está para quien no sabe que puede. -->
-    <button class="vim" disabled={attaching} onclick={() => picker?.click()} title="adjuntar un archivo">
-      {#if attaching}<Loading compact label="Subiendo archivo" />{:else}<Icon of="paperclip" />{/if}
+    <!-- Attaching lives where you write, because what it produces is a line of
+         markdown in the document. Drag and paste do the same; the button is for
+         whoever doesn't know they can. -->
+    <button class="vim" disabled={attaching} onclick={() => picker?.click()} title={t('attach a file')}>
+      {#if attaching}<Loading compact label={t('Uploading file')} />{:else}<Icon of="paperclip" />{/if}
     </button>
     {#if pasteButton}
-      <!-- En una tablet el pegado del sistema no siempre trae la imagen como
-           evento: este botón la pide al portapapeles. -->
-      <button class="vim" disabled={attaching} onclick={pasteFromClipboard} title="pegar imagen del portapapeles">
+      <!-- On a tablet the system paste does not always bring the image as an
+           event: this button asks the clipboard for it. -->
+      <button class="vim" disabled={attaching} onclick={pasteFromClipboard} title={t('paste image from the clipboard')}>
         <Icon of="image" />
       </button>
       {#if clipNote}<span class="clip-note" role="status">{clipNote}</span>{/if}
@@ -457,13 +572,13 @@
         el.value = '';
       }} />
   {/if}
-  {#if mode === 'diff'}
-    <!-- Contra qué. El ciclo por defecto, porque es la ventana contra la que se
-         mide todo lo demás; "último cambio" está para cuando el ciclo está
-         vacío y lo que querías era ver lo último que alguien hizo. -->
-    <div class="seg since" role="group" aria-label="ventana del diff">
-      <button class:on={since === 'cycle'} onclick={() => (since = 'cycle')}>este ciclo</button>
-      <button class:on={since === 'last'} onclick={() => (since = 'last')}>último cambio</button>
+  {#if mode === 'diff' && diffWindow}
+    <!-- Against what. The cycle by default, because it is the window everything
+         else is measured against; "last change" is for when the cycle is empty
+         and what you wanted was the last thing somebody did. -->
+    <div class="seg since" role="group" aria-label={t('diff window')}>
+      <button class:on={since === 'window'} onclick={() => (since = 'window')}>{t('this heat window')}</button>
+      <button class:on={since === 'last'} onclick={() => (since = 'last')}>{t('last change')}</button>
     </div>
   {/if}
   {#if editing}
@@ -473,7 +588,7 @@
       class="vim"
       class:on={vimPref.on}
       aria-pressed={vimPref.on}
-      title="teclas de vim ({vimPref.on ? 'activadas' : 'desactivadas'})"
+      title={vimPref.on ? t('vim keys (on)') : t('vim keys (off)')}
       onclick={() => vimPref.toggle()}>vim</button>
   {/if}
 </div>
@@ -484,23 +599,24 @@
   <!-- Not an error and not a refusal: the base hash says so, and reloading is a
        choice offered rather than a save silently lost. -->
   <p class="elsewhere">
-    Este documento cambió en otro lado, así que tu escritura no se guardó. Lo que escribiste sigue
-    en el editor.
-    <button type="button" class="link" onclick={onreload}>recargar</button>
+    {t('This document changed elsewhere, so your writing was not saved. What you wrote is still in the editor.')}
+    <button type="button" class="link" onclick={onreload}>{t('reload')}</button>
   </p>
 {/if}
 
 {#if mode === 'diff'}
   <div class="editors-wrap">
     {#if loadingDiff}
-      <Loading label="Leyendo cambios" />
+      <Loading label={t('Reading changes')} />
     {:else if patch && patch.diff}
       <div class="editors" {@attach mountDiff}></div>
     {:else}
       <p class="faint p-4 text-sm">
-        {since === 'cycle'
-          ? 'Nada cambió en este ciclo. Prueba «último cambio».'
-          : 'Este documento no tiene historia todavía.'}
+        {!diffWindow
+          ? t('No changes.')
+          : since === 'window'
+            ? t('Nothing changed in this heat window. Try "last change".')
+            : t('This document has no history yet.')}
       </p>
     {/if}
   </div>
@@ -509,10 +625,10 @@
        editor's own box clips its overflow (that is what keeps CodeMirror inside
        its rounded corner), and a menu inside it would be cut off the moment the
        caret was near an edge. -->
-  <div class="editors-wrap">
-    <!-- `role="group"`: la caja recibe drops y CodeMirror pone dentro su propio
-         textbox, así que el rol que describe la caja es el del grupo, no el del
-         campo — que ya lo trae el editor. -->
+  <div class="editors-wrap" style:display={aiProposal ? 'none' : undefined}>
+    <!-- `role="group"`: the box receives drops and CodeMirror puts its own
+         textbox inside, so the role describing the box is the group's, not the
+         field's — the editor already brings that one. -->
     <div
       class="editors"
       role="group"
@@ -524,26 +640,48 @@
     <SlashMenu menu={slash} field={editorBox} onpick={(c) => slash.run(editor, draft, c)} />
   </div>
 {:else}
-  <div bind:this={readBox}>
+  <div bind:this={readBox} style:display={aiProposal ? 'none' : undefined}>
     <Prose {html} {onheadings} {scrollKey} restore={!switched} onrendered={placeRead}
       ontodo={ontodo || (onsave ? tickFromMarkdown : undefined)} />
   </div>
 {/if}
+{#if aiProposal && mode !== 'diff'}
+  <div class="ai-diff"><InlineDiff before={aiProposal.before} after={aiProposal.after} mode={mode === 'write' ? 'source' : 'rendered'} render={(md) => api.renderMarkdown(md)} /></div>
+{/if}
+{#if ai.ready && onsave && mode !== 'diff'}
+  <div class="ai-dock" class:hud={aiDock === 'hud'}>
+    <AiEditBar text={aiText} selection={aiSelection} what={aiWhat} bind:proposal={aiProposal} onapply={applyAi} />
+  </div>
+{/if}
 
 <style>
+  /* The bar stays at the foot of what is in view while the document scrolls. */
+  .ai-dock { position: sticky; bottom: 1rem; z-index: 6; margin-top: 1.5rem; }
+  /* In the HUD: floating at the bottom centre of the screen, as wide as it can
+     be without reaching the HUD's buttons in the bottom-right corner (about
+     22rem of them); on a narrow screen, just above them. */
+  .ai-dock.hud {
+    position: fixed; left: 50%; bottom: 1rem; z-index: var(--z-chrome); margin: 0;
+    width: min(38rem, calc(100vw - 48rem)); transform: translateX(-50%);
+  }
+  @media (max-width: 68rem) {
+    .ai-dock.hud { width: min(38rem, calc(100vw - 2rem)); bottom: calc(1rem + 42px + 0.75rem); }
+  }
+  .ai-diff { padding: 0.25rem 0; }
   .doc-bar {
     position: sticky;
-    top: 0;
+    /* Whoever puts it under another sticky bar says at what height. */
+    top: var(--doc-bar-top, 0);
     z-index: 6;
     margin-bottom: 1rem;
     padding-block: 0.4rem;
   }
   .edit-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
   .doc-bar > :global(* + *) { margin-top: 0.4rem; }
-  /* El formato conserva su renglón, alineado a la derecha como la vista. */
+  /* Formatting keeps its own row, right-aligned like the view switch. */
   .doc-bar > :global(.format-bar) { justify-content: flex-end; }
-  /* A la derecha, junto a las pestañas: el `margin-left: auto` lo empuja él y
-     las pestañas van pegadas detrás. */
+  /* On the right, next to the tabs: its `margin-left: auto` pushes, and the
+     tabs follow right behind. */
   .autosave { margin-left: auto; display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.76rem; color: var(--faint); }
   .autosave + .seg { margin-left: 0.4rem; }
   .autosave[data-state='saved'] { color: var(--muted); }
@@ -554,9 +692,9 @@
   .seg { margin-left: auto; display: flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
   .seg button { border: none; border-radius: 0; padding: 0.25rem 0.75rem; }
   .seg button.on { background: var(--hover); color: var(--text); }
-  /* Pegada al interruptor de vista, y los dos al borde derecho. Con un
-     `margin-right: auto` aquí y el `margin-left: auto` del otro, los dos
-     empujaban en direcciones opuestas y el par acababa centrado. */
+  /* Next to the view switch, both at the right edge. With a `margin-right:
+     auto` here and the other's `margin-left: auto`, they pushed in opposite
+     directions and the pair ended up centred. */
   .since { margin-left: 0.4rem; font-size: 0.76rem; }
 
   .vim {
@@ -593,15 +731,16 @@
     margin-inline: auto;
   }
   .editors {
-    height: calc(100dvh - var(--topbar-h) - 8rem);
+    /* The host can give it the height it has left (Grill Me). */
+    height: var(--editor-h, calc(100dvh - var(--topbar-h) - 8rem));
     border: 1px solid var(--line);
     border-radius: 12px;
     background: var(--surface-solid);
     overflow: hidden;
-    /* CodeMirror numera sus capas para sí mismo —paneles 300, gutters 200,
-       tooltips 500— y sin un contexto propio esos números compiten con los de
-       la página: la barra `--INSERT--` salía por encima del modal de anotar
-       una imagen. Aislado, cuentan sólo dentro del editor. */
+    /* CodeMirror numbers its layers for itself (panels 300, gutters 200,
+       tooltips 500), and without its own context those numbers compete with the
+       page's: the `--INSERT--` bar showed above the image-annotate modal.
+       Isolated, they count only inside the editor. */
     isolation: isolate;
   }
   .editors :global(.cm-vim-panel) {

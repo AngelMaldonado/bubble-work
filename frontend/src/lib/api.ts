@@ -5,6 +5,7 @@
 // express — the board, documents, the tree, search, assets. Both are the same
 // origin (vite proxies in development), so nothing here deals with CORS.
 
+import { i18n, t } from './i18n';
 import { named } from './people';
 
 export type Lifecycle = 'hot' | 'dormant' | 'rip' | 'closed';
@@ -20,71 +21,77 @@ export type Heat = {
 export type ThreadHeat = {
   id: string;
   seq: number;
-  /** de qué workspace es esta fila. Redundante en el board de uno, y lo único
-   *  que la hace abrible en el board de todos: la dirección se hace del slug de
-   *  su workspace y del seq. */
+  /** which workspace this row belongs to. Redundant on a one-workspace board, and
+   *  the only thing that makes it openable on the all-workspaces board: the
+   *  address is made from its workspace's slug and the seq. */
   workspace: string;
   name: string;
   bubble?: string;
   heat: Heat;
   pulse: boolean;
+  /** the group of its state; empty when it has none. Decides which verbs it offers. */
+  state_group?: State['group'];
+  /** its state's id, empty when it has none */
+  state?: string;
   /** who has it */
   assignees?: string[];
   /** when anything last happened to it, RFC3339 — the row says it in words */
   at?: string;
-  /** los tags del frontmatter de su documento, en el orden escrito */
+  /** the tags in its document's frontmatter, in written order */
   tags?: string[];
-  /** palabras de su Markdown (documento y páginas, sin frontmatter) */
+  /** words in its Markdown (document and pages, without frontmatter) */
   words?: number;
-  /** páginas de su carpeta e imágenes que cita */
+  /** pages in its folder and images it cites */
   files?: number;
-  /** su PROPIA prioridad (P1…P4), separada de la de su burbuja */
+  /** its OWN priority (P1…P4), separate from its bubble's */
   priority?: string;
-  /** su paso en la secuencia del departamento; 0 o ausente, fuera de ella */
+  /** its step in the department's sequence; 0 or absent, outside it */
   sequence?: number;
-  /** su lugar en la línea viva de todo el departamento: 1 = ahora; 0 si no
-   *  está en la secuencia o ya terminó */
+  /** its order inside that step, 1 first; 0 or absent, unranked */
+  sequence_rank?: number;
+  /** its place in the whole department's live line: 1 = now; 0 if it is not
+   *  in the sequence or already finished */
   step?: number;
-  /** cuándo vence ESTA pieza, un día. Independiente del plazo de su burbuja:
-   *  aquél es el compromiso, éste es cómo se reparte. */
+  /** when THIS piece is due, a day. Independent of its bubble's deadline: that
+   *  one is the commitment, this one is how it is split up. */
   due_date?: string;
-  /** furia de IA: sólo con la función encendida y si alguna regla disparó */
+  /** AI fury: only with the feature on and if some rule fired */
   fury?: Fury;
 };
 
-/** Lo que pasa en una fecha y no es trabajo: una junta, un cierre, una visita.
+/** What happens on a date and is not work: a meeting, a closing, a visit.
  *
- *  No es un hilo a propósito: un hilo se completa, produce evidencia y calienta,
- *  y una junta semanal que renaciera como hilo mantendría una burbuja 🔥 para
- *  siempre sin que nadie trabajara. */
+ *  Not a thread on purpose: a thread completes, produces evidence and warms,
+ *  and a weekly meeting reborn as a thread would keep a bubble 🔥 forever
+ *  without anybody working. */
 export type CalendarEvent = {
   id: string;
   name: string;
-  /** cuándo es la PRIMERA; las siguientes se calculan */
+  /** when the FIRST one is; the next ones are computed */
   start: string;
-  /** vacío es «no se repite» */
+  /** empty is "does not repeat" */
   repeat?: '' | 'daily' | 'weekly' | 'biweekly' | 'monthly';
   notes?: string;
   team?: string;
 };
 
-/** Qué acepta el servidor: cuánto cabe en cada campo y qué se puede subir.
+/** What the server accepts: how much fits in each field and what can be uploaded.
  *
- *  Del esquema, en cada petición, y no de una copia en el navegador: dos listas
- *  se separan, y la que se queda atrás dice «cabe» o «no se admite» sobre algo
- *  que el servidor contesta al revés. */
+ *  From the schema, on every request, not from a copy in the browser: two lists
+ *  drift apart, and the one left behind says "fits" or "not allowed" about
+ *  something the server answers the other way. */
 export type Limits = {
-  /** `colección.campo` → caracteres */
+  /** `collection.field` → characters */
   fields: Record<string, number>;
-  /** extensiones que entran en `assets/`, con el punto */
+  /** extensions allowed into `assets/`, with the dot */
   accept: string[];
-  /** el tope por archivo, en bytes */
+  /** the per-file cap, in bytes */
   bytes: number;
 };
 
-/** Una fila de una de las columnas laterales de la secuencia: lo justo para
- *  dibujar la misma tarjeta que el kanban. Sin calor — una fila de esas
- *  columnas ya dice lo único que hace falta saber de ella. */
+/** A row in one of the sequence's side columns: just enough to draw the same
+ *  card as the kanban. No heat — a row in those columns already says the only
+ *  thing worth knowing about it. */
 export type QueueCard = {
   id: string;
   seq?: number;
@@ -94,15 +101,16 @@ export type QueueCard = {
   priority?: string;
   due_date?: string;
   created: string;
-  /** quién la tiene: asignados de un hilo, responsables de un módulo */
+  /** who has it: a thread's assignees, a module's owners */
   people?: string[];
 };
 
 export type QueuePage = {
   items: QueueCard[];
   page: number;
-  /** hay otra página detrás. No un total: contarlo todo para pintar un botón
-   *  es una consulta cara por una respuesta que se saca pidiendo uno de más. */
+  /** there is another page after this one. Not a total: counting everything to
+   *  draw a button is an expensive query for an answer you get by asking for
+   *  one more. */
   more: boolean;
 };
 
@@ -110,10 +118,10 @@ export type BubbleHeat = {
   id: string;
   workspace: string;
   name: string;
-  /** para qué sirve este cuerpo de trabajo */
+  /** what this body of work is for */
   objective?: string;
-  /** derivada de impacto × urgencia. Nunca mezclada con la banda: una dice si
-   *  la realidad está cambiando, la otra cuánto importa que cambie. */
+  /** derived from impact × urgency. Never mixed with the band: one says whether
+   *  reality is changing, the other how much it matters that it does. */
   priority?: string;
   /** who is accountable. Plural: the 🪦 band asks whether ANYBODY is. */
   owners?: string[];
@@ -123,73 +131,149 @@ export type BubbleHeat = {
   closure?: string;
   /** when it last produced anything, RFC3339 — what the cycle bar measures */
   warm_at?: string;
-  /** su paso en la línea de MÓDULOS, que es otra que la de los hilos: aquélla
-   *  ordena piezas y ésta cuerpos de trabajo. 0 o ausente, fuera de ella. */
+  /** its step in the MODULES line, which is not the threads' line: that one
+   *  orders pieces and this one bodies of work. 0 or absent, outside it. */
   sequence?: number;
+  /** its order inside that step, 1 first; 0 or absent, unranked */
+  sequence_rank?: number;
   due_date?: string;
   heat: Heat;
-  /** furia de IA: la suya y la de sus hilos abiertos, la más grave */
+  /** AI fury: its own and its open threads', the most serious */
   fury?: Fury;
+  /** a bet: the pitch it carries, the cycle it was bet for, its appetite */
+  pitch?: string;
+  bet_cycle?: number;
+  appetite?: Appetite;
+  /** its cycle ended with it open (derived) */
+  over_appetite?: boolean;
 };
 
-/** Furia de IA (internal/fury): un nivel de 1 a 3 y las reglas que dispararon.
- *  Se calcula sola; no cambia el calor ni el orden. */
+/** Shape Up's appetite: a small batch (up to two weeks) or a big one (the cycle). */
+export type Appetite = 'small' | 'big';
+/** A shaped idea a team's leads bet on (internal/bubble/pitches.go). */
+export type Pitch = {
+  id: string; team: string; team_name: string; title: string; body?: string;
+  appetite: Appetite; status: 'draft' | 'ready' | 'bet';
+  author?: string; author_name?: string; ideas?: string[]; bubble?: string;
+  passed_at?: string; created: string; updated: string;
+  /** once bet, read from its bubble */
+  bet_cycle?: number; owners?: { id: string; name: string }[]; bet_at?: string; closed?: boolean;
+  /** its card, derived from its Dump notes: the kind that weighs most (the
+   *  suit) and how strongly the Dump says it (A…2); none = a lead's own */
+  kind?: string; rank?: string;
+  /** crafted from the Dump and untouched since: crafting may throw it away */
+  crafted?: boolean;
+};
+export type CyclePeriod = { kind: 'cycle' | 'cooldown'; number: number; start: string; end: string };
+/** A thread assigned to you and not opened yet (a team without the betting table). */
+export type TaskCard = {
+  id: string; seq: number; name: string; workspace: string; workspace_name: string;
+  team: string; team_name: string; bubble_name?: string; priority?: string; due?: string;
+  group: string; updated: string;
+};
+/** A bet as the Inbox shows it: its bubble, its pitch, its cycle. */
+export type BetCard = {
+  bubble: string; name: string; workspace: string; workspace_name: string;
+  team: string; team_name: string; pitch: Pitch; cycle: CyclePeriod;
+  when: 'current' | 'next' | 'past'; owners: { id: string; name: string }[];
+  mine: boolean; closed: boolean; over_appetite: boolean;
+};
+
+/** AI fury (internal/fury): a level from 1 to 3 and the rules that fired.
+ *  Computed on its own; it changes neither heat nor order. */
 export type FuryLevel = { level: number; name: string; emoji: string; color: string; blink: boolean };
 export type FuryReason = { rule: string; level: number; text: string; thread?: string; thread_name?: string };
 export type Fury = FuryLevel & { reasons: FuryReason[] };
 
-/** El catálogo de reglas que edita el lead global. */
+/** The rule catalogue the global lead edits. */
 export type FuryRules = {
   inflated: { on: boolean; threads: number; words: number; active_days: number; age_days: number; level: number; double_level: number };
   overdue: { on: boolean; level: number; late_days: number; late_level: number };
   forgotten: { on: boolean; dormant_level: number; rip_level: number };
   ownerless: { on: boolean; level: number };
+  late_in_cycle: { on: boolean; last_days: number; level: number };
+  cooldown_spill: { on: boolean; level: number };
+};
+/** How the Watcher runs (internal/watcher). Set by the global lead. */
+/** The Watcher for a team: on, running now, whether its last run failed (the
+ *  error only to the team's leads), and its schedule. */
+export type WatcherStatus = {
+  on: boolean; working: boolean; failed: boolean; error?: string;
+  last_status?: string; last_at?: string; every_days: number; at: string;
+};
+export type WatcherConfig = {
+  every_days: 1 | 2 | 7; at: string; strictness: number; lead_summary: boolean;
+  model_wrap: string; model_assess: string; model_member: string; updated?: string;
+};
+/** The Watcher's say on a person: −1, 0 or +1 over their fury, why, and the
+ *  threads it cited. Always shown to whoever it moves. */
+export type WatcherNote = {
+  factor: -1 | 1; reason: string; team: string; team_name: string; window_end: string;
+  threads: { ref: string; workspace: string; seq: number; name: string }[];
+};
+/** A style of the Watcher's personality catalogue (Hermes Agent's presets). */
+export type Soul = { key: string; name: string; description: string; emoji: string; kaomoji: string; sample: string; text: string };
+/** What the Watcher wrote me. */
+export type MemberWrapUp = { body: string; teams: string[]; window_start: string; window_end: string; created: string };
+/** A stretch of a team, as the Watcher summed it up for its leads. */
+export type LeadSummary = { team: string; team_name: string; window_start: string; window_end: string; body: string };
+export type WatchFinding = { text: string; refs: string[] };
+export type WatchPerson = { person: string; did: string; refs: string[]; findings: WatchFinding[] };
+/** One wrap-up of one team's window. */
+export type WatchRun = {
+  id: string; team: string; team_name: string; window_start: string; window_end: string;
+  period_kind: 'cycle' | 'cooldown'; period_number: number; status: 'running' | 'done' | 'skipped' | 'failed';
+  manual: boolean; attempts: number; calls: number; error?: string; finished_at?: string;
+  summary?: string; people?: WatchPerson[];
 };
 export type FuryHook = { url: string; has_secret: boolean; last_status: string; last_at: string; last_sent: number };
-/** Un destino al que Bubble avisa lo que pasa (integraciones como cuby.work). */
+/** A destination Bubble tells what happens (integrations such as cuby.work). */
 export type Webhook = {
   id: string; name: string; url: string; events: string[]; active: boolean;
-  /** el correo de la cuenta cuya actividad no se le avisa (la de la integración) */
+  /** the email of the account whose activity it is not told about (the integration's own) */
   skip_actor: string; has_secret: boolean;
   last_status: string; last_at: string; pending: number; dead: number;
 };
 export type WebhookEdit = { name?: string; url?: string; events?: string[]; active?: boolean; skip_actor?: string };
 export type FuryPreview = {
   counts: { thread: number; bubble: number };
-  /** cuántas hay en cada nivel, del 0 al 3 */
+  /** how many there are at each level, 0 to 3 */
   levels: number[];
   items: { kind: 'thread' | 'bubble'; id: string; name: string; workspace: string; seq?: number; fury: Fury }[];
 };
 
 export type Board = {
-  /** el workspace del board, o «» cuando el board es TODOS */
+  /** the board's workspace, or "" when the board is ALL of them */
   workspace: string;
   at: string;
   tuning: Record<string, number | boolean>;
-  /** de qué se compuso este board. Siempre viene, y en el board de un
-   *  workspace trae ese solo: un cliente que tenga que distinguir «campo
-   *  ausente» de «lista vacía» es un cliente con dos formas que atender. */
+  /** what this board was made of. Always present, and on a one-workspace board
+   *  it holds that one: a client that has to tell "field absent" from "empty
+   *  list" is a client with two shapes to handle. */
   workspaces: BoardWorkspace[];
   bubbles: BubbleHeat[];
   threads: ThreadHeat[];
-  /** relaciones declaradas entre hilos de este board y del mismo equipo: las
-   *  aristas de la vista Blobs. Un servidor viejo no las manda. */
+  /** declared relations between threads of this board and of the same team: the
+   *  edges of the Blobs view. An old server does not send them. */
   links?: BoardLink[];
 };
 
-/** Una relación entre dos hilos. `dependency` va de lo que se hace antes a lo
- *  que espera; `related` no tiene sentido. */
+/** A relation between two threads. `dependency` goes from what is done first
+ *  to what waits; `related` has no direction. */
 export type BoardLink = { from: string; to: string; kind: 'dependency' | 'related' };
 
-/** Lo justo de un workspace para etiquetar una fila y para construir la
- *  dirección que la abre. */
+/** Just enough of a workspace to label a row and build the address that
+ *  opens it. */
 export type BoardWorkspace = { id: string; slug: string; name: string; team?: string; team_name?: string };
 
 export type Workspace = { id: string; name: string; slug: string; team?: string };
 
-/** Un equipo: un CONTEXTO con sus proyectos, objetivos, secuencia, calendario,
- *  inbox y canal. `role` es el tuyo; `implicit`, que lo eres por ser lead
- *  global. Uno `personal` sólo lo ve quien está en él. */
+/** A team's thread template: a named starting document. */
+export type ThreadTemplate = { id: string; name: string; body: string; is_default: boolean; position: number };
+
+/** A team: a CONTEXT with its projects, objectives, sequence, calendar, inbox
+ *  and channel. `role` is yours; `implicit`, that you hold it by being a global
+ *  lead. A `personal` one is seen only by whoever is in it. */
 export type Team = {
   id: string;
   name: string;
@@ -198,17 +282,56 @@ export type Team = {
   role: 'lead' | 'member';
   implicit?: boolean;
   members?: { user: string; name: string; role: 'lead' | 'member'; global?: boolean }[];
-  /** lo que el equipo decide de cada función: 'on', 'off' o '' (hereda la del
-   *  departamento). Un servidor viejo no lo manda. */
+  /** what the team decides for each feature: 'on', 'off' or '' (inherits the
+   *  department's). An old server does not send it. */
   features?: Partial<Record<TeamFeatureKey, TeamFeatureValue>>;
+  /** the team's cycle: weeks of building (1–8), then weeks of cooldown (1–2),
+   *  from the day the first one started (YYYY-MM-DD). Every team has one. */
+  cycle_weeks?: number;
+  cooldown_weeks?: number;
+  cycle_start?: string;
+  /** minutes its people's Reports wait for answers before publishing themselves (15–180) */
+  report_expiry_minutes?: number;
 };
 
-/** Las funciones que un equipo puede decidir por su cuenta. */
-export type TeamFeatureKey = 'sequence' | 'roadmap';
+/** Durations of one metric, in hours. */
+export type FlowSummary = { n: number; median_hours: number; p85_hours: number; max_hours: number };
+
+/** One period of a team's cadence —a cycle, or the cooldown after it—,
+ *  measured from the flow log. `number` counts cycles from 1; a cooldown
+ *  carries its cycle's. */
+export type FlowPeriod = {
+  kind: 'cycle' | 'cooldown';
+  number: number;
+  start: string;
+  end: string;
+  plan: string[];
+  interruptions: string[];
+  completed: string[];
+  cycle_time: FlowSummary;
+  active_age: FlowSummary;
+  review_wait: FlowSummary;
+  rework: number;
+  reopened: number;
+  failed_deployments: number;
+};
+
+export type TeamFlow = {
+  team: string;
+  cycle_weeks: number;
+  cooldown_weeks: number;
+  cycle_start?: string;
+  /** newest first; the first is the current period */
+  periods: FlowPeriod[];
+  threads: Record<string, { name: string; seq: number; workspace: string }>;
+};
+
+/** The features a team can decide on its own. */
+export type TeamFeatureKey = 'code' | 'fury' | 'grillme' | 'watcher' | 'dumper' | 'betting';
 export type TeamFeatureValue = 'on' | 'off' | '';
 
 
-/** Una burbuja como fila: lo que el planeador organiza. */
+/** A bubble as a row: what the planner organises. */
 export type BubbleRecord = {
   id: string;
   workspace: string;
@@ -218,15 +341,15 @@ export type BubbleRecord = {
   objective?: string;
   impact?: string;
   urgency?: string;
-  /** cuándo tiene que estar este cuerpo de trabajo. Es de la burbuja y no de sus
-   *  threads: el plazo lo decide quien orquesta. */
+  /** when this body of work is due. It belongs to the bubble, not its threads:
+   *  whoever orchestrates decides the deadline. */
   due_date?: string;
   closed_at?: string;
   closure?: string;
-  /** cuándo nació. Lo pone el servidor, y es lo que la tarjeta cuenta como edad */
+  /** when it was born. Set by the server, and what the card counts as age */
   created?: string;
-  /** el cuaderno del plan, en markdown. El outcome es el contrato de una frase;
-   *  esto es lo largo, con sus diagramas e imágenes. */
+  /** the plan's notebook, in markdown. The outcome is the one-sentence contract;
+   *  this is the long form, with its diagrams and images. */
   brief?: string;
 };
 
@@ -234,7 +357,7 @@ export type BubbleRecord = {
 export type State = {
   id: string;
   name: string;
-  group: 'backlog' | 'unstarted' | 'started' | 'completed' | 'cancelled';
+  group: 'backlog' | 'unstarted' | 'started' | 'review' | 'completed' | 'cancelled';
   position: number;
   is_default: boolean;
 };
@@ -248,10 +371,12 @@ export type ThreadRecord = {
   bubble?: string;
   state?: string;
   completed_at?: string;
-  /** su propia prioridad, P1…P4 */
+  /** its own priority, P1…P4 */
   priority?: string;
-  /** su paso en la secuencia del departamento */
+  /** its step in the department's sequence */
   sequence?: number;
+  /** its order inside that step, 1 first; 0 or absent, unranked */
+  sequence_rank?: number;
   assignees?: string[];
 };
 
@@ -265,28 +390,63 @@ export type Objective = {
   closed_at?: string;
 };
 
-export type InboxItem = {
+export type DumpItem = {
   id: string;
   note: string;
-  /** lo que se entendió de la captura, en markdown. En la base y no en el árbol
-   *  de un workspace: una nota todavía no tiene workspace, y no tenerlo es
-   *  justo lo que la hace una nota y no trabajo. */
+  /** what was understood from the capture, in markdown. In the database and not
+   *  in a workspace's tree: a note has no workspace yet, and not having one is
+   *  exactly what makes it a note and not work. */
   body?: string;
   captured_by: string;
   thread?: string;
-  /** la burbuja en la que se convirtió al triarse. Queda apuntando en vez de
-   *  borrarse: su cuerpo y sus imágenes siguen siendo de algún sitio. */
+  /** the bubble it became when triaged. It stays pointing instead of being
+   *  deleted: its body and images still belong somewhere. */
   bubble?: string;
   created: string;
-  /** por qué canal entró (`whatsapp`), si no se escribió en la app */
+  /** which channel it came in by (`whatsapp`), if it was not written in the app */
   source?: string;
-  /** quién la mandó por ese canal, como lo dice el canal */
+  /** who sent it over that channel, as the channel puts it */
   source_from?: string;
-  /** el equipo, el contexto en el que nació */
+  /** signed by whoever linked the channel, for a sender nobody linked: then
+   *  `captured_by` is not who sent it */
+  sender_unknown?: boolean;
+  /** who it is signed by, expanded by `dump()` for their name and face */
+  expand?: { captured_by?: { id: string; name?: string; email?: string; avatar?: string } };
+  /** the team, the context it was born in; empty: the global bucket */
   team?: string;
+  /** a voice note (file name), and what was heard of it */
+  audio?: string;
+  transcript_state?: 'pending' | 'done' | 'failed' | 'off' | '';
+  /** in the read-only planner: what the Dumper says, and the fade */
+  title?: string; kind?: DumpKind; theme_label?: string; repeats?: number; fade?: 'fresh' | 'faint' | 'archived';
 };
 
-/** Cómo está un canal del inbox. `extra` es lo propio de cada canal. */
+/** What the Dumper says of a Dump item (suggestions a person overrides), and
+ *  how faded it is (derived). */
+export type DumpKind = 'bug' | 'request' | 'idea' | 'question' | 'chore';
+export type DumpLabels = {
+  id: string; title?: string; kind?: DumpKind; summary?: string;
+  theme?: string; theme_label?: string; signal?: string; repeats?: number;
+  suggested_team?: string; label_human?: boolean; fade: 'fresh' | 'faint' | 'archived';
+};
+/** A theme of a team's Dump. */
+export type DumpTheme = {
+  id: string; team: string; label: string; summary?: string; pinned: boolean; human: boolean;
+  items: number; signals: number; last?: string;
+};
+/** What the Dumper is doing for a team: its avatar's state. */
+export type DumperStatus = {
+  on: boolean; labeled: number; waiting: number; failed: number; last_tidy?: string;
+  /** labels or tidyings under way now */
+  working?: number;
+  /** the last error, if nothing has worked since */
+  error?: string; error_at?: string;
+  /** when it tidies (HH:MM UTC) */
+  at?: string;
+};
+export type DumperConfig = { at: string; model: string; embed_model: string; embed_dims: number; updated?: string };
+
+/** How an inbox channel is doing. `extra` is each channel's own. */
 export type ChannelStatus = {
   kind: string;
   enabled: boolean;
@@ -294,9 +454,9 @@ export type ChannelStatus = {
   detail?: string;
   extra?: Record<string, unknown>;
 };
-/** Qué corre aquí, y si hay algo más nuevo. `boot` dice si esta instancia
- *  puede actualizarse sola: una lanzada con `serve` a mano no tiene quién
- *  deshaga una actualización que no arranca, y por eso no se le ofrece. */
+/** What runs here, and whether there is anything newer. `boot` says whether
+ *  this instance can update itself: one launched with `serve` by hand has
+ *  nobody to undo an update that does not start, so it is not offered one. */
 export type Version = { version: string; latest: string; stale: boolean; boot: boolean };
 
 export type Person = {
@@ -304,42 +464,54 @@ export type Person = {
   email: string;
   display_name?: string;
   role?: string;
-  /** nombre del archivo en el propio registro; la URL la arma `avatarUrl` */
+  /** file name in the record itself; `avatarUrl` builds the URL */
   avatar?: string;
   created?: string;
 };
 
-/** Qué partes del producto tiene encendidas el departamento. Una fila. */
-export type Features = { id: string; sequence: boolean; roadmap?: boolean; /** furia de IA */ fury?: boolean; /** Mi espacio; sin la columna (servidor viejo) cuenta como encendido */ space?: boolean; updated?: string };
+/** Which parts of the product the department has switched on. One row. */
+export type Features = { id: string; /** AI fury */ fury?: boolean; /** linked repos, GitHub, BW-n */ code?: boolean; /** server-side AI planning */ grillme?: boolean; /** the AI that wraps up each window of work */ watcher?: boolean; /** the AI that keeps the Dump in order */ dumper?: boolean; /** pitches, bets and the Inbox of bets */ betting?: boolean; /** the instance's language */ language?: 'en' | 'es'; updated?: string };
 
-/** Lo que una persona eligió y tiene que seguirla entre dispositivos.
+/** What a person chose and has to follow them across devices.
  *
- *  Casi todo lo de vista se queda en `localStorage` (ver `lib/filters.svelte`):
- *  esto es sólo para lo que no puede. Un saco, no un esquema — nadie lo
- *  consulta ni lo filtra, sólo su dueña lo lee y lo escribe. */
+ *  Almost all view state stays in `localStorage` (see `lib/filters.svelte`):
+ *  this is only for what cannot. A bag, not a schema — nobody queries or
+ *  filters it, only its owner reads and writes it. */
 export type Prefs = {
-  /** cómo ve el planeador: por módulos (burbujas) o por tareas (hilos) */
+  /** How the Watcher talks to me: a style of its catalogue, or my own soul. */
+  watcher?: { style?: string; soul?: string };
+  /** the UI language this person chose; absent follows the instance */
+  language?: 'en' | 'es' | '';
+  /** how the planner is viewed: by modules (bubbles) or by tasks (threads) */
   planner?: 'bubbles' | 'tasks';
-  /** Accesos personales a hilos; no alteran calor, prioridad ni secuencia. */
+  /** Personal shortcuts to threads; they change neither heat, priority nor sequence. */
   thread_pins?: string[];
   project_colors?: Record<string,string>;
-  /** el equipo en el que se está trabajando; el servidor lo usa como equipo
-   *  por defecto, también para la IA */
+  /** the team being worked in; the server uses it as the default team, for the
+   *  AI too */
   team?: string;
-  /** qué forma tiene el tablero: la línea de ejecución o el kanban. Sólo
-   *  significa algo con la función de secuencia encendida. */
+  /** the board's shape: the execution line or the kanban. Only means something
+   *  with the sequence feature on. */
   view?: 'sequence' | 'pool';
-  /** el día en que empieza la semana (`Date.getDay()`: 0 domingo … 6 sábado);
-   *  sin él, el lunes */
+  /** the day the week starts on (`Date.getDay()`: 0 Sunday … 6 Saturday);
+   *  without it, Monday */
   week_start?: number;
-  /** cuándo vio (o saltó) la bienvenida; sin él, se le abre al entrar */
+  /** when they saw (or skipped) the welcome; without it, it opens on sign-in */
   onboarded_at?: string;
+  /** the last release whose welcome this person saw (lib/releaseWelcome) */
+  seen_release?: string;
+  /** focus view: Everything and the boards show only what they are doing now */
+  focus?: boolean;
+  /** the optional places shown in the left column (lib/sidebar.svelte.ts) */
+  sidebar?: string[];
+  /** the backdrop per team: colour, intensity, grain (lib/backdrop.svelte.ts) */
+  team_themes?: Record<string, { color?: string; intensity?: number; grain?: number }>;
 };
 
-/** De quién es un AGENTS.md: de quien planea (el lead) o de quien opera. */
+/** Whose an AGENTS.md is: the planner's (the lead) or the operator's. */
 export type AgentsRole = 'planner' | 'operators';
 
-/** Una versión de un AGENTS.md. Cada guardado es una fila nueva. */
+/** A version of an AGENTS.md. Every save is a new row. */
 export type AgentsVersion = {
   id: string;
   role: AgentsRole;
@@ -349,7 +521,7 @@ export type AgentsVersion = {
   created: string;
 };
 
-/** La calibración de la flotabilidad: una sola fila para todo el departamento. */
+/** The buoyancy calibration: a single row for the whole department. */
 export type Tuning = {
   id: string;
   cycle_hours: number;
@@ -357,8 +529,8 @@ export type Tuning = {
   decay_cycles: number;
   grace_cycles: number;
   ownerless_is_rip: boolean;
-  /** a cuántos días de su último movimiento se borra un artefacto temporal
-   *  no fijado; sin valor (o 0), 30 */
+  /** how many days after its last movement an unpinned temporary artifact is
+   *  deleted; without a value (or 0), 30 */
   artifact_days?: number;
   updated?: string;
 };
@@ -370,41 +542,26 @@ export type Member = {
   user: string;
   name: string;
   role: 'lead' | 'member';
-  /** la persona está borrada: su membresía se conserva para restaurarla */
+  /** the person is deleted: their membership is kept to restore them */
   deleted?: boolean;
-  /** la URL de su avatar, o vacío */
+  /** their avatar's URL, or empty */
   avatar?: string;
 };
 
-/** Lo que alguien dijo en un thread. El cuerpo es markdown: lo renderiza el
- *  mismo servidor que el documento, porque dos renderers coinciden hasta que
- *  dejan de hacerlo. */
-export type Comment = {
-  id: string;
-  thread: string;
-  author: string;
-  name: string;
-  /** la URL de su avatar, o vacío */
-  avatar: string;
-  body: string;
-  created: string;
-  mine: boolean;
-};
-
-/** El inventario: dónde vive lo que hace funcionar todo esto. No es trabajo y no
- *  calienta nada; es lo primero que alguien busca a las tres de la mañana. */
-/** Un repositorio de código asociado al workspace. `name` puede venir vacío:
- *  entonces lo dice la URL, que es como se llama un repositorio en voz alta. */
-export type Repo = { id: string; workspace: string; url: string; name?: string };
+/** The inventory: where what makes all this work lives. It is not work and
+ *  warms nothing; it is the first thing somebody looks for at three a.m. */
+/** A code repository linked to the workspace. `name` may be empty: then the
+ *  URL says it, which is how a repository is called out loud. */
+export type Repo = { id: string; workspace: string; url: string; name?: string; hooked?: boolean };
 
 export type InvGroup = {
   id: string;
   name: string;
   note?: string;
-  /** el slug de la pieza que lo representa — `computer`, `key`, `servidor`… */
+  /** the slug of the piece that represents it — `computer`, `key`, `servidor`… */
   art?: string;
   image?: string;
-  /** cuántas cosas hay dentro — la galería lo dice sin abrir el grupo */
+  /** how many things are inside — the gallery says so without opening the group */
   items?: number;
   position?: number;
 };
@@ -416,7 +573,7 @@ export type InvItem = {
   art?: string;
   provider?: string;
   url?: string;
-  /** el enlace a la bóveda. NUNCA la contraseña. */
+  /** the link to the vault. NEVER the password. */
   vault?: string;
   notes?: string;
   renews_at?: string;
@@ -437,9 +594,9 @@ export type Doc = {
   done: number;
 };
 
-/** Cuánto se escribió en un archivo dentro de una ventana. Sumado y quitado por
- *  separado: «+120 −4» y «+124 −8» son dos tardes distintas, y un neto las
- *  esconde. */
+/** How much was written to a file within a window. Added and removed kept
+ *  apart: "+120 −4" and "+124 −8" are two different afternoons, and a net
+ *  hides them. */
 export type Churn = { path: string; added: number; removed: number };
 
 export type Entry = {
@@ -475,7 +632,7 @@ export class ApiError extends Error {
   }
 }
 
-/** Un token de agente, tal como lo enseña el servidor: nunca la huella. */
+/** An agent token, as the server shows it: never the hash. */
 export type AgentToken = {
   id: string;
   owner: string;
@@ -485,29 +642,92 @@ export type AgentToken = {
   last_used_at: string;
   revoked_at: string;
   created: string;
-  /** sólo en la respuesta de crear: la única vez que sale */
+  /** only in the create response: the one time it comes out */
   token?: string;
-  // Lo que el servidor ve que tiene este agente. Vacío si nunca lo vio, o si
-  // el servidor es anterior a esto.
-  /** `clientInfo` de su último initialize: «claude-code 2.1.2» */
+  // What the server sees this agent has. Empty if it never saw it, or if the
+  // server predates this.
+  /** `clientInfo` from its last initialize: "claude-code 2.1.2" */
   client?: string;
-  /** la cabecera X-Bubble-Connect: con qué sección se instaló */
+  /** the X-Bubble-Connect header: which section it was installed with */
   connect_version?: string;
-  /** la última release de agents_md que se le entregó, de qué rol y cuándo */
+  /** the last agents_md release delivered to it, for which role and when */
   release_read?: string;
   release_role?: string;
   release_read_at?: string;
+  /** Which MCP surface it opens: Lean, Work, or Full. */
+  profile?: TokenProfile;
 };
 
-/** Las releases vigentes: la de `agents_md` por rol y la de la sección que
- *  instala el prompt de conexión. Huellas del texto. */
-export type AgentReleases = { operators?: string; planner?: string; connect?: string };
+export type TokenProfile = 'lean' | 'work' | 'full';
 
-/** Una persona vista desde la gestión de usuarios. */
-export type PersonAdmin = Person & { deleted_at?: string; /** cuándo el job purgó sus datos personales */ purged_at?: string };
+/** A person's Report of a day (internal/report): what the collector's AI
+ *  drafted from their machine, the questions it asks, and their answers. */
+export type ReportPatch = { item: string; include?: boolean; thread?: string; logbook?: string; ticks?: string[]; state?: string };
+export type ReportChoice = { id: string; label: string; effect?: string; patch?: ReportPatch[] };
+export type ReportQuestion = { id: string; text: string; why?: string; choices: ReportChoice[]; recommendation: string; required: boolean; depends_on?: string[] };
+export type ReportItem = {
+  id: string;
+  title: string;
+  kind: 'work' | 'decision' | 'blocker';
+  what: string;
+  destination: 'thread' | 'new-thread' | 'dump' | 'unmatched';
+  thread?: string;
+  new_thread_name?: string;
+  new_thread_bubble?: string;
+  project?: string;
+  proposed: { logbook: string; ticks?: string[]; state?: string; evidence?: string[] };
+  sources?: string[];
+  confidence?: 'high' | 'medium' | 'low';
+  problem?: string;
+};
+export type ReportOutcome = { item: string; ok: boolean; skipped?: boolean; thread?: string; ticked?: string[]; missing?: string[]; error?: string };
+export type Report = {
+  id: string;
+  person: string;
+  person_name: string;
+  day: string;
+  status: 'waiting' | 'ready' | 'published';
+  checkout_at?: string;
+  expires_at?: string;
+  published_at?: string;
+  by_expiry?: boolean;
+  summary: string;
+  items: ReportItem[];
+  questions: ReportQuestion[];
+  answers: Record<string, string>;
+  /** questions answered in the person's own words instead of a choice */
+  own_answers?: Record<string, string>;
+  parts: { host: string; at: string; drafted_by?: string; sources?: string[] }[];
+  outcome?: ReportOutcome[];
+  missing_required: string[];
+  mine: boolean;
+};
 
-/** La URL del avatar de una persona, o vacío. `thumb` pide una de las
- *  miniaturas que declara la migración (`64x64`, `160x160`). */
+/** A person's own hardware: the ESP collector (internal/devices). */
+export type Device = { id: string; name: string; kind: 'collector'; online: boolean; last_seen_at?: string; firmware?: string; created: string };
+export type DeviceClaim = Device & { secret: string; mqtt_host: string; mqtt_port: number; ca_pem?: string };
+
+/** A `bw login` waiting for its person's approval, by its code. */
+export type BwLogin = { host: string; expires_at: string };
+
+/** The current releases: `agents_md`'s per role and that of the section the
+ *  connect prompt installs. Hashes of the text. */
+export type AgentReleases = {
+  operators?: string;
+  planner?: string;
+  /** what a lean token reads: the short guide */
+  operators_lean?: string;
+  planner_lean?: string;
+  operators_work?: string;
+  planner_work?: string;
+  connect?: string;
+};
+
+/** A person as seen from user management. */
+export type PersonAdmin = Person & { deleted_at?: string; /** when the job purged their personal data */ purged_at?: string };
+
+/** A person's avatar URL, or empty. `thumb` asks for one of the thumbnails
+ *  the migration declares (`64x64`, `160x160`). */
 export function avatarUrl(p: Pick<Person, 'id' | 'avatar'> | null | undefined, thumb = '') {
   if (!p?.avatar) return '';
   const q = thumb ? `?thumb=${thumb}` : '';
@@ -551,7 +771,6 @@ export interface Artifact {
   title: string;
   status: 'open' | 'handed_off';
   pinned: boolean;
-  inbox_item: string;
   creator: string;
   touched_at: string;
   expires_at?: string;
@@ -571,32 +790,56 @@ export interface AgentStatus {
   last_used_at: string;
 }
 
-/** Lo que se le dice a la IA (pantalla Prompts). */
-export interface PersonalNote {id:string;owner:string;workspace:string;title:string;body:string;color:string;updated:string;x:number;y:number;w:number;h:number;}
+/** What the AI is told (Prompts screen). */
+export interface PersonalNote {id:string;owner:string;workspace:string;kind?:'note'|'dump';title:string;body:string;color:string;created?:string;updated:string;x:number;y:number;w:number;h:number;}
 export interface PersonalAsset {id:string;collectionId:string;owner:string;workspace:string;note:string;name:string;file:string;}
+
+export interface ToolSpec {
+  input_schema: {
+    properties?: Record<string, { type?: string | string[]; description?: string }>;
+    required?: string[];
+  };
+  read_only: boolean;
+  destructive: boolean;
+  arguments: Record<string, unknown>;
+  result: unknown;
+  format?: 'text' | 'protocol' | 'image';
+}
 
 export interface PromptInfo {
   key: string;
   title: string;
-  group: 'agentes' | 'sistema' | 'tools';
+  group: 'agentes' | 'sistema' | 'in_app' | 'skills' | 'tools';
+  category?: string;
+  category_label?: string;
   hint: string;
   edited: boolean;
-  /** el original del binario cambió desde que se escribió la versión vigente */
+  /** the binary's original changed since the current version was written */
   stale: boolean;
   updated?: string;
   author?: string;
-  editable: boolean;
   content?: string;
-  original?: string;
+  tool_spec?: ToolSpec;
 }
+
+/** Development only: the demo bubble (lib/demo.svelte.ts) puts a function
+ *  here to slow, fail or reshape answers. Nothing sets it in a build. */
+export const devHook: { run?: (path: string, init: RequestInit, go: () => Promise<unknown>) => Promise<unknown> } = {};
 
 class Api {
   token = localStorage.getItem(TOKEN) ?? '';
   me: Person | null = null;
 
   private async call<T>(path: string, init: RequestInit = {}): Promise<T> {
+    if (devHook.run) return devHook.run(path, init, () => this.send<T>(path, init)) as Promise<T>;
+    return this.send<T>(path, init);
+  }
+
+  private async send<T>(path: string, init: RequestInit = {}): Promise<T> {
     const headers = new Headers(init.headers);
     if (this.token) headers.set('Authorization', this.token);
+    // The language the person reads: the server answers in it.
+    headers.set('X-Bubble-Lang', i18n.lang);
     // FormData carries its own multipart boundary in the Content-Type. Setting
     // JSON over it produces a body the server cannot parse and an error that
     // blames the upload.
@@ -615,9 +858,9 @@ class Api {
       // The server's own sentence is almost always the useful one — "quote more
       // of it", "the document changed since you read it". Do not replace it.
       //
-      // Pero en un rechazo de validación esa frase es sólo «Failed to update
-      // record.», y lo que dice QUÉ campo y POR QUÉ viene aparte, en `data`. Sin
-      // ello, un texto que no cabía se leía como un fallo sin causa.
+      // But on a validation rejection that sentence is only "Failed to update
+      // record.", and what says WHICH field and WHY comes separately, in `data`.
+      // Without it, a text that did not fit read as a failure with no cause.
       const fields = body?.data && typeof body.data === 'object'
         ? Object.entries(body.data as Record<string, { message?: string }>)
             .filter(([, v]) => v && typeof v === 'object' && v.message)
@@ -682,12 +925,12 @@ class Api {
     });
   }
 
-  /** Mover un proyecto de equipo: un lead global que lidere los dos. */
+  /** Move a project to another team: a global lead who leads both. */
   moveWorkspace(id: string, team: string) {
     return this.update<Workspace>('workspaces', id, { team });
   }
 
-  // ---- equipos ----
+  // ---- teams ----
 
   teams() {
     return this.call<{ teams: Team[]; default: string }>('/api/teams');
@@ -701,6 +944,81 @@ class Api {
   renameTeam(id: string, name: string) {
     return this.call<{ id: string; name: string }>(`/api/teams/${id}`, { method: 'PATCH', body: JSON.stringify({ name }) });
   }
+  setTeamCycle(id: string, cycle: { cycle_weeks?: number; cooldown_weeks?: number; cycle_start?: string; report_expiry_minutes?: number }) {
+    return this.call<{ id: string }>(`/api/teams/${id}`, { method: 'PATCH', body: JSON.stringify(cycle) });
+  }
+  async teamTemplates(team: string) {
+    return (await this.call<{ templates: ThreadTemplate[] }>(`/api/teams/${team}/templates`)).templates;
+  }
+  saveTemplate(team: string, id: string, t: { name: string; body: string; is_default: boolean }) {
+    return id
+      ? this.call<ThreadTemplate>(`/api/templates/${id}`, { method: 'PATCH', body: JSON.stringify(t) })
+      : this.call<ThreadTemplate>(`/api/teams/${team}/templates`, { method: 'POST', body: JSON.stringify(t) });
+  }
+  deleteTemplate(id: string) {
+    return this.call<unknown>(`/api/templates/${id}`, { method: 'DELETE' });
+  }
+  // ---- the Dumper ----
+  dumpLabels(team = '') {
+    return this.call<{ items: DumpLabels[] }>(`/api/dump/labels${team ? `?team=${encodeURIComponent(team)}` : ''}`);
+  }
+  dumpThemes(team: string) {
+    return this.call<{ themes: DumpTheme[] }>(`/api/dump/themes?team=${encodeURIComponent(team)}`);
+  }
+  saveDumpTheme(id: string, body: { label?: string; summary?: string; pinned?: boolean }) {
+    return this.call<DumpTheme>(`/api/dump/themes/${id}`, { method: 'PATCH', body: JSON.stringify(body) });
+  }
+  mergeDumpTheme(id: string, into: string) {
+    return this.call<{ into: string }>(`/api/dump/themes/${id}/merge`, { method: 'POST', body: JSON.stringify({ into }) });
+  }
+  labelDumpItem(id: string, body: { kind?: string; theme?: string; new_theme?: string; unrepeat?: boolean }) {
+    return this.call<{ id: string }>(`/api/dump/items/${id}/label`, { method: 'POST', body: JSON.stringify(body) });
+  }
+  dumperConfig() { return this.call<{ config: DumperConfig; defaults: DumperConfig; ai_ready: boolean }>('/api/dumper/config'); }
+  saveDumperConfig(config: DumperConfig | null, reset = false) {
+    return this.call<{ config: DumperConfig }>('/api/dumper/config', { method: 'POST', body: JSON.stringify(reset ? { reset: true } : { config }) });
+  }
+  dumperRun(team: string) { return this.call<{ started: boolean }>('/api/dumper/run', { method: 'POST', body: JSON.stringify({ team }) }); }
+  dumperStatus(team: string) {
+    return this.call<DumperStatus>(
+      `/api/dumper/status?team=${encodeURIComponent(team)}`);
+  }
+
+  // ---- pitches, the betting table and the Inbox ----
+  pitches(team: string) {
+    return this.call<{ pitches: Pitch[]; cycles?: { current?: CyclePeriod; next: CyclePeriod }; deck?: number }>(
+      `/api/pitches?team=${encodeURIComponent(team)}`);
+  }
+  pitch(id: string) { return this.call<Pitch>(`/api/pitches/${id}`); }
+  createPitch(body: { team?: string; title?: string; idea?: string; theme?: string }) {
+    return this.call<Pitch>('/api/pitches', { method: 'POST', body: JSON.stringify(body) });
+  }
+  savePitch(id: string, body: Partial<Pick<Pitch, 'title' | 'body' | 'appetite'>> & { status?: 'draft' | 'ready' }) {
+    return this.call<Pitch>(`/api/pitches/${id}`, { method: 'PATCH', body: JSON.stringify(body) });
+  }
+  async deletePitch(id: string) { await this.call<unknown>(`/api/pitches/${id}`, { method: 'DELETE' }); }
+  bet(id: string, body: { workspace: string; owners: string[]; cycle: number }) {
+    return this.call<Pitch>(`/api/pitches/${id}/bet`, { method: 'POST', body: JSON.stringify(body) });
+  }
+  pass(id: string) { return this.call<Pitch>(`/api/pitches/${id}/pass`, { method: 'POST' }); }
+  /** Takes a bet back, while its bubble has no threads: the pitch goes back on the table. */
+  unbet(id: string) { return this.call<Pitch>(`/api/pitches/${id}/unbet`, { method: 'POST' }); }
+  /** Crafts the leads' hand from the Dump: the crafted drafts not held go to
+   *  the bottom of the deck, and the hand is filled up to 10. */
+  craftHand(team: string, hold: string[]) {
+    return this.call<{ hand: Pitch[]; dealt: string[]; thrown: string[]; deck: number }>('/api/pitches/craft', { method: 'POST', body: JSON.stringify({ team, hold }) });
+  }
+  /** The Inbox: the bets one owns (teams with the betting table) and the
+   *  threads assigned and not opened yet (teams without it). */
+  inbox() { return this.call<{ bets: BetCard[]; tasks: TaskCard[] }>('/api/inbox'); }
+  /** The person opened a thread: it leaves their Inbox of unseen tasks. */
+  async markSeen(thread: string) { await this.call<unknown>(`/api/threads/${thread}/seen`, { method: 'POST' }); }
+  /** A bubble's own row: where it lives. */
+  bubbleRecord(id: string) { return this.call<{ id: string; workspace: string }>(`/api/collections/bubbles/records/${id}`); }
+
+  teamFlow(id: string, n = 6) {
+    return this.call<TeamFlow>(`/api/teams/${id}/flow?n=${n}`);
+  }
   deleteTeam(id: string) {
     return this.call<unknown>(`/api/teams/${id}`, { method: 'DELETE' });
   }
@@ -711,7 +1029,7 @@ class Api {
     return this.call<{ members: Team['members'] }>(`/api/teams/${team}/members/${user}`, { method: 'DELETE' });
   }
 
-  /** Lo que un equipo decide de una función; '' vuelve a heredar. */
+  /** What a team decides for a feature; '' inherits again. */
   setTeamFeature(team: string, key: TeamFeatureKey, value: TeamFeatureValue) {
     return this.call<{ features: Team['features'] }>(`/api/teams/${team}/features`, {
       method: 'POST',
@@ -733,7 +1051,8 @@ class Api {
     return this.call<unknown>(`/api/collections/workspaces/records/${id}`, { method: 'DELETE' });
   }
 
-  createThread(fields: { workspace: string; bubble?: string; name: string }) {
+  /** `template`: a team template's name, or 'none'; absent uses the team's default. */
+  createThread(fields: { workspace: string; bubble?: string; name: string; template?: string }) {
     return this.call<{ id: string; seq: number }>('/api/collections/threads/records', {
       method: 'POST',
       body: JSON.stringify(fields),
@@ -779,11 +1098,11 @@ class Api {
     return out.items;
   }
 
-  /** …y las prioridades derivadas de sus BURBUJAS, del mismo alcance.
+  /** …and the priorities derived from their BUBBLES, with the same reach.
    *
-   *  De la burbuja y no del thread: un objetivo y una prioridad describen un
-   *  cuerpo de trabajo, y quien los decide es quien orquesta. El operador ya
-   *  tiene su forma de ordenarse el día dentro de una burbuja. */
+   *  From the bubble and not the thread: an objective and a priority describe a
+   *  body of work, and whoever orchestrates decides them. The operator already
+   *  has their own way of ordering the day inside a bubble. */
   async allPriorities() {
     const out = await this.call<{ items: { id: string; priority: string }[] }>(
       '/api/collections/bubble_priority/records?perPage=500',
@@ -791,9 +1110,9 @@ class Api {
     return out.items;
   }
 
-  /** El brief de una burbuja: lo que el planeador escribió de qué trata. El
-   *  board no lo trae —es largo, con diagramas, y el board se pide entero en
-   *  cada cambio— así que se lee cuando alguien lo abre. */
+  /** A bubble's brief: what the planner wrote about what it is. The board does
+   *  not carry it — it is long, with diagrams, and the board is fetched whole on
+   *  every change — so it is read when somebody opens it. */
   async bubbleBrief(id: string) {
     const out = await this.call<{ brief?: string }>(
       `/api/collections/bubbles/records/${id}?fields=brief`,
@@ -801,8 +1120,8 @@ class Api {
     return out.brief ?? '';
   }
 
-  /** Las burbujas que alcanzas, de todos tus workspaces: es lo que el planeador
-   *  organiza. */
+  /** The bubbles you reach, across all your workspaces: what the planner
+   *  organises. */
   async allBubbles() {
     const out = await this.call<{ items: BubbleRecord[] }>(
       '/api/collections/bubbles/records?perPage=500&sort=name',
@@ -843,10 +1162,10 @@ class Api {
       id: m.id,
       user: m.user,
       role: m.role,
-      // `display_name` no es obligatorio, y PocketBase OCULTA el correo de otra
-      // persona salvo que ella lo haya hecho visible — así que el correo es un
-      // segundo intento, no el respaldo. Lo último es decirlo, no imprimir un id.
-      name: named(m.expand?.user, 'sin nombre'),
+      // `display_name` is optional, and PocketBase HIDES another person's email
+      // unless they made it visible — so the email is a second try, not the
+      // fallback. The last resort is to say so, not to print an id.
+      name: named(m.expand?.user, t('no name')),
       deleted: !!m.expand?.user?.deleted_at,
       avatar: avatarUrl({ id: m.user, avatar: m.expand?.user?.avatar }, '64x64'),
     }));
@@ -855,18 +1174,18 @@ class Api {
   /** The same roster, shaped for a field that only needs to name a person. */
   async roster(workspace: string) {
     const rows = await this.members(workspace);
-    // Sin las personas borradas: su membresía se conserva para poder
-    // restaurarlas, pero no se pone a cargo a quien ya no puede entrar.
+    // Without deleted people: their membership is kept so they can be restored,
+    // but nobody who can no longer sign in is put in charge.
     return rows.filter((m) => !m.deleted).map((m) => ({ id: m.user, name: m.name, avatar: m.avatar ?? '' }));
   }
 
-  // ---- ajustes ------------------------------------------------------------
+  // ---- settings ----------------------------------------------------------
 
-  /** La calibración. Una fila, sembrada por la migración: la lee cualquiera
-   *  con sesión y sólo la cambia el lead global. */
+  /** The calibration. One row, seeded by the migration: anybody signed in reads
+   *  it and only the global lead changes it. */
   async tuning(): Promise<Tuning> {
     const out = await this.call<{ items: Tuning[] }>('/api/collections/tuning/records?perPage=1');
-    if (!out.items[0]) throw new Error('no hay calibración: falta la fila de tuning');
+    if (!out.items[0]) throw new Error(t('no calibration: the tuning row is missing'));
     return out.items[0];
   }
 
@@ -874,9 +1193,9 @@ class Api {
     return this.update<Tuning>('tuning', id, fields);
   }
 
-  // ---- canales del inbox (lead global) ----
+  // ---- inbox channels (global lead) ----
 
-  // Cada equipo tiene su canal: `team` dice cuál (vacío: el equipo por defecto).
+  // Each team has its channel: `team` says which (empty: the default team).
   channels(team = '') {
     return this.call<ChannelStatus[]>(`/api/channels?team=${encodeURIComponent(team)}`);
   }
@@ -885,13 +1204,13 @@ class Api {
     return this.call<ChannelStatus>(`/api/channels/${kind}/${on ? 'enable' : 'disable'}?team=${encodeURIComponent(team)}`, { method: 'POST' });
   }
 
-  /** Lo propio de un canal: vincular, elegir grupo, desvincular… */
+  /** A channel's own actions: link, choose a group, unlink… */
   channelAction<T = ChannelStatus>(kind: string, action: string, body: Record<string, unknown> = {}, team = '') {
     return this.call<T>(`/api/channels/${kind}/${action}?team=${encodeURIComponent(team)}`, { method: 'POST', body: JSON.stringify(body) });
   }
 
-  /** El QR vigente de un canal que se está vinculando, como URL de blob. La
-   *  ruta exige sesión y un `<img>` no manda cabeceras. Vacío si no hay. */
+  /** The current QR of a channel being linked, as a blob URL. The route needs
+   *  a session and an `<img>` sends no headers. Empty if there is none. */
   async channelQR(kind: string, team = ''): Promise<string> {
     const res = await fetch(`/api/channels/${kind}/qr.png?t=${Date.now()}&team=${encodeURIComponent(team)}`, {
       headers: this.token ? { Authorization: this.token } : {},
@@ -899,14 +1218,14 @@ class Api {
     return res.ok ? URL.createObjectURL(await res.blob()) : '';
   }
 
-  /** Las funciones encendidas. Sin fila, todo apagado: una pantalla que enseña
-   *  algo que el servidor no tiene encendido es una promesa rota. */
+  /** The features switched on. Without a row, everything off: a screen that
+   *  shows something the server has not switched on is a broken promise. */
   async features(): Promise<Features> {
     try {
       const out = await this.call<{ items: Features[] }>('/api/collections/features/records?perPage=1');
-      return out.items[0] ?? { id: '', sequence: false };
+      return out.items[0] ?? { id: '' };
     } catch {
-      return { id: '', sequence: false };
+      return { id: '' };
     }
   }
 
@@ -914,27 +1233,26 @@ class Api {
     return this.update<Features>('features', id, fields);
   }
 
-  // ---- las preferencias de quien mira ----
+  // ---- the viewer's preferences ----
   //
-  // La fila nace la primera vez que se guarda algo, no al entrar: alguien que
-  // nunca cambió nada no necesita una fila que diga que no cambió nada. Por eso
-  // leer sin fila devuelve `{}` y no es un error.
+  // The row is born the first time something is saved, not on sign-in: someone
+  // who never changed anything needs no row saying they changed nothing. So
+  // reading without a row returns `{}` and is not an error.
 
-  /** El id de mi fila, cacheado para no preguntarlo en cada guardado. */
+  /** My row's id, cached so it is not asked on every save. */
   private prefWrite: Promise<void> = Promise.resolve();
 
-  /** Una página de una de las dos columnas laterales de la secuencia.
+  /** A page of one of the sequence's two side columns.
    *
-   *  Paginado de verdad y no un recorte en el cliente: lo terminado de un
-   *  departamento crece sin techo, y `/api/board` compone el conjunto ENTERO
-   *  para poder clasificarlo por calor. Esa respuesta es la correcta para un
-   *  tablero que se lee de un vistazo, y la equivocada para una lista que se
-   *  recorre. */
+   *  Real paging and not a cut in the client: a department's finished work
+   *  grows without a ceiling, and `/api/board` builds the WHOLE set so it can
+   *  sort it by heat. That answer is right for a board read at a glance, and
+   *  wrong for a list you scroll through. */
   queue(opts: {
     kind: 'threads' | 'bubbles';
     state: 'open' | 'done';
     page?: number;
-    /** sólo los proyectos de este equipo: la secuencia es de un equipo */
+    /** only this team's projects: the sequence belongs to a team */
     team?: string;
   }): Promise<QueuePage> {
     const q = new URLSearchParams({
@@ -946,8 +1264,8 @@ class Api {
     return this.call<QueuePage>(`/api/queue?${q}`);
   }
 
-  /** Lo que pasa en una fecha y no es trabajo. Del departamento, como los
-   *  objetivos: lo escribe el lead global y lo ve todo el mundo. */
+  /** What happens on a date and is not work. The department's, like the
+   *  objectives: the global lead writes it and everybody sees it. */
   async calendarEvents(): Promise<CalendarEvent[]> {
     const out = await this.call<{ items: CalendarEvent[] }>(
       '/api/collections/calendar_events/records?perPage=500&sort=start',
@@ -965,15 +1283,15 @@ class Api {
       return row?.value ?? {};
     } catch (e) {
       if (strict) throw e;
-      // Sin preferencias se ve lo de siempre. Una lista que falla no es motivo
-      // para no dejar entrar a nadie.
+      // Without preferences, the usual view. A list that fails is no reason to
+      // keep anybody out.
       return {};
     }
   }
 
-  /** Parche personal. Se relee antes de escribir y se serializan los cambios
-   *  de esta app: elegir Módulos no debe borrar los pins (ni al revés). Un fallo
-   *  al leer aborta el guardado; nunca sustituye las preferencias por {}. */
+  /** Personal patch. Re-read before writing, and this app's changes are
+   *  serialised: choosing Modules must not erase the pins (nor the reverse). A
+   *  failed read aborts the save; it never replaces the preferences with {}. */
   async setPrefs(patch: Prefs): Promise<void> {
     const user = this.me?.id;
     if (!user) return;
@@ -998,26 +1316,17 @@ class Api {
     return this.call<ThreadRecord>(`/api/collections/threads/records/${encodeURIComponent(id)}`);
   }
 
-  // ---- AGENTS.md del departamento ----
-
-  /** La versión vigente de un rol: la más reciente. `null` si todavía no hay. */
+  // ---- read-only prompt catalog ----
   async prompts() {
     return this.call<PromptInfo[]>('/api/prompts');
   }
   async prompt(key: string) {
     return this.call<PromptInfo>(`/api/prompt?key=${encodeURIComponent(key)}`);
   }
-  /** Guardar es una versión nueva; `reset` vuelve al original del binario. */
-  savePrompt(key: string, content: string, reset = false) {
-    return this.call<PromptInfo>('/api/prompt', {
-      method: 'POST',
-      body: JSON.stringify({ key, content, reset }),
-    });
-  }
 
-  // ---- tokens de agente ----
+  // ---- agent tokens ----
 
-  /** Los míos; el lead global recibe los de todos (lo decide la regla). */
+  /** Mine; the global lead gets everybody's (the rule decides). */
   async tokens(): Promise<(AgentToken & { ownerName: string })[]> {
     const out = await this.call<{
       items: (AgentToken & { expand?: { owner?: { display_name?: string; email?: string; deleted_at?: string } } })[];
@@ -1025,11 +1334,66 @@ class Api {
     return out.items.map((t) => ({ ...t, ownerName: named(t.expand?.owner, '') }));
   }
 
-  createToken(name: string, days: number) {
-    return this.call<AgentToken>('/api/tokens', { method: 'POST', body: JSON.stringify({ name, days }) });
+  createToken(name: string, days: number, profile: TokenProfile = 'work') {
+    return this.call<AgentToken>('/api/tokens', { method: 'POST', body: JSON.stringify({ name, days, profile }) });
   }
 
-  /** `days` desde hoy o desde la caducidad actual, la más tarde; 0 la quita. */
+  /** Which surface a token opens; it takes effect on the agent's next request. */
+  tokenProfile(id: string, profile: TokenProfile) {
+    return this.call<AgentToken>(`/api/tokens/${id}/profile`, { method: 'POST', body: JSON.stringify({ profile }) });
+  }
+
+  // ---- Reports ----
+
+  /** A Report by id, or (no id) your newest one. */
+  report(id = '') {
+    return this.call<Report>(id ? `/api/reports/${encodeURIComponent(id)}` : '/api/reports/mine');
+  }
+
+  /** Answers with one of the question's choices, or (`text`) in your own words. */
+  reportAnswer(id: string, question: string, answer: { choice: string } | { text: string }) {
+    return this.call<Report>(`/api/reports/${encodeURIComponent(id)}/answer`, { method: 'POST', body: JSON.stringify({ question, ...answer }) });
+  }
+
+  reportPublish(id: string) {
+    return this.call<Report>(`/api/reports/${encodeURIComponent(id)}/publish`, { method: 'POST', body: '{}' });
+  }
+
+  /** Your Reports of the last days, or (team) its people's, for its leads. */
+  reports(team = '', days = 14) {
+    const q = new URLSearchParams({ days: String(days), ...(team ? { team } : {}) });
+    return this.call<Report[]>(`/api/reports?${q}`);
+  }
+
+  // ---- devices (the ESP collector) ----
+
+  devices() {
+    return this.call<Device[]>('/api/devices');
+  }
+
+  deviceStatus() {
+    return this.call<{ enabled: boolean; mqtt_host?: string; mqtt_port?: number }>('/api/devices/status');
+  }
+
+  /** Claims a device: its id and secret come back once, for the browser to hand it over USB. */
+  claimDevice(name: string) {
+    return this.call<DeviceClaim>('/api/devices/claim', { method: 'POST', body: JSON.stringify({ name }) });
+  }
+
+  deleteDevice(id: string) {
+    return this.call<void>(`/api/devices/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  }
+
+  /** A waiting `bw login`, to approve or deny. */
+  bwLogin(code: string) {
+    return this.call<BwLogin>(`/api/bw/login/${encodeURIComponent(code)}`);
+  }
+
+  bwDecide(code: string, approve: boolean) {
+    return this.call<void>(`/api/bw/login/${encodeURIComponent(code)}/${approve ? 'approve' : 'deny'}`, { method: 'POST', body: '{}' });
+  }
+
+  /** `days` from today or from the current expiry, whichever is later; 0 removes it. */
   extendToken(id: string, days: number) {
     return this.call<AgentToken>(`/api/tokens/${id}/extend`, { method: 'POST', body: JSON.stringify({ days }) });
   }
@@ -1042,18 +1406,148 @@ class Api {
     return this.call<AgentToken>(`/api/tokens/${id}/revoke`, { method: 'POST', body: '{}' });
   }
 
-  /** Contra qué se compara lo que leyó cada agente. */
+  /** What each agent's reading is compared against. */
   agentReleases() {
     return this.call<AgentReleases>('/api/agents/release');
   }
 
-  // ---- furia de IA ----
+  // ---- the instance's AI and Grill Me ----
+
+  /** Whether there is AI and with which model. URL and key hint, only to the global lead. */
+  aiConfig() {
+    return this.call<AiConfig>('/api/ai/config');
+  }
+  /** Edit with AI: the model's proposal for a Markdown text (or the passage
+   *  `from`–`to` of it). Nothing is written: the screen applies it, or not. */
+  aiEdit(body: { markdown: string; instruction: string; from?: number; to?: number; what?: string }) {
+    return this.call<{ markdown: string; message: string }>('/api/ai/edit', { method: 'POST', body: JSON.stringify(body) });
+  }
+  /** Global lead only. An empty key keeps the saved one. */
+  saveAiConfig(body: { base_url?: string; api_key?: string; model?: string; transcribe_model?: string; clear?: boolean }) {
+    return this.call<AiConfig>('/api/ai/config', { method: 'POST', body: JSON.stringify(body) });
+  }
+  /** Lists the proxy's models: with what was typed, or with what is saved. */
+  testAi(body: { base_url?: string; api_key?: string } = {}) {
+    return this.call<{ models: string[]; ms: number; base_url?: string }>('/api/ai/test', { method: 'POST', body: JSON.stringify(body) });
+  }
+  grillSessions(team = '') {
+    return this.call<{ sessions: GrillSession[]; configured: boolean }>(
+      `/api/grillme/sessions${team ? `?team=${encodeURIComponent(team)}` : ''}`);
+  }
+  /** A session is born with its first message and its mode; the turn runs on the server. */
+  grillCreate(team: string, mode: GrillMode, msg: GrillOutgoing) {
+    return this.call<GrillSession>('/api/grillme/sessions', { method: 'POST', body: JSON.stringify({ team, mode, ...msg }) });
+  }
+  grillGet(id: string) {
+    return this.call<GrillDetail>(`/api/grillme/sessions/${id}`);
+  }
+  grillSend(id: string, msg: GrillOutgoing) {
+    return this.call<GrillSession>(`/api/grillme/sessions/${id}/messages`, { method: 'POST', body: JSON.stringify(msg) });
+  }
+  /** Uploads a loose image or audio; it is tied to the session when sent. */
+  grillUpload(file: File, transcript = '') {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    if (transcript) form.append('transcript', transcript);
+    return this.call<GrillFile>('/api/grillme/files', { method: 'POST', body: form });
+  }
+  /** The transcription the browser made. */
+  grillTranscript(id: string, transcript: string) {
+    return this.call<GrillFile>(`/api/grillme/files/${id}`, { method: 'PATCH', body: JSON.stringify({ transcript }) });
+  }
+  async grillDropFile(id: string) {
+    await this.call<unknown>(`/api/grillme/files/${id}`, { method: 'DELETE' });
+  }
+  /** The @ menu: the projects (or what is inside `kind`/`id`), or whatever is named like `q`. */
+  grillRefs(p: { team?: string; kind?: string; id?: string; q?: string }) {
+    const qs = new URLSearchParams();
+    for (const [k, v] of Object.entries(p)) if (v) qs.set(k, v);
+    return this.call<GrillRef[]>(`/api/grillme/refs?${qs}`);
+  }
+  grillRename(id: string, title: string) {
+    return this.call<GrillSession>(`/api/grillme/sessions/${id}`, { method: 'PATCH', body: JSON.stringify({ title }) });
+  }
+  /** Pin a chat to the top of the person's list, or unpin it. */
+  grillPin(id: string, pinned: boolean) {
+    return this.call<GrillSession>(`/api/grillme/sessions/${id}`, { method: 'PATCH', body: JSON.stringify({ pinned }) });
+  }
+  async grillDelete(id: string) {
+    await this.call<unknown>(`/api/grillme/sessions/${id}`, { method: 'DELETE' });
+  }
+  /** What the person corrected by hand in the proposal's summary. */
+  /** Corrects by hand the README of a new project in the proposal. */
+  grillReadmeEdit(id: string, key: string, markdown: string) {
+    return this.call<{ readme: string; readme_html: string }>(`/api/grillme/sessions/${id}/projects/${encodeURIComponent(key)}/readme`, {
+      method: 'PUT', body: JSON.stringify({ markdown }),
+    });
+  }
+  /** Corrects by hand a proposed wiki page, before writing it. */
+  grillDocEdit(id: string, key: string, markdown: string) {
+    return this.call<{ markdown: string; html: string }>(`/api/grillme/sessions/${id}/docs/${encodeURIComponent(key)}`, {
+      method: 'PUT', body: JSON.stringify({ markdown }),
+    });
+  }
+  grillSummaryEdit(id: string, markdown: string) {
+    return this.call<{ summary: string; summary_html: string }>(`/api/grillme/sessions/${id}/summary`, {
+      method: 'PUT', body: JSON.stringify({ markdown }),
+    });
+  }
+  /** What the person corrected by hand in the spec. */
+  grillSpecEdit(id: string, markdown: string) {
+    return this.call<GrillSpec>(`/api/grillme/sessions/${id}/spec`, { method: 'PUT', body: JSON.stringify({ markdown }) });
+  }
+  /** Create the proposal's structure, as whoever presses it. */
+  grillBubble(id: string) {
+    return this.call<GrillBubbled>(`/api/grillme/sessions/${id}/bubble`, { method: 'POST', body: '{}' });
+  }
+
+  // ---- the Watcher ----
+
+  watcherConfig() {
+    return this.call<{ config: WatcherConfig; defaults: WatcherConfig; ai_ready: boolean }>('/api/watcher/config');
+  }
+  /** Global lead only. `reset` goes back to the defaults. */
+  saveWatcherConfig(config: WatcherConfig | null, reset = false) {
+    return this.call<{ config: WatcherConfig }>('/api/watcher/config', {
+      method: 'POST',
+      body: JSON.stringify(reset ? { reset: true } : { config }),
+    });
+  }
+  /** Global lead only: wraps up a team's work up to now, in the background. */
+  watcherRun(team: string) {
+    return this.call<{ started: boolean }>('/api/watcher/run', { method: 'POST', body: JSON.stringify({ team }) });
+  }
+  /** The Watcher's personality catalogue, in my language. */
+  watcherSouls() {
+    return this.call<{ souls: Soul[]; default: string; max_chars: number }>('/api/watcher/souls');
+  }
+  /** My newest wrap-up from the Watcher, if it wrote me one. */
+  watcherMe() {
+    return this.call<{ message: MemberWrapUp | null }>('/api/watcher/me');
+  }
+  /** Leads: with `team`, that team's lead summaries, newest first; without,
+   *  the newest of each team you lead where the Watcher works. */
+  watcherLeads(team = '', limit = 20) {
+    const q = new URLSearchParams({ limit: String(limit), ...(team ? { team } : {}) });
+    return this.call<{ summaries: LeadSummary[] }>(`/api/watcher/leads?${q}`);
+  }
+  /** Global lead only: the latest runs, with each one's team summary. */
+  /** What the Watcher is doing for a team: its avatar's mood. */
+  watcherStatus(team: string) {
+    return this.call<WatcherStatus>(`/api/watcher/status?team=${encodeURIComponent(team)}`);
+  }
+  watcherRuns(team = '', limit = 20) {
+    const q = new URLSearchParams({ limit: String(limit), ...(team ? { team } : {}) });
+    return this.call<{ runs: WatchRun[] }>(`/api/watcher/runs?${q}`);
+  }
+
+  // ---- AI fury ----
 
   furyRules() {
     return this.call<{ on: boolean; rules: FuryRules; defaults: FuryRules; levels: FuryLevel[] }>('/api/fury/rules');
   }
 
-  /** Sólo el lead global. `reset` vuelve a las de serie. */
+  /** Global lead only. `reset` goes back to the defaults. */
   saveFuryRules(rules: FuryRules | null, reset = false) {
     return this.call<{ on: boolean; rules: FuryRules }>('/api/fury/rules', {
       method: 'POST',
@@ -1061,13 +1555,13 @@ class Api {
     });
   }
 
-  /** Mi furia: lo asignado a mí y las burbujas de las que respondo. */
+  /** My fury: what is assigned to me and the bubbles I answer for. */
   myFury() {
-    return this.call<{ on: boolean; level: FuryLevel; items: FuryPreview['items'] }>('/api/fury/me');
+    return this.call<{ on: boolean; level: FuryLevel; items: FuryPreview['items']; watcher?: WatcherNote }>('/api/fury/me');
   }
 
-  /** El webhook de los semáforos (lead global). `secret` sólo llega al
-   *  configurarlo la primera vez o al rotarlo. */
+  /** The traffic-light webhook (global lead). `secret` only arrives when it is
+   *  first configured or rotated. */
   furyHook() {
     return this.call<FuryHook>('/api/fury/hook');
   }
@@ -1078,11 +1572,11 @@ class Api {
     return this.call<FuryHook & { sent: number; failed: number; status: string }>('/api/fury/hook/test', { method: 'POST', body: '{}' });
   }
 
-  /** Los webhooks de las integraciones (sólo el lead global) y los eventos que hay. */
+  /** The integrations' webhooks (global lead only) and the events available. */
   webhooks() {
     return this.call<{ webhooks: Webhook[]; events: string[] }>('/api/webhooks');
   }
-  /** Crear uno: el secreto sale en la respuesta, y es la única vez. */
+  /** Create one: the secret comes out in the response, and it is the only time. */
   createWebhook(body: WebhookEdit) {
     return this.call<Webhook & { secret: string }>('/api/webhooks', { method: 'POST', body: JSON.stringify(body) });
   }
@@ -1096,31 +1590,31 @@ class Api {
     await this.call<unknown>(`/api/webhooks/${id}`, { method: 'DELETE' });
   }
 
-  /** Qué dispararía ahora con estas reglas, aunque la función esté apagada. */
+  /** What would fire now with these rules, even with the feature off. */
   furyPreview(rules: FuryRules) {
     return this.call<FuryPreview>('/api/fury/preview', { method: 'POST', body: JSON.stringify({ rules }) });
   }
 
-  // ---- gestión de personas (lead global) ----
+  // ---- people management (global lead) ----
 
-  // ---- prioridad de un hilo y secuencia (lead global) ----
+  // ---- a thread's priority and sequence (global lead) ----
 
-  /** La prioridad PROPIA de un hilo; vacía la quita. */
+  /** A thread's OWN priority; empty removes it. */
   setThreadPriority(id: string, priority: string) {
     return this.update<ThreadRecord>('threads', id, { priority });
   }
 
-  /** El paso de un hilo en la secuencia; 0 lo saca de ella. */
+  /** A thread's step in the sequence; 0 takes it out. */
   setSequence(id: string, sequence: number) {
     return this.update<ThreadRecord>('threads', id, { sequence });
   }
 
-  /** Terminar un hilo: pasa al estado «completado» de su proyecto. */
+  /** Finish a thread: it moves to its project's "completed" state. */
   completeThread(id: string) {
     return this.call<{ id: string; state: string }>(`/api/threads/${id}/complete`, { method: 'POST' });
   }
 
-  /** Todas, borradas incluidas: restaurar necesita verlas. */
+  /** All of them, deleted included: restoring needs to see them. */
   async allPeople(): Promise<PersonAdmin[]> {
     const out = await this.call<{ items: PersonAdmin[] }>(
       '/api/collections/users/records?perPage=500&sort=display_name,email',
@@ -1128,7 +1622,7 @@ class Api {
     return out.items;
   }
 
-  /** Cuántos proyectos tiene cada persona, `user` → nombres. */
+  /** How many projects each person has, `user` → names. */
   async membershipsByPerson(): Promise<Record<string, string[]>> {
     const out = await this.call<{
       items: { user: string; expand?: { workspace?: { name?: string } } }[];
@@ -1142,8 +1636,8 @@ class Api {
     return this.call<PersonAdmin>('/api/people', { method: 'POST', body: JSON.stringify(fields) });
   }
 
-  /** El rol GLOBAL de una persona. No confundir con `setRole`, que es el de su
-   *  membresía en un proyecto. */
+  /** A person's GLOBAL role. Not to be confused with `setRole`, which is their
+   *  membership's in a project. */
   setGlobalRole(id: string, role: 'lead' | 'member') {
     return this.update<PersonAdmin>('users', id, { role });
   }
@@ -1156,10 +1650,10 @@ class Api {
     return this.call<PersonAdmin>(`/api/people/${id}/restore`, { method: 'POST', body: '{}' });
   }
 
-  /** Cambiar lo mío: nombre, o el avatar (con `FormData`). Deja `me` al día,
-   *  que es lo que lee el resto de la aplicación. */
+  /** Change my own: name, or the avatar (with `FormData`). Keeps `me` up to
+   *  date, which is what the rest of the app reads. */
   async updateMe(fields: Record<string, unknown> | FormData): Promise<Person> {
-    if (!this.me) throw new Error('sin sesión');
+    if (!this.me) throw new Error(t('not signed in'));
     const out = await this.call<Person>(`/api/collections/users/records/${this.me.id}`, {
       method: 'PATCH',
       body: fields instanceof FormData ? fields : JSON.stringify(fields),
@@ -1168,14 +1662,14 @@ class Api {
     return this.me;
   }
 
-  /** Cambiar la contraseña.
+  /** Change the password.
    *
-   *  PocketBase rota el `tokenKey` de la persona al cambiarla, así que el token
-   *  con el que se hizo la petición deja de valer en ese mismo instante —y con él
-   *  el de cualquier agente que usara esta sesión—. Se vuelve a entrar con la
-   *  nueva para que la pantalla no se quede sin sesión a media frase. */
+   *  PocketBase rotates the person's `tokenKey` when it changes, so the token
+   *  the request was made with stops working that same instant — and with it
+   *  that of any agent using this session. We sign in again with the new one so
+   *  the screen is not left without a session mid-sentence. */
   async changePassword(oldPassword: string, password: string) {
-    if (!this.me) throw new Error('sin sesión');
+    if (!this.me) throw new Error(t('not signed in'));
     const email = this.me.email;
     await this.call(`/api/collections/users/records/${this.me.id}`, {
       method: 'PATCH',
@@ -1190,21 +1684,21 @@ class Api {
   async people() {
     const out = await this.call<{ items: Person[] }>(
       `/api/collections/users/records?perPage=500&sort=display_name,email` +
-        // A quien se invita tiene que poder entrar.
+        // Whoever is invited has to be able to sign in.
         `&filter=${encodeURIComponent(`deleted_at = ""`)}`,
     );
     return out.items;
   }
 
-  /** Cuánto cabe en cada campo de texto, `colección.campo` → caracteres. Lo
-   *  dice el esquema del servidor; ver `lib/limits`. */
+  /** How much fits in each text field, `collection.field` → characters. The
+   *  server's schema says so; see `lib/limits`. */
   limits(): Promise<Limits> {
     return this.call<Limits>('/api/limits');
   }
 
-  /** Qué está corriendo. Sin sesión: es la misma respuesta que mira el
-   *  healthcheck del contenedor, y una que necesitara sesión no serviría para
-   *  eso. */
+  /** What is running. No session: it is the same answer the container's
+   *  healthcheck looks at, and one that needed a session would be no use for
+   *  that. */
   async version(): Promise<Version> {
     try {
       const out = await this.call<Version>('/api/version');
@@ -1214,9 +1708,9 @@ class Api {
     }
   }
 
-  /** Actualizar esta instancia. Contesta 202 y el servidor se va: quien cambia
-   *  la versión y sabe deshacerlo es el arranque, no él. Lo que sigue es
-   *  esperar a que `/api/version` diga otro número. */
+  /** Update this instance. Answers 202 and the server goes away: what changes
+   *  the version and knows how to undo it is the launcher, not the server. What
+   *  follows is waiting for `/api/version` to say another number. */
   selfUpdate(version?: string) {
     return this.call<{ from: string; to: string; backup: string }>('/api/update', {
       method: 'POST',
@@ -1224,11 +1718,11 @@ class Api {
     });
   }
 
-  // ---- dónde vive el código ----------------------------------------------
+  // ---- where the code lives ---------------------------------------------
   //
-  // Una fila por repositorio. No es el árbol de markdown del workspace —ése lo
-  // escribe este servidor y no se elige— sino el enlace a donde está el código,
-  // que este servidor no toca.
+  // One row per repository. Not the workspace's markdown tree — this server
+  // writes that and it is not chosen — but the link to where the code is,
+  // which this server does not touch.
 
   async repos(workspace: string): Promise<Repo[]> {
     const out = await this.call<{ items: Repo[] }>(
@@ -1242,13 +1736,21 @@ class Api {
     return this.create<Repo>('workspace_repos', { workspace, url, name });
   }
 
+  /** Connect a forge's webhook: a new secret, shown once. */
+  connectRepoHook(id: string) {
+    return this.call<{ path: string; secret: string }>(`/api/repos/${id}/hook`, { method: 'POST' });
+  }
+  disconnectRepoHook(id: string) {
+    return this.call<unknown>(`/api/repos/${id}/hook`, { method: 'DELETE' });
+  }
+
   removeRepo(id: string) {
     return this.remove('workspace_repos', id);
   }
 
-  /** Mi papel AQUÍ. El lead global escribe en todas partes; los demás, sólo
-   *  donde su membresía dice lead. Se pregunta con una fila y no con el roster
-   *  entero porque la respuesta es una palabra. */
+  /** My role HERE. The global lead writes everywhere; everybody else, only
+   *  where their membership says lead. Asked with one row and not the whole
+   *  roster because the answer is one word. */
   async myRole(workspace: string): Promise<'lead' | 'member' | ''> {
     if (this.me?.role === 'lead') return 'lead';
     try {
@@ -1264,11 +1766,11 @@ class Api {
     }
   }
 
-  // ---- el inventario ------------------------------------------------------
+  // ---- the inventory -----------------------------------------------------
   //
-  // Verlo se ASIGNA, y se asigna con una fila. Preguntar "¿me toca?" es leer la
-  // propia: la regla deja ver la tuya y ninguna más, así que la aplicación puede
-  // averiguar si tiene permiso sin pedir permiso para averiguarlo.
+  // Seeing it is ASSIGNED, with a row. Asking "is it mine?" is reading your own:
+  // the rule shows yours and no other, so the app can find out whether it has
+  // permission without asking permission to find out.
   async seesInventory() {
     if (this.me?.role === 'lead') return true;
     try {
@@ -1282,8 +1784,8 @@ class Api {
     }
   }
 
-  /** Quién puede verlo. Sólo el lead global lo lee entero: repartirlo es su
-   *  trabajo. */
+  /** Who can see it. Only the global lead reads all of it: handing it out is
+   *  their job. */
   async inventoryAccess() {
     const out = await this.call<{
       items: { id: string; user: string; expand?: { user?: { display_name?: string; email?: string } } }[];
@@ -1291,7 +1793,7 @@ class Api {
     return out.items.map((r) => ({
       id: r.id,
       user: r.user,
-      name: r.expand?.user?.display_name || r.expand?.user?.email || 'sin nombre',
+      name: r.expand?.user?.display_name || r.expand?.user?.email || t('no name'),
     }));
   }
 
@@ -1303,8 +1805,8 @@ class Api {
     const out = await this.call<{ items: (InvGroup & { collectionId: string })[] }>(
       '/api/collections/inventory_groups/records?perPage=200&sort=position,name',
     );
-    // Las cuentas se piden aparte y en una sola llamada: una galería que cuesta
-    // una petición por tarjeta es una galería que se deja de dibujar.
+    // The counts are fetched separately and in one call: a gallery that costs a
+    // request per card is a gallery that stops being drawn.
     const items = await this.call<{ items: { group: string }[] }>(
       '/api/collections/inventory_items/records?perPage=500&fields=group',
     );
@@ -1336,44 +1838,14 @@ class Api {
     }));
   }
 
-  /** La url de un archivo de PocketBase. Las imágenes del inventario no van a
-   *  `assets/` del workspace a propósito: ese árbol es de un proyecto, y una
-   *  factura de dominio no pertenece a ninguno. */
+  /** A PocketBase file's url. Inventory images do not go into the workspace's
+   *  `assets/` on purpose: that tree belongs to one project, and a domain
+   *  invoice belongs to none. */
   fileUrl(collection: string, id: string, file: string) {
     return `/api/files/${collection}/${id}/${file}`;
   }
 
-  /** Lo dicho en un thread, del más viejo al más nuevo: una conversación se lee
-   *  hacia abajo, y la última línea es la que estabas esperando. */
-  async comments(thread: string): Promise<Comment[]> {
-    const out = await this.call<{
-      items: {
-        id: string; thread: string; author: string; body: string; created: string;
-        expand?: { author?: { display_name?: string; email?: string; deleted_at?: string; avatar?: string } };
-      }[];
-    }>(
-      `/api/collections/comments/records?perPage=500&sort=created&expand=author` +
-        `&filter=${encodeURIComponent(`thread='${thread}'`)}`,
-    );
-    return out.items.map((c) => ({
-      id: c.id,
-      thread: c.thread,
-      author: c.author,
-      name: named(c.expand?.author, 'alguien'),
-      avatar: avatarUrl({ id: c.author, avatar: c.expand?.author?.avatar }, '64x64'),
-      body: c.body,
-      created: c.created,
-      mine: c.author === this.me?.id,
-    }));
-  }
-
-  /** El autor NO se manda: lo estampa el servidor, y por eso nadie firma como
-   *  otro. Mandarlo desde aquí sería pedir permiso para algo ya decidido. */
-  comment(thread: string, body: string) {
-    return this.create<{ id: string }>('comments', { thread, body });
-  }
-
-  /** "Sigo aquí." The server stamps the time; this only says who asked. */
+  /** "Still here." The server stamps the time; this only says who asked. */
   beat() {
     return this.call<{ at: string }>('/api/presence', { method: 'POST' });
   }
@@ -1426,12 +1898,26 @@ class Api {
     return this.list<{ id: string; priority: string }>('bubble_priority', workspace, 'id');
   }
 
-  /** The department's inbox: captured before anybody knows whose it is. */
-  async inbox() {
-    const out = await this.call<{ items: InboxItem[] }>(
-      '/api/collections/inbox_items/records?perPage=500&sort=-created',
+  /** The Dump this person sees: their teams' and, for the global lead, the
+   *  global bucket. What was captured before anybody decided it is work. */
+  async dump() {
+    const out = await this.call<{ items: DumpItem[] }>(
+      '/api/collections/dump_items/records?perPage=500&sort=-created&expand=captured_by',
     );
     return out.items;
+  }
+
+  /** This person's own WhatsApp number (hidden from everyone else), and
+   *  setting it: what they send to a team's WhatsApp is then signed by them,
+   *  and what they sent before is claimed (`claimed`). Empty unlinks it. */
+  myWhatsApp() {
+    return this.call<{ number: string }>('/api/me/whatsapp');
+  }
+  setMyWhatsApp(number: string) {
+    return this.call<{ number: string; claimed?: number }>('/api/me/whatsapp', {
+      method: 'PUT',
+      body: JSON.stringify({ number }),
+    });
   }
 
   private async list<T>(collection: string, workspace: string, sort: string) {
@@ -1464,22 +1950,22 @@ class Api {
     return this.call<Board>(`/api/workspaces/${workspace}/board`);
   }
 
-  /** TODOS: las burbujas de cada workspace que alcanzas, en un solo board.
+  /** ALL: the bubbles of every workspace you reach, on one board.
    *
-   *  Lo agrega el servidor y no este cliente. Pedir un board por workspace
-   *  serían N respuestas calculadas en N instantes distintos —el calor es
-   *  función del tiempo— y comparar dos burbujas medidas contra dos «ahora» es
-   *  exactamente lo que esta pantalla existe para no hacer.
+   *  The server aggregates it, not this client. Asking for a board per
+   *  workspace would be N answers computed at N different instants — heat is a
+   *  function of time — and comparing two bubbles measured against two "nows"
+   *  is exactly what this screen exists not to do.
    *
-   *  `shared` es «Todos los equipos» (sólo lead global): el servidor deja fuera
-   *  todo proyecto de un equipo personal, también el tuyo. */
+   *  `shared` is "All teams" (global lead only): the server leaves out every
+   *  project of a personal team, yours included. */
   allBoard(scope: '' | 'shared' = '') {
     return this.call<Board>(scope ? `/api/board?scope=${scope}` : '/api/board');
   }
 
-  /** Qué se movió, por archivo. Lo calcula git, que ya tiene la respuesta:
-   *  cada escritura aquí es un commit. `since` vacío es EL CICLO — la misma
-   *  ventana contra la que se mide todo lo demás. */
+  /** What moved, per file. Computed by git, which already has the answer:
+   *  every write here is a commit. Empty `since` is THE CYCLE — the same window
+   *  everything else is measured against. */
   async changes(workspace: string, since = '') {
     const out = await this.call<{ changes: Churn[] }>(
       `/api/workspaces/${workspace}/changes${since ? `?since=${encodeURIComponent(since)}` : ''}`,
@@ -1487,10 +1973,10 @@ class Api {
     return out.changes;
   }
 
-  /** Y lo mismo en palabras: el parche que git escribe, MÁS los dos lados. Un
-   *  parche es lo que git imprime; dos documentos es lo que una vista de diff
-   *  necesita, y reconstruir un lado a partir del otro en el navegador sería una
-   *  segunda implementación de «qué cambió». */
+  /** And the same in words: the patch git writes, PLUS both sides. A patch is
+   *  what git prints; two documents are what a diff view needs, and rebuilding
+   *  one side from the other in the browser would be a second implementation of
+   *  "what changed". */
   diff(workspace: string, path: string, since = '') {
     return this.call<{ path: string; diff: string; before: string; after: string }>(
       `/api/workspaces/${workspace}/diff?path=${encodeURIComponent(path)}` +
@@ -1508,12 +1994,42 @@ class Api {
     );
   }
 
-  /** Mine by default; the global lead can read the department inbox's TTLs. */
+  /** The board one reaches, the Dump one sees, and one's own artifacts. */
   readPlanner() {
-    return this.call<{ board: Board; inbox: InboxItem[]; artifacts: Artifact[] }>('/api/planner/read');
+    return this.call<{ board: Board; dump: DumpItem[]; artifacts: Artifact[] }>('/api/planner/read');
   }
 
-  personalNotes() { return this.call<{items:PersonalNote[]}>('/api/collections/personal_notes/records?perPage=500&sort=-updated'); }
+  /** My space's notes: the canvas. Quick dumps live in the Brain, off it. */
+  personalNotes() { return this.call<{items:PersonalNote[]}>('/api/collections/personal_notes/records?perPage=500&sort=-updated&filter=' + encodeURIComponent("kind != 'dump'")); }
+  /** The Brain's quick dumps, newest first. */
+  async brainDumps() {
+    const out = await this.call<{ items: PersonalNote[] }>('/api/collections/personal_notes/records?perPage=200&sort=-created&filter=' + encodeURIComponent("kind = 'dump'"));
+    return out.items;
+  }
+  /** Keep something in the Brain: the first line is its title. */
+  brainCapture(text: string) {
+    const all = text.trim();
+    const first = all.split('\n')[0].trim();
+    const title = first.length > 150 ? first.slice(0, 149) + '…' : first;
+    return this.call<PersonalNote>('/api/collections/personal_notes/records', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ owner: this.me?.id ?? '', kind: 'dump', title, body: all === first ? '' : all }),
+    });
+  }
+  /** A quick dump becomes a My space note: it lands on the canvas. */
+  brainToNote(id: string) {
+    return this.call<PersonalNote>(`/api/collections/personal_notes/records/${id}`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'note' }),
+    });
+  }
+  /** Send something from the Brain to a team's Dump (empty team: the default;
+   *  'global': the bucket). A copy: the Brain keeps its own. */
+  sendToDump(note: string, body: string, team = '') {
+    return this.call<DumpItem>('/api/collections/dump_items/records', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ note: note.slice(0, 2000), body, team: team === 'global' ? '' : team }),
+    });
+  }
   personalAssets() { return this.call<{items:PersonalAsset[]}>('/api/collections/personal_assets/records?perPage=500&sort=-created'); }
   fileToken() { return this.call<{token:string}>('/api/files/token',{method:'POST'}); }
   uploadPersonal(file:File,workspace='',note='') {
@@ -1522,10 +2038,9 @@ class Api {
   }
   personalFile(a:PersonalAsset,token:string,download=false) {return `/api/files/${a.collectionId}/${a.id}/${encodeURIComponent(a.file)}?token=${encodeURIComponent(token)}${download?'&download=1':''}`;}
 
-  async artifacts(scope?: 'inbox') {
-    return this.call<{ agent: AgentStatus; artifacts: Artifact[] }>(
-      '/api/artifacts' + (scope ? '?scope=inbox' : ''),
-    );
+  /** My artifacts: the Brain's grills and ephemeral markdown. */
+  async artifacts() {
+    return this.call<{ agent: AgentStatus; artifacts: Artifact[] }>('/api/artifacts');
   }
 
   async artifact(id: string) {
@@ -1563,28 +2078,28 @@ class Api {
     return out.html;
   }
 
-  /** Una imagen para una nota del inbox.
+  /** An image for a Dump note.
    *
-   *  No va a ningún `assets/`: una nota no tiene workspace, que es justo lo que
-   *  la hace una nota. Se guarda como archivo del propio registro —como las
-   *  imágenes del inventario— y la nota la cita por su URL completa, que en un
-   *  registro de la base no tiene el problema que tendría en un documento de
-   *  git: aquí nadie la va a leer desde un clon.
+   *  It goes into no `assets/`: a note has no workspace, which is exactly what
+   *  makes it a note. It is stored as a file of the record itself — like the
+   *  inventory images — and the note cites it by its full URL, which in a
+   *  database record does not have the problem it would have in a git
+   *  document: nobody here will read it from a clone.
    *
-   *  `files+` AÑADE al campo en vez de reemplazarlo; sin el `+` cada pegado
-   *  borraría la imagen anterior, y la nota citaría archivos que ya no
-   *  existen. */
+   *  `files+` ADDS to the field instead of replacing it; without the `+` every
+   *  paste would erase the previous image, and the note would cite files that
+   *  no longer exist. */
   async attachToNote(note: string, file: File): Promise<{ path: string }> {
     const form = new FormData();
     form.append('files+', file);
     const rec = await this.call<{ files?: string[] }>(
-      `/api/collections/inbox_items/records/${note}`,
+      `/api/collections/dump_items/records/${note}`,
       { method: 'PATCH', body: form },
     );
     const names = rec.files ?? [];
     const name = names[names.length - 1];
-    if (!name) throw new Error('la imagen no se guardó');
-    return { path: this.fileUrl('inbox_items', note, name) };
+    if (!name) throw new Error(t('the image was not saved'));
+    return { path: this.fileUrl('dump_items', note, name) };
   }
 
   /** Attach an image. It lands in `assets/`, is committed like every other
@@ -1628,6 +2143,15 @@ class Api {
     );
   }
 
+  /** Renames a file: a wiki page (in docs/) or a thread's page (in its
+   *  folder). Returns the new path. Does not overwrite another. */
+  renamePath(workspace: string, from: string, to: string) {
+    return this.call<{ from: string; path: string }>(`/api/workspaces/${workspace}/document/move`, {
+      method: 'POST',
+      body: JSON.stringify({ from, to }),
+    });
+  }
+
   patchPath(workspace: string, path: string, patch: Record<string, unknown>) {
     return this.call<Doc>(`/api/workspaces/${workspace}/document`, {
       method: 'PATCH',
@@ -1635,5 +2159,72 @@ class Api {
     });
   }
 }
+
+/** The instance's AI (Settings → AI). The key never travels: `key_hint`. */
+export type AiConfig = { configured: boolean; model: string; base_url?: string; key_hint?: string; updated?: string;
+  /** the model behind /audio/transcriptions, for voice notes (global lead) */
+  transcribe_model?: string; transcribes?: boolean };
+
+export type GrillMode = 'chat' | 'plan' | 'spec';
+export type GrillSession = {
+  id: string; title: string; team: string; mode: GrillMode; status: 'idle' | 'thinking' | 'failed';
+  error: string; boxes: number; spec: boolean; created: string; updated: string;
+  /** kept at the top of the person's list */
+  pinned?: boolean;
+};
+/** An image or audio of a session (the audio, with the browser's transcription). */
+export type GrillFile = { id: string; kind: 'image' | 'audio'; name: string; file: string; transcript?: string };
+/** Something cited with @: a project, a module, a thread, a file (of a project:
+ *  `id` + `path`), or a pitch brought to plan. */
+export type GrillRef = {
+  kind: 'project' | 'bubble' | 'thread' | 'file' | 'pitch'; id: string; path?: string; label: string;
+  sub?: string; more?: boolean; done?: boolean;
+};
+/** A comment on what was proposed: the marked text and the note. */
+export type GrillComment = { on: 'spec' | 'summary' | 'map' | `readme:${string}` | `doc:${string}`; quote: string; note: string };
+export type GrillOutgoing = { text: string; files?: string[]; refs?: GrillRef[]; comments?: GrillComment[] };
+export type GrillSpec = {
+  title: string; html: string; markdown: string; manual: boolean; summary_html: string; applied: boolean; edits: number;
+  where?: string; url?: string; thread?: string; before?: string; after?: string;
+};
+export type GrillToolCall = { id: string; type: string; function: { name: string; arguments: string } };
+export type GrillMessage = {
+  id: string; role: 'user' | 'assistant' | 'tool'; content: string; html?: string; created: string;
+  data?: { tool_calls?: GrillToolCall[]; tool_call_id?: string; name?: string; failed?: boolean;
+    files?: GrillFile[]; refs?: GrillRef[];
+    /** The body of each ask_user question, already in HTML: it may carry diagrams. */
+    q_html?: Record<string, string>; comments?: GrillComment[] };
+};
+export type GrillLevel = 'high' | 'mid' | 'low' | '';
+export type GrillItem = {
+  key: string; title: string; why?: string; next?: string; thread?: string;
+  steps?: string[]; priority?: string; step?: number;
+};
+export type GrillBox = {
+  key: string; title: string; why?: string; project: { id?: string; key?: string; name?: string };
+  bubble?: string; outcome?: string; impact?: GrillLevel; urgency?: GrillLevel; items: GrillItem[];
+};
+/** A project the proposal creates, with its README. */
+export type GrillNewProject = { key: string; name: string; why?: string; readme?: string; edited?: boolean };
+/** A wiki page the proposal writes: the project's specification. */
+export type GrillWikiDoc = { key: string; title: string; project: { id?: string; key?: string }; path: string; markdown: string; edited?: boolean };
+export type GrillBoard = { summary?: string; projects?: GrillNewProject[]; docs?: GrillWikiDoc[]; boxes: GrillBox[]; edited?: boolean };
+export type GrillLog = {
+  key: string; kind: 'project' | 'readme' | 'doc' | 'bubble' | 'thread' | 'sequence' | 'priority';
+  did: 'created' | 'linked' | 'set' | 'written' | 'skipped' | 'failed'; name?: string; id?: string; url?: string; note?: string;
+};
+export type GrillBubbled = {
+  projects?: Record<string, string>; bubbles?: Record<string, string>; threads?: Record<string, string>; log?: GrillLog[];
+  /** the new projects already created, by key; and their READMEs already written */
+  new_projects?: Record<string, string>; readmes?: Record<string, boolean>;
+  /** the wiki pages already written, by key */
+  docs?: Record<string, { workspace: string; path: string }>;
+};
+export type GrillDetail = {
+  session: GrillSession; messages: GrillMessage[]; board: GrillBoard; bubbled: GrillBubbled; spec: GrillSpec | null;
+  summary_html: string; readme_html?: Record<string, string>; project_links?: Record<string, string>;
+  doc_html?: Record<string, string>; doc_links?: Record<string, string>;
+  names: Record<string, string>; links: Record<string, string>; lead: boolean; running: boolean;
+};
 
 export const api = new Api();

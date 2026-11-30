@@ -1,0 +1,46 @@
+# An instance on Coolify, as a Docker Compose service.
+#
+# The difference from `compose.yml` is who sits in front: here it is Coolify's
+# proxy, which reaches the container over the stack's network, so the port is
+# EXPOSED and not published on the host. The domain is set in Coolify's UI
+# (service `bubble`, port 8090).
+name: ayetec-bubble
+
+services:
+  bubble:
+    image: ghcr.io/angelmaldonado/bubble-work:${BUBBLE_CHANNEL:-stable}
+    # Coolify redeploys by pulling the tag: without `always` it would keep the
+    # `:stable` it already had cached and the redeploy would change nothing.
+    pull_policy: always
+    container_name: ayetec-bubble
+    restart: unless-stopped
+    # `boot` as in the image: the update button keeps working, and an image
+    # newer than the version in force is adopted at startup (internal/boot).
+    expose:
+      - '8090'
+    environment:
+      BUBBLE_DATA: /data/pb_data
+      BUBBLE_REPOS: /data/repos
+      BUBBLE_BIN_DIR: /data/bin
+      # Coolify routes the domain set in its UI to this port.
+      SERVICE_FQDN_BUBBLE_8090: ${SERVICE_FQDN_BUBBLE_8090:-}
+    volumes:
+      # ONE volume: the database, the markdown repositories, each version's
+      # binaries and the WhatsApp session are a single state.
+      - bubble-data:/data
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:8090/api/version']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      # A start that adopts a new version backs up the database and migrates
+      # before answering.
+      start_period: 90s
+    logging:
+      options:
+        max-size: 10m
+        max-file: '3'
+
+volumes:
+  bubble-data:
+    name: ayetec-bubble-data

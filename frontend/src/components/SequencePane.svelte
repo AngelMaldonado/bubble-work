@@ -1,30 +1,36 @@
 <script lang="ts" module>
   import Glyphs from './Glyphs.svelte';
+  import { t } from '../lib/i18n';
   export type SeqThread = {
     id: string;
-    /** el #N del hilo dentro de su proyecto. Un MÓDULO no tiene: es una fila de
-     *  la línea igual que un hilo, pero las burbujas no llevan número. */
+    /** the thread's #N within its project. A MODULE has none: it is a row of the
+     *  line just like a thread, but bubbles carry no number. */
     seq?: number;
     name: string;
-    /** el NOMBRE del proyecto, para leerlo */
+    /** the project's NAME, for reading */
     project: string;
-    /** id del proyecto: el color personal se busca por él */
+    /** project id: the personal colour is looked up by it */
     workspace?: string;
-    /** el nombre de la burbuja; puede venir vacío */
+    /** the bubble's name; may be empty */
     bubble: string;
-    /** 'P1'..'P4', o nada */
+    /** 'P1'..'P4', or nothing */
     priority?: string;
-    /** su paso en la secuencia. 0 = no está en ella. Dos hilos con el mismo
-     *  valor son UN paso y van en paralelo. */
+    /** its step in the sequence. 0 = not in it. Two threads with the same
+     *  value are ONE step and run in parallel. */
     sequence: number;
-    /** su lugar en la línea viva de TODO el departamento (1 = ahora), si se
-     *  sabe. Una vista filtrada lo usa para no renumerar lo que no ve. */
+    /** its order inside a parallel step, 1 first; 0 or absent, unranked
+     *  (after the ranked ones) */
+    rank?: number;
+    /** its place in the live line of the WHOLE department (1 = now), if known.
+     *  A filtered view uses it so as not to renumber what it does not see. */
     step?: number;
     done: boolean;
-    /** cuándo nació: la tarjeta lo dice como edad, y es por lo que se ordenan
-     *  las columnas laterales */
+    /** in review: done by its author, waiting for someone else (drawn apart) */
+    review?: boolean;
+    /** when it was born: the card shows it as an age, and the side columns are
+     *  sorted by it */
     created?: string;
-    /** cuándo vence, un día */
+    /** when it is due, a day */
     due?: string;
     assignees: { id: string; name: string; avatar?: string }[];
   };
@@ -34,17 +40,17 @@
   import Loading from './Loading.svelte';
   import type { Snippet } from 'svelte';
   import BoardCard from './BoardCard.svelte';
-  // La secuencia de ejecución del departamento: UNA línea, la que decide quien
-  // lleva todo. Cada paso es un valor de `sequence`, y los hilos que lo
-  // comparten van a la vez.
+  // The department's execution sequence: ONE line, decided by whoever runs
+  // everything. Each step is a value of `sequence`, and the threads sharing it
+  // run at the same time.
   //
-  // «Ahora» no se guarda en ningún sitio: es el primer paso que aún tiene algo
-  // sin terminar. Guardarlo sería un segundo dato que alguien tendría que
-  // acordarse de mover; derivado, terminar hilos hace avanzar la línea sola.
+  // «Now» is stored nowhere: it is the first step that still has something
+  // unfinished. Storing it would be a second datum somebody would have to
+  // remember to move; derived, finishing threads advances the line by itself.
   //
-  // El arrastre es el mismo motor que el Kanban (pragmatic-drag-and-drop), y
-  // por la misma razón se carga a demanda: una secuencia que sólo se lee no
-  // tiene por qué descargar un motor de arrastre.
+  // Dragging uses the same engine as the Kanban (pragmatic-drag-and-drop), and
+  // for the same reason it is loaded on demand: a sequence that is only read
+  // has no reason to download a drag engine.
   let {
     threads = [],
     queue = [],
@@ -60,59 +66,59 @@
     onreopen,
     onreview,
     readonly = false,
-    title = '🧭 Secuencia',
-    completeLabel = '✓ Terminar',
+    title = t('🧭 Sequence'),
+    completeLabel = t('✓ Finish'),
     what = 'hilos',
     headless = false,
     modes,
   }: {
-    /** un conmutador en la cabecera, junto al título: qué se ordena */
+    /** a switch in the header, next to the title: what is being ordered */
     modes?: Snippet;
     threads?: SeqThread[];
-    /** sólo mirar: sin arrastre, sin «Terminar» y sin la bandeja de lo que no
-     *  está secuenciado. Es la secuencia de la columna, no la del planeador. */
+    /** look only: no dragging, no «Finish» and no tray of what is unsequenced.
+     *  It is the column's sequence, not the planner's. */
     readonly?: boolean;
     title?: string;
-    /** Cómo se llama dar por terminada una fila. Un hilo se TERMINA; un módulo
-     *  se CIERRA, que es una decisión con fecha y frase. */
+    /** What finishing a row is called. A thread is FINISHED; a module is
+     *  CLOSED, which is a decision with a date and a sentence. */
     completeLabel?: string;
-    /** Qué se ordena aquí, para decirlo donde no hay nada que ordenar. */
+    /** What is ordered here, to say it where there is nothing to order. A key:
+     *  'hilos', 'módulos', 'tareas' (or their English). */
     what?: string;
-    /** sin cabecera propia: quien lo contiene pone la suya (la columna del
-     *  kanban, que es además el asa para moverla) */
+    /** no header of its own: the container puts its own (the kanban column,
+     *  which is also the handle to move it) */
     headless?: boolean;
-    /** Lo que todavía no está en la línea, lo más reciente primero. Lo pagina
-     *  quien lo pide: esta lista crece sin techo y no cabe entera. */
+    /** What is not in the line yet, most recent first. Paged by the caller:
+     *  this list grows without a ceiling and does not fit whole. */
     queue?: SeqThread[];
     queueMore?: boolean;
     onqueuemore?: () => void;
-    /** Lo que ya se terminó, también paginado. */
+    /** What is already finished, also paged. */
     done?: SeqThread[];
     doneMore?: boolean;
     ondonemore?: () => void;
-    /** sólo los hilos cuyo `sequence` cambió: el resto no hay que tocarlo */
+    /** only the threads whose `sequence` changed: the rest need not be touched */
     onreorder?: (changes: { id: string; sequence: number }[]) => void | Promise<void>;
     oncomplete?: (id: string) => void | Promise<void>;
     onopen?: (t: SeqThread) => void;
-    /** crear algo nuevo y meterlo en la línea; sin esto no se ofrece */
+    /** create something new and put it in the line; not offered without this */
     onnew?: () => void;
-    /** algo terminado vuelve a la línea: hay que reabrirlo */
+    /** something finished goes back into the line: it has to be reopened */
     onreopen?: (id: string) => void;
-    /** dar por revisado y cerrado del todo lo que ya estaba hecho */
+    /** mark as reviewed and fully closed what was already done */
     onreview?: (id: string) => void;
   } = $props();
 
-  // Copia local, para que un arrastre se vea al instante y no cuando vuelva el
-  // servidor. Se re-deriva cada vez que llegan `threads` nuevos: la verdad sigue
-  // siendo del dueño, esto sólo adelanta lo que va a decir.
+  // Local copy, so a drag shows at once and not when the server answers. It is
+  // re-derived whenever new `threads` arrive: the truth is still the owner's,
+  // this only anticipates what it will say.
   let local = $derived(threads.map((t) => ({ ...t })));
 
   type Step = { seq: number; threads: SeqThread[]; done: boolean };
 
-  /** Los pasos de la línea. SÓLO trabajo vivo: lo terminado vive en la columna
-   *  de la derecha, y tenerlo además aquí era la misma cosa en dos sitios —
-   *  empujando «Ahora» fuera de la vista, que es lo único que esta pantalla
-   *  tiene que decir. */
+  /** The steps of the line. ONLY live work: the finished lives in the right
+   *  column, and having it here too was the same thing in two places — pushing
+   *  «Now» out of view, which is the only thing this screen has to say. */
   const steps = $derived.by<Step[]>(() => {
     const by = new Map<number, SeqThread[]>();
     for (const t of local) {
@@ -127,24 +133,27 @@
   });
   const liveSteps = $derived(steps);
 
-  // Las dos columnas laterales ya no se derivan de `threads`: llegan del
-  // servidor, por páginas, ordenadas por fecha de creación. Filtrarlas aquí
-  // sería filtrar una página y no el conjunto — para acotar está la barra de
-  // filtros del planeador, que filtra en el sitio donde se pide.
+  // `what` is a key ('hilos', 'módulos', 'tareas'); what a person reads is its translation.
+  const WHAT: Record<string, string> = { 'módulos': 'modules', modules: 'modules', hilos: 'threads', threads: 'threads', tareas: 'tasks', tasks: 'tasks' };
+
+  // The two side columns are no longer derived from `threads`: they come from
+  // the server, in pages, sorted by creation date. Filtering them here would
+  // filter one page and not the set — narrowing is the planner's filter bar's
+  // job, which filters where the data is requested.
   let showTray = $state(true);
   let showDone = $state(true);
 
-  /** El centinela del final de una columna: cuando entra en pantalla, se pide
-   *  la página siguiente. Un observador y no un `scroll`: el navegador ya sabe
-   *  cuándo algo se ve, y escuchar el scroll es preguntarlo sesenta veces por
-   *  segundo. */
+  /** The sentinel at the end of a column: when it comes into view, the next
+   *  page is requested. An observer and not `scroll`: the browser already knows
+   *  when something is visible, and listening to scroll asks it sixty times a
+   *  second. */
   function sentinel(more: boolean, ask?: () => void) {
     return (el: HTMLElement) => {
       if (!more || !ask) return;
       const io = new IntersectionObserver(
         (entries) => entries.some((e) => e.isIntersecting) && ask(),
-        // Un poco antes de llegar: la página siguiente aterriza mientras
-        // todavía queda algo que leer.
+        // A little before arriving: the next page lands while there is still
+        // something left to read.
         { root: el.closest('.side'), rootMargin: '240px' },
       );
       io.observe(el);
@@ -152,44 +161,43 @@
     };
   }
 
-  /** El número de un paso: el de la línea entera si el hilo lo trae —una vista
-   *  filtrada no ve todos los pasos, y renumerar lo visible diría «ahora» de algo
-   *  que no lo es— o su posición aquí. */
+  /** A step's number: the whole line's if the thread carries it —a filtered
+   *  view does not see every step, and renumbering what is visible would call
+   *  something «now» that is not— or its position here. */
   function stepNumber(s: { threads: SeqThread[] }, i: number): number {
     return (readonly && s.threads.find((t) => t.step)?.step) || i + 1;
   }
 
   function stepLabel(i: number): string {
-    if (i === 0) return 'Ahora';
-    if (i === 1) return 'Siguiente';
-    // Del tercero en adelante basta el número del carril: ponerle nombre a
-    // cada paso haría que «Ahora» y «Siguiente» dejaran de destacar.
+    if (i === 0) return t('Now');
+    if (i === 1) return t('Next');
+    // From the third on the rail number is enough: naming every step would
+    // stop «Now» and «Next» from standing out.
     return '';
   }
 
-  /** Dónde caería lo que se arrastra ahora mismo, como clave de destino. Se
-   *  dibuja, para que la pantalla enseñe el resultado en vez de pedir que uno
-   *  se lo imagine. */
+  /** Where what is being dragged right now would land, as a target key. It is
+   *  drawn, so the screen shows the result instead of asking you to imagine it. */
   let over = $state<string | null>(null);
   let dragging = $state<string | null>(null);
 
   type Target = { kind: 'step'; seq: number } | { kind: 'gap'; at: number } | { kind: 'tray' };
 
-  function keyOf(t: Target): string {
-    if (t.kind === 'step') return `step:${t.seq}`;
-    if (t.kind === 'gap') return `gap:${t.at}`;
+  function keyOf(tg: Target): string {
+    if (tg.kind === 'step') return `step:${tg.seq}`;
+    if (tg.kind === 'gap') return `gap:${tg.at}`;
     return 'tray';
   }
 
-  /** Recoloca un hilo y renumera TODA la línea de 10 en 10. Renumerar entera, y
-   *  no buscar un hueco entre dos valores, es lo que mantiene la secuencia
-   *  legible: sin 15, 17, 18 que acaban sin sitio entre medias. Al dueño sólo
-   *  le llega lo que cambió. */
+  /** Moves a thread and renumbers the WHOLE line in steps of 10. Renumbering it
+   *  all, instead of finding a gap between two values, keeps the sequence
+   *  readable: no 15, 17, 18 that end up with no room in between. The owner only
+   *  receives what changed. */
   function drop(id: string, target: Target) {
-    // Lo que viene de una columna lateral todavía no está en la línea, así que
-    // primero entra. Si venía de lo hecho, se REABRE: «ahora» es el primer paso
-    // con algo abierto, y colocar algo terminado en la línea la dejaría
-    // pareciendo atascada en trabajo que ya está.
+    // What comes from a side column is not in the line yet, so it enters first.
+    // If it came from the done column, it is REOPENED: «now» is the first step
+    // with something open, and placing something finished in the line would
+    // leave it looking stuck on work that is already done.
     if (!local.some((t) => t.id === id)) {
       const from = [...queue, ...done].find((t) => t.id === id);
       if (!from) return;
@@ -200,9 +208,9 @@
     type Slot = { ids: string[] };
     const live: Slot[] = liveSteps.map((s) => ({ ids: s.threads.map((t) => t.id) }));
 
-    // El destino se coloca ANTES de quitar el hilo de donde estaba: si su paso
-    // de origen se queda vacío y desaparece, los índices de los huecos se
-    // correrían, y el hilo caería un paso más allá de donde se apuntó.
+    // The target is placed BEFORE removing the thread from where it was: if its
+    // source step empties and disappears, the gap indices would shift, and the
+    // thread would land one step past where it was aimed.
     let dest: Slot | null = null;
     if (target.kind === 'step') {
       const i = liveSteps.findIndex((s) => s.seq === target.seq);
@@ -240,9 +248,9 @@
     ]);
   }
 
-  /** Una tarjeta es sólo origen. Los destinos son los pasos, los huecos y la
-   *  bandeja; si las tarjetas también lo fueran, el destino bajo el puntero
-   *  dependería de sobre qué tarjeta se pasa, y no de dónde se quiere soltar. */
+  /** A card is only a source. The targets are the steps, the gaps and the
+   *  tray; if cards were targets too, the target under the pointer would depend
+   *  on which card it passes over, not on where you mean to drop. */
   function card(el: HTMLElement, t: SeqThread) {
     let stop: (() => void) | undefined;
     let live = true;
@@ -271,8 +279,8 @@
       if (!live) return;
       stop = dropTargetForElements({
         element: el,
-        // Sólo un hilo de ESTA secuencia: el planeador tiene otros arrastres, y
-        // una columna soltada aquí no significa nada.
+        // Only a thread of THIS sequence: the planner has other drags, and a
+        // column dropped here means nothing.
         canDrop: ({ source }) => typeof source.data.seqThread === 'string',
         getData: () => ({ seqTarget: keyOf(tg) }),
         onDragEnter: () => (over = keyOf(tg)),
@@ -287,10 +295,10 @@
     };
   }
 
-  /** Un solo monitor para todo el panel. La posición sale del destino sobre el
-   *  que se SOLTÓ, no del último `onDragEnter` visto: el puntero puede salir de
-   *  un destino camino del botón del ratón, y entonces el hilo caería donde
-   *  apuntaba un valor ya viejo. */
+  /** One monitor for the whole pane. The position comes from the target it was
+   *  DROPPED on, not from the last `onDragEnter` seen: the pointer can leave a
+   *  target on its way to releasing the button, and then the thread would land
+   *  where a stale value pointed. */
   function monitor(_el: HTMLElement) {
     let stop: (() => void) | undefined;
     let live = true;
@@ -317,47 +325,47 @@
   }
 </script>
 
-{#snippet threadCard(t: SeqThread, movable: boolean)}
-  <!-- La MISMA tarjeta que el kanban. La secuencia dibujaba la suya, parecida
-       pero no igual, y dos tarjetas de la misma cosa acaban divergiendo. Lo
-       único que añade una fila de la línea es quién la tiene. -->
+{#snippet threadCard(th: SeqThread, movable: boolean)}
+  <!-- The SAME card as the kanban. The sequence drew its own, similar but not
+       equal, and two cards for the same thing end up diverging. The only thing
+       a row of the line adds is who has it. -->
   <BoardCard
     card={{
-      id: t.id,
-      title: t.name,
-      prio: t.priority || undefined,
-      where: t.project,
-      born: t.created,
-      due: t.due,
+      id: th.id,
+      title: th.name,
+      prio: th.priority || undefined,
+      where: th.project,
+      born: th.created,
+      due: th.due,
     }}
-    people={t.assignees}
-    lifting={dragging === t.id}
-    attach={movable ? (el) => card(el, t) : undefined}
-    onopen={() => onopen?.(t)}>
-    <!-- Dentro de la tarjeta y fuera del botón que la abre: son verbos suyos,
-         pero terminar algo por haber apuntado a abrirlo es un clic que nadie
-         perdona. Como snippet hijo, para que vea el `t` de esta fila. -->
+    people={th.assignees}
+    lifting={dragging === th.id}
+    attach={movable ? (el) => card(el, th) : undefined}
+    onopen={() => onopen?.(th)}>
+    <!-- Inside the card and outside the button that opens it: they are its
+         verbs, but finishing something when you aimed to open it is a click
+         nobody forgives. As a child snippet, so it sees this row's `th`. -->
     {#snippet footer()}
-      {#if !t.done && oncomplete && !readonly}
-        <button class="finish" onclick={() => oncomplete?.(t.id)}><Glyphs text={completeLabel} /></button>
+      {#if !th.done && oncomplete && !readonly}
+        <button class="finish" onclick={() => oncomplete?.(th.id)}><Glyphs text={completeLabel} /></button>
       {/if}
-      {#if t.done && onreview}
-        <!-- Revisar lo saca de la columna para siempre: es lo que la convierte
-             en una cola que se vacía y no en un historial que sólo crece.
-             Siempre visible, y con su nombre — un botón que sólo aparece al
-             pasar por encima es un botón que la mitad de la gente no descubre. -->
+      {#if th.done && onreview}
+        <!-- Reviewing takes it out of the column for good: that is what makes it
+             a queue that empties and not a history that only grows. Always
+             visible, and with its name — a button that only appears on hover is
+             a button half the people never discover. -->
         <button
           class="review"
-          title="Dar por revisado: sale de esta columna"
-          onclick={() => onreview?.(t.id)}>☑ Revisado</button>
+          title={t('Mark as reviewed: it leaves this column')}
+          onclick={() => onreview?.(th.id)}>{t('☑ Reviewed')}</button>
       {/if}
     {/snippet}
   </BoardCard>
 {/snippet}
 
 {#snippet gap(at: number)}
-  <!-- Un hueco entre pasos: soltar aquí crea un paso NUEVO en esa posición.
-       Crece mientras se arrastra, que un blanco de tres píxeles no se acierta. -->
+  <!-- A gap between steps: dropping here creates a NEW step at that position.
+       It grows while dragging, because a three-pixel target cannot be hit. -->
   <div
     class="gap"
     class:armed={!!dragging}
@@ -371,18 +379,18 @@
   {#if !headless}
     <header class="head">
       <span class="pane-name"><Glyphs text={title} tint /></span>
-      <span class="count" title="pasos en la secuencia">{steps.length}</span>
+      <span class="count" title={t('steps in the sequence')}>{steps.length}</span>
       {#if modes}{@render modes()}{/if}
       {#if onnew && !readonly}
-        <button class="new" onclick={onnew} title="Crear y meter en la línea">+</button>
+        <button class="new" onclick={onnew} title={t('Create and put in the line')}>+</button>
       {/if}
     </header>
   {/if}
 
   <div class="split">
-    <!-- La columna IZQUIERDA: lo que todavía no está en la línea, lo más
-         reciente primero. Arrastrar de aquí al centro es meter algo en la
-         línea; del centro aquí, sacarlo. -->
+    <!-- The LEFT column: what is not in the line yet, most recent first.
+         Dragging from here to the centre puts something in the line; from the
+         centre here, takes it out. -->
     {#if !readonly}
       <section
         class="side left"
@@ -393,19 +401,19 @@
           <button
             class="toggle"
             aria-expanded={showTray}
-            title={showTray ? 'Esconder la bandeja' : 'Mostrar la bandeja'}
+            title={showTray ? t('Hide the tray') : t('Show the tray')}
             onclick={() => (showTray = !showTray)}>
-            {showTray ? '◂' : '▸'} {showTray ? 'Sin secuenciar' : ''}
+            {showTray ? '◂' : '▸'} {showTray ? t('Unsequenced') : ''}
           </button>
         </div>
         {#if showTray}
           <div class="side-body">
-            {#each queue as t (t.id)}{@render threadCard(t, true)}{/each}
+            {#each queue as th (th.id)}{@render threadCard(th, true)}{/each}
             {#if !queue.length}
-              <p class="hint">Todo lo abierto ya está en la línea.</p>
+              <p class="hint">{t('Everything open is already in the line.')}</p>
             {/if}
             <div class="more" {@attach sentinel(queueMore, onqueuemore)}>
-              {#if queueMore}<Loading compact label="Cargando pendientes" />{/if}
+              {#if queueMore}<Loading compact label={t('Loading pending')} />{/if}
             </div>
           </div>
         {/if}
@@ -427,10 +435,10 @@
               {#if stepLabel(stepNumber(s, i) - 1) || s.threads.length > 1}
                 <div class="label">
                   {#if stepLabel(stepNumber(s, i) - 1)}<span>{stepLabel(stepNumber(s, i) - 1)}</span>{/if}
-                  {#if s.threads.length > 1}<span class="parallel">en paralelo</span>{/if}
+                  {#if s.threads.length > 1}<span class="parallel">{t('in parallel')}</span>{/if}
                 </div>
               {/if}
-              {#each s.threads as t (t.id)}{@render threadCard(t, !readonly)}{/each}
+              {#each s.threads as th (th.id)}{@render threadCard(th, !readonly)}{/each}
             </div>
           </div>
           {#if !readonly}{@render gap(i + 1)}{/if}
@@ -438,41 +446,41 @@
       </div>
     {:else}
       <div class="line">
-        <!-- Vacía, la línea entera es el hueco del primer paso: si no, no habría
-             dónde soltar el primer hilo. -->
+        <!-- Empty, the whole line is the first step's gap: otherwise there would
+             be nowhere to drop the first thread. -->
         <div
           class="empty"
           class:over={over === 'gap:0'}
           {@attach (el) => (readonly ? undefined : target(el, { kind: 'gap', at: 0 }))}>
           {readonly
-            ? 'Nada en la secuencia todavía.'
-            : `Arrastra ${what} desde «Sin secuenciar» para armar la secuencia.`}
+            ? t('Nothing in the sequence yet.')
+            : t('Drag {what} from «Unsequenced» to build the sequence.', { what: WHAT[what] ? t(WHAT[what]) : what })}
         </div>
       </div>
     {/if}
 
     </div>
 
-    <!-- La columna DERECHA: lo que ya se terminó, lo más reciente primero. No
-         es destino de caída — lo hecho ya pasó, y meter algo ahí sería
-         reescribir la historia de la línea. -->
+    <!-- The RIGHT column: what is already finished, most recent first. Not a
+         drop target — what is done has happened, and putting something there
+         would rewrite the line's history. -->
     {#if done.length || doneMore}
       <section class="side right" class:shut={!showDone}>
         <div class="side-head">
           <button
             class="toggle"
             aria-expanded={showDone}
-            title={showDone ? 'Esconder lo hecho' : 'Mostrar lo hecho'}
+            title={showDone ? t('Hide what is done') : t('Show what is done')}
             onclick={() => (showDone = !showDone)}>
-            {showDone ? '▸' : '◂'} {showDone ? '✓ Hecho' : '✓'}
+            {showDone ? '▸' : '◂'} {showDone ? t('✓ Done') : '✓'}
           </button>
         </div>
         {#if showDone}
           <div class="side-body">
-            {#each done as t (t.id)}{@render threadCard(t, true)}{/each}
-            {#if !done.length}<p class="hint">Todavía no hay nada terminado.</p>{/if}
+            {#each done as th (th.id)}{@render threadCard(th, true)}{/each}
+            {#if !done.length}<p class="hint">{t('Nothing finished yet.')}</p>{/if}
             <div class="more" {@attach sentinel(doneMore, ondonemore)}>
-              {#if doneMore}<Loading compact label="Cargando terminados" />{/if}
+              {#if doneMore}<Loading compact label={t('Loading finished')} />{/if}
             </div>
           </div>
         {/if}
@@ -515,8 +523,8 @@
     color: var(--faint);
     font-size: 0.68rem;
   }
-  /* La línea y la bandeja, lado a lado. Quien se estrecha primero es la
-     bandeja: la línea es lo que se lee, la bandeja es de donde se saca. */
+  /* The line and the tray, side by side. The tray narrows first: the line is
+     what is read, the tray is where things are taken from. */
   .split {
     flex: 1;
     min-height: 0;
@@ -553,7 +561,7 @@
     border: 1px solid transparent;
     border-radius: 10px;
   }
-  /* «Ahora» es lo único que esta pantalla tiene que decir de un vistazo. */
+  /* «Now» is the only thing this screen has to say at a glance. */
   .step.now {
     border-color: color-mix(in oklab, var(--accent) 45%, transparent);
     background: color-mix(in oklab, var(--accent) 12%, transparent);
@@ -570,7 +578,7 @@
     align-items: center;
     width: 22px;
   }
-  /* El carril sigue por debajo del número: una línea, no una lista de cajas. */
+  /* The rail continues below the number: a line, not a list of boxes. */
   .rail::after {
     content: '';
     flex: 1;
@@ -611,8 +619,8 @@
   .now .label { color: var(--text); }
   .parallel { font-weight: 400; font-size: 0.68rem; color: var(--faint); }
 
-  /* El hueco: fino en reposo para no separar la línea, generoso mientras se
-     arrastra, y una raya de acento cuando soltar ahí crearía un paso. */
+  /* The gap: thin at rest so it does not split the line, generous while
+     dragging, and an accent stripe when dropping there would create a step. */
   .gap {
     position: relative;
     height: 0.35rem;
@@ -658,14 +666,13 @@
   .review:hover { background: var(--hover); color: var(--accent); }
   .finish:hover { background: var(--hover); color: var(--text); }
 
-  /* Las tres columnas: lo que falta, la línea, y lo hecho. Las laterales son
-     estrechas y fijas; el centro se queda con lo que sobre — es lo que se lee.
-     Si el panel se estrecha, se pliegan a una tira, como hace la columna de
-     terminadas del kanban. */
+  /* The three columns: what is missing, the line, and what is done. The sides
+     are narrow and fixed; the centre takes what is left — it is what is read.
+     If the pane narrows, they fold into a strip, like the kanban's done column. */
   .side {
-    /* Un tercio cada una, como el centro: las tres columnas son la misma
-       pregunta en tres momentos —lo que falta, lo que se hace, lo hecho— y
-       ninguna manda sobre las otras. */
+    /* A third each, like the centre: the three columns are the same question
+       at three moments —what is missing, what is being done, what is done— and
+       none rules over the others. */
     flex: 1 1 0;
     min-width: 8rem;
     min-height: 0;
@@ -677,17 +684,17 @@
     border-radius: 10px;
     overflow-y: auto;
   }
-  /* Plegada ocupa lo que mide su botón, no una columna vacía. */
+  /* Folded it takes its button's size, not an empty column. */
   .side.shut { flex: 0 0 auto; min-width: 0; overflow: visible; }
   .side.over { border-color: var(--accent); background: color-mix(in oklab, var(--accent) 8%, transparent); }
-  /* Lo hecho ya pasó: se lee, no compite. */
+  /* What is done has happened: it is read, it does not compete. */
   .side.right { border-style: solid; opacity: 0.75; }
   .side.right:hover { opacity: 1; }
   .side-head { display: flex; align-items: center; gap: 0.35rem; }
   .side-head .toggle { margin-right: auto; white-space: nowrap; }
   .side-body { display: flex; flex-direction: column; gap: 0.4rem; }
-  /* El centinela del final: sin alto propio no entra nunca en pantalla y la
-     página siguiente no se pide jamás. */
+  /* The end sentinel: without a height of its own it never comes into view and
+     the next page is never requested. */
   .more { min-height: 1px; padding: 0.2rem 0; text-align: center; }
 
   .hint { color: var(--faint); font-size: 0.74rem; padding: 0.2rem 0.3rem; }

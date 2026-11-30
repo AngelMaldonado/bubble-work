@@ -37,15 +37,15 @@
       // The same call the planner makes. What comes back is what the RULES
       // allow: a member sees the bubbles of the workspaces they are in, so this
       // is their agenda without a single filter written here.
-      // Las juntas del departamento las ve todo el mundo: no son trabajo de
-      // nadie en particular y son justo lo que alguien que no lleva el plan
-      // necesita saber de una fecha.
+      // Department meetings are visible to everyone: they are nobody's work in
+      // particular, and they are exactly what someone who does not run the plan
+      // needs to know about a date.
       const [bs, ws, ce] = await Promise.all([
         api.allBubbles(),
         api.workspaces(),
         api.calendarEvents(),
       ]);
-      // La agenda del equipo elegido.
+      // The selected team's agenda.
       const T = teams.current;
       places = ws.filter((w) => !T || teams.inScope(w));
       const inT = new Set(places.map((w) => w.id));
@@ -58,8 +58,8 @@
   }
   load();
 
-  /** La misma ventana que el planeador, y por la misma razón: el componente del
-   *  calendario no dice hacia fuera qué mes está mirando. */
+  /** The same window as the planner, for the same reason: the calendar
+   *  component does not expose which month it is showing. */
   const window = $derived.by(() => {
     const now = new Date();
     return {

@@ -22,20 +22,34 @@
   import { droppedFile, insertAttachment, pastedImage } from '../lib/attach';
   import { annotate } from '../lib/annotate';
   import { fit, overText } from '../lib/limits.svelte';
+  import { i18n, t } from '../lib/i18n';
+  import AiEditBar, { type AiProposal } from './AiEditBar.svelte';
+  import InlineDiff from './InlineDiff.svelte';
+  import { ai, checkAi } from '../lib/aiReady.svelte';
 
   let {
     value = $bindable(''),
     editing = $bindable(false),
-    placeholder = 'Escribe en markdown…',
+    placeholder = t('Write in markdown…'),
     minHeight = '9rem',
     /** hide the built-in switch, for a caller that drives editing from its own
-        section header — the way a card's "Editar" button does */
+        section header — the way a card's "Edit" button does */
     chrome = true,
     render,
     onattach,
     limit = '',
     fill = false,
+    aiWhat = '',
+    modes = true,
+    ai: aiOn = true,
   }: {
+    /** offer the rendered/markdown switch; false where the host has its own
+     *  tabs (the vim button stays) */
+    modes?: boolean;
+    /** the "Edit with AI" bar; false where the host draws its own */
+    ai?: boolean;
+    /** what this text is, for "Edit with AI" ("a module's description"…) */
+    aiWhat?: string;
     value?: string;
     editing?: boolean;
     placeholder?: string;
@@ -43,21 +57,41 @@
     chrome?: boolean;
     /** markdown → html. The server in the real app; anything in a mock. */
     render?: (md: string) => string | Promise<string>;
-    /** guardar una imagen pegada o soltada y decir cómo se la cita. Lo decide
-     *  quien llama, porque es quien sabe de quién es lo que se escribe: un
-     *  workspace tiene `assets/`, una nota del inbox no. Sin esto, pegar una
-     *  imagen hace lo que haría el navegador — nada. */
+    /** store a pasted or dropped image and say how to cite it. The caller
+     *  decides, because it knows whose writing this is: a workspace has
+     *  `assets/`, an inbox note does not. Without this, pasting an image does
+     *  what the browser would do — nothing. */
     onattach?: (file: File) => Promise<{ path: string } | null | void>;
-    /** `colección.campo` donde se guarda esto, para saber su tope (ver
-     *  `lib/limits`). Pasado, el servidor rechaza la escritura entera: se avisa
-     *  aquí, mientras se escribe, en vez de con un guardado que no ocurre. */
+    /** `collection.field` where this is stored, to know its limit (see
+     *  `lib/limits`). Past it the server refuses the whole write: warn here,
+     *  while typing, instead of with a save that never happens. */
     limit?: string;
-    /** ocupar todo el alto que le dé su contenedor (un flex en columna), en vez
-     *  de `minHeight`. Para un panel donde el campo ES lo que hay. */
+    /** fill the whole height its container gives (a column flex) instead of
+     *  `minHeight`. For a panel where the field IS what there is. */
     fill?: boolean;
   } = $props();
 
   const room = $derived(limit ? fit(limit, value) : null);
+
+  // Edit with AI, while writing in markdown: the proposal shows against the
+  // text in the editor's place (the editor stays mounted, with its undo), and
+  // applying it is as if it had been typed: the host saves it as it saves
+  // what is typed.
+  checkAi();
+  let aiProposal = $state<AiProposal | null>(null);
+  // While a proposal stands, the switch shows it rendered or as Markdown
+  // without leaving the editor (leaving would drop it).
+  let aiView = $state<'rendered' | 'source'>('source');
+  $effect(() => {
+    if (!aiProposal) untrack(() => (aiView = 'source'));
+  });
+  function applyAi(md: string) {
+    editor?.setDoc(md);
+    value = md;
+  }
+  $effect(() => {
+    if (!editing) untrack(() => (aiProposal = null));
+  });
 
   let attaching = $state(false);
   async function attach(file: File | null) {
@@ -125,20 +159,31 @@
 <div class="field" class:fill style="--min: {minHeight}">
   {#if chrome}
   <div class="bar">
-    <div class="seg" role="group" aria-label="modo">
-      <button class:on={!editing} aria-pressed={!editing} onclick={() => (editing = false)}>
-        renderizado
-      </button>
-      <button class:on={editing} aria-pressed={editing} onclick={() => (editing = true)}>
-        markdown
-      </button>
+    {#if modes}
+    <div class="seg" role="group" aria-label={t('mode')}>
+      {#if aiProposal}
+        <button class:on={aiView === 'rendered'} aria-pressed={aiView === 'rendered'} onclick={() => (aiView = 'rendered')}>
+          {t('rendered')}
+        </button>
+        <button class:on={aiView === 'source'} aria-pressed={aiView === 'source'} onclick={() => (aiView = 'source')}>
+          markdown
+        </button>
+      {:else}
+        <button class:on={!editing} aria-pressed={!editing} onclick={() => (editing = false)}>
+          {t('rendered')}
+        </button>
+        <button class:on={editing} aria-pressed={editing} onclick={() => (editing = true)}>
+          markdown
+        </button>
+      {/if}
     </div>
+    {/if}
     {#if editing}
       <button
         class="vim"
         class:on={vimPref.on}
         aria-pressed={vimPref.on}
-        title="teclas de vim"
+        title={t('vim keys')}
         onclick={() => vimPref.toggle()}>vim</button>
     {/if}
   </div>
@@ -153,23 +198,26 @@
     <!-- The menu is positioned against the EDITOR's rectangle, because that is
          what the caret's coordinates are relative to. Against the whole field
          it would be off by the toolbar above it. -->
-    <!-- `role="group"`: la caja recibe pegados y soltados, y CodeMirror pone
-         dentro su propio `textbox`. Es el mismo arreglo que el editor de un
-         thread, y por la misma razón: una imagen se pega encima de lo que se
-         está escribiendo. -->
+    <!-- `role="group"`: the box receives pastes and drops, and CodeMirror puts
+         its own `textbox` inside. Same arrangement as a thread's editor, for the
+         same reason: an image is pasted over what is being written. -->
+    {#if aiProposal}
+      <div class="ai-diff"><InlineDiff before={aiProposal.before} after={aiProposal.after} mode={aiView} {render} /></div>
+    {/if}
     <div
       class="editor-wrap"
       class:attaching
+      style:display={aiProposal ? 'none' : undefined}
       role="group"
       onpastecapture={(e) => {
-        // En CAPTURA, antes que CodeMirror: en burbuja el editor ya había
-        // pegado el texto del portapapeles —y cuando la imagen viene como URL
-        // base64, eso es la imagen entera escrita dentro del markdown—.
+        // In CAPTURE, before CodeMirror: in the bubble phase the editor had
+        // already pasted the clipboard text — and when the image comes as a
+        // base64 URL, that is the whole image written into the markdown.
         const f = onattach ? pastedImage(e) : null;
         if (f) {
           e.preventDefault();
           e.stopPropagation();
-          // Se pega después de anotarla, o no se pega si se canceló.
+          // Pasted after annotating it, or not at all if cancelled.
           annotate(f).then((out) => out && attach(out));
         }
       }}
@@ -178,39 +226,44 @@
         const f = droppedFile(e);
         if (f && onattach) {
           e.preventDefault();
-          // Sólo una imagen pasa por el modal de anotar. Un PDF no se anota ni
-          // se recorta: se sube tal cual y se enlaza.
+          // Only an image goes through the annotate modal. A PDF is not
+          // annotated or cropped: it is uploaded as is and linked.
           if (f.type.startsWith('image/')) annotate(f).then((out) => out && attach(out));
           else attach(f);
         }
       }}>
       <FormatBar {editor} />
       <div class="editor" bind:this={fieldEl} {@attach mount}></div>
-      {#if attaching}<span class="uploading"><Loading compact label="Subiendo archivo" /></span>{/if}
+      {#if attaching}<span class="uploading"><Loading compact label={t('Uploading file')} /></span>{/if}
 
       <SlashMenu menu={slash} field={fieldEl} onpick={(c) => slash.run(editor, value, c)} />
     </div>
+    {#if ai.ready && aiOn}
+      <AiEditBar text={() => editor?.value() ?? value} selection={() => editor?.selection() ?? null} what={aiWhat}
+        bind:proposal={aiProposal} onapply={applyAi} />
+    {/if}
   {:else if value.trim()}
     <!-- svelte-ignore a11y_click_events_have_key_events -->
     <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div class="preview" ondblclick={() => (editing = true)} title="doble clic para editar">
+    <div class="preview" ondblclick={() => (editing = true)} title={t('double-click to edit')}>
       <Prose {html} compact />
     </div>
   {:else}
     <button class="empty" onclick={() => (editing = true)}>{placeholder}</button>
   {/if}
 
-  <!-- Debajo del campo y en los dos modos: lo que no cabe sigue sin caber
-       cuando se deja de editar, y ahí es cuando más importa saberlo. -->
+  <!-- Below the field and in both modes: what does not fit still does not fit
+       when editing stops, and that is when it matters most to know. -->
   {#if room?.over}
     <p class="room over" role="alert">{overText(room)}</p>
   {:else if room?.near && editing}
-    <p class="room">{room.used.toLocaleString('es')} / {room.max.toLocaleString('es')} caracteres</p>
+    <p class="room">{t('{used} / {max} characters', { used: room.used.toLocaleString(i18n.lang), max: room.max.toLocaleString(i18n.lang) })}</p>
   {/if}
 </div>
 
 <style>
   .field { display: flex; flex-direction: column; gap: 0.35rem; }
+  .ai-diff { min-height: var(--min); padding: 0.4rem 0.8rem; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
   /* Only a positioning box: it takes the editor's place in the column and the
      editor fills it, so the menu's coordinates and the editor's rectangle are
      the same rectangle. */
@@ -254,8 +307,8 @@
      status bar through the middle of the editor and across the slash menu. A
      definite height lets the editor fill it and the panel land at the bottom,
      which is where it is in a thread and where a status bar belongs. */
-  /* `isolation`: las capas de CodeMirror (paneles 300, gutters 200) cuentan
-     sólo dentro del editor, no contra los modales de la página. */
+  /* `isolation`: CodeMirror's layers (panels 300, gutters 200) count only
+     inside the editor, not against the page's modals. */
   .editor { height: var(--min); overflow: hidden; isolation: isolate; }
   .editor :global(.cm-editor) { height: 100%; }
 
@@ -287,8 +340,8 @@
   }
   .empty:hover { background: var(--hover); }
 
-  /* Todo el alto del contenedor: el editor y lo renderizado se estiran hasta
-     abajo y desplazan por dentro, sin el tope de 60vh de lo renderizado. */
+  /* The container's full height: the editor and the rendered view stretch to
+     the bottom and scroll inside, without the rendered view's 60vh cap. */
   .field.fill { flex: 1 1 auto; min-height: 0; }
   .fill .editor-wrap { flex: 1 1 auto; min-height: 0; }
   .fill .editor { flex: 1 1 auto; height: auto; min-height: 0; }

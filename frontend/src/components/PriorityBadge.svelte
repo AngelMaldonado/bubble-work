@@ -1,11 +1,12 @@
 <script lang="ts">
-  // La prioridad de un hilo, como badge que se despliega.
+  // A thread's priority, as a badge that opens a menu.
   //
-  // Es la PROPIA del hilo (P1…P4), guardada y separada de la de su burbuja. La
-  // cambia sólo el lead global; para los demás es un dato y se dibuja igual, sin
-  // menú. Un menú que abre para decir «no puedes» es un control que miente.
+  // It is the thread's OWN (P1…P4), stored apart from its bubble's. Only the
+  // global lead changes it; for everyone else it is data, drawn the same with
+  // no menu. A menu that opens to say "you can't" is a control that lies.
   import { Menu, Portal } from '@skeletonlabs/skeleton-svelte';
   import { priorityMeaning } from '../lib/priority';
+  import { t } from '../lib/i18n';
 
   let {
     value = '',
@@ -16,7 +17,7 @@
     value?: string;
     canEdit?: boolean;
     onchange?: (priority: string) => void;
-    /** `xs` para una fila apretada, como la de un hilo en el cajón */
+    /** `xs` for a tight row, like a thread's in the drawer */
     size?: 'xs' | 'sm';
   } = $props();
 
@@ -31,12 +32,12 @@
   <Menu onSelect={(e: { value: string }) => onchange?.(e.value === 'none' ? '' : e.value)}>
     <Menu.Trigger>
       {#snippet element(attributes: Record<string, unknown>)}
-        <!-- `stopPropagation`: vive dentro de filas que se abren al hacer clic, y
-             elegir una prioridad no es abrir el hilo. -->
+        <!-- `stopPropagation`: it lives inside rows that open on click, and
+             choosing a priority is not opening the thread. -->
         <button
           {...attributes}
           class="pb {size} prio-chip {value ? `prio-${value}` : 'unset'}"
-          title={value ? `Prioridad ${value} · ${hint(value)} — cambiar` : 'Sin prioridad — poner una'}
+          title={value ? t('Priority {value} · {hint} — change', { value, hint: hint(value) }) : t('No priority — set one')}
           onclick={(e) => {
             e.stopPropagation();
             (attributes.onclick as ((e: MouseEvent) => void) | undefined)?.(e);
@@ -55,13 +56,13 @@
             </Menu.Item>
           {/each}
           <Menu.Separator />
-          <Menu.Item value="none"><Menu.ItemText><span class="mean">Sin prioridad</span></Menu.ItemText></Menu.Item>
+          <Menu.Item value="none"><Menu.ItemText><span class="mean">{t('No priority')}</span></Menu.ItemText></Menu.Item>
         </Menu.Content>
       </Menu.Positioner>
     </Portal>
   </Menu>
 {:else if value}
-  <span class="pb {size} prio-chip prio-{value}" title="Prioridad {value} · {hint(value)}">{value}</span>
+  <span class="pb {size} prio-chip prio-{value}" title={t('Priority {value} · {hint}', { value, hint: hint(value) })}>{value}</span>
 {/if}
 
 <style>

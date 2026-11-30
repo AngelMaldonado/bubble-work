@@ -8,22 +8,22 @@ func TestNewer(t *testing.T) {
 		want            bool
 		why             string
 	}{
-		{"v1.0.0", "v1.0.1", true, "un parche es más nuevo"},
-		{"v1.0.0", "v1.1.0", true, "un menor también"},
-		{"v1.9.0", "v2.0.0", true, "y un mayor"},
-		{"v1.0.0", "v1.0.0", false, "la misma no es más nueva"},
-		{"v1.2.0", "v1.1.9", false, "ni una anterior"},
-		{"v1.10.0", "v1.9.0", false, "diez es más que nueve, no menos"},
+		{"v1.0.0", "v1.0.1", true, "a patch is newer"},
+		{"v1.0.0", "v1.1.0", true, "so is a minor"},
+		{"v1.9.0", "v2.0.0", true, "and a major"},
+		{"v1.0.0", "v1.0.0", false, "the same one is not newer"},
+		{"v1.2.0", "v1.1.9", false, "nor an older one"},
+		{"v1.10.0", "v1.9.0", false, "ten is more than nine, not less"},
 
-		// Lo que evita el aviso permanente en la máquina de quien escribe.
-		{"v1.0.0-12-gabc1234-dirty", "v1.0.0", false, "un describe no es una versión"},
-		{"dev", "v1.0.0", false, "ni `dev`"},
-		{"v1.0.0", "", false, "ni una respuesta vacía de github"},
-		{"v1.0.0", "v0-plane-as-record", false, "ni un tag con nombre"},
+		// What prevents the permanent notice on the machine of whoever writes.
+		{"v1.0.0-12-gabc1234-dirty", "v1.0.0", false, "a describe is not a version"},
+		{"dev", "v1.0.0", false, "nor `dev`"},
+		{"v1.0.0", "", false, "nor an empty answer from github"},
+		{"v1.0.0", "v0-plane-as-record", false, "nor a named tag"},
 	}
 	for _, c := range cases {
 		if got := Newer(c.current, c.latest); got != c.want {
-			t.Errorf("Newer(%q, %q) = %v, quería %v — %s", c.current, c.latest, got, c.want, c.why)
+			t.Errorf("Newer(%q, %q) = %v, want %v: %s", c.current, c.latest, got, c.want, c.why)
 		}
 	}
 }
@@ -33,10 +33,10 @@ func TestSumFor(t *testing.T) {
 	if got := sumFor(sums, "bubble-darwin-arm64"); got != "def456" {
 		t.Errorf("sumFor = %q", got)
 	}
-	// Una plataforma que ese release no publicó: hay que poder DECIRLO, no
-	// bajar el binario de otra arquitectura y descubrirlo al reiniciar.
+	// A platform that release did not publish: it has to be possible to SAY so,
+	// not download another architecture's binary and find out on restart.
 	if got := sumFor(sums, "bubble-windows-amd64"); got != "" {
-		t.Errorf("sumFor de algo que no está = %q, quería vacío", got)
+		t.Errorf("sumFor of something absent = %q, want empty", got)
 	}
 }
 

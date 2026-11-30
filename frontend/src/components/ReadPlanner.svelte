@@ -2,9 +2,8 @@
   import { teams } from '../lib/teams.svelte';
   import Loading from './Loading.svelte';
   import Confirm, { type Doom } from './Confirm.svelte';
-  import { onDestroy } from 'svelte';
   import { api, type Board, type CalendarEvent } from '../lib/api';
-  import { live } from '../lib/live.svelte';
+  import { resource } from '../lib/resource.svelte';
   import { isoDay, occurrences } from '../lib/repeat';
   import { lastOpenBubble } from '../lib/filters.svelte';
   import PlannerView from './PlannerView.svelte';
@@ -14,61 +13,67 @@
   import type { Note } from './InboxSheet.svelte';
   import type { CalEvent } from './PlannerCalendar.svelte';
   import { projectColors } from '../lib/projectColors.svelte';
+  import { t } from '../lib/i18n';
 
-  let { inboxOnly = false, sequenceEnabled = false, onback, onsearch, onopenthread, onopenboard, onopenartifact }: {
-    inboxOnly?: boolean; sequenceEnabled?: boolean;
+  let { inboxOnly = false, startView, onview, onback, onsearch, onopenthread, onopenboard, onopenartifact }: {
+    inboxOnly?: boolean;
+    startView?: 'inbox' | 'cal' | 'sequence' | 'betting';
+    onview?: (v: 'inbox' | 'cal' | 'sequence' | 'betting') => void;
     onback?: () => void; onsearch?: () => void;
     onopenthread?: (workspace: string, seq: number) => void;
     onopenboard?: (workspace: string) => void;
     onopenartifact?: (id: string) => void;
   } = $props();
-  let board = $state<Board | null>(null);
-  let inbox = $state<Note[]>([]);
-  let calendar = $state<CalendarEvent[]>([]);
   let failure = $state('');
   let mode = $state('bubbles');
   let window = $state({ from: isoDay(new Date()), to: isoDay(new Date(new Date().getFullYear()+1,0,1)) });
-  let generation = 0;
-  let stopped = false;
-  async function load() {
-    const turn = ++generation;
+  // Another team (or "All teams") reads again; what is on screen stays meanwhile.
+  const planner = resource(() => {
     const owner = api.me?.id;
-    try {
-      const [data, dates] = await Promise.all([api.readPlanner(), api.calendarEvents()]);
-      if (stopped || turn !== generation || owner !== api.me?.id) return;
-      // Un equipo a la vez: lo de otro contexto no se mezcla. Sin equipos (una
-      // base vieja), todo.
+    return Promise.all([api.readPlanner(), api.calendarEvents()]).then(([data, dates]) => {
+      // One team at a time: another context's work is not mixed in. Without
+      // teams (an old database), everything.
       const T = teams.current;
       const wsIn = new Set(data.board.workspaces.filter((w) => !T || teams.inScope(w)).map((w) => w.id));
-      board = { ...data.board, workspaces: data.board.workspaces.filter((w) => wsIn.has(w.id)),
+      const board: Board = { ...data.board, workspaces: data.board.workspaces.filter((w) => wsIn.has(w.id)),
         bubbles: data.board.bubbles.filter((b) => wsIn.has(b.workspace)), threads: data.board.threads.filter((t) => wsIn.has(t.workspace)) };
-      calendar = dates.filter((d) => !T || !d.team || teams.inView(d.team)); failure = '';
-      inbox = data.inbox.filter((n) => !T || !n.team || teams.inView(n.team)).map((n) => ({ id: n.id, text: n.note, body: n.body,
-        from: n.source_from || (n.captured_by === owner ? 'tú' : 'equipo'), when: n.created,
-        artifacts: data.artifacts.filter((a) => a.inbox_item === n.id).map((a) => ({ id:a.id,title:a.title,pinned:a.pinned,expires_at:a.expires_at })),
+      const calendar = dates.filter((d) => !T || !d.team || teams.inView(d.team));
+      const inbox: Note[] = data.dump.filter((n) => !T || !n.team || teams.inView(n.team)).map((n) => ({ id: n.id, text: n.note, body: n.body,
+        from: n.source_from || (n.captured_by === owner ? t('you') : t('team')), when: n.created,
+        audio: n.audio ? api.fileUrl('dump_items', n.id, n.audio) : undefined, transcript: n.transcript_state,
+        team: n.team ?? '',
+        labels: { id: n.id, title: n.title, kind: n.kind, theme_label: n.theme_label, repeats: n.repeats, fade: n.fade ?? 'fresh' },
+        // The whole team reads its Dump; discarding is for the author (and
+        // the team's leads, who use the full planner).
+        deletable: n.captured_by === owner,
       }));
-    } catch (e) { if (!stopped && turn === generation) failure = String(e); }
-  }
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  function changed() { clearTimeout(timer); timer = setTimeout(load, 180); }
-  const offs = ['bubbles','threads','inbox_items','artifacts','artifact_entries','calendar_events','memberships'].map((c) => live.watch(c,changed));
-  load();
-  let shownTeam = `${teams.current}.${teams.viewing}`;
-  $effect(() => { const now = `${teams.current}.${teams.viewing}`; if (now !== shownTeam) { shownTeam = now; load(); } });
-  onDestroy(() => { stopped = true; generation++; clearTimeout(timer); offs.forEach((off) => off()); });
+      return { board: board as Board | null, calendar, inbox };
+    });
+  }, {
+    key: () => `${teams.current}.${teams.viewing}`,
+    keep: true,
+    initial: { board: null, calendar: [] as CalendarEvent[], inbox: [] as Note[] },
+    watch: ['bubbles', 'threads', 'dump_items', 'artifacts', 'artifact_entries', 'calendar_events', 'memberships'],
+    debounce: 180,
+    onload: () => (failure = ''),
+  });
+  const board = $derived(planner.data.board);
+  const calendar = $derived(planner.data.calendar);
+  const inbox = $derived(planner.data.inbox);
+  const shownFailure = $derived(failure || planner.error);
+  const load = () => planner.reload();
 
-  // Sólo lectura, salvo descartar: lo que este inbox enseña (lo que capturaste y
-  // lo de los equipos que lideras) es justo lo que la regla de borrado deja tirar.
+  // Read-only, except discarding one's own captures.
   let doom = $state<Doom>(null);
   function deleteNote(id: string) {
     const n = inbox.find((x) => x.id === id);
     doom = {
-      title: '¿Borrar esta nota?',
+      title: t('Delete this note?'),
       body: n?.text
-        ? `«${n.text}» deja de existir: una nota no es trabajo y no queda en ningún otro lado.`
-        : 'Una nota no es trabajo y no queda en ningún otro lado.',
+        ? t('«{text}» ceases to exist: a note is not work and is kept nowhere else.', { text: n.text })
+        : t('A note is not work and is kept nowhere else.'),
       go: async () => {
-        try { await api.remove('inbox_items', id); inbox = inbox.filter((x) => x.id !== id); }
+        try { await api.remove('dump_items', id); planner.set({ ...planner.data, inbox: planner.data.inbox.filter((x) => x.id !== id) }); }
         catch (e) { failure = String(e); }
       },
     };
@@ -80,7 +85,7 @@
   const threads = $derived(board?.threads ?? []);
   const rows = $derived<SeqThread[]>(mode === 'bubbles'
     ? bubbles.map((b) => ({ id:b.id,name:b.name,project:project(b.workspace),workspace:b.workspace,bubble:'',priority:b.priority,sequence:b.sequence ?? 0,done:b.heat.lifecycle==='closed',due:b.due_date?.slice(0,10),assignees:[] }))
-    : threads.map((t) => ({ id:t.id,seq:t.seq,name:t.name,project:project(t.workspace),workspace:t.workspace,bubble:bubbles.find((b) => b.id===t.bubble)?.name ?? '',priority:t.priority,sequence:t.sequence ?? 0,step:t.step,done:t.heat.lifecycle==='closed',due:t.due_date?.slice(0,10),assignees:[] })));
+    : threads.map((t) => ({ id:t.id,seq:t.seq,name:t.name,project:project(t.workspace),workspace:t.workspace,bubble:bubbles.find((b) => b.id===t.bubble)?.name ?? '',priority:t.priority,sequence:t.sequence ?? 0,step:t.step,done:t.heat.lifecycle==='closed',review:t.state_group==='review',due:t.due_date?.slice(0,10),assignees:[] })));
   function openRow(row: SeqThread) {
     if (mode === 'bubbles') { const b=bubbles.find((b) => b.id===row.id); if (b) { lastOpenBubble.set(b.id); onopenboard?.(address(b.workspace)); } }
     else { const t=threads.find((t) => t.id===row.id); if (t) onopenthread?.(address(t.workspace),t.seq); }
@@ -95,15 +100,15 @@
 </script>
 
 {#snippet selectMode()}
-  <div class="mode"><FilterPick label="Mostrar" bind:value={mode} items={[{value:'bubbles',label:'Módulos'},{value:'tasks',label:'Hilos'}]} allowEmpty={false} /></div>
+  <div class="mode"><FilterPick label={t('Show')} bind:value={mode} items={[{value:'bubbles',label:t('Modules')},{value:'tasks',label:t('Threads')}]} allowEmpty={false} /></div>
 {/snippet}
 {#snippet line()}
   {#key mode}<SequenceCanvas threads={rows} readonly onopen={openRow} modes={selectMode} what={mode==='bubbles' ? 'módulos' : 'hilos'} />{/key}
 {/snippet}
-{#if failure}<p class="failure" role="alert">{failure} <button onclick={load}>Reintentar</button></p>{/if}
-{#if !board && !failure}<Loading viewport label="Cargando planeador" />{:else}
-<PlannerView {inbox} {events} readonly {inboxOnly} title="Planeador · sólo lectura" {onback} {onsearch} {onopenartifact}
-  render={(md) => api.renderMarkdown(md)} boardPane={sequenceEnabled ? line : undefined} ondeletenote={deleteNote}
+{#if shownFailure}<p class="failure" role="alert">{shownFailure} <button onclick={load}>{t('Retry')}</button></p>{/if}
+{#if !board && !shownFailure}<Loading viewport label={t('Loading planner')} />{:else}
+<PlannerView {inbox} onlabelsnote={() => load()} {events} readonly {inboxOnly} {startView} {onview} title={inboxOnly ? t('Dump') : t('Planner · read-only')} {onback} {onsearch} {onopenartifact}
+  render={(md) => api.renderMarkdown(md)} boardPane={line} ondeletenote={deleteNote}
   oncalrange={(from, to) => { if (from !== window.from || to !== window.to) window={from,to}; }}
   onpickevent={(id) => {
     const t = threads.find((t) => id === 't:'+t.id);

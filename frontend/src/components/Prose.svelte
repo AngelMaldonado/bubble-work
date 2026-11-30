@@ -22,6 +22,7 @@
     type Heading,
   } from '../lib/prose';
   import { api } from '../lib/api';
+  import DiagramModal from './DiagramModal.svelte';
   import { rememberMarkdownScroll } from '../lib/markdownScroll';
 
   let {
@@ -59,8 +60,8 @@
      */
     key?: unknown;
     scrollKey?: string;
-    /** Imponer al montar la posición que se recordaba. Falso cuando quien la
-     *  monta ya sabe a dónde ir: al volver del markdown, al mismo sitio. */
+    /** Restore the remembered position on mount. False when the caller already
+     *  knows where to go: back from markdown, to the same place. */
     restore?: boolean;
     ontodo?: (index: number, done: boolean) => void | Promise<void>;
   } = $props();
@@ -106,6 +107,19 @@
     });
     return () => { active = false; cancelAnimationFrame(frame); release?.(); };
   });
+
+  // The button in a diagram's corner opens it large. By delegation: the diagram
+  // was drawn by lib/prose.ts, outside Svelte.
+  let fullSvg = $state('');
+  function clicked(e: MouseEvent) {
+    const b = (e.target as Element | null)?.closest?.('[data-diagram="full"]');
+    if (b) {
+      e.preventDefault();
+      fullSvg = b.closest('.mermaid-diagram, .excalidraw-diagram')?.querySelector(':scope > svg')?.outerHTML ?? '';
+      return;
+    }
+    onclick?.(e);
+  }
 </script>
 
 {#if checkError}<p class="check-error" role="alert">{checkError}</p>{/if}
@@ -115,9 +129,10 @@
 <!-- svelte-ignore a11y_click_events_have_key_events -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<article class="prose" class:ticking={ticking || checking} class:compact bind:this={el} {onclick} onchange={change}>
+<article class="prose" class:ticking={ticking || checking} class:compact bind:this={el} onclick={clicked} onchange={change}>
   {#if children}{@render children()}{:else}{@html html}{/if}
 </article>
+{#if fullSvg}<DiagramModal svg={fullSvg} onclose={() => (fullSvg = '')} />{/if}
 
 <style>
   .check-error { color: var(--color-error-500); font-size: 0.85rem; }
@@ -125,17 +140,16 @@
      unchanged, every rule that used it resolved to nothing: links, quotes,
      inline code and — the one that mattered — a TICKED checkbox, which was
      drawn exactly like an empty one. */
-  /* ---- prose: matches the mds tool's render (serif body, sans headings) ---- */
+  /* ---- prose: the app's own faces: its paragraph face for what is read,
+     the display face for headings ---- */
   .prose {
     --code-bg: color-mix(in oklab, var(--text) 7%, transparent);
-    --sans:
-      Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --sans: var(--typo-base--font-family);
     width: 100%;
     max-width: 1200px;
     margin: 0 auto;
-    font-family: 'Iowan Old Style', 'Palatino Linotype', Palatino, ui-serif, Georgia, Cambria,
-      'Times New Roman', serif;
-    font-size: 18px;
+    font-family: var(--typo-base--font-family);
+    font-size: 17px;
     line-height: 1.72;
     color: var(--text);
     overflow-wrap: break-word;
@@ -150,15 +164,16 @@
   .prose :global(h5),
   .prose :global(h6) {
     color: var(--text);
-    font-family: var(--sans);
-    font-weight: 750;
-    line-height: 1.2;
+    /* Boogaloo has one weight: asking for bold would smear it (app.css .display). */
+    font-family: var(--font-display);
+    font-weight: 400;
+    letter-spacing: 0.01em;
+    line-height: 1.15;
     scroll-margin-top: 80px;
   }
   .prose :global(h1) {
     margin: 0 0 28px;
-    font-size: clamp(2rem, 4vw, 3.1rem);
-    letter-spacing: -0.04em;
+    font-size: clamp(2.1rem, 4vw, 3.2rem);
   }
   .prose :global(h2) {
     margin: 2.3em 0 0.7em;
@@ -186,9 +201,9 @@
   .prose :global(ol) {
     padding-left: 1.5em;
   }
-  /* El marcador, explícito. El preflight de Tailwind pone `list-style: none` a
-     toda `ul` y `ol`, así que una lista salía como párrafos sangrados sin
-     viñeta ni número. Cada nivel anidado cambia de forma, como en un editor. */
+  /* The marker, explicit. Tailwind's preflight sets `list-style: none` on every
+     `ul` and `ol`, so a list came out as indented paragraphs with no bullet or
+     number. Each nested level changes shape, as in an editor. */
   .prose :global(ul) { list-style: disc; }
   .prose :global(ul ul) { list-style: circle; }
   .prose :global(ul ul ul) { list-style: square; }
@@ -203,9 +218,9 @@
     text-decoration-thickness: 0.08em;
     text-underline-offset: 0.18em;
   }
-  /* Un adjunto no es un enlace más: es un archivo, y se dibuja como tal.
-     `data-attachment` lo pone `showAttachments`, sobre las referencias que el
-     documento YA tiene — no hay una segunda lista que mantener. */
+  /* An attachment is not just another link: it is a file, and is drawn as one.
+     `showAttachments` sets `data-attachment` on the references the document
+     ALREADY has — there is no second list to maintain. */
   .prose :global(a[data-attachment]) {
     display: inline-flex;
     align-items: center;
@@ -221,8 +236,8 @@
     text-decoration: none;
     vertical-align: middle;
   }
-  /* El clip es el ícono 3D: barro en reposo, color bajo el cursor. Un
-     pseudo-elemento no puede llevar un <img>, pero sí un fondo. */
+  /* The clip is the 3D icon: clay at rest, colour under the cursor. A
+     pseudo-element cannot hold an <img>, but it can have a background. */
   .prose :global(a[data-attachment])::before {
     content: '';
     width: 1.25em;
@@ -232,8 +247,8 @@
   }
   .prose :global(a[data-attachment]:hover)::before { background-image: url('/i3d/paperclip-color.png'); }
   .prose :global(a[data-attachment]:hover) { border-color: var(--accent); }
-  /* El que no se pudo traer se dice, en vez de parecer un adjunto sano que no
-     abre nada. */
+  /* One that could not be fetched says so, instead of looking like a healthy
+     attachment that opens nothing. */
   .prose :global(a[data-attachment='roto']) {
     border-style: dashed;
     color: var(--faint);
@@ -386,11 +401,10 @@
      stopped flowing as a sentence. Padding plus a negative margin gets the same
      hanging indent while leaving the content as ordinary inline text.
      1.55em = the checkbox's 1.05em width + its 0.5em right margin. */
-  /* La casilla va en el margen, centrada en la PRIMERA línea (`1lh` es la
-     altura de línea del propio <li>), así cuadra con cualquier tamaño de letra.
-     Y la lista "suelta" —con una línea en blanco entre elementos— mete la
-     casilla dentro de un <p>: sin el segundo selector, esa salía con viñeta Y
-     casilla. */
+  /* The checkbox sits in the margin, centred on the FIRST line (`1lh` is the
+     <li>'s own line height), so it lines up at any font size. And a "loose"
+     list (a blank line between items) puts the checkbox inside a <p>: without
+     the second selector, that one showed a bullet AND a checkbox. */
   .prose :global(li:has(> input[type='checkbox'])),
   .prose :global(li:has(> p:first-child > input[type='checkbox']:first-child)) {
     position: relative;
@@ -442,6 +456,38 @@
     box-shadow: 0 18px 48px var(--shadow);
     text-align: center;
   }
+  /* The diagram's tools, in its corner: shown on hover (and always on touch
+     screens, where there is no «hover»). */
+  .prose :global(.mermaid-diagram),
+  .prose :global(.excalidraw-diagram) { position: relative; }
+  .prose :global(.diagram-tools) {
+    position: absolute;
+    top: 0.5rem;
+    right: 0.5rem;
+    z-index: 2;
+    display: flex;
+    gap: 0.25rem;
+    opacity: 0;
+    transition: opacity 0.15s ease;
+  }
+  .prose :global(.mermaid-diagram:hover .diagram-tools),
+  .prose :global(.excalidraw-diagram:hover .diagram-tools),
+  .prose :global(.diagram-tools:focus-within) { opacity: 1; }
+  @media (hover: none) { .prose :global(.diagram-tools) { opacity: 1; } }
+  .prose :global(.diagram-btn) {
+    display: grid;
+    place-items: center;
+    width: 1.9rem;
+    height: 1.9rem;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface-solid);
+    color: var(--muted);
+    cursor: pointer;
+    box-shadow: 0 2px 8px var(--shadow);
+  }
+  .prose :global(.diagram-btn:hover) { color: var(--text); background: var(--hover); }
   .prose :global(.mermaid-diagram svg),
   .prose :global(.excalidraw-diagram svg) {
     max-width: 100%;

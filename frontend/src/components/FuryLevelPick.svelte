@@ -1,13 +1,13 @@
 <script lang="ts">
-  // El nivel que produce una regla de furia, como un desplegable de cabezas:
-  // blanco, con la cabeza y el nombre. Sólo «Desatada» lleva tema: fuego
-  // animado. Sin permiso para editar se dibuja igual, sin menú (como
-  // PriorityBadge).
+  // The level a fury rule produces, as a dropdown of heads: white, with the
+  // head and the name. Only "Unleashed" has a theme: animated fire. Without
+  // permission to edit it draws the same, with no menu (like PriorityBadge).
   import { Menu, Portal } from '@skeletonlabs/skeleton-svelte';
   import Icon from './Icon.svelte';
   import FuryFlames from './FuryFlames.svelte';
   import { furyIcon } from '../lib/icons';
   import type { FuryLevel } from '../lib/api';
+  import { t } from '../lib/i18n';
 
   let {
     value,
@@ -23,8 +23,8 @@
     onchange?: (level: number) => void;
   } = $props();
 
-  // Lo que el semáforo de la oficina enciende con cada nivel.
-  const LIGHT = ['luz verde', 'luz amarilla', 'luz roja', 'luz roja parpadeando'];
+  // What the office traffic light turns on at each level.
+  const LIGHT = ['green light', 'yellow light', 'red light', 'flashing red light'];
   const name = (n: number) => levels.find((l) => l.level === n)?.name ?? '';
 </script>
 
@@ -48,7 +48,7 @@
                 <span class="fury-opt" class:on={l.level === value} class:fury-fire={l.level === 3}>
                   {#if l.level === 3}<FuryFlames from={28} to={96} place="inside" size={30} opacity={0.55} />{/if}
                   <Icon of={furyIcon(l.level)} tint size="3.25rem" />
-                  <span class="txt"><b>{l.name}</b><span class="light">{LIGHT[l.level]}</span></span>
+                  <span class="txt"><b>{l.name}</b><span class="light">{t(LIGHT[l.level])}</span></span>
                 </span>
               </Menu.ItemText>
             </Menu.Item>
@@ -74,13 +74,14 @@
   .pick.ro { cursor: default; }
   .pick:not(.ro):hover { border-color: var(--muted); }
   .caret { color: #6b7080; font-size: 0.75rem; }
-  /* El menú se dibuja en un portal. */
+  /* The menu is drawn in a portal. */
   :global(.fury-opt) { display: flex; align-items: center; gap: 0.7rem; padding: 0.2rem 0.6rem 0.2rem 0.25rem; min-width: 14rem; border-radius: 12px; }
   :global(.fury-opt .txt) { display: grid; line-height: 1.25; }
   :global(.fury-opt .light) { color: var(--faint); font-size: 0.78rem; }
   :global(.fury-opt.on b) { text-decoration: underline; text-underline-offset: 3px; }
 
-  /* Desatada: el fondo es `.fury-fire` (app.css) y las llamas, FuryFlames. */
+  /* Unleashed: the background is `.fury-fire` (app.css) and the flames, FuryFlames. */
+
   .pick:global(.fury-fire) .caret { color: #fff; }
   :global(.fury-opt.fury-fire) { overflow: hidden; }
   :global(.fury-opt.fury-fire .light) { color: rgb(255 255 255 / 0.85); }

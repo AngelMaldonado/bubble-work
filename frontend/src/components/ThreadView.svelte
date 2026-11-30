@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
+  import FocusHeader from './FocusHeader.svelte';
   import PriorityBadge from './PriorityBadge.svelte';
   import { bandFace, bandName } from '../lib/bands';
   // A thread's interior — a faithful port of v0's ThreadView.
@@ -21,6 +22,8 @@
   import FileTextIcon from '@lucide/svelte/icons/file-text';
   import HistoryIcon from '@lucide/svelte/icons/history';
   import PlusIcon from '@lucide/svelte/icons/plus';
+  import MoreHorizontalIcon from '@lucide/svelte/icons/more-horizontal';
+  import CheckIcon from '@lucide/svelte/icons/check';
   import type { Lifecycle } from '../lib/api';
   import DocEditor from './DocEditor.svelte';
   import { rowSquare } from '../lib/rowSquare';
@@ -30,6 +33,7 @@
   import ThemeToggle from './ThemeToggle.svelte';
   import type { Heading } from '../lib/prose';
   import DueDate from './DueDate.svelte';
+  import { i18n, t } from '../lib/i18n';
 
   let {
     seq,
@@ -63,13 +67,13 @@
     onopenpage,
     onnewpage,
     ondeletepage,
+    onrenamepage,
     onsearch,
-    onfinish,
-    onreopen,
+    states = [],
+    stateId = '',
+    onstate,
     onmove,
     ondelete,
-    ontalk,
-    talk = 0,
   }: {
     seq: number;
     title: string;
@@ -82,13 +86,13 @@
     // `$state(...)` as a store subscription on the prop and every piece of local
     // reactivity in the component silently stops working.
     threadState?: string;
-    /** la prioridad PROPIA del hilo, separada de la de su burbuja (`priority`) */
+    /** the thread's OWN priority, separate from its bubble's (`priority`) */
     threadPriority?: string;
-    /** cambiarla; sólo se pasa al lead global */
+    /** change it; only passed to the global lead */
     onpriority?: (priority: string) => void;
-    /** cuándo vence este hilo, `2026-12-24`. Vacío es sin fecha. */
+    /** when this thread is due, `2026-12-24`. Empty is no date. */
     due?: string;
-    /** sin esto la fecha sólo se lee */
+    /** without this the date is read-only */
     ondue?: (day: string) => void;
     assignees?: string[];
     labels?: string[];
@@ -103,32 +107,33 @@
     onback?: () => void;
     /** hand the edited markdown back. The caller owns the write, the hash and
      *  what to do when somebody else got there first. */
-    onsave?: (markdown: string) => void | boolean | Promise<void | boolean>;
-    /** adjuntar una imagen al workspace, desde el editor */
+    onsave?: (markdown: string, key: string) => void | boolean | Promise<void | boolean>;
+    /** attach an image to the workspace, from the editor */
     onattach?: (file: File) => Promise<{ path: string } | null | void>;
-    /** qué cambió en este documento — lo calcula git, del lado del servidor */
+    /** what changed in this document — computed by git, server-side */
     ondiff?: (since: string) => Promise<{ before: string; after: string; diff: string }>;
     /** what this thread wrote BESIDE its document, by path */
     pages?: { path: string; name: string; churn?: { added: number; removed: number } }[];
-    /** cuánto se escribió en el documento propio, en este ciclo */
+    /** how much was written in the thread's own document, this cycle */
     mainChurn?: { added: number; removed: number };
     /** which of them is open; `''` is the thread's own document */
     openPage?: string;
     onopenpage?: (path: string) => void;
     onnewpage?: (name: string) => void;
     ondeletepage?: (path: string) => void;
+    onrenamepage?: (path: string) => void;
     /** re-read the document, discarding what is in the editor */
     onreload?: () => void;
     /** open the omnibar — the one field that finds a thread, a bubble or a page */
     onsearch?: () => void;
-    onfinish?: () => void;
-    onreopen?: () => void;
+    /** the project's states, in their workflow order: the ⋯ menu offers them all */
+    states?: { id: string; name: string; group: string }[];
+    /** the thread's current state */
+    stateId?: string;
+    /** move it to a state */
+    onstate?: (id: string) => void;
     onmove?: () => void;
     ondelete?: () => void;
-    /** abrir los comentarios */
-    ontalk?: () => void;
-    /** cuántos hay, para no tener que abrirlos para saberlo */
-    talk?: number;
   } = $props();
 
 
@@ -151,17 +156,15 @@
 
 
 
-  // The HUD's verbs, in reading order. Finishing first because it is what the
-  // thread is for; deleting last and tinted, because it is the one that cannot
-  // be taken back.
+  // The HUD's verbs, in reading order. Its state first, as one ⋯ menu with
+  // every state of the project (moving work along is mostly automatic: agents
+  // and the forge do it; this is for when a person must); deleting last and
+  // tinted, because it cannot be taken back.
+  const current = $derived(states.find((s) => s.id === stateId));
   const actions = $derived([
-    lifecycle === 'closed'
-      ? { k: 'reopen', face: '↩', label: 'Reabrir', go: onreopen }
-      : { k: 'finish', face: '🏆', label: 'Terminar', go: onfinish },
-    { k: 'move', face: '↔', label: 'Mover de burbuja', go: onmove },
-    { k: 'talk', face: '💬', label: talk ? `Comentarios (${talk})` : 'Comentarios', go: ontalk },
-    { k: 'search', face: '🔍', label: 'Buscar · ⌘K', go: onsearch },
-    { k: 'delete', face: '🗑', label: 'Borrar el hilo', tone: 'danger', go: ondelete },
+    { k: 'move', face: '↔', label: t('Move to another bubble'), go: onmove },
+    { k: 'search', face: '🔍', label: t('Search · ⌘K'), go: onsearch },
+    { k: 'delete', face: '🗑', label: t('Delete the thread'), tone: 'danger', go: ondelete },
     // A verb nobody gave a handler is not drawn. The alternative is a button
     // that swallows the click, which reads as broken rather than as absent —
     // and the real view wires these one at a time.
@@ -171,13 +174,13 @@
   const tree = $derived<TreeNode[]>([
     {
       id: 'work',
-      name: 'Trabajo',
+      name: t('Work'),
       count: 1 + pages.length,
-      // Los DOCUMENTOS del thread, y nada más. Los encabezados estuvieron aquí
-      // un rato y sobraban: el riel de la derecha ya es la tabla de contenidos
-      // —y además dice dónde vas leyendo, que un árbol no hace—, así que esto
-      // repetía el mismo índice con menos información y le robaba el sitio a lo
-      // único que esta columna contesta: qué archivos tiene este thread.
+      // The thread's DOCUMENTS, and nothing else. Headings lived here for a
+      // while and were redundant: the right-hand rail is already the table of
+      // contents — and it says where you are reading, which a tree does not —
+      // so this repeated the same index with less information and took the
+      // place of the one thing this column answers: what files this thread has.
       children: [
         { id: 'doc', name: title, icon: FileTextIcon, churn: mainChurn },
         ...pages.map((p) => ({
@@ -187,7 +190,7 @@
     },
     ...(revisions.length
       ? [{
-          id: 'revisions', name: 'Revisiones',
+          id: 'revisions', name: t('Revisions'),
           children: revisions.map((r) => ({ id: `rev:${r.id}`, name: r.title, icon: HistoryIcon })),
         }]
       : []),
@@ -197,22 +200,19 @@
   // emoji — an emoji is the LIFECYCLE's alphabet here, and reusing it for
   // furniture makes the one signal that matters harder to pick out.
   const rail = $derived([
-    { icon: FileTextIcon, label: 'secciones', n: headings.length },
-    { icon: HistoryIcon, label: 'revisiones', n: revisions.length },
+    { icon: FileTextIcon, label: t('sections'), n: headings.length },
+    { icon: HistoryIcon, label: t('revisions'), n: revisions.length },
   ]);
 </script>
 
-<div class="screen band-{lifecycle}" aria-label="hilo">
-  <div class="topbar">
-    <button class="back" onclick={onback} aria-label="volver al board">
-      <span aria-hidden="true">←</span> board
-    </button>
-    <!-- La ruta va en la misma barra, delante del nombre: proyecto / módulo /
-         #N nombre. Cada nivel es un botón (un enlace con forma de botón, para
-         que ⌘/Ctrl+clic siga abriendo otra pestaña). Una segunda barra repetía
-         el título. -->
+<div class="screen band-{lifecycle}" aria-label={t('thread')}>
+  <FocusHeader backLabel={t('board')} backDescription={t('back to the board')} {onback}>
+    <!-- The path sits in the same bar, before the name: project / module /
+         #N name. Each level is a button (a link shaped as a button, so
+         ⌘/Ctrl+click still opens another tab). A second bar repeated the
+         title. -->
     {#if context.length}
-      <nav class="crumbs" aria-label="Ubicación de la tarea">
+      <nav class="crumbs" aria-label={t('Task location')}>
         {#each context as c (c.name)}{#if c.href}<a class="crumb" href={c.href} title={c.name} onclick={(e)=>{if(oncontext&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.altKey){e.preventDefault();oncontext(c.href!);}}}>{c.name}</a>{:else}<span class="crumb still" title={c.name}>{c.name}</span>{/if}<span class="sep" aria-hidden="true">/</span>{/each}
       </nav>
     {/if}
@@ -225,10 +225,10 @@
       class="ttl edit"
       contenteditable="plaintext-only"
       role="textbox"
-      aria-label="renombrar"
+      aria-label={t('rename')}
       tabindex="0"
-      spellcheck="true" lang="es"
-      title="clic para renombrar">{title}</h2>
+      spellcheck="true" lang={i18n.lang}
+      title={t('click to rename')}>{title}</h2>
     {#if openPage}<span class="crumbs page"><span class="sep" aria-hidden="true">/</span><span class="crumb still">{pages.find((p) => p.path === openPage)?.name ?? openPage}</span></span>{/if}
 
     <div class="chips">
@@ -238,25 +238,24 @@
         <Icon of={bandFace(lifecycle)} tint /> {bandName(lifecycle)}
       </span>
       {#if threadState && threadState.toLocaleLowerCase() !== bandName(lifecycle).toLocaleLowerCase()}
-        <span class="chip who" title="estado">{threadState}</span>
+        <span class="chip who" title={t('state')}>{threadState}</span>
       {/if}
-      <!-- Dos prioridades, y se dicen las dos: la de este hilo (su badge) y la
-           de la burbuja que lo lleva, que es otra pregunta. -->
+      <!-- Two priorities, and both are said: this thread's (its badge) and that
+           of the bubble carrying it, which is another question. -->
       <PriorityBadge value={threadPriority} canEdit={!!onpriority} onchange={(p) => onpriority?.(p)} />
-      {#if priority && priority !== threadPriority}<span class="chip" title="prioridad de la burbuja">burbuja {priority}</span>{/if}
-      <!-- Cuándo vence ESTA pieza, separada del plazo de su burbuja: aquél es
-           el compromiso, ésta es cómo se reparte. -->
+      {#if priority && priority !== threadPriority}<span class="chip" title={t('bubble priority')}>{t('bubble {priority}', { priority })}</span>{/if}
+      <!-- When THIS piece is due, separate from its bubble's deadline: that one
+           is the commitment, this is how it is split up. -->
       {#if ondue}
         <span class="due" class:set={!!due}>
-          <DueDate value={due} placeholder="sin entrega" onchange={(d) => ondue?.(d)} />
+          <DueDate value={due} placeholder={t('no due date')} onchange={(d) => ondue?.(d)} />
         </span>
       {:else if due}
-        <span class="chip" title="entrega de este hilo"><Icon of="calendar" /> {due}</span>
+        <span class="chip" title={t("this thread's due date")}><Icon of="calendar" /> {due}</span>
       {/if}
       {#if assignees.length}<span class="chip who">{assignees.join(', ')}</span>{/if}
     </div>
-
-  </div>
+  </FocusHeader>
 
   <div class="body">
     <!-- Skeleton's Navigation, in the shape its own example uses: Header and
@@ -272,9 +271,9 @@
         <Navigation.Header>
           <Navigation.Trigger
             onclick={() => (sideCollapsed = !sideCollapsed)}
-            title={sideCollapsed ? 'expandir' : 'colapsar'}>
+            title={sideCollapsed ? t('expand') : t('collapse')}>
             <PanelLeftIcon class={sideCollapsed ? 'size-5' : 'size-4'} />
-            {#if !sideCollapsed}<span class="side-title">Contenido</span>{/if}
+            {#if !sideCollapsed}<span class="side-title">{t('Contents')}</span>{/if}
           </Navigation.Trigger>
         </Navigation.Header>
 
@@ -301,11 +300,19 @@
                 else if (node.id.startsWith('page:')) onopenpage?.(node.id.slice(5));
               }}>
               {#snippet itemActions(node)}
+                {#if node.id.startsWith('page:') && onrenamepage}
+                  <button
+                    class="pin-x"
+                    {@attach (el) => rowSquare(el, '.row')}
+                    aria-label={t('rename {name}', { name: node.name })}
+                    title={t('Rename')}
+                    onclick={() => onrenamepage?.(node.id.slice(5))}>✏</button>
+                {/if}
                 {#if node.id.startsWith('page:') && ondeletepage}
                   <button
                     class="pin-x"
                     {@attach (el) => rowSquare(el, '.row')}
-                    aria-label="borrar {node.name}"
+                    aria-label={t('delete {name}', { name: node.name })}
                     onclick={() => ondeletepage?.(node.id.slice(5))}>×</button>
                 {/if}
               {/snippet}
@@ -313,19 +320,19 @@
 
           </Navigation.Group>
         {/if}
-        <!-- Pinned to the bottom, like the wiki's: escribir otro documento no es
-             el último elemento del árbol, es la acción que la columna siempre
-             ofrece — así que vive donde la columna termina y no se va hacia
-             abajo conforme se agregan páginas. -->
+        <!-- Pinned to the bottom, like the wiki's: writing another document is
+             not the tree's last item, it is the action the column always offers
+             — so it lives where the column ends and does not drift down as
+             pages are added. -->
         {#if onnewpage}
           <Navigation.Footer>
             {#if addingPage && !sideCollapsed}
-              <!-- Un thread tiene su documento y, si el trabajo lo pide, otros
-                   al lado: una nota de investigación, un diseño, un registro
-                   que no cabe en la página principal. -->
+              <!-- A thread has its document and, if the work asks for it,
+                   others beside it: a research note, a design, a log that does
+                   not fit on the main page. -->
               <input
                 class="new-page"
-                placeholder="¿Cómo se llama?"
+                placeholder={t('What is it called?')}
                 autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
                 {@attach (el: HTMLInputElement) => el.focus()}
                 bind:value={freshPage}
@@ -342,9 +349,9 @@
               <Navigation.Menu>
                 <Navigation.Trigger
                   onclick={() => { sideCollapsed = false; addingPage = true; }}
-                  title="otro documento">
+                  title={t('another document')}>
                   <PlusIcon class={sideCollapsed ? 'size-5' : 'size-4'} />
-                  <Navigation.TriggerText>Nuevo</Navigation.TriggerText>
+                  <Navigation.TriggerText>{t('New')}</Navigation.TriggerText>
                 </Navigation.Trigger>
               </Navigation.Menu>
             {/if}
@@ -364,11 +371,37 @@
          whole thread exists to reach — and delete sits at the far end, away
          from it. -->
     <div class="hud">
+      {#if onstate && states.length}
+        <Menu positioning={{ placement: 'top-start' }} onSelect={(e: { value: string }) => { if (e.value !== stateId) onstate(e.value); }}>
+          <Menu.Trigger>
+            {#snippet element(attributes: Record<string, unknown>)}
+              <button class="hud-btn state-btn" {...attributes} aria-label={t('State: {name} · change it', { name: current?.name ?? t('none') })}
+                title={t('State: {name} · change it', { name: current?.name ?? t('none') })}>
+                <MoreHorizontalIcon class="size-5" />
+              </button>
+            {/snippet}
+          </Menu.Trigger>
+          <Portal>
+            <Menu.Positioner>
+              <Menu.Content class="state-menu">
+                <p class="state-head">{t('State')}</p>
+                {#each states as st (st.id)}
+                  <Menu.Item value={st.id}>
+                    <span class="state-dot g-{st.group}" aria-hidden="true"></span>
+                    <Menu.ItemText>{st.name}</Menu.ItemText>
+                    {#if st.id === stateId}<CheckIcon class="size-4 state-check" aria-label={t('current')} />{/if}
+                  </Menu.Item>
+                {/each}
+              </Menu.Content>
+            </Menu.Positioner>
+          </Portal>
+        </Menu>
+      {/if}
       {#each actions as a (a.k)}
         <Tooltip positioning={{ placement: 'top' }} openDelay={120} closeDelay={60}>
           <Tooltip.Trigger>
             {#snippet element(attributes: Record<string, unknown>)}
-              <button class="hud-btn {a.tone ?? ''}" {...attributes} onclick={a.go}>
+              <button class="hud-btn {a.tone ?? ''}" {...attributes} aria-label={a.label} onclick={a.go}>
                 <Icon of={a.face} size="1.35rem" tint />
               </button>
             {/snippet}
@@ -386,7 +419,7 @@
     </div>
 
     <main class="content">
-      <DocEditor
+      <DocEditor aiDock="hud" aiWhat={openPage ? "a page of a work thread" : "the document of a work thread: its plan, progress and evidence"}
     {onattach}
     {ondiff}
         {markdown}
@@ -404,8 +437,8 @@
 
 <style>
   .crumbs { display: flex; align-items: center; gap: 0.3rem; min-width: 0; color: var(--muted); font-size: 0.8rem; white-space: nowrap; }
-  /* Cada nivel, una píldora como «← board»; un nombre largo se corta con «…» y
-     queda entero en el title. */
+  /* Each level a pill like «← board»; a long name is cut with «…» and stays
+     whole in the title. */
   .crumb {
     flex: 0 1 auto; min-width: 2.5rem; max-width: 14rem;
     padding: 0.2rem 0.65rem; border-radius: 999px;
@@ -422,42 +455,12 @@
      put because of where they are rather than because they are pinned on top of
      something moving. */
   .screen {
-    --topbar-h: 46px;
     display: flex;
     flex-direction: column;
     height: 100dvh;
     overflow: hidden;
     background: transparent;
   }
-  .topbar {
-    position: sticky;
-    top: 0;
-    z-index: 25;
-    display: flex;
-    align-items: center;
-    gap: 0.7rem;
-    padding: 0.55rem 1.25rem;
-    font-size: 0.75rem;
-    color: var(--faint);
-    background: color-mix(in oklab, var(--bg) 72%, transparent);
-    backdrop-filter: blur(14px);
-    border-bottom: 1px solid var(--line);
-  }
-  .back {
-    flex: none;
-    display: inline-flex;
-    align-items: center;
-    gap: 0.4rem;
-    padding: 0.25rem 0.7rem;
-    border-radius: 999px;
-    border: 1px solid var(--line);
-    background: var(--surface-solid);
-    color: var(--muted);
-    cursor: pointer;
-    font-size: 0.75rem;
-  }
-  .back:hover { color: var(--text); background: var(--hover); }
-
   .seq {
     flex: none;
     font-size: 0.82rem;
@@ -494,15 +497,15 @@
     white-space: nowrap;
   }
 
-  /* El calendario de Skeleton, con la forma de los chips de esta fila. Skeleton
-     lo dibuja por `[data-part]`, así que el estilo cruza la frontera del
-     componente; acotado a `.due` para no tocar ningún otro. Apagado mientras no
-     hay fecha: sin ella no dice nada y no tiene por qué llamar la atención. */
+  /* Skeleton's date picker, shaped like this row's chips. Skeleton draws it by
+     `[data-part]`, so the style crosses the component boundary; scoped to
+     `.due` so it touches no other. Dimmed while there is no date: without one
+     it says nothing and has no reason to draw attention. */
   .due :global([data-scope='date-picker'][data-part='control']) {
     display: flex;
     align-items: center;
     gap: 0.3rem;
-    /* La píldora manda: lo que lleve dentro no puede sobresalir de ella. */
+    /* The pill rules: nothing inside it may stick out of it. */
     overflow: hidden;
     line-height: 1.5;
     padding: 0.1rem 0.5rem;
@@ -524,9 +527,9 @@
   .due.set :global([data-scope='date-picker'][data-part='control']) {
     border-color: color-mix(in oklab, var(--accent) 35%, var(--line));
   }
-  /* El disparador trae su propio alto, su relleno y su fondo de Skeleton, y
-     dentro de una píldora de 0.72rem eso se sale por abajo. Aquí es sólo el
-     icono: sin caja propia y sin alto propio. */
+  /* The trigger brings its own height, padding and background from Skeleton,
+     and inside a 0.72rem pill that overflows at the bottom. Here it is only
+     the icon: no box and no height of its own. */
   .due :global([data-scope='date-picker'][data-part='trigger']) {
     flex: none;
     display: inline-flex;
@@ -574,9 +577,9 @@
      prop handed to a component, so Svelte never stamps its scope hash on the
      element. `.side { … }` compiled to `.side.svelte-xxx` and matched nothing —
      which is why the column kept ending where its contents did. */
-  /* La misma cadena flex que la wiki: la columna es una columna, el ÁRBOL es lo
-     que scrollea, y el pie se queda donde termina la columna. Sin esto el
-     contenido crecía y el botón se iba con él. */
+  /* The same flex chain as the wiki: the column is a column, the TREE is what
+     scrolls, and the footer stays where the column ends. Without this the
+     content grew and the button went with it. */
   .body :global(.side) { display: flex; flex-direction: column; overflow: hidden; }
   .body :global([data-part='content'][data-layout='sidebar']) {
     flex: 1 1 auto;
@@ -590,17 +593,17 @@
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
-    /* La barra va sobre el borde de la columna, no flotando en el padding. */
+    /* The scrollbar sits on the column's edge, not floating in the padding. */
     width: auto;
     margin-inline: -1rem;
     padding-inline: 1rem 1.5rem;
     scrollbar-width: thin;
     scrollbar-color: color-mix(in oklab, var(--muted) 35%, transparent) transparent;
   }
-  /* Colapsada, el pulgar es una segunda línea vertical en 100px de columna. */
+  /* Collapsed, the thumb is a second vertical line in a 100px column. */
   .body :global(.side[data-layout='rail'] .thread-tree) { scrollbar-width: none; }
   .body :global(.side[data-layout='rail'] .thread-tree::-webkit-scrollbar) { display: none; }
-  /* El separador: el pie es lo único que no se mueve, y la línea lo dice. */
+  /* The separator: the footer is the only thing that does not move, and the line says so. */
   .body :global([data-part='footer']) {
     margin-top: auto;
     align-self: stretch;
@@ -632,8 +635,14 @@
     color: var(--text);
     font-size: 0.82rem;
   }
-  .pin-x { flex: none; border: none; background: none; color: var(--faint); cursor: pointer; padding: 0 0.4rem; }
-  .pin-x:hover { color: var(--text); }
+  /* A row's own buttons: small square icon buttons, each with its own hover,
+     inside the row's tile. */
+  .pin-x {
+    flex: none; display: grid; place-items: center; padding: 0; min-width: 1.6rem; min-height: 1.6rem;
+    border: none; border-radius: 6px; background: none; color: var(--faint); cursor: pointer; font-size: 0.85rem;
+    transition: background 0.12s ease, color 0.12s ease;
+  }
+  .pin-x:hover, .pin-x:focus-visible { color: var(--text); background: color-mix(in oklab, var(--text) 10%, transparent); outline: none; }
 
   .content { flex: 1; min-width: 0; overflow-y: auto; padding: 1rem 1.5rem 4rem; }
 
@@ -648,6 +657,20 @@
     display: flex;
     gap: 0.6rem;
   }
+  /* The state menu: each state with its group's color, the current checked. */
+  :global(.state-menu) { min-width: 13rem; }
+  /* Like the team picker's: dot, name, and the check at the far end. */
+  :global(.state-menu [data-part='item']) { display: flex; align-items: center; gap: 0.6rem; justify-content: flex-start; }
+  :global(.state-menu [data-part='item-text']) { flex: 1; min-width: 0; text-align: left; }
+  :global(.state-menu .state-head) { margin: 0; padding: 0.3rem 0.6rem 0.2rem; font-size: 0.66rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+  :global(.state-menu .state-dot) { flex: none; width: 0.6rem; height: 0.6rem; border-radius: 999px; background: var(--muted); }
+  :global(.state-menu .g-backlog) { background: color-mix(in oklab, var(--muted) 60%, transparent); }
+  :global(.state-menu .g-unstarted) { background: #8b95a7; }
+  :global(.state-menu .g-started) { background: #f5a524; }
+  :global(.state-menu .g-review) { background: #7c5cff; }
+  :global(.state-menu .g-completed) { background: #2fb67c; }
+  :global(.state-menu .g-cancelled) { background: #c33; }
+  :global(.state-menu .state-check) { flex: none; color: var(--accent); }
   .hud-btn {
     width: 42px;
     height: 42px;

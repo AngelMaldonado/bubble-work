@@ -16,6 +16,9 @@ export default defineConfig({
     sourcemap: false,
   },
   server: {
-    proxy: { '/api': backend, '/mcp': backend },
+    proxy: {
+      '/api': backend, '/mcp': backend, '/skill/': backend,
+      '^/bw/(?:download/|SHA256SUMS$|BubbleBar\\.zip$|install$)': backend,
+    },
   },
 });

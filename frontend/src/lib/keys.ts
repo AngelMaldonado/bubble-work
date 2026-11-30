@@ -1,13 +1,13 @@
 /**
- * Quién es dueño del teclado ahora mismo.
+ * Who owns the keyboard right now.
  *
- * Un atajo global tiene que saber cuándo callarse: dentro de un campo, de un
- * menú, de un diálogo o del editor, las teclas ya significan algo y robárselas
- * es cómo un atajo se convierte en una sorpresa.
+ * A global shortcut has to know when to stay quiet: inside a field, a menu, a
+ * dialog or the editor, keys already mean something, and stealing them is how
+ * a shortcut becomes a surprise.
  *
- * Vive aquí y no dentro de un componente porque lo preguntan dos —el omnibar y
- * el cambiador de workspace— y dos copias de esta lista se separan: una aprende
- * a respetar el editor y la otra no.
+ * It lives here and not inside a component because two ask — the omnibar and
+ * the workspace switcher — and two copies of this list drift apart: one learns
+ * to respect the editor and the other does not.
  */
 export function isEditable(el: EventTarget | null): boolean {
   if (!(el instanceof HTMLElement)) return false;

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func newTree(t *testing.T) *Tree {
@@ -53,15 +54,15 @@ func TestInvariant_Tree_LayoutIsEnforced(t *testing.T) {
 		{"README.md", AreaDoc},
 		{"threads/1-uno.md", AreaThread},
 		{"threads/12-con-nombre-largo.md", AreaThread},
-		// Un thread puede escribir más de un archivo: viven en SU carpeta,
-		// beside su documento, y siguen siendo del thread.
+		// A thread can write more than one file: they live in ITS folder,
+		// beside its document, and still belong to the thread.
 		{"threads/1-uno/notas.md", AreaThread},
 		{"threads/1-uno/diagrama.excalidraw", AreaThread},
 		{"docs/onboarding.md", AreaDoc},
-		{"docs/arquitectura/decisiones.md", AreaDoc}, // docs/ anida
+		{"docs/arquitectura/decisiones.md", AreaDoc}, // docs/ nests
 		{"docs/a/b/c/d/hondo.md", AreaDoc},
-		{"docs/diagrama.excalidraw", AreaDoc},    // el JSON del plugin
-		{"docs/diagrama.excalidraw.md", AreaDoc}, // y su forma markdown
+		{"docs/diagrama.excalidraw", AreaDoc},    // the plugin's JSON
+		{"docs/diagrama.excalidraw.md", AreaDoc}, // and its markdown form
 	}
 	for _, c := range ok {
 		got, err := Classify(c.doc)
@@ -75,12 +76,12 @@ func TestInvariant_Tree_LayoutIsEnforced(t *testing.T) {
 	}
 
 	bad := []string{
-		"notes.txt",               // no es una extensión que vivamos
-		"suelto.md",               // en la raíz solo va README
-		"otro/sitio.md",           // un directorio que no es del layout
-		"threads/uno/dos/tres.md", // threads/ anida UN nivel, no dos
-		"docs/foto.png",           // los binarios quieren otra puerta
-		"threads",                 // un directorio no es un documento
+		"notes.txt",               // not an extension we host
+		"suelto.md",               // only README lives at the root
+		"otro/sitio.md",           // a directory outside the layout
+		"threads/uno/dos/tres.md", // threads/ nests ONE level, not two
+		"docs/foto.png",           // binaries go through another door
+		"threads",                 // a directory is not a document
 		"../fuera.md",
 	}
 	for _, doc := range bad {
@@ -378,23 +379,23 @@ func TestTree_Search(t *testing.T) {
 		t.Errorf("limit 1 returned %d hits", len(got))
 	}
 	// git's own files are not documents.
-	// `around` trae el contexto de alrededor SIN recortar: lo que se va a citar
-	// en un `edit` tiene que ser el texto exacto, y un «…» al final lo
-	// convertiría en una cita que no encuentra nada.
+	// `around` brings the surrounding context UNCLIPPED: what gets quoted in an
+	// `edit` must be the exact text, and a trailing "…" would turn it into a
+	// quote that matches nothing.
 	if got, _ := tr.Search("alpha", "presupuesto", 50, 2); len(got) > 0 {
 		if got[0].Around == "" {
-			t.Error("around: 2 no trajo contexto")
+			t.Error("around: 2 brought no context")
 		}
 		if !strings.Contains(got[0].Around, strings.TrimSpace(got[0].Text)) {
-			t.Error("el contexto no contiene la propia línea que casó")
+			t.Error("the context does not contain the matching line itself")
 		}
 		if strings.Count(got[0].Around, "\n") > 4 {
-			t.Errorf("around: 2 debía traer 5 líneas como mucho, y trajo %d",
+			t.Errorf("around: 2 should bring at most 5 lines, brought %d",
 				strings.Count(got[0].Around, "\n")+1)
 		}
 	}
 	if got, _ := tr.Search("alpha", "presupuesto", 50, 0); len(got) > 0 && got[0].Around != "" {
-		t.Error("sin pedirlo, no debería venir contexto")
+		t.Error("context came without being asked for")
 	}
 
 	if got, _ := tr.Search("alpha", "ref:", 50, 0); len(got) != 0 {
@@ -457,5 +458,63 @@ func TestTree_AssetRoundTripAndCommit(t *testing.T) {
 	}
 	if !found {
 		t.Error("the asset is not in the tree")
+	}
+}
+
+// A window's diff is the commits inside it: a window that closed before the
+// first write is empty, and one that holds both writes shows both.
+func TestTree_DiffBetween(t *testing.T) {
+	tr := newTree(t)
+	doc := "threads/1-uno.md"
+	h, err := tr.Write("alpha", doc, Hash(""), "# Uno\n", "alice@b", "born")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tr.Write("alpha", doc, h, "# Uno\n\n- [x] hecho\n", "alice@b", "done"); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	if d, err := tr.DiffBetween("alpha", doc, now.Add(-time.Hour), now.Add(-30*time.Minute)); err != nil || d != "" {
+		t.Errorf("a window before the writes: %q %v", d, err)
+	}
+	d, err := tr.DiffBetween("alpha", doc, now.Add(-time.Hour), now.Add(time.Minute))
+	if err != nil || !strings.Contains(d, "+# Uno") || !strings.Contains(d, "+- [x] hecho") {
+		t.Errorf("a window holding both writes: %q %v", d, err)
+	}
+}
+
+// Removing or moving a thread's last page leaves no empty folder behind, and a
+// top-level area stays even when it is emptied.
+func TestTree_RemoveAndMovePruneEmptyFolders(t *testing.T) {
+	tr := newTree(t)
+	write := func(p string) {
+		t.Helper()
+		if _, err := tr.Write("alpha", p, Hash(""), "x\n", "a@b", "w"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("threads/1-uno.md")
+	write("threads/1-uno/notes.md")
+	write("threads/2-dos/notes.md")
+	base, _ := tr.repoDir("alpha")
+	if err := tr.Remove("alpha", "threads/1-uno/notes.md", "a@b", "rm"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(base, "threads/1-uno")); !os.IsNotExist(err) {
+		t.Error("the empty pages folder stayed")
+	}
+	if err := tr.Move("alpha", "threads/2-dos/notes.md", "threads/3-tres/notes.md", "a@b", "mv"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(base, "threads/2-dos")); !os.IsNotExist(err) {
+		t.Error("the old pages folder stayed after a move")
+	}
+	for _, p := range []string{"threads/1-uno.md", "threads/3-tres/notes.md"} {
+		if err := tr.Remove("alpha", p, "a@b", "rm"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(base, "threads")); err != nil {
+		t.Errorf("the threads/ area went with its last file: %v", err)
 	}
 }

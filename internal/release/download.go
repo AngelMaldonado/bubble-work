@@ -4,33 +4,35 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"strings"
+
+	"github.com/AngelMaldonado/bubble-work/internal/i18n"
 )
 
-// Asset es cómo se llama el binario de una plataforma en un release.
+// Asset is what a platform's binary is called in a release.
 func Asset(goos, goarch string) string { return "bubble-" + goos + "-" + goarch }
 
-// Download baja el binario de una versión y lo deja en `dst`, sólo si sus bytes
-// son los que el release dice.
+// Download fetches a version's binary and leaves it in `dst`, only if its bytes
+// are the ones the release says. Its errors reach the person updating, so they
+// are translatable.
 //
-// Lo que esto comprueba es INTEGRIDAD, no procedencia: `SHA256SUMS` viaja en el
-// mismo release que el binario, así que quien pudiera publicar un release falso
-// publicaría también sus sumas. Detecta una descarga a medias, un proxy que
-// mete basura y un espejo desactualizado — y no detecta un release hostil.
-// Firmarlo es lo que convertiría esto en confianza, y no está hecho.
+// What this checks is INTEGRITY, not provenance: `SHA256SUMS` travels in the
+// same release as the binary, so whoever could publish a fake release would
+// publish its sums too. It detects a half download, a proxy injecting garbage
+// and a stale mirror — and does not detect a hostile release. Signing it is
+// what would turn this into trust, and it is not done.
 func Download(ctx context.Context, cl *http.Client, tag, goos, goarch, dst string) error {
 	name := Asset(goos, goarch)
 	sums, err := get(ctx, cl, url(tag, "SHA256SUMS"))
 	if err != nil {
-		return fmt.Errorf("no pude leer SHA256SUMS de %s: %w", tag, err)
+		return i18n.Errorf("could not read SHA256SUMS of %s: %v", tag, err)
 	}
 	want := sumFor(string(sums), name)
 	if want == "" {
-		return fmt.Errorf("%s no publica %s: esta plataforma no tiene binario en esa versión", tag, name)
+		return i18n.Errorf("%s does not publish %s: this platform has no binary in that version", tag, name)
 	}
 
 	res, err := do(ctx, cl, url(tag, name))
@@ -39,8 +41,8 @@ func Download(ctx context.Context, cl *http.Client, tag, goos, goarch, dst strin
 	}
 	defer res.Body.Close()
 
-	// A un temporal y luego renombrar: un binario a medias con el nombre bueno
-	// es una instancia que no arranca.
+	// To a temporary file and then rename: a half binary under the good name is
+	// an instance that does not start.
 	tmp := dst + ".partial"
 	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
 	if err != nil {
@@ -58,7 +60,7 @@ func Download(ctx context.Context, cl *http.Client, tag, goos, goarch, dst strin
 	}
 	if got := hex.EncodeToString(h.Sum(nil)); got != want {
 		os.Remove(tmp)
-		return fmt.Errorf("los bytes de %s no son los que dice el release (%s ≠ %s)", name, got[:12], want[:12])
+		return i18n.Errorf("the bytes of %s are not the ones the release says (%s ≠ %s)", name, got[:12], want[:12])
 	}
 	return os.Rename(tmp, dst)
 }
@@ -78,7 +80,7 @@ func do(ctx context.Context, cl *http.Client, u string) (*http.Response, error) 
 	}
 	if res.StatusCode != http.StatusOK {
 		res.Body.Close()
-		return nil, fmt.Errorf("%s respondió %d", u, res.StatusCode)
+		return nil, i18n.Errorf("%s answered %d", u, res.StatusCode)
 	}
 	return res, nil
 }
@@ -92,8 +94,8 @@ func get(ctx context.Context, cl *http.Client, u string) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(res.Body, 1<<20))
 }
 
-// sumFor saca de un SHA256SUMS la suma de un archivo. El formato es el de
-// `sha256sum`: «<suma>  <nombre>», con dos espacios.
+// sumFor takes a file's sum out of a SHA256SUMS. The format is `sha256sum`'s:
+// "<sum>  <name>", with two spaces.
 func sumFor(sums, name string) string {
 	for _, line := range strings.Split(sums, "\n") {
 		f := strings.Fields(line)

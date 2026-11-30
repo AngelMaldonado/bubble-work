@@ -1,0 +1,1583 @@
+// BubbleBar — a macOS menu-bar app for the Bubble Work MCP.
+//
+// Lives in the status bar (top-right, like Drive / Tailscale): one icon that
+// changes with Bubble Work's activity, and a native dropdown that lists each
+// workspace's open bubbles and their threads. Clicking an item opens it in the
+// web app.
+//
+// Data comes straight from the Bubble Work MCP server over HTTP (JSON-RPC,
+// stateless). Endpoint and bearer token come from the agents already set up on
+// this Mac, or are typed in once (Login.swift).
+//
+// Build with ../../build.sh (compiles, signs ad-hoc, installs the app).
+
+import AppKit
+import CryptoKit
+import Foundation
+import ServiceManagement
+import SwiftUI
+import UserNotifications
+
+// MARK: - Model
+
+enum Lifecycle: String {
+    case hot, dormant, rip, closed, unknown
+    init(_ raw: String) { self = Lifecycle(rawValue: raw) ?? .unknown }
+
+    var glyph: String {
+        switch self {
+        case .hot: return "🔥"
+        case .rip: return "🪦"
+        case .dormant: return "😴"
+        case .closed: return "🏆"
+        case .unknown: return "•"
+        }
+    }
+    // Sort order inside a workspace: live work first, graves next, then asleep.
+    var rank: Int {
+        switch self {
+        case .hot: return 0
+        case .rip: return 1
+        case .dormant: return 2
+        default: return 3
+        }
+    }
+}
+
+struct Bubble {
+    let id: String
+    let name: String
+    let lifecycle: Lifecycle
+}
+
+struct WorkThread {
+    let id: String
+    let name: String
+    let seq: Int?
+    let bubbleId: String?
+    let lifecycle: Lifecycle
+}
+
+struct WorkspaceBoard {
+    let id: String
+    let name: String
+    let slug: String
+    let bubbles: [Bubble]
+    let threads: [WorkThread]
+}
+
+struct Snapshot {
+    var workspaces: [WorkspaceBoard] = []
+    var fetchedAt: Date = Date()
+    var error: String? = nil
+}
+
+/// One of the person's devices (the ESP collector), as `device_list` says it.
+struct DeviceInfo: Identifiable {
+    let id: String
+    let name: String
+    let online: Bool
+    let lastSeen: Date?
+    let firmware: String
+
+    init?(_ d: [String: Any]) {
+        guard let id = d["id"] as? String else { return nil }
+        self.id = id
+        name = d["name"] as? String ?? "?"
+        online = d["online"] as? Bool ?? false
+        firmware = d["firmware"] as? String ?? ""
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS'Z'"
+        f.timeZone = TimeZone(identifier: "UTC")
+        lastSeen = (d["last_seen_at"] as? String).flatMap { f.date(from: $0) }
+    }
+
+    var detail: String {
+        var s = online ? L("connected") : (lastSeen.map { String(format: L("seen %@"), RelativeDateTimeFormatter().localizedString(for: $0, relativeTo: Date())) } ?? L("never connected"))
+        if !firmware.isEmpty { s += " · \(firmware)" }
+        return s
+    }
+}
+
+/// How a Report question is answered: one of its choices, or the person's own words.
+enum Answer {
+    case choice(String)
+    case own(String)
+}
+
+/// A person's Report, as BubbleBar shows and answers it (internal/report).
+struct WaitingReport {
+    struct Choice { let id: String; let label: String; let effect: String }
+    struct Question { let id: String; let text: String; let why: String; let choices: [Choice]; let recommendation: String; let required: Bool }
+    let id: String
+    let day: String
+    let status: String
+    let summary: String
+    let expiresAt: Date?
+    let questions: [Question]
+    let answers: [String: String]
+    let own: [String: String]
+    let missingRequired: [String]
+
+    init?(_ d: [String: Any]) {
+        guard let id = d["id"] as? String, !id.isEmpty else { return nil }
+        self.id = id
+        day = d["day"] as? String ?? ""
+        status = d["status"] as? String ?? ""
+        summary = d["summary"] as? String ?? ""
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS'Z'"
+        f.timeZone = TimeZone(identifier: "UTC")
+        expiresAt = (d["expires_at"] as? String).flatMap { f.date(from: $0) }
+        answers = d["answers"] as? [String: String] ?? [:]
+        own = d["own_answers"] as? [String: String] ?? [:]
+        missingRequired = d["missing_required"] as? [String] ?? []
+        questions = (d["questions"] as? [[String: Any]] ?? []).compactMap { q in
+            guard let qid = q["id"] as? String else { return nil }
+            let choices = (q["choices"] as? [[String: Any]] ?? []).compactMap { c -> Choice? in
+                guard let cid = c["id"] as? String else { return nil }
+                return Choice(id: cid, label: c["label"] as? String ?? cid, effect: c["effect"] as? String ?? "")
+            }
+            return Question(id: qid, text: q["text"] as? String ?? "", why: q["why"] as? String ?? "", choices: choices,
+                            recommendation: q["recommendation"] as? String ?? "", required: q["required"] as? Bool ?? false)
+        }
+    }
+
+    var waiting: Bool { status != "published" }
+    /// Questions not answered yet, the required first.
+    var open: [Question] {
+        questions.filter { answers[$0.id] == nil && own[$0.id] == nil }.sorted { $0.required && !$1.required }
+    }
+}
+
+// MARK: - MCP client
+
+struct MCPError: LocalizedError {
+    let message: String
+    init(_ m: String) { message = m }
+    var errorDescription: String? { message }
+}
+
+final class BubbleClient {
+    let config: BubbleConfig
+    init(_ config: BubbleConfig) { self.config = config }
+
+    /// Call one MCP tool and hand back the already-double-parsed JSON payload.
+    private func call(_ tool: String,
+                      _ arguments: [String: Any],
+                      timeout: TimeInterval = 20,
+                      _ completion: @escaping (Result<Any, Error>) -> Void) {
+        var req = URLRequest(url: config.endpoint)
+        req.httpMethod = "POST"
+        req.timeoutInterval = timeout
+        req.setValue("Bearer \(config.token)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue("application/json, text/event-stream", forHTTPHeaderField: "Accept")
+        let body: [String: Any] = [
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": ["name": tool, "arguments": arguments],
+        ]
+        req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+
+        URLSession.shared.dataTask(with: req) { data, resp, err in
+            if let err = err { completion(.failure(err)); return }
+            if let http = resp as? HTTPURLResponse, http.statusCode == 401 || http.statusCode == 403 {
+                completion(.failure(MCPError(String(format: L("token rejected (%ld)"), http.statusCode)))); return
+            }
+            guard let data = data, let text = String(data: data, encoding: .utf8) else {
+                completion(.failure(MCPError(L("empty response")))); return
+            }
+            // The body is Server-Sent Events: the JSON-RPC message is on data: lines.
+            let jsonStr = Self.ssePayload(text) ?? text
+            guard let obj = try? JSONSerialization.jsonObject(with: Data(jsonStr.utf8)) as? [String: Any]
+            else { completion(.failure(MCPError(String(format: L("unreadable JSON-RPC from %@"), tool)))); return }
+            if let rpcErr = obj["error"] as? [String: Any],
+               let msg = rpcErr["message"] as? String {
+                completion(.failure(MCPError(msg))); return
+            }
+            // result.content[0].text is itself a JSON string → parse again.
+            guard let result = obj["result"] as? [String: Any],
+                  let content = result["content"] as? [[String: Any]],
+                  let inner = content.first?["text"] as? String,
+                  let parsed = try? JSONSerialization.jsonObject(with: Data(inner.utf8))
+            else { completion(.failure(MCPError(String(format: L("unexpected payload from %@"), tool)))); return }
+            completion(.success(parsed))
+        }.resume()
+    }
+
+    /// Join every `data:` line of an SSE body into one string (nil if none).
+    private static func ssePayload(_ text: String) -> String? {
+        var out = ""
+        for raw in text.split(separator: "\n", omittingEmptySubsequences: false) {
+            guard raw.hasPrefix("data:") else { continue }
+            var value = raw.dropFirst("data:".count)
+            if value.first == " " { value = value.dropFirst() }
+            out += value
+        }
+        return out.isEmpty ? nil : out
+    }
+
+    // MARK: Devices and who
+
+    /// The person's devices; empty when the token cannot list them.
+    func devices(_ completion: @escaping ([DeviceInfo]) -> Void) {
+        call("device_list", [:]) { r in
+            guard case .success(let any) = r, let list = any as? [[String: Any]] else { completion([]); return }
+            completion(list.compactMap(DeviceInfo.init))
+        }
+    }
+
+    /// The person's own name (people_list marks them `me`).
+    func me(_ completion: @escaping (String?) -> Void) {
+        call("people_list", [:]) { r in
+            guard case .success(let any) = r, let list = any as? [[String: Any]],
+                  let me = list.first(where: { $0["me"] as? Bool == true }),
+                  let name = me["name"] as? String, name != "(no name)", name != "(sin nombre)" else { completion(nil); return }
+            completion(name)
+        }
+    }
+
+    // MARK: Reports
+
+    /// Whether this token reads Reports: a lean one does not list the tool.
+    /// No Report yet is still a yes.
+    func readsReports(_ completion: @escaping (Bool) -> Void) {
+        call("report_get", [:]) { r in
+            if case .failure(let e) = r, e.localizedDescription.lowercased().contains("unknown tool") {
+                completion(false)
+            } else {
+                completion(true)
+            }
+        }
+    }
+
+    /// The person's newest Report (report_get), or nil when there is none or
+    /// the token does not list the Report tools (a lean one).
+    func report(_ completion: @escaping (WaitingReport?) -> Void) {
+        call("report_get", [:]) { r in
+            guard case .success(let any) = r, let d = any as? [String: Any] else { completion(nil); return }
+            completion(WaitingReport(d))
+        }
+    }
+
+    /// Answers one question; the Report as it is now.
+    func answer(_ report: String, question: String, _ a: Answer, _ completion: @escaping (Result<WaitingReport?, Error>) -> Void) {
+        var args: [String: Any] = ["report": report, "question": question]
+        switch a {
+        case .choice(let id): args["choice"] = id
+        case .own(let text): args["text"] = text
+        }
+        call("report_answer", args) { r in
+            completion(r.map { WaitingReport($0 as? [String: Any] ?? [:]) })
+        }
+    }
+
+    /// Publishes it (its required questions answered).
+    func publish(_ report: String, _ completion: @escaping (Result<WaitingReport?, Error>) -> Void) {
+        call("report_publish", ["report": report]) { r in
+            completion(r.map { WaitingReport($0 as? [String: Any] ?? [:]) })
+        }
+    }
+
+    /// Does this endpoint answer with this token? nil if it does.
+    func verify(_ completion: @escaping (Error?) -> Void) {
+        call("project_list", [:], timeout: 8) { r in
+            if case .failure(let e) = r { completion(e) } else { completion(nil) }
+        }
+    }
+
+    /// Fetch every workspace's board and assemble a single snapshot.
+    func fetchSnapshot(_ completion: @escaping (Snapshot) -> Void) {
+        call("project_list", [:]) { [weak self] result in
+            guard let self = self else { return }
+            switch result {
+            case .failure(let e):
+                completion(Snapshot(workspaces: [], fetchedAt: Date(), error: e.localizedDescription))
+            case .success(let any):
+                guard let list = any as? [[String: Any]] else {
+                    completion(Snapshot(workspaces: [], fetchedAt: Date(), error: L("unexpected project_list")))
+                    return
+                }
+                let metas: [(id: String, name: String, slug: String)] = list.compactMap {
+                    guard let id = $0["id"] as? String,
+                          let name = $0["name"] as? String,
+                          let slug = $0["slug"] as? String else { return nil }
+                    return (id, name, slug)
+                }
+                let group = DispatchGroup()
+                var boards: [String: WorkspaceBoard] = [:]
+                var firstError: String?
+                let lock = NSLock()
+                for meta in metas {
+                    group.enter()
+                    self.call("project_board", ["project": meta.slug]) { r in
+                        defer { group.leave() }
+                        lock.lock(); defer { lock.unlock() }
+                        switch r {
+                        case .success(let b):
+                            if let dict = b as? [String: Any] {
+                                boards[meta.id] = Self.parseBoard(dict, meta: meta)
+                            }
+                        case .failure(let e):
+                            firstError = firstError ?? e.localizedDescription
+                        }
+                    }
+                }
+                group.notify(queue: .main) {
+                    let ordered = metas.compactMap { boards[$0.id] }
+                    let err = ordered.isEmpty ? (firstError ?? L("no data")) : nil
+                    completion(Snapshot(workspaces: ordered, fetchedAt: Date(), error: err))
+                }
+            }
+        }
+    }
+
+    private static func parseBoard(_ dict: [String: Any],
+                                   meta: (id: String, name: String, slug: String)) -> WorkspaceBoard {
+        func life(_ item: [String: Any]) -> Lifecycle {
+            Lifecycle((item["heat"] as? [String: Any])?["lifecycle"] as? String ?? "")
+        }
+        let bubbles: [Bubble] = (dict["bubbles"] as? [[String: Any]] ?? []).compactMap {
+            guard let id = $0["id"] as? String, let name = $0["name"] as? String else { return nil }
+            return Bubble(id: id, name: name, lifecycle: life($0))
+        }
+        let threads: [WorkThread] = (dict["threads"] as? [[String: Any]] ?? []).compactMap {
+            guard let id = $0["id"] as? String, let name = $0["name"] as? String else { return nil }
+            return WorkThread(id: id, name: name, seq: $0["seq"] as? Int,
+                              bubbleId: $0["bubble"] as? String, lifecycle: life($0))
+        }
+        return WorkspaceBoard(id: meta.id, name: meta.name, slug: meta.slug,
+                              bubbles: bubbles, threads: threads)
+    }
+}
+
+// MARK: - Icon state
+
+enum IconState {
+    case offline, attention, producing, calm, empty
+
+    /// Highest-priority state wins the single status icon.
+    static func from(_ s: Snapshot) -> IconState {
+        if s.error != nil { return .offline }
+        let open = s.workspaces.flatMap { $0.bubbles }.filter { $0.lifecycle != .closed }
+        if open.isEmpty { return .empty }
+        if open.contains(where: { $0.lifecycle == .rip }) { return .attention }
+        if open.contains(where: { $0.lifecycle == .hot }) { return .producing }
+        return .calm
+    }
+
+    // Three-stop gradient (sheen side → body → dark edge), echoing the
+    // bubble.work brand orb. Traffic-light semantics so states read at a glance:
+    // green = all good, orange = working, red = needs you.
+    var gradient: [NSColor] {
+        switch self {
+        case .producing: return [hex(0xFFB36B), hex(0xFF7A1A), hex(0xD4530A)]
+        case .attention: return [hex(0xFF8186), hex(0xF02A32), hex(0xB3121A)]
+        case .calm:      return [hex(0x7DE9C9), hex(0x18B78F), hex(0x0C8E6E)]
+        case .empty:     return [hex(0xD7DCE3), hex(0xAEB6C2), hex(0x878F9C)]
+        case .offline:   return [hex(0xB8BEC8), hex(0x9AA3AF), hex(0x6B7280)]
+        }
+    }
+    /// The image in Assets/ (copied to Contents/Resources) for this state.
+    var assetName: String {
+        switch self {
+        case .producing: return "bubble-hot"
+        case .attention: return "bubble-rip"
+        case .calm:      return "bubble-calm"
+        case .empty:     return "bubble-empty"
+        case .offline:   return "bubble-offline"
+        }
+    }
+
+    var badgeColor: NSColor {
+        switch self {
+        case .producing: return hex(0xFF7A1A)
+        case .attention: return hex(0xF02A32)
+        default:         return hex(0x9AA3AF)
+        }
+    }
+}
+
+func hex(_ v: Int) -> NSColor {
+    NSColor(srgbRed: CGFloat((v >> 16) & 0xff) / 255.0,
+            green: CGFloat((v >> 8) & 0xff) / 255.0,
+            blue: CGFloat(v & 0xff) / 255.0, alpha: 1)
+}
+
+// MARK: - App
+
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotificationCenterDelegate {
+    private var statusItem: NSStatusItem!
+    /// Every logged-in instance, all followed at once, in the order they were added.
+    private var instances: [Instance] = []
+    /// What to say while there are none ("Looking for a session…", "Not signed in…").
+    private var status = L("Not signed in")
+    private var timer: Timer?
+    private var timerSeconds = 0
+    /// A later BubbleBar from a followed instance (Updater.swift).
+    private let updater = Updater()
+
+    #if DEBUG
+    /// Testing the whole update without a person: a DEBUG build started with
+    /// BUBBLEBAR_TEST_AUTOUPDATE=1 installs what it finds without asking and
+    /// says each step on stderr. Release builds have no such path.
+    private static let autoUpdate = ProcessInfo.processInfo.environment["BUBBLEBAR_TEST_AUTOUPDATE"] == "1"
+    #else
+    private static let autoUpdate = false
+    #endif
+
+    /// Refresh every `refreshSeconds` (Settings).
+    private func schedule() {
+        timer?.invalidate()
+        timerSeconds = Prefs.refreshSeconds
+        timer = Timer.scheduledTimer(withTimeInterval: TimeInterval(timerSeconds), repeats: true) { [weak self] _ in
+            self?.refresh()
+        }
+    }
+
+    private let timeFmt: DateFormatter = {
+        let f = DateFormatter(); f.dateFormat = "HH:mm"; return f
+    }()
+
+    private var colorIcon: Bool {
+        get { UserDefaults.standard.bool(forKey: "colorIcon") }
+        set { UserDefaults.standard.set(newValue, forKey: "colorIcon"); updateIcon() }
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        Prefs.register()
+        // The single-instance history of earlier builds: each instance keeps its own now.
+        UserDefaults.standard.removeObject(forKey: "seenBubbles")
+        UserDefaults.standard.removeObject(forKey: "seenThreads")
+
+        let center = UNUserNotificationCenter.current()
+        center.delegate = self
+        _ = Self.sound // places it in ~/Library/Sounds before the first notification
+        if !Self.autoUpdate { center.requestAuthorization(options: [.alert, .sound]) { _, _ in } }
+
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        let menu = NSMenu()
+        menu.delegate = self
+        statusItem.menu = menu
+
+        NSApp.mainMenu = Self.editMenu()
+        if let icon = NSImage(named: "AppIcon") { NSApp.applicationIconImage = icon }
+
+        // The saved logins; with none, look for them quietly. The dialogs only
+        // ever open from the menu.
+        let saved = LoginStore.loadAll()
+        // bw's logins too: `bw login` once is enough for both.
+        let known = Set(saved.map { $0.endpoint })
+        let fromBw = LoginDetector.bwLogins().filter { !known.contains($0.endpoint) }
+        if saved.isEmpty && fromBw.isEmpty {
+            status = L("Looking for a session…")
+            detectLogin(interactive: false)
+        }
+        saved.forEach { add($0, save: false) }
+        fromBw.forEach { add($0) }
+        schedule()
+        checkUpdates()
+        // Settings change the icon and the interval: follow them.
+        NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            guard let self = self else { return }
+            if self.timerSeconds != Prefs.refreshSeconds { self.schedule() }
+            self.updateIcon()
+        }
+        updateIcon()
+    }
+
+    /// An accessory app shows no menu bar, but ⌘V/⌘C/⌘A in the login dialog's
+    /// fields still route through the main menu: without an Edit menu, the
+    /// token cannot be pasted.
+    private static func editMenu() -> NSMenu {
+        let main = NSMenu()
+        let appItem = NSMenuItem(); appItem.submenu = NSMenu(); main.addItem(appItem)
+        let edit = NSMenu(title: "Edit")
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        let editItem = NSMenuItem(); editItem.submenu = edit; main.addItem(editItem)
+        return main
+    }
+
+    // MARK: Logins
+
+    /// Follow this instance. Logging in again to one already followed replaces
+    /// its token and keeps its history.
+    private func add(_ config: BubbleConfig, save: Bool = true) {
+        instances.removeAll { $0.config.endpoint == config.endpoint }
+        let inst = Instance(config)
+        instances.append(inst)
+        if save { LoginStore.saveAll(instances.map { $0.config }) }
+        refreshInstance(inst)
+        updateIcon()
+        // A new instance may already run a later release.
+        checkUpdates(force: true)
+    }
+
+    @objc private func logout(_ sender: NSMenuItem) {
+        guard let endpoint = sender.representedObject as? URL,
+              let inst = instances.first(where: { $0.config.endpoint == endpoint }) else { return }
+        inst.forget()
+        instances.removeAll { $0 === inst }
+        LoginStore.saveAll(instances.map { $0.config })
+        if instances.isEmpty { status = L("Not signed in: use “Detect sessions”") }
+        updateIcon()
+    }
+
+    @objc private func detectLoginFromMenu() { detectLogin(interactive: true) }
+
+    /// Look through the agents' configs and follow every instance not followed
+    /// yet that answers. Interactive (from the menu): say what happened, and
+    /// offer to type one in when nothing new works.
+    private func detectLogin(interactive: Bool) {
+        let known = Set(instances.map { $0.config.endpoint })
+        DispatchQueue.global(qos: .userInitiated).async {
+            let found = LoginDetector.detect()
+            let fresh = found.filter { !known.contains($0.endpoint) }
+            Self.working(fresh) { ok in
+                DispatchQueue.main.async {
+                    ok.forEach { self.add($0) }
+                    if !interactive {
+                        if self.instances.isEmpty { self.status = L("Not signed in: use “Detect sessions”"); self.updateIcon() }
+                        return
+                    }
+                    let list = { (cs: [BubbleConfig]) in cs.map { "• \($0.host) — \($0.source)" }.joined(separator: "\n") }
+                    if !ok.isEmpty {
+                        LoginPrompt.tell(ok.count == 1 ? String(format: L("Connected to %@"), ok[0].host) : String(format: L("%ld sessions added"), ok.count), list(ok))
+                    } else if found.isEmpty {
+                        self.promptLogin(note: L("I found no Bubble Work session in Claude Code, Codex, Claude Desktop, Antigravity, Gemini CLI, Cursor, VS Code, Windsurf, opencode, pi or Zed."), url: "")
+                    } else if fresh.isEmpty {
+                        LoginPrompt.tell(L("Nothing new"), L("You already follow every session found:\n") + list(found))
+                    } else {
+                        self.promptLogin(note: String(format: L("Found %ld new Bubble Work session(s), but none answered:\n"), fresh.count) + list(fresh),
+                                         url: fresh[0].base.absoluteString)
+                    }
+                }
+            }
+        }
+    }
+
+    /// The candidates that answer, in their order, one per endpoint.
+    private static func working(_ list: [BubbleConfig], _ done: @escaping ([BubbleConfig]) -> Void) {
+        var ok = [Bool](repeating: false, count: list.count)
+        let lock = NSLock(), group = DispatchGroup()
+        for (i, c) in list.enumerated() {
+            group.enter()
+            BubbleClient(c).verify { err in
+                lock.lock(); ok[i] = err == nil; lock.unlock()
+                group.leave()
+            }
+        }
+        group.notify(queue: .global()) {
+            var seen = Set<URL>()
+            done(list.indices.filter { ok[$0] && seen.insert(list[$0].endpoint).inserted }.map { list[$0] })
+        }
+    }
+
+    @objc private func promptLoginFromMenu() {
+        promptLogin(note: L("Add a Bubble Work instance. The ones you already follow stay."), url: "")
+    }
+
+    /// The dialog, again with what was typed and the reason, until it works or
+    /// the person cancels.
+    private func promptLogin(note: String, url: String, token: String = "") {
+        guard let typed = LoginPrompt.ask(note: note, url: url, token: token) else { return }
+        guard let endpoint = BubbleConfig.endpoint(fromTyped: typed.url) else {
+            promptLogin(note: String(format: L("The address “%@” is not valid."), typed.url), url: typed.url, token: typed.token); return
+        }
+        guard let tok = BubbleConfig.token(fromAuthorization: typed.token) else {
+            promptLogin(note: L("The token must start with bw_."), url: typed.url, token: typed.token); return
+        }
+        let config = BubbleConfig(endpoint: endpoint, token: tok, source: L("typed in by hand"))
+        BubbleClient(config).verify { err in
+            DispatchQueue.main.async {
+                if let err = err {
+                    self.promptLogin(note: String(format: L("%@ did not accept the connection: %@"), endpoint.absoluteString, err.localizedDescription),
+                                     url: typed.url, token: typed.token)
+                } else {
+                    self.add(config)
+                }
+            }
+        }
+    }
+
+    // MARK: Data
+
+    @objc private func refresh() {
+        instances.forEach(refreshInstance)
+        checkUpdates()
+    }
+
+    // MARK: Updates
+
+    /// Throttled inside the updater (every few hours); `force` for a new instance.
+    private func checkUpdates(force: Bool = false) {
+        updater.check(instances.map { $0.config.base }, force: force) { [weak self] in
+            guard let self = self, let up = self.updater.available else {
+                if Self.autoUpdate { Self.say("update: none offered") }
+                return
+            }
+            if Self.autoUpdate { self.autoInstall(up); return }
+            self.announceUpdate(up)
+        }
+    }
+
+    /// The test path (DEBUG only): install without asking, report, relaunch or exit 1.
+    private func autoInstall(_ up: AvailableUpdate) {
+        Self.say("update: \(AppVersion.current) → \(up.version) from \(up.host)")
+        updater.install(up) { err in
+            if let err = err {
+                Self.say("update: failed: \(err.localizedDescription)")
+                exit(1)
+            }
+            Self.say("update: installed, relaunching")
+            Updater.relaunch()
+        }
+    }
+
+    private static func say(_ line: String) {
+        FileHandle.standardError.write(Data((line + "\n").utf8))
+    }
+
+    /// Once per version: a notification that leads to the menu's button.
+    private func announceUpdate(_ up: AvailableUpdate) {
+        let d = UserDefaults.standard
+        guard d.string(forKey: "announcedUpdate") != up.version else { return }
+        d.set(up.version, forKey: "announcedUpdate")
+        guard !Prefs.paused else { return }
+        let content = UNMutableNotificationContent()
+        content.title = String(format: L("BubbleBar %@ is available"), up.version)
+        content.body = String(format: L("%@ runs it. Click to update; BubbleBar restarts."), up.host)
+        content.sound = Self.sound
+        content.userInfo = ["action": "update"]
+        if let attachment = Self.orbAttachment() { content.attachments = [attachment] }
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "update-\(up.version)", content: content, trigger: nil))
+    }
+
+    @objc private func installUpdate() {
+        guard let up = updater.available, !updater.installing else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        let ask = NSAlert()
+        ask.icon = NSImage(named: "AppIcon")
+        ask.messageText = String(format: L("Update BubbleBar to %@?"), up.version)
+        ask.informativeText = String(format: L("It downloads from %@, checks it against the instance's checksums and its signature, and restarts BubbleBar."), up.host)
+        ask.addButton(withTitle: L("Update"))
+        ask.addButton(withTitle: L("Later"))
+        guard ask.runModal() == .alertFirstButtonReturn else { return }
+        updater.install(up) { [weak self] err in
+            guard let err = err else { Updater.relaunch(); return }
+            self?.updateFailed(err, up)
+        }
+    }
+
+    /// Nothing was replaced. The manual way: the same package, by hand.
+    private func updateFailed(_ err: Error, _ up: AvailableUpdate) {
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.icon = NSImage(named: "AppIcon")
+        alert.messageText = L("BubbleBar could not update")
+        alert.informativeText = err.localizedDescription + "\n\n" + L("You can download it, quit BubbleBar and put the new one in its place.")
+        alert.addButton(withTitle: L("Download it"))
+        alert.addButton(withTitle: L("Close"))
+        if alert.runModal() == .alertFirstButtonReturn {
+            NSWorkspace.shared.open(up.base.appendingPathComponent("bw/BubbleBar.zip"))
+        }
+    }
+
+    private func refreshInstance(_ inst: Instance) {
+        inst.client.fetchSnapshot { [weak self] snap in
+            // fetchSnapshot's error paths can fire off the main thread — hop back
+            // before touching any AppKit (this was the source of the glitches).
+            DispatchQueue.main.async {
+                // Logged out while the request was in flight.
+                guard let self = self, self.instances.contains(where: { $0 === inst }) else { return }
+                let fresh = inst.takeFresh(snap)
+                inst.snapshot = snap
+                self.announce(fresh, from: inst)
+                self.updateIcon()
+            }
+        }
+        inst.client.devices { [weak self] list in
+            DispatchQueue.main.async {
+                guard let self = self, self.instances.contains(where: { $0 === inst }) else { return }
+                inst.devices = list
+                if self.settingsWindow?.isVisible == true { self.syncSettings() }
+            }
+        }
+        if inst.name == nil {
+            inst.client.me { name in DispatchQueue.main.async { inst.name = name } }
+        }
+        inst.client.report { [weak self] rep in
+            DispatchQueue.main.async {
+                guard let self = self, self.instances.contains(where: { $0 === inst }) else { return }
+                inst.report = rep
+                // Seen even while paused: resuming does not replay a backlog.
+                if let rep = rep, rep.waiting, inst.takeNewReport(rep.id), !Prefs.paused, Prefs.notifyReports {
+                    self.notifyReport(rep, from: inst)
+                }
+            }
+        }
+    }
+
+    // MARK: Reports
+
+    private func expiryText(_ r: WaitingReport) -> String {
+        guard let at = r.expiresAt else { return "" }
+        return String(format: L(" · publishes on its own at %@"), timeFmt.string(from: at))
+    }
+
+    /// Once per Report: it waits for answers.
+    private func notifyReport(_ r: WaitingReport, from inst: Instance) {
+        let content = UNMutableNotificationContent()
+        content.title = String(format: L("📝 Your Report for %@ is waiting"), r.day)
+        if instances.count > 1 { content.subtitle = inst.config.host }
+        let open = r.open.count
+        content.body = (open == 0 ? L("Ready to publish") : String(format: L("%ld question(s), %ld required"), open, r.missingRequired.count)) + expiryText(r)
+        content.sound = Self.sound
+        content.userInfo = ["url": "\(inst.config.base.absoluteString)/report/\(r.id)"]
+        if let attachment = Self.orbAttachment() { content.attachments = [attachment] }
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "report-\(r.id)", content: content, trigger: nil))
+    }
+
+    /// The menu's entry for a waiting Report: answer here, or in the web.
+    private func reportItem(_ r: WaitingReport, inst: Instance) -> NSMenuItem {
+        let open = r.open.count
+        let title = String(format: L("📝 Report for %@: "), r.day) + (open == 0 ? L("ready to publish") : String(format: L("%ld question(s)"), open)) + expiryText(r)
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        let sub = NSMenu()
+        if !r.summary.isEmpty { sub.addItem(disabled(String(r.summary.prefix(90)) + (r.summary.count > 90 ? "…" : ""))) }
+        let here = action(open == 0 ? L("Publish…") : L("Answer here…"), #selector(answerReport(_:)))
+        here.representedObject = inst.config.endpoint
+        sub.addItem(here)
+        sub.addItem(link(L("Open on the web"), "\(inst.config.base.absoluteString)/report/\(r.id)"))
+        item.submenu = sub
+        return item
+    }
+
+    /// Asks each open question in a native dialog (its choices as buttons,
+    /// the recommended one marked), then offers to publish.
+    @objc private func answerReport(_ sender: NSMenuItem) {
+        guard let endpoint = sender.representedObject as? URL,
+              let inst = instances.first(where: { $0.config.endpoint == endpoint }),
+              let rep = inst.report, rep.waiting else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        ask(rep.open, in: rep, inst: inst)
+    }
+
+    /// One question as a native dialog: its choices as buttons (the
+    /// recommended one marked and the default), Other… for their own words,
+    /// and Later. The same dialog for a real Report and for Settings' test.
+    private func questionDialog(_ q: WaitingReport.Question) -> Answer? {
+        let alert = NSAlert()
+        alert.messageText = q.text
+        var info = q.required ? L("Required.") : L("Optional: if you don't answer, the recommended choice is taken.")
+        if !q.why.isEmpty { info += "\n\n" + q.why }
+        for c in q.choices where !c.effect.isEmpty { info += "\n• \(c.label): \(c.effect)" }
+        alert.informativeText = info
+        for c in q.choices { alert.addButton(withTitle: c.id == q.recommendation ? String(format: L("%@ (recommended)"), c.label) : c.label) }
+        alert.addButton(withTitle: L("Other…"))
+        alert.addButton(withTitle: L("Later"))
+        // The recommended choice is the default button: blue, and what Return
+        // picks. NSAlert makes the first one default; move that to it.
+        if let rec = q.choices.firstIndex(where: { $0.id == q.recommendation }), rec > 0 {
+            alert.buttons[0].keyEquivalent = ""
+            alert.buttons[rec].keyEquivalent = "\r"
+        }
+        let picked = alert.runModal().rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+        if picked >= 0 && picked < q.choices.count { return .choice(q.choices[picked].id) }
+        if picked == q.choices.count { return ownWords(q).map { .own($0) } ?? questionDialog(q) } // back to the choices
+        return nil // later
+    }
+
+    /// Their own words for a question: the question's items keep their
+    /// draft, with these words on their Logbook line. nil goes back.
+    private func ownWords(_ q: WaitingReport.Question) -> String? {
+        let alert = NSAlert()
+        alert.messageText = q.text
+        alert.informativeText = L("In your own words. The question's items keep their draft, with your words on their Logbook line.")
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 300, height: 64))
+        field.placeholderString = L("In your own words…")
+        field.cell?.wraps = true
+        field.cell?.isScrollable = false
+        alert.accessoryView = field
+        alert.addButton(withTitle: L("Save"))
+        alert.addButton(withTitle: L("Back"))
+        alert.window.initialFirstResponder = field
+        guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+        let text = field.stringValue.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return text.isEmpty ? nil : String(text.prefix(500))
+    }
+
+    /// Whether to publish the Report of a day now.
+    private func publishDialog(_ day: String) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = String(format: L("Publish your Report for %@?"), day)
+        alert.informativeText = L("Each item is written to its thread (its logbook, its checkboxes, its state). Optional questions left unanswered take their recommendation.")
+        alert.addButton(withTitle: L("Publish"))
+        alert.addButton(withTitle: L("Later"))
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
+    private func ask(_ queue: [WaitingReport.Question], in rep: WaitingReport, inst: Instance) {
+        guard let q = queue.first else { offerPublish(rep, inst: inst); return }
+        guard let picked = questionDialog(q) else { return } // later
+        inst.client.answer(rep.id, question: q.id, picked) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                switch result {
+                case .success(let now):
+                    if let now = now { inst.report = now }
+                    self.ask(Array(queue.dropFirst()), in: now ?? rep, inst: inst)
+                case .failure(let e):
+                    LoginPrompt.tell(L("Could not answer"), e.localizedDescription)
+                }
+            }
+        }
+    }
+
+    private func offerPublish(_ rep: WaitingReport, inst: Instance) {
+        guard rep.missingRequired.isEmpty else { return }
+        guard publishDialog(rep.day) else { return }
+        inst.client.publish(rep.id) { [weak self] result in
+            DispatchQueue.main.async {
+                switch result {
+                case .success(let now):
+                    inst.report = now
+                    LoginPrompt.tell(L("Report published"), L("It was written to your threads."))
+                case .failure(let e):
+                    LoginPrompt.tell(L("Could not publish"), e.localizedDescription)
+                }
+                self?.updateIcon()
+            }
+        }
+    }
+
+    /// Every instance's workspaces as one snapshot, for the icon. Offline only
+    /// when all of them are; one instance down does not hide the others.
+    private var combined: Snapshot {
+        if instances.isEmpty { return Snapshot(error: status) }
+        let up = instances.filter { $0.snapshot.error == nil }
+        if up.isEmpty { return Snapshot(error: instances[0].snapshot.error) }
+        return Snapshot(workspaces: up.flatMap { $0.snapshot.workspaces },
+                        fetchedAt: up.map { $0.snapshot.fetchedAt }.min() ?? Date(), error: nil)
+    }
+
+    // MARK: New bubble / thread notifications
+
+    private enum NewKind { case bubble, thread }
+
+    private func announce(_ fresh: (bubbles: [(WorkspaceBoard, Bubble)], threads: [(WorkspaceBoard, WorkThread)]),
+                          from inst: Instance) {
+        guard !Prefs.paused, Prefs.notifyNew else { return }
+        let base = inst.config.base.absoluteString
+        // With more than one instance, say which one.
+        let place = { (ws: WorkspaceBoard) in self.instances.count > 1 ? "\(ws.name) · \(inst.config.host)" : ws.name }
+        for (ws, b) in fresh.bubbles {
+            notifyNew(.bubble, name: b.name, workspace: place(ws), url: "\(base)/w/\(ws.slug)")
+        }
+        for (ws, t) in fresh.threads {
+            let seq = t.seq.map { "#\($0) " } ?? ""
+            notifyNew(.thread, name: "\(seq)\(t.name)", workspace: place(ws), url: "\(base)/w/\(ws.slug)/t/\(t.id)")
+        }
+    }
+
+    private func notifyNew(_ kind: NewKind, name: String, workspace: String, url: String) {
+        let content = UNMutableNotificationContent()
+        content.title = kind == .bubble ? L("🫧 New bubble") : L("🧵 New thread")
+        content.subtitle = workspace
+        content.body = name
+        content.sound = Self.sound
+        content.userInfo = ["url": url]
+        if let attachment = Self.orbAttachment() { content.attachments = [attachment] }
+        let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
+        UNUserNotificationCenter.current().add(request)
+    }
+
+    // MARK: Icon
+
+    private func updateIcon() {
+        guard let button = statusItem.button else { return }
+        let snap = combined
+        let state = IconState.from(snap)
+        let open = snap.workspaces.flatMap { $0.bubbles }.filter { $0.lifecycle != .closed }
+        let rip = open.filter { $0.lifecycle == .rip }.count
+        let hot = open.filter { $0.lifecycle == .hot }.count
+        let count = state == .attention ? rip : (state == .producing ? hot : 0)
+        button.image = Self.orbImage(state: state, count: count, colorMode: colorIcon)
+        button.contentTintColor = nil   // the image carries its own color / template
+        let down = instances.filter { $0.snapshot.error != nil }.count
+        button.toolTip = Self.tooltip(state: state, rip: rip, hot: hot, error: snap.error)
+            + (snap.error == nil && down > 0 ? String(format: L(" · %ld offline"), down) : "")
+    }
+
+    // MARK: Icon drawing — the brand orb, one variant per state
+
+    /// A 22×18 orb: a sheened sphere coloured by state, with a numbered badge.
+    /// In monochrome mode it degrades to a flat template silhouette.
+    static func orbImage(state: IconState, count: Int, colorMode: Bool) -> NSImage {
+        let size = NSSize(width: 22, height: 18)
+        let image = NSImage(size: size, flipped: false) { _ in
+            guard let ctx = NSGraphicsContext.current else { return false }
+            let orb = NSRect(x: 1, y: 1, width: 16, height: 16)
+            let orbPath = NSBezierPath(ovalIn: orb)
+            let cols = state.gradient
+
+            if colorMode {
+                if let art = NSImage(named: state.assetName) {
+                    // The rendered bubble (Assets/), when the bundle carries it.
+                    art.draw(in: orb, from: .zero, operation: .sourceOver, fraction: 1)
+                } else if state == .offline {
+                    // disconnected → a hollow ring, not a filled sphere
+                    let ring = NSBezierPath(ovalIn: orb.insetBy(dx: 1, dy: 1))
+                    ring.lineWidth = 2
+                    cols[1].setStroke()
+                    ring.stroke()
+                } else {
+                    let body = NSGradient(colorsAndLocations: (cols[0], 0), (cols[1], 0.55), (cols[2], 1))
+                    body?.draw(in: orbPath, relativeCenterPosition: NSPoint(x: -0.25, y: 0.3))
+                    // sheen: soft white highlight, upper-left, clipped to the orb
+                    ctx.saveGraphicsState()
+                    orbPath.addClip()
+                    let sheenRect = NSRect(x: orb.minX + 2, y: orb.midY,
+                                           width: orb.width * 0.7, height: orb.height * 0.55)
+                    let sheen = NSGradient(starting: NSColor(white: 1, alpha: 0.85),
+                                           ending: NSColor(white: 1, alpha: 0))
+                    sheen?.draw(in: NSBezierPath(ovalIn: sheenRect),
+                                relativeCenterPosition: NSPoint(x: -0.2, y: 0.2))
+                    ctx.restoreGraphicsState()
+                }
+                if count > 0 { drawBadge(count, color: state.badgeColor, in: size) }
+            } else {
+                // Monochrome template: alpha is the mask, so draw flat shapes.
+                let ink = NSColor.black
+                switch state {
+                case .producing:
+                    ink.setFill(); orbPath.fill()
+                case .attention:
+                    ink.setFill(); orbPath.fill()
+                    // detached dot top-right so it reads as "orb + badge"
+                    NSBezierPath(ovalIn: NSRect(x: 15, y: 12, width: 5, height: 5)).fill()
+                case .calm:
+                    let ring = NSBezierPath(ovalIn: orb.insetBy(dx: 1, dy: 1))
+                    ring.lineWidth = 2; ink.setStroke(); ring.stroke()
+                case .empty, .offline:
+                    let ring = NSBezierPath(ovalIn: orb.insetBy(dx: 1, dy: 1))
+                    ring.lineWidth = 1.5; ink.withAlphaComponent(0.55).setStroke(); ring.stroke()
+                }
+            }
+            return true
+        }
+        image.isTemplate = !colorMode
+        return image
+    }
+
+    private static func drawBadge(_ count: Int, color: NSColor, in size: NSSize) {
+        let d: CGFloat = 11
+        let rect = NSRect(x: size.width - d - 0.5, y: size.height - d - 0.5, width: d, height: d)
+        let path = NSBezierPath(ovalIn: rect)
+        color.setFill(); path.fill()
+        NSColor.white.setStroke(); path.lineWidth = 1.5; path.stroke()
+        let text = count > 9 ? "9+" : String(count)
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: count > 9 ? 7 : 8, weight: .bold),
+            .foregroundColor: NSColor.white,
+        ]
+        let s = NSAttributedString(string: text, attributes: attrs)
+        let ts = s.size()
+        s.draw(at: NSPoint(x: rect.midX - ts.width / 2, y: rect.midY - ts.height / 2 - 0.5))
+    }
+
+    private static func tooltip(state: IconState, rip: Int, hot: Int, error: String?) -> String {
+        if let error = error { return String(format: L("Bubble Work — offline (%@)"), error) }
+        switch state {
+        case .attention:
+            return String(format: L("Bubble Work — %ld without an owner, needs a decision"), rip) + (hot > 0 ? " · \(hot) 🔥" : "")
+        case .producing: return String(format: L("Bubble Work — %ld producing 🔥"), hot)
+        case .calm:      return L("Bubble Work — all calm")
+        case .empty:     return L("Bubble Work — no open bubbles")
+        case .offline:   return L("Bubble Work — offline")
+        }
+    }
+
+    /// A full, square brand orb (no badge) for notification thumbnails.
+    static func brandOrb(diameter: CGFloat) -> NSImage {
+        let size = NSSize(width: diameter, height: diameter)
+        return NSImage(size: size, flipped: false) { rect in
+            let pad = diameter * 0.06
+            let orb = rect.insetBy(dx: pad, dy: pad)
+            let path = NSBezierPath(ovalIn: orb)
+            let cols = IconState.producing.gradient   // warm brand orange = fresh
+            NSGradient(colorsAndLocations: (cols[0], 0), (cols[1], 0.55), (cols[2], 1))?
+                .draw(in: path, relativeCenterPosition: NSPoint(x: -0.25, y: 0.3))
+            NSGraphicsContext.current?.saveGraphicsState()
+            path.addClip()
+            let sheenRect = NSRect(x: orb.minX + orb.width * 0.1, y: orb.midY,
+                                   width: orb.width * 0.7, height: orb.height * 0.55)
+            NSGradient(starting: NSColor(white: 1, alpha: 0.9), ending: NSColor(white: 1, alpha: 0))?
+                .draw(in: NSBezierPath(ovalIn: sheenRect), relativeCenterPosition: NSPoint(x: -0.2, y: 0.2))
+            NSGraphicsContext.current?.restoreGraphicsState()
+            return true
+        }
+    }
+
+    /// The orb on the right of a notification. A still PNG: macOS does not
+    /// animate a GIF there (it showed one frame, and another on hover).
+    private static func orbAttachment() -> UNNotificationAttachment? {
+        let image = NSImage(named: "bubble") ?? brandOrb(diameter: 128)
+        guard let tiff = image.tiffRepresentation,
+              let rep = NSBitmapImageRep(data: tiff),
+              let png = rep.representation(using: .png, properties: [:]) else { return nil }
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("bubbleorb-\(UUID().uuidString).png")
+        do {
+            try png.write(to: url)
+            return try UNNotificationAttachment(identifier: "orb", url: url, options: nil)
+        } catch { return nil }
+    }
+
+    // MARK: Menu
+
+    /// The instance the menu shows: the one picked in the account submenu, or
+    /// the first. All of them are followed (notifications) either way.
+    private var shown: Instance? {
+        let picked = UserDefaults.standard.string(forKey: "shownEndpoint")
+        return instances.first(where: { $0.config.endpoint.absoluteString == picked }) ?? instances.first
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        menu.minimumWidth = MenuMetrics.width
+
+        // The header: what is going on, and the switch for notifications.
+        let snap = combined
+        let subtitle = instances.isEmpty ? status
+            : snap.error != nil ? L("Offline")
+            : Prefs.paused ? String(format: L("Notifications paused · updated %@"), timeFmt.string(from: snap.fetchedAt))
+            : String(format: L("Connected · updated %@"), timeFmt.string(from: snap.fetchedAt))
+        menu.addItem(viewItem(HeaderView(title: "Bubble Work", subtitle: subtitle, on: !Prefs.paused) { [weak self] on in
+            Prefs.paused = !on
+            self?.updateIcon()
+        }, height: 50))
+        menu.addItem(.separator())
+
+        // A later BubbleBar, first: whatever else the menu shows.
+        if let up = updater.available {
+            menu.addItem(updater.installing
+                ? disabled(String(format: L("Updating BubbleBar to %@…"), up.version))
+                : action(String(format: L("Update BubbleBar to %@…"), up.version), #selector(installUpdate)))
+            menu.addItem(.separator())
+        }
+
+        guard let inst = shown else {
+            menu.addItem(action(L("Detect sessions"), #selector(detectLoginFromMenu)))
+            menu.addItem(action(L("Add session with token…"), #selector(promptLoginFromMenu)))
+            footer(menu)
+            return
+        }
+
+        // The account, as Tailscale shows it: avatar, who, where; its menu
+        // switches between the instances followed.
+        menu.addItem(accountItem(inst))
+        if let rep = inst.report, rep.waiting { menu.addItem(reportItem(rep, inst: inst)) }
+        menu.addItem(.separator())
+
+        // The work, in a list with a maximum height: it scrolls instead of
+        // making the menu as tall as the screen.
+        if let err = inst.snapshot.error {
+            menu.addItem(disabled(err))
+        } else {
+            // The work, in a list with a maximum height: it scrolls instead of
+            // making the menu as tall as the screen.
+            let list = WorkListView(rows: workRows(inst), width: MenuMetrics.width, maxHeight: MenuMetrics.listMax) { url in
+                NSWorkspace.shared.open(url)
+            }
+            let item = NSMenuItem()
+            item.view = list
+            menu.addItem(item)
+        }
+        menu.addItem(.separator())
+
+        // Devices, with their state.
+        let dev = NSMenuItem(title: inst.devices.isEmpty ? L("Collectors") : String(format: L("Collectors (%ld/%ld online)"), inst.devices.filter { $0.online }.count, inst.devices.count),
+                             action: nil, keyEquivalent: "")
+        let devMenu = NSMenu()
+        if inst.devices.isEmpty { devMenu.addItem(disabled(L("No collectors"))) }
+        for d in inst.devices {
+            let item = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+            item.attributedTitle = twoLines(d.name, d.detail)
+            item.image = dot(d.online)
+            item.isEnabled = false
+            devMenu.addItem(item)
+        }
+        devMenu.addItem(.separator())
+        devMenu.addItem(link(L("Manage on the web…"), "\(inst.config.base.absoluteString)/settings/devices"))
+        dev.submenu = devMenu
+        menu.addItem(dev)
+        footer(menu)
+    }
+
+    private func footer(_ menu: NSMenu) {
+        menu.addItem(.separator())
+        menu.addItem(action(L("Settings…"), #selector(openSettings), key: ","))
+        menu.addItem(action(L("Refresh now"), #selector(refresh), key: "r"))
+        menu.addItem(.separator())
+        menu.addItem(action(L("Quit"), #selector(quit), key: "q"))
+    }
+
+    /// The account row and its submenu: every followed instance (a check on
+    /// the one shown), the web's settings, log out, add.
+    private func accountItem(_ inst: Instance) -> NSMenuItem {
+        let item = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+        item.attributedTitle = twoLines(inst.who, inst.config.host)
+        item.image = avatar(inst.who, size: 30)
+        let sub = NSMenu()
+        for other in instances {
+            let row = action("", #selector(showInstance(_:)))
+            row.attributedTitle = twoLines(other.who, other.config.host)
+            row.image = avatar(other.who, size: 28)
+            row.state = other === inst ? .on : .off
+            row.representedObject = other.config.endpoint
+            sub.addItem(row)
+        }
+        sub.addItem(.separator())
+        sub.addItem(link(L("Account settings…"), "\(inst.config.base.absoluteString)/settings/me"))
+        let out = action(L("Log out"), #selector(logout(_:)))
+        out.representedObject = inst.config.endpoint
+        sub.addItem(out)
+        sub.addItem(.separator())
+        sub.addItem(disabled(String(format: L("Session: %@"), inst.config.source)))
+        sub.addItem(action(L("Add session with token…"), #selector(promptLoginFromMenu)))
+        sub.addItem(action(L("Detect sessions"), #selector(detectLoginFromMenu)))
+        item.submenu = sub
+        return item
+    }
+
+    @objc private func showInstance(_ sender: NSMenuItem) {
+        guard let endpoint = sender.representedObject as? URL else { return }
+        UserDefaults.standard.set(endpoint.absoluteString, forKey: "shownEndpoint")
+        updateIcon()
+    }
+
+    /// The shown instance's open bubbles by project, each with its open threads.
+    private func workRows(_ inst: Instance) -> [WorkRow] {
+        let base = inst.config.base.absoluteString
+        var rows: [WorkRow] = []
+        for ws in inst.snapshot.workspaces {
+            rows.append(WorkRow(kind: .project, title: ws.name, url: nil))
+            let open = ws.bubbles.filter { $0.lifecycle != .closed }.sorted { $0.lifecycle.rank < $1.lifecycle.rank }
+            if open.isEmpty { rows.append(WorkRow(kind: .note, title: L("No open bubbles"), url: nil)) }
+            for b in open {
+                rows.append(WorkRow(kind: .bubble, title: "\(b.lifecycle.glyph)  \(b.name)", url: URL(string: "\(base)/w/\(ws.slug)")))
+                let threads = ws.threads.filter { $0.bubbleId == b.id && $0.lifecycle != .closed }.sorted { ($0.seq ?? 0) < ($1.seq ?? 0) }
+                for t in threads {
+                    let seq = t.seq.map { "#\($0) " } ?? ""
+                    rows.append(WorkRow(kind: .thread, title: "\(seq)\(t.name)", url: URL(string: "\(base)/w/\(ws.slug)/t/\(t.seq ?? 0)")))
+                }
+            }
+        }
+        if rows.isEmpty { rows.append(WorkRow(kind: .note, title: L("No projects"), url: nil)) }
+        return rows
+    }
+
+    /// A small coloured dot: online or not.
+    private func dot(_ on: Bool) -> NSImage {
+        let img = NSImage(size: NSSize(width: 10, height: 10))
+        img.lockFocus()
+        (on ? NSColor.systemGreen : NSColor.tertiaryLabelColor).setFill()
+        NSBezierPath(ovalIn: NSRect(x: 1, y: 1, width: 8, height: 8)).fill()
+        img.unlockFocus()
+        return img
+    }
+
+    // MARK: Health check
+
+    /// Checks what BubbleBar needs, one line each: every instance answers and
+    /// its token reads Reports, notifications are allowed, bw is fine (bw
+    /// doctor), the collectors are online and the checkout collect is scheduled.
+    private func runHealth() {
+        settings.checking = true
+        settings.health = []
+        var lines: [HealthLine] = []
+        let lock = NSLock()
+        let group = DispatchGroup()
+        func add(_ l: HealthLine) { lock.lock(); lines.append(l); lock.unlock() }
+
+        if instances.isEmpty { add(HealthLine(ok: false, title: L("Not signed in to any instance"))) }
+        for inst in instances {
+            group.enter()
+            inst.client.verify { err in
+                if let err = err {
+                    add(HealthLine(ok: false, title: String(format: L("%@ does not answer"), inst.config.host), detail: err.localizedDescription))
+                    group.leave()
+                    return
+                }
+                add(HealthLine(ok: true, title: String(format: L("%@ answers"), inst.config.host)))
+                inst.client.readsReports { ok in
+                    add(HealthLine(ok: ok, title: ok ? L("Its token reads your Reports") : L("Its token cannot read Reports"),
+                                   detail: ok ? "" : L("It is a lean token: log in with bw login, or make it full in Settings → Agent."),
+                                   fix: ok ? "" : L("Open Settings → Agent"),
+                                   run: ok ? nil : { NSWorkspace.shared.open(inst.config.base.appendingPathComponent("settings/tokens")) }))
+                    group.leave()
+                }
+            }
+            let online = inst.devices.filter { $0.online }.count
+            if !inst.devices.isEmpty {
+                add(HealthLine(ok: online == inst.devices.count,
+                               title: String(format: L("Collectors: %ld of %ld online"), online, inst.devices.count)))
+            }
+        }
+
+        group.enter()
+        UNUserNotificationCenter.current().getNotificationSettings { [weak self] s in
+            let ok = s.authorizationStatus == .authorized || s.authorizationStatus == .provisional
+            let never = s.authorizationStatus == .notDetermined
+            add(HealthLine(ok: ok, title: ok ? L("Notifications are allowed") : L("Notifications are not allowed"),
+                           detail: ok ? "" : (never ? L("macOS has not asked yet.") : L("Allow them in System Settings → Notifications → BubbleBar.")),
+                           fix: ok ? "" : (never ? L("Allow notifications…") : L("Open Notification Settings")),
+                           run: ok ? nil : { never ? self?.askNotifications() : Self.openNotificationSettings() }))
+            group.leave()
+        }
+
+        group.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            let bw = NSHomeDirectory() + "/.bubble/bin/bw"
+            guard FileManager.default.isExecutableFile(atPath: bw) else {
+                add(HealthLine(ok: false, title: L("bw is not installed"), fix: L("Show me how"),
+                               run: { [model = self.settings] in model.howCLI() }))
+                group.leave()
+                return
+            }
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: bw)
+            p.arguments = ["doctor"]
+            let out = Pipe()
+            p.standardOutput = out
+            p.standardError = out
+            do {
+                try p.run()
+                p.waitUntilExit()
+                let text = String(data: out.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+                let failed = text.split(separator: "\n").filter { $0.hasPrefix("✗") }.map { String($0.dropFirst(2)) }
+                add(HealthLine(ok: p.terminationStatus == 0, title: p.terminationStatus == 0 ? L("bw doctor passes") : L("bw doctor finds problems"),
+                               detail: failed.joined(separator: "\n")))
+            } catch {
+                add(HealthLine(ok: false, title: L("bw doctor did not run"), detail: error.localizedDescription))
+            }
+            group.leave()
+        }
+
+        let at = MacFacts.collectAt
+        add(HealthLine(ok: at != nil, title: at.map { String(format: L("The checkout collect runs at %@"), $0) } ?? L("The checkout collect is not scheduled"),
+                       detail: at == nil ? L("bw collect schedule 18:30") : "",
+                       fix: at == nil ? L("How…") : "", run: at == nil ? { [weak self] in self?.settings.howCollect() } : nil))
+
+        group.notify(queue: .main) { [weak self] in
+            self?.settings.health = lines.sorted { !$0.ok && $1.ok }
+            self?.settings.checking = false
+        }
+    }
+
+    // MARK: Notifications
+
+    /// The team's notification sound (Assets/notify.caf). macOS does not reliably
+    /// play a custom sound from an app that is not installed in Applications
+    /// (the dev build runs from .build/), but it always looks in
+    /// ~/Library/Sounds: the sound is placed there as BubbleBar.caf at launch.
+    static let sound: UNNotificationSound = {
+        UNNotificationSound(named: UNNotificationSoundName(installSound() ?? "BubbleBar.caf"))
+    }()
+
+    /// Places the sound in ~/Library/Sounds under a name taken from its content
+    /// (BubbleBar-<hash>.caf): macOS caches notification sounds by name, so a
+    /// new sound needs a new name. Older BubbleBar sounds there are removed.
+    private static func installSound() -> String? {
+        guard let src = Bundle.main.url(forResource: "notify", withExtension: "caf"),
+              let data = try? Data(contentsOf: src) else { return nil }
+        let hash = SHA256.hash(data: data).prefix(4).map { String(format: "%02x", $0) }.joined()
+        let name = "BubbleBar-\(hash).caf"
+        let fm = FileManager.default
+        let dir = fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Sounds")
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        for old in (try? fm.contentsOfDirectory(atPath: dir.path)) ?? []
+        where old.hasPrefix("BubbleBar") && old.hasSuffix(".caf") && old != name {
+            try? fm.removeItem(at: dir.appendingPathComponent(old))
+        }
+        let dst = dir.appendingPathComponent(name)
+        if !fm.fileExists(atPath: dst.path) {
+            do { try fm.copyItem(at: src, to: dst) } catch { NSLog("BubbleBar: could not place the sound: %@", "\(error)"); return nil }
+        }
+        return name
+    }
+
+    /// The Notifications pane of System Settings, at BubbleBar when it can.
+    static func openNotificationSettings() {
+        let id = Bundle.main.bundleIdentifier ?? ""
+        let urls = ["x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=\(id)",
+                    "x-apple.systempreferences:com.apple.preference.notifications"]
+        for s in urls {
+            if let u = URL(string: s), NSWorkspace.shared.open(u) { return }
+        }
+    }
+
+    /// macOS's own prompt, for an app it has not asked about yet; then check again.
+    private func askNotifications() {
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { [weak self] _, _ in
+            DispatchQueue.main.async {
+                self?.refocusSettings()
+                self?.runHealth()
+            }
+        }
+    }
+
+    /// Settings back in front. A menu-bar app is not the active one: when a
+    /// system prompt, a notification or an alert takes the focus and goes,
+    /// macOS gives it to the app before, and Settings ends up behind it.
+    private func refocusSettings() {
+        guard let w = settingsWindow, w.isVisible else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        w.makeKeyAndOrderFront(nil)
+    }
+
+    /// The Report's questions as they appear, on a sample: the same dialogs
+    /// as a real one, and nothing is sent.
+    private func tryQuestions() {
+        let sample: [String: Any] = [
+            "id": "test", "day": L("today"), "status": "waiting",
+            "questions": [
+                ["id": "q1", "text": L("Is the checkout redesign done, or still in progress?"), "required": true, "recommendation": "b",
+                 "why": L("The commit says done, but the thread still has two open boxes."),
+                 "choices": [["id": "a", "label": L("Done"), "effect": L("Ticks the two boxes and moves the thread to review")],
+                             ["id": "b", "label": L("In progress"), "effect": L("Only the logbook line")]]],
+                ["id": "q2", "text": L("Keep the idea about dark mode in the Dump?"), "required": false, "recommendation": "a",
+                 "choices": [["id": "a", "label": L("Keep it"), "effect": L("It goes to the Dump")],
+                             ["id": "b", "label": L("Drop it"), "effect": L("Nothing is written")]]],
+            ],
+        ]
+        guard let rep = WaitingReport(sample) else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        var picked: [String] = []
+        for q in rep.questions {
+            guard let a = questionDialog(q) else {
+                LoginPrompt.tell(L("Test: answered later"), L("A real Report would keep waiting. Nothing was sent."))
+                refocusSettings()
+                return
+            }
+            switch a {
+            case .choice(let id): picked.append("\(q.text) → \(q.choices.first { $0.id == id }?.label ?? id)")
+            case .own(let text): picked.append("\(q.text) → “\(text)”")
+            }
+        }
+        let published = publishDialog(rep.day)
+        LoginPrompt.tell(published ? L("Test: published") : L("Test: not published yet"),
+                         picked.joined(separator: "\n") + "\n\n" + L("This was a test: nothing was sent."))
+        refocusSettings()
+    }
+
+    /// A notification now, to see that they arrive.
+    private func testNotification() {
+        let content = UNMutableNotificationContent()
+        content.title = L("BubbleBar test")
+        content.body = L("Notifications reach you. A waiting Report will look like this.")
+        content.sound = Self.sound
+        if let attachment = Self.orbAttachment() { content.attachments = [attachment] }
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "test-\(UUID().uuidString)", content: content, trigger: nil)) { [weak self] err in
+            DispatchQueue.main.async {
+                // The banner may take the focus for a moment: keep Settings in front.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self?.refocusSettings() }
+                if err != nil { self?.runHealth() } // not allowed: the health check says how
+            }
+        }
+    }
+
+    // MARK: Settings window
+
+    private var settingsWindow: NSWindow?
+    private let settings = SettingsModel()
+
+    private func syncSettings() {
+        settings.accounts = instances.map { inst in
+            AccountInfo(id: inst.config.endpoint, who: inst.who, host: inst.config.host, source: inst.config.source,
+                        online: inst.snapshot.error == nil, devices: inst.devices,
+                        webSettings: inst.config.base.appendingPathComponent("settings/me"))
+        }
+    }
+
+    @objc private func openSettings() {
+        syncSettings()
+        settings.logout = { [weak self] endpoint in
+            let item = NSMenuItem(); item.representedObject = endpoint
+            self?.logout(item); self?.syncSettings()
+        }
+        settings.add = { [weak self] in self?.promptLoginFromMenu() }
+        settings.detect = { [weak self] in self?.detectLoginFromMenu() }
+        settings.refresh = { [weak self] in self?.refresh() }
+        settings.loginItemOn = { [weak self] in self?.loginEnabled() ?? false }
+        settings.loginItem = { [weak self] on in
+            guard let self = self, on != self.loginEnabled() else { return }
+            self.toggleLogin()
+        }
+        settings.howCollect = { [weak self] in
+            defer { self?.refocusSettings() }
+            LoginPrompt.tell(L("The checkout collect"),
+                             L("Every day, at your checkout time, bw reads what happened on this Mac (git, your AI sessions, the terminal) and an AI drafts your Report.\n\nIn the terminal:\n    bw collect schedule 18:30\n\nTo try it without sending anything:\n    bw collect now --dry"))
+        }
+        settings.howCLI = { [weak self] in
+            defer { self?.refocusSettings() }
+            let base = self?.shown?.config.base.absoluteString ?? L("https://<your instance>")
+            LoginPrompt.tell(L("bw in the terminal"),
+                             String(format: L("Install it from your instance:\n    curl -fsSL %@/bw/install | sh\n\nThen:\n    bw login %@\n    bw doctor\n\nWith bw, your agents write threads without spending context (/bubble)."), base, base))
+        }
+        settings.runHealth = { [weak self] in self?.runHealth() }
+        settings.testNotification = { [weak self] in self?.testNotification() }
+        settings.tryQuestions = { [weak self] in self?.tryQuestions() }
+        if settingsWindow == nil { settingsWindow = makeSettingsWindow(settings) }
+        NSApp.activate(ignoringOtherApps: true)
+        settingsWindow?.center()
+        settingsWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    func menuWillOpen(_ menu: NSMenu) { refresh() }
+
+    /// An instance's header: its bubble in its own state, its host in bold, and
+    /// a menu with where the login came from, the web and logging out.
+    private func instanceItem(_ inst: Instance) -> NSMenuItem {
+        let item = NSMenuItem(title: inst.config.host, action: nil, keyEquivalent: "")
+        item.attributedTitle = NSAttributedString(string: inst.config.host, attributes: [
+            .font: NSFont.systemFont(ofSize: 13, weight: .semibold),
+        ])
+        if let art = NSImage(named: IconState.from(inst.snapshot).assetName)?.copy() as? NSImage {
+            art.size = NSSize(width: 14, height: 14)
+            item.image = art
+        }
+        let sub = NSMenu()
+        sub.addItem(disabled(String(format: L("Session: %@"), inst.config.source)))
+        sub.addItem(.separator())
+        sub.addItem(link(L("Open on the web"), inst.config.base.absoluteString))
+        let out = action(L("Log out"), #selector(logout(_:)))
+        out.representedObject = inst.config.endpoint
+        sub.addItem(out)
+        item.submenu = sub
+        return item
+    }
+
+    private func bubbleSubmenu(_ bubble: Bubble, ws: WorkspaceBoard, base: URL) -> NSMenu {
+        let sub = NSMenu()
+        sub.addItem(link(L("Open on the web"), "\(base.absoluteString)/w/\(ws.slug)"))
+        let threads = ws.threads
+            .filter { $0.bubbleId == bubble.id && $0.lifecycle != .closed }
+            .sorted { ($0.seq ?? 0) < ($1.seq ?? 0) }
+        if !threads.isEmpty {
+            sub.addItem(.separator())
+            for t in threads {
+                let seqPart = t.seq.map { "#\($0) " } ?? ""
+                sub.addItem(link("\(t.lifecycle.glyph) \(seqPart)\(t.name)",
+                                 "\(base.absoluteString)/w/\(ws.slug)/t/\(t.id)"))
+            }
+        }
+        return sub
+    }
+
+    // MARK: Menu-item builders
+
+    private func disabled(_ title: String, indentLevel: Int = 0) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        item.isEnabled = false
+        item.indentationLevel = indentLevel
+        return item
+    }
+    private func sectionTitle(_ name: String) -> NSMenuItem {
+        let item = NSMenuItem(title: name, action: nil, keyEquivalent: "")
+        item.isEnabled = false
+        item.attributedTitle = NSAttributedString(string: name.uppercased(), attributes: [
+            .font: NSFont.systemFont(ofSize: 11, weight: .semibold),
+            .foregroundColor: NSColor.secondaryLabelColor,
+        ])
+        return item
+    }
+    private func action(_ title: String, _ sel: Selector, key: String = "") -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: sel, keyEquivalent: key)
+        item.target = self
+        return item
+    }
+    private func check(_ title: String, _ sel: Selector, on: Bool) -> NSMenuItem {
+        let item = action(title, sel)
+        item.state = on ? .on : .off
+        return item
+    }
+    private func link(_ title: String, _ url: String) -> NSMenuItem {
+        let item = action(title, #selector(openLink(_:)))
+        item.representedObject = url
+        return item
+    }
+
+    // MARK: Actions
+
+    @objc private func openLink(_ sender: NSMenuItem) {
+        if let s = sender.representedObject as? String, let url = URL(string: s) {
+            NSWorkspace.shared.open(url)
+        }
+    }
+    @objc private func toggleColor() { colorIcon.toggle() }
+    @objc private func quit() { NSApplication.shared.terminate(nil) }
+
+    private func loginEnabled() -> Bool {
+        if #available(macOS 13.0, *) { return SMAppService.mainApp.status == .enabled }
+        return false
+    }
+    @objc private func toggleLogin() {
+        guard #available(macOS 13.0, *) else { return }
+        do {
+            if SMAppService.mainApp.status == .enabled {
+                try SMAppService.mainApp.unregister()
+            } else {
+                try SMAppService.mainApp.register()
+            }
+        } catch {
+            NSLog("BubbleBar: no pude cambiar el arranque: \(error)")
+        }
+    }
+
+    // MARK: Notification delegate
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .sound])   // show even while we're frontmost
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
+        if response.notification.request.content.userInfo["action"] as? String == "update" {
+            DispatchQueue.main.async { self.installUpdate() }
+        } else if let s = response.notification.request.content.userInfo["url"] as? String,
+           let url = URL(string: s) {
+            NSWorkspace.shared.open(url)
+        }
+        completionHandler()
+    }
+}
+
+// MARK: - Entry point
+
+// Headless icon export for the build script: `BubbleBar --export-icon out.png`
+// renders the brand orb and exits, so the bundle gets a real orb AppIcon without
+// any external SVG rasteriser.
+if CommandLine.arguments.count >= 3, CommandLine.arguments[1] == "--export-icon" {
+    let out = CommandLine.arguments[2]
+    let image = AppDelegate.brandOrb(diameter: 1024)
+    if let tiff = image.tiffRepresentation,
+       let rep = NSBitmapImageRep(data: tiff),
+       let png = rep.representation(using: .png, properties: [:]) {
+        try? png.write(to: URL(fileURLWithPath: out))
+    }
+    exit(0)
+}
+
+let app = NSApplication.shared
+let delegate = AppDelegate()
+app.delegate = delegate
+app.setActivationPolicy(.accessory)
+app.run()

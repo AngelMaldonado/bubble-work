@@ -1,90 +1,77 @@
 <script lang="ts">
-  // Roadmap: el calendario como un camino.
+  // Roadmap: the calendar as a road.
   //
-  // Un camino que serpentea sin fin: hacia arriba el pasado, hacia abajo el
-  // futuro. Cada CARRIL va de un lado al otro —los pares de izquierda a
-  // derecha, los impares de vuelta— y se une al siguiente con una curva.
+  // A road that winds without end: up is the past, down the future. Each LANE
+  // runs from one side to the other —even ones left to right, odd ones back—
+  // and joins the next with a curve.
   //
-  // Qué llena la pantalla se elige (y se recuerda por persona):
-  //   · Semana — cada carril es un día, 7 en pantalla; las casillas del día van
-  //     una tras otra a lo largo del carril.
-  //   · Mes    — cada carril es una semana, ~4,3 en pantalla; cada día tiene su
-  //     lugar en el carril.
-  //   · Año    — cada carril es un trimestre, 4 en pantalla; cada semana tiene
-  //     su lugar, con marcas de mes.
-  // La escala es FIJA: un carril vacío mide lo mismo que uno lleno, así que la
-  // distancia es tiempo. Siempre caben entre 4 y 7 carriles: holgados.
+  // What fills the screen is chosen (and remembered per person):
+  //   · Week  — each lane is a day, 7 on screen; the day's tiles go one after
+  //     another along the lane.
+  //   · Month — each lane is a week, ~4.3 on screen; each day has its place in
+  //     the lane.
+  //   · Year  — each lane is a quarter, 4 on screen; each week has its place,
+  //     with month marks.
+  // The scale is FIXED: an empty lane measures the same as a full one, so
+  // distance is time. Between 4 and 7 lanes always fit: roomy.
   //
-  // Casillas: los módulos y los hilos con fecha, con el icono de su banda; y las
-  // fechas del calendario del equipo como señales (📅), sin pieza (en «Año» no
-  // van las que se repiten cada día o cada semana: taparían el trabajo). Las
-  // piezas son las personas: cada una está parada en lo PRIMERO que le toca —su
-  // casilla abierta más antigua—; si esa fecha ya pasó, queda antes de hoy y
-  // lleva el aro de «atrasado». Sin nada abierto, espera en hoy.
+  // Tiles: the modules and threads with a date, with their band's icon; and the
+  // team calendar's dates as signs (📅), with no piece (in "Year" the ones that
+  // repeat daily or weekly are left out: they would cover the work). The pieces
+  // are the people: each stands on the FIRST thing that is theirs —their oldest
+  // open tile—; if that date has passed, it sits before today and wears the
+  // "late" ring. With nothing open, it waits on today.
   //
-  // De quién es una casilla: la misma regla que «lo mío» en la secuencia —un
-  // hilo de sus asignados, o si no tiene, de los responsables de su módulo; un
-  // módulo, de sus responsables—.
+  // Whose a tile is: the same rule as "mine" in the sequence —a thread's
+  // assignees, or if it has none, its module's owners; a module's, its owners—.
   //
-  // Sólo lectura: un clic abre. Lo que se ve es lo que las reglas dejan ver (el
-  // tablero de TODOS), del equipo elegido.
+  // Read only: a click opens. What shows is what the rules let you see (the
+  // board of EVERYONE), for the chosen team.
   import { onDestroy, tick, untrack } from 'svelte';
   import { fly } from 'svelte/transition';
   import { api, avatarUrl, type Board, type CalendarEvent, type Lifecycle, type Person } from '../lib/api';
-  import { live } from '../lib/live.svelte';
+  import { resource } from '../lib/resource.svelte';
   import { lastOpenBubble } from '../lib/filters.svelte';
   import { bandFace, bandName } from '../lib/bands';
   import { occurrences, isoDay, fromDay } from '../lib/repeat';
   import { teams } from '../lib/teams.svelte';
   import { weekStart } from '../lib/weekStart.svelte';
-  import { dayInWeek, startOfWeek, weekNumber } from '../lib/week';
+  import { startOfWeek, weekNumber } from '../lib/week';
   import Icon from './Icon.svelte';
   import Loading from './Loading.svelte';
   import Glyphs from './Glyphs.svelte';
+  import { i18n, t } from '../lib/i18n';
+  import { initials } from '../lib/people';
+  import { FIXED_SLOTS, addDays, daysBetween, fall, laneGrid, lanesOf, lensed as lensAt, roadPath, roadSamples, timeLanes, type Lane, type RoadSample } from '../lib/roadmap';
 
-  // `onTeams`: en «Todos los equipos», los equipos con el roadmap encendido
-  // (lib/features.ts); los proyectos de los demás no entran.
+  // `onTeams`: in "All teams", the teams in view; other teams' projects do
+  // not enter.
   let { onopen, onopenboard, onTeams }: { onopen?: (slug: string, seq: number) => void; onopenboard?: (slug: string) => void; onTeams?: string[] } = $props();
 
-  // ---- datos -------------------------------------------------------------------
-  let board = $state<Board | null>(null);
-  let people = $state<Person[]>([]);
-  let dates = $state<CalendarEvent[]>([]);
-  let error = $state('');
-  let stopped = false;
-  let generation = 0;
-  async function load() {
-    const turn = ++generation;
-    try {
-      // En «Todos los equipos» lo personal ni siquiera viaja: lo recorta el servidor.
-      const [b, ps, ce] = await Promise.all([api.allBoard(teams.viewing ? 'shared' : ''), api.people(), api.calendarEvents()]);
-      if (stopped || turn !== generation) return;
-      board = b;
-      people = ps;
-      dates = ce;
-      error = '';
-    } catch (e) {
-      if (!stopped && turn === generation) error = (e as Error).message;
-    }
-  }
-  $effect(() => {
-    teams.viewing;
-    untrack(load);
-  });
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const offs = ['threads', 'bubbles', 'calendar_events', 'memberships', 'workspaces'].map((c) =>
-    live.watch(c, () => { clearTimeout(timer); timer = setTimeout(load, 200); }),
+  // ---- data -------------------------------------------------------------------
+  // In "All teams" personal work does not even travel: the server trims it.
+  const roadmap = resource(
+    () => Promise.all([api.allBoard(teams.viewing ? 'shared' : ''), api.people(), api.calendarEvents()]),
+    {
+      key: () => teams.viewing,
+      keep: true,
+      watch: ['threads', 'bubbles', 'calendar_events', 'memberships', 'workspaces'],
+      debounce: 200,
+    },
   );
-  onDestroy(() => { stopped = true; generation++; clearTimeout(timer); offs.forEach((off) => off()); });
+  const board = $derived<Board | null>(roadmap.data?.[0] ?? null);
+  const people = $derived<Person[]>(roadmap.data?.[1] ?? []);
+  const dates = $derived<CalendarEvent[]>(roadmap.data?.[2] ?? []);
+  const error = $derived(roadmap.error);
 
-  // ---- qué se ve ---------------------------------------------------------------
+  // ---- what shows ---------------------------------------------------------------
   let mode = $state<'all' | 'bubbles' | 'threads'>('all');
 
   type Zoom = 'week' | 'month' | 'year';
   const ZOOMS: Record<Zoom, { label: string; unit: 'day' | 'week' | 'quarter'; perScreen: number }> = {
-    week: { label: 'Semana', unit: 'day', perScreen: 7 },
-    month: { label: 'Mes', unit: 'week', perScreen: 30.44 / 7 },
-    year: { label: 'Año', unit: 'quarter', perScreen: 4 },
+    week: { label: 'Week', unit: 'day', perScreen: 7 },
+    month: { label: 'Month', unit: 'week', perScreen: 30.44 / 7 },
+    year: { label: 'Year', unit: 'quarter', perScreen: 4 },
   };
   const zoomKey = `bubble.roadmap.zoom.${api.me?.id ?? 'local'}`;
   function readZoom(): Zoom {
@@ -113,9 +100,8 @@
     owners: string[];
   };
 
-  // El equipo elegido; los proyectos de otro equipo a los que te invitaron
-  // entran siempre (como en la columna). En «Todos los equipos», los de los
-  // compartidos.
+  // The chosen team; projects of another team you were invited to always enter
+  // (as in the column). In "All teams", the shared teams' projects.
   const shownWs = $derived.by(() => {
     const T = teams.current;
     return new Map((board?.workspaces ?? [])
@@ -151,43 +137,23 @@
     return out;
   });
 
-  // ---- el tiempo, en carriles ----------------------------------------------------
-  const DAY = 86_400_000;
+  // ---- time, in lanes -----------------------------------------------------------
   const todayDay = isoDay(new Date());
   const today = fromDay(todayDay);
-  const addDays = (d: Date, n: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
-  const daysBetween = (a: Date, b: Date) => Math.round((b.getTime() - a.getTime()) / DAY);
-  // La semana empieza el día que eligió quien mira (Ajustes → Mi usuario).
+  // The week starts on the day the viewer chose (Settings → My user).
   weekStart.load().catch(() => {});
   const first = $derived(weekStart.day);
   const weekOf = (d: Date) => startOfWeek(d, first);
-  const quarterOf = (d: Date) => new Date(d.getFullYear(), Math.floor(d.getMonth() / 3) * 3, 1);
-  const week0 = $derived(weekOf(today));
-  const q0 = quarterOf(today);
+  // Lane 0 is the one containing today (lib/roadmap).
+  const cal = $derived(timeLanes(unit, today, first));
+  /** where lane `i` starts */
+  const laneStart = (i: number) => cal.start(i);
+  /** which lane a day falls in */
+  const laneIndex = (day: string) => cal.index(day);
+  /** which place of the lane a day falls in (in "Week" the order decides) */
+  const slotIndex = (day: string, lane: number) => cal.slot(day, lane);
 
-  /** dónde empieza el carril `i` (0 = el que contiene hoy) */
-  function laneStart(i: number): Date {
-    if (unit === 'day') return addDays(today, i);
-    if (unit === 'week') return addDays(week0, 7 * i);
-    return new Date(q0.getFullYear(), q0.getMonth() + 3 * i, 1);
-  }
-  /** en qué carril cae un día */
-  function laneIndex(day: string): number {
-    const d = fromDay(day);
-    if (unit === 'day') return daysBetween(today, d);
-    if (unit === 'week') return Math.round(daysBetween(week0, weekOf(d)) / 7);
-    return d.getFullYear() * 4 + Math.floor(d.getMonth() / 3) - (q0.getFullYear() * 4 + Math.floor(q0.getMonth() / 3));
-  }
-  /** en qué lugar del carril cae un día (en «Semana» lo decide el orden) */
-  function slotIndex(day: string, lane: number): number {
-    const d = fromDay(day);
-    if (unit === 'week') return dayInWeek(d, first);
-    if (unit === 'quarter') return Math.min(13, Math.floor(daysBetween(laneStart(lane), d) / 7));
-    return 0;
-  }
-  const FIXED_SLOTS = { week: 7, quarter: 14 } as const;
-
-  // La ventana de carriles que se dibuja; crece al acercarse a un borde.
+  // The window of lanes drawn; it grows when nearing an edge.
   let lo = $state(-15);
   let hi = $state(25);
   const step = $derived(Math.ceil(perScreen * 2));
@@ -204,75 +170,50 @@
     return dates
       .filter((e) => !T || !e.team || teams.inView(e.team))
       .filter((e) => !onTeams || !teams.viewing || !e.team || onTeams.includes(e.team))
-      // En «Año» lo que se repite cada día o cada semana taparía el trabajo.
+      // In "Year" what repeats daily or weekly would cover the work.
       .filter((e) => unit !== 'quarter' || !['daily', 'weekly', 'biweekly'].includes(e.repeat ?? ''))
       .flatMap((e) => occurrences(e.start, e.repeat ?? '', from, to).map((day) => ({
         key: `e:${e.id}:${day}`, kind: 'event' as const, id: e.id, name: e.name, day, open: false, owners: [],
       })));
   });
 
-  // ---- geometría -----------------------------------------------------------------
+  // ---- geometry -----------------------------------------------------------------
   let width = $state(0);
   let viewH = $state(0);
   const narrow = $derived(width > 0 && width < 760);
-  /** cuánto mide un carril: la pantalla entre los carriles que caben */
+  /** how tall a lane is: the screen divided by the lanes that fit */
   const fit = $derived(Math.max(110, Math.round((viewH || 800) / perScreen)));
-  // Cada carril mide un poco más que su parte de la pantalla: el aire entre un
-  // tramo y el siguiente. El grueso sale de la medida justa (`fit`), así que todo
-  // lo que se agrega es aire.
+  // Each lane is a bit taller than its share of the screen: the air between one
+  // stretch and the next. The thickness comes from the exact size (`fit`), so
+  // everything added is air.
   const AIR = 1.3;
   const laneH = $derived(Math.round(fit * AIR));
-  /** el grueso del camino */
+  /** the road's thickness */
   const RW = $derived(Math.max(30, Math.min(narrow ? 40 : 64, Math.round(fit * 0.32))));
-  /** cuánto sale la vuelta hacia afuera: casi media circunferencia del carril */
+  /** how far the turn bulges out: almost half the lane's circumference */
   const TURN = $derived(narrow ? Math.max(30, Math.min(52, laneH * 0.28)) : Math.max(44, Math.min(110, laneH * 0.4)));
-  /** el punto de control de la cúbica que da esa vuelta (una cúbica sale ¾ de él) */
+  /** the control point of the cubic that makes that turn (a cubic reaches ¾ of it) */
   const CURVE = $derived((TURN * 4) / 3);
-  // El margen guarda la vuelta, medio camino y un aire, para que la curva (y su
-  // sombra, y la lupa) no toquen el borde en pantallas angostas.
+  // The margin holds the turn, half the road and some air, so the curve (and its
+  // shadow, and the lens) do not touch the edge on narrow screens.
   const M = $derived(Math.round(TURN + RW / 2 + (narrow ? 12 : 28)));
   const left = $derived(M);
   const right = $derived(Math.max(M + 140, width - M));
   const span = $derived(right - left);
-  /** cuántas casillas caben en un carril de «Semana» */
+  /** how many tiles fit in a "Week" lane */
   const daySlots = $derived(Math.max(1, Math.floor(span / 150)));
 
-  /** carril → lugares → casillas (el trabajo primero, las señales al final) */
-  const grid = $derived.by(() => {
-    const byLane = new Map<number, Tile[]>();
-    for (const t of [...work, ...events]) {
-      const i = laneIndex(t.day);
-      if (i < lo || i > hi) continue;
-      if (!byLane.has(i)) byLane.set(i, []);
-      byLane.get(i)!.push(t);
-    }
-    const g = new Map<number, Tile[][]>();
-    for (const [i, ts] of byLane) {
-      ts.sort((a, b) => a.day.localeCompare(b.day) || Number(a.kind === 'event') - Number(b.kind === 'event') || a.name.localeCompare(b.name));
-      const n = unit === 'day' ? Math.min(daySlots, ts.length) : FIXED_SLOTS[unit];
-      const slots: Tile[][] = Array.from({ length: n }, () => []);
-      ts.forEach((t, j) => slots[unit === 'day' ? j % n : slotIndex(t.day, i)].push(t));
-      g.set(i, slots);
-    }
-    return g;
-  });
+  /** lane → places → tiles (work first, signs last) */
+  const grid = $derived(laneGrid([...work, ...events], cal, unit, lo, hi, daySlots));
   const slotsIn = (i: number) => (unit === 'day' ? grid.get(i)?.length ?? 1 : FIXED_SLOTS[unit]);
   const slotW = (i: number) => span / slotsIn(i);
-  // Debajo de 120px por lugar el nombre se corta a pocas letras y no dice nada:
-  // mejor la ficha redonda (el nombre queda en el título, y la lupa la agranda).
+  // Under 120px per place the name gets cut to a few letters and says nothing:
+  // better the round chip (the name stays in the title, and the lens enlarges it).
   const compact = $derived(width > 0 && (width < 760 || span / (unit === 'day' ? daySlots : FIXED_SLOTS[unit]) < 120));
   const TILE_H = $derived(compact ? 46 : 54);
   const maxStack = $derived(Math.max(1, Math.floor((laneH - 64) / TILE_H)));
 
-  type Lane = { i: number; y: number; mid: number; forward: boolean };
-  const lanes = $derived.by<Lane[]>(() => {
-    const out: Lane[] = [];
-    for (let i = lo; i <= hi; i++) {
-      const y = 24 + (i - lo) * laneH;
-      out.push({ i, y, mid: y + laneH / 2, forward: ((i % 2) + 2) % 2 === 0 });
-    }
-    return out;
-  });
+  const lanes = $derived<Lane[]>(lanesOf(lo, hi, laneH));
   const total = $derived(48 + (hi - lo + 1) * laneH);
   const laneOf = (i: number) => lanes[i - lo];
   const xOf = (lane: Lane, slot: number, n = slotsIn(lane.i)) => {
@@ -280,23 +221,8 @@
     return lane.forward ? left + off : right - off;
   };
 
-  /** El camino: un carril por tramo y una curva hacia el siguiente. */
-  const road = $derived.by(() => {
-    if (!lanes.length || !width) return '';
-    const parts: string[] = [];
-    lanes.forEach((ln, k) => {
-      const a = ln.forward ? left : right;
-      const b = ln.forward ? right : left;
-      parts.push(k === 0 ? `M ${a} ${ln.mid}` : `L ${a} ${ln.mid}`);
-      parts.push(`L ${b} ${ln.mid}`);
-      const next = lanes[k + 1];
-      if (next) {
-        const bulge = CURVE * (ln.forward ? 1 : -1);
-        parts.push(`C ${b + bulge} ${ln.mid} ${b + bulge} ${next.mid} ${b} ${next.mid}`);
-      }
-    });
-    return parts.join(' ');
-  });
+  /** The road: one lane per stretch and a curve to the next. */
+  const road = $derived(!lanes.length || !width ? '' : roadPath(lanes, left, right, CURVE));
 
   type Placed = Tile & { x: number; y: number; mid: number; lane: number; group: string; more?: number };
   const placed = $derived.by<Placed[]>(() => {
@@ -317,7 +243,7 @@
   });
   const placedByKey = $derived(new Map(placed.map((p) => [p.key, p])));
 
-  /** dónde está hoy en el camino: en «Semana», cerca del inicio de su carril (pasando su etiqueta) */
+  /** where today is on the road: in "Week", near the start of its lane (past its label) */
   const now = $derived.by(() => {
     const ln = laneOf(0);
     if (!ln || !width) return null;
@@ -325,19 +251,17 @@
     return { x, y: ln.mid };
   });
 
-  // ---- la lupa ------------------------------------------------------------------
-  // Donde está el cursor el camino se ensancha y lo que va encima crece, en
-  // degradado: en el centro, al máximo; en el borde de la lupa, nada. Las
-  // casillas del carril se abren como el Dock —cada hueco crece lo mismo que
-  // las casillas, así no se enciman— sin salirse del carril. Es sólo vista: la
-  // fecha de nada cambia. Con ratón; en pantallas táctiles no hay cursor.
-  const fall = (u: number) => (u >= 1 ? 0 : (1 - u * u) ** 2);
-  /** ∫₀ᵘ fall: cuánto se ha abierto el carril hasta `u` */
-  const spread = (u: number) => (u >= 1 ? 8 / 15 : u - (2 * u ** 3) / 3 + u ** 5 / 5);
-  const GROW = 0.45; // cuánto crecen las casillas bajo el cursor
-  const SWELL = 0.45; // cuánto se ensancha el camino (ya es grueso: más cerraría el hueco de la vuelta)
-  const LR = $derived(Math.max(170, Math.min(300, span * 0.22))); // radio a lo largo
-  const LV = $derived(laneH * 0.7); // radio a lo alto: un carril, no el de al lado
+  // ---- the lens -----------------------------------------------------------------
+  // Where the cursor is, the road widens and what is on it grows, in a gradient:
+  // at the center, the most; at the lens's edge, nothing. The lane's tiles open
+  // like the Dock —each gap grows as much as the tiles, so they do not
+  // overlap— without leaving the lane. It is only view: nothing's date changes.
+  // With a mouse; touch screens have no cursor.
+  // (`fall` and `spread`, the lens's falloff and how much a lane opens: lib/roadmap)
+  const GROW = 0.45; // how much the tiles grow under the cursor
+  const SWELL = 0.45; // how much the road widens (it is already thick: more would close the turn's gap)
+  const LR = $derived(Math.max(170, Math.min(300, span * 0.22))); // radius along
+  const LV = $derived(laneH * 0.7); // radius across: one lane, not the next one
   let lens = $state({ x: 0, y: 0, k: 0 });
   const aim = { x: 0, y: 0, k: 0, cx: 0, cy: 0, track: false };
   let raf = 0;
@@ -353,16 +277,16 @@
     lens = { x: nx, y: ny, k: nk };
     raf = requestAnimationFrame(frame);
   }
-  // La lupa se enciende sólo SOBRE el camino: a poca distancia de su centro, o
-  // encima de algo que va en él (una casilla, una señal, una pieza). En los
-  // márgenes o entre carriles, no. Una vez encendida se apaga un poco más lejos
-  // de donde se encendió, para que no parpadee en el borde.
+  // The lens lights up only OVER the road: close to its center, or over
+  // something on it (a tile, a sign, a piece). Not in the margins or between
+  // lanes. Once lit, it goes off a bit farther than where it lit up, so it does
+  // not flicker at the edge.
   let onRoad = false;
   function nearRoad(x: number, y: number) {
-    // Con el carril como tope: se apaga siempre antes de la mitad entre dos
-    // carriles, por grueso que sea el camino.
-    // Desde el BORDE del camino (medio grueso más un aire), no desde su centro:
-    // si no, un camino grueso encendería la lupa lejos de él.
+    // With the lane as a cap: it always goes off before half way between two
+    // lanes, however thick the road.
+    // From the road's EDGE (half the thickness plus some air), not its center:
+    // otherwise a thick road would light the lens far from it.
     const on = Math.min(RW / 2 + 28, laneH * 0.38);
     const reach = onRoad ? Math.min(on + 12, laneH * 0.45) : on;
     for (const p of samples) {
@@ -377,14 +301,14 @@
     if (!world) return;
     const r = world.getBoundingClientRect();
     const x = clientX - r.left, y = clientY - r.top;
-    // Sobre la tarjeta de una pila la lupa sigue encendida pero quieta.
+    // Over a stack's card the lens stays lit but still.
     if (target?.closest('.stack-card')) { onRoad = true; aim.k = 1; if (!raf) raf = requestAnimationFrame(frame); return; }
     onRoad = !zooming && (!!target?.closest('.tile, .sign, .piece') || nearRoad(x, y));
     aim.k = onRoad ? 1 : 0;
     if (onRoad) {
       aim.x = x;
       aim.y = y;
-      // Al entrar, la lupa aparece donde está el cursor; no viaja desde donde se fue.
+      // On entering, the lens appears where the cursor is; it does not travel from where it left.
       if (lens.k < 0.01) lens = { x, y, k: lens.k };
     }
     if (!raf) raf = requestAnimationFrame(frame);
@@ -402,70 +326,27 @@
   }
   onDestroy(() => cancelAnimationFrame(raf));
 
-  /** dónde se ve algo de un carril con la lupa encima, y a qué escala */
-  function lensed(x: number, y: number, mid: number) {
-    const k = lens.k;
-    const v = k < 0.004 ? 0 : fall(Math.abs(mid - lens.y) / LV) * k;
-    if (v < 0.004) return { x, y, s: 1 };
-    const t = x - lens.x;
-    const u = Math.abs(t) / LR;
-    const s = 1 + GROW * v * fall(u);
-    // Se abre hacia los lados, y cede antes de llegar al final del carril.
-    const push = GROW * v * LR * spread(u);
-    const room = Math.max(0, t >= 0 ? right - 14 - x : x - left - 14);
-    const moved = room > 0 ? (push * room) / (room + push) : 0;
-    return { x: x + Math.sign(t) * moved, y: mid + (y - mid) * s, s };
-  }
+  /** where something of a lane shows with the lens over it, and at what scale */
+  const lensed = (x: number, y: number, mid: number) =>
+    lensAt(x, y, mid, lens, { grow: GROW, along: LR, across: LV, left, right });
 
-  /** el centro del camino, muestreado: para ensancharlo bajo el cursor */
-  type Sample = { x: number; y: number; nx: number; ny: number; curve?: number };
-  const samples = $derived.by<Sample[]>(() => {
-    const out: Sample[] = [];
-    if (!lanes.length || !width) return out;
-    const STEP = 6;
-    lanes.forEach((ln, k) => {
-      const a = ln.forward ? left : right;
-      const b = ln.forward ? right : left;
-      // La normal sale siempre de la dirección del camino (−dy, dx), en recta y
-      // en curva: si una apuntara al revés que la otra, la figura se torcería
-      // en la unión y dejaría un hueco.
-      const ny = b >= a ? 1 : -1;
-      const n = Math.max(1, Math.ceil(Math.abs(b - a) / STEP));
-      for (let j = 0; j < n; j++) out.push({ x: a + ((b - a) * j) / n, y: ln.mid, nx: 0, ny });
-      const next = lanes[k + 1];
-      if (!next) { out.push({ x: b, y: ln.mid, nx: 0, ny }); return; }
-      // La curva: la misma cúbica que dibuja `road`.
-      const c = b + CURVE * (ln.forward ? 1 : -1);
-      const P = [[b, ln.mid], [c, ln.mid], [c, next.mid], [b, next.mid]];
-      const N = 28;
-      for (let j = 0; j < N; j++) {
-        const t = j / N, m = 1 - t;
-        const x = m ** 3 * P[0][0] + 3 * m * m * t * P[1][0] + 3 * m * t * t * P[2][0] + t ** 3 * P[3][0];
-        const y = m ** 3 * P[0][1] + 3 * m * m * t * P[1][1] + 3 * m * t * t * P[2][1] + t ** 3 * P[3][1];
-        let dx = 3 * m * m * (P[1][0] - P[0][0]) + 6 * m * t * (P[2][0] - P[1][0]) + 3 * t * t * (P[3][0] - P[2][0]);
-        let dy = 3 * m * m * (P[1][1] - P[0][1]) + 6 * m * t * (P[2][1] - P[1][1]) + 3 * t * t * (P[3][1] - P[2][1]);
-        const len = Math.hypot(dx, dy) || 1;
-        dx /= len; dy /= len;
-        out.push({ x, y, nx: -dy, ny: dx, curve: k + 1 });
-      }
-    });
-    return out;
-  });
+  /** the road's center line, sampled: to widen it under the cursor */
+  const samples = $derived<RoadSample[]>(!lanes.length || !width ? [] : roadSamples(lanes, left, right, CURVE));
 
-  /** cuánto ensancha la lupa el camino en un punto: 0 lejos, 1 bajo el cursor */
+  /** how much the lens widens the road at a point: 0 far away, 1 under the cursor */
   const swellAt = (x: number, y: number) => fall(Math.hypot((x - lens.x) / LR, (y - lens.y) / LV)) * lens.k;
 
-  /** el tramo ensanchado: una figura por capa (sombra, costado, cara, brillo) */
+  /** the widened stretch: one shape per layer (shadow, side, face, shine) */
   const swell = $derived.by(() => {
     const none = { shadow: '', side: '', body: '', shine: '', box: null as null | { x: number; y: number; w: number; h: number } };
     if (lens.k < 0.01 || !samples.length) return none;
-    type Pt = Sample & { w: number };
+    type Pt = RoadSample & { w: number };
     const g = samples.map((p) => swellAt(p.x, p.y));
     const on = g.map((v) => v > 0.002);
-    // Un tramo nunca termina dentro de una curva: si la toca, la toma entera y
-    // un punto de recta a cada lado. En la recta el corte es vertical y las
-    // capas corridas hacia arriba o abajo empalman exactas; en la curva el
-    // brillo y el costado asomarían (o faltarían) más allá del corte.
+    // A stretch never ends inside a curve: if it touches one, it takes it whole
+    // plus one straight point on each side. On the straight the cut is vertical
+    // and layers shifted up or down join exactly; on the curve the shine and
+    // the side would peek out (or be missing) past the cut.
     const touched = new Set(samples.filter((p, i) => p.curve && on[i]).map((p) => p.curve));
     samples.forEach((p, i) => {
       if (!p.curve || !touched.has(p.curve)) return;
@@ -480,27 +361,27 @@
       else if (run) { runs.push(run); run = null; }
     });
     if (run) runs.push(run);
-    // Las mismas medidas que el trazo de abajo, redondeadas igual, y crecidas
-    // en proporción: donde la lupa no ensancha, coinciden al píxel.
+    // The same measures as the stroke underneath, rounded the same way, and
+    // grown in proportion: where the lens does not widen, they match to the pixel.
     const dS = Math.round(RW * 0.28), dH = Math.round(RW * 0.45), shW = Math.max(2, Math.round(RW * 0.14));
     const pt = (p: Pt, off: number, drop: number) => `${(p.x + p.nx * off).toFixed(1)} ${(p.y + p.ny * off + drop).toFixed(1)}`;
     const long = runs.filter((r) => r.length > 1);
-    /** un listón de ancho variable, corrido hacia abajo */
+    /** a strip of variable width, shifted down */
     const band = (half: (q: number) => number, drop: (q: number) => number) =>
       long.map((r) => {
         const a = r.map((p) => pt(p, half(p.w / RW), drop(p.w / RW)));
         const b = r.map((p) => pt(p, -half(p.w / RW), drop(p.w / RW))).reverse();
         return `M ${a.join(' L ')} L ${b.join(' L ')} Z`;
       }).join(' ');
-    // La sombra: sólo lo que la lupa agrega a cada lado (entre la sombra de
-    // siempre y la crecida). Repetir la sombra entera la oscurecería al doble.
+    // The shadow: only what the lens adds on each side (between the usual
+    // shadow and the grown one). Repeating the whole shadow would darken it twice.
     const ring = long.flatMap((r) => [1, -1].map((side) => {
       const out = r.map((p) => pt(p, side * (p.w + 6) / 2, (dH * p.w) / RW));
       const inn = r.map((p) => pt(p, side * (RW + 6) / 2, dH)).reverse();
       return `M ${out.join(' L ')} L ${inn.join(' L ')} Z`;
     })).join(' ');
-    // La caja de la sombra, con margen en píxeles para el desenfoque: un margen
-    // en porcentaje de una franja tan delgada lo recortaría.
+    // The shadow's box, with a margin in pixels for the blur: a margin as a
+    // percentage of such a thin strip would clip it.
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const r of long) for (const p of r) {
       x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x);
@@ -516,7 +397,7 @@
     };
   });
 
-  // ---- piezas --------------------------------------------------------------------
+  // ---- pieces -------------------------------------------------------------------
   type Piece = { id: string; name: string; avatar: string; x: number; y: number; mid: number; late: number; on?: string; day?: string; group?: string };
   const pieces = $derived.by<Piece[]>(() => {
     if (!width) return [];
@@ -530,8 +411,8 @@
       const person = people.find((p) => p.id === pid);
       if (!person) continue;
       const next = ts.filter((t) => t.open).sort((a, b) => a.day.localeCompare(b.day))[0];
-      // Sin nada abierto espera en hoy; si hoy no está a la vista (se saltó
-      // lejos con el minimapa), esa pieza no se dibuja.
+      // With nothing open it waits on today; if today is not in view (jumped far
+      // with the minimap), that piece is not drawn.
       if (!next && !now) continue;
       let x = now?.x ?? 0, y = now?.y ?? 0, mid = now?.y ?? 0, late = 0;
       let group: string | undefined = next ? undefined : 'now';
@@ -539,7 +420,7 @@
         const spot = placedByKey.get(next.key);
         if (spot) { x = spot.x; y = spot.y; mid = spot.mid; group = spot.group; }
         else {
-          // Fuera de la ventana o debajo de un «+N»: en su lugar, sobre el camino.
+          // Outside the window or under a "+N": in its place, on the road.
           const i = laneIndex(next.day);
           const ln = laneOf(Math.min(hi, Math.max(lo, i)));
           if (ln) { x = i < lo ? (ln.forward ? left : right) : i > hi ? (ln.forward ? right : left) : xOf(ln, unit === 'day' ? 0 : slotIndex(next.day, i)); y = mid = ln.mid; }
@@ -548,7 +429,7 @@
       }
       out.push({ id: pid, name: person.display_name || person.email, avatar: avatarUrl(person, '64x64'), x, y, mid, late, on: next?.name, day: next?.day, group });
     }
-    // Varias en el mismo sitio: en abanico, sin taparse.
+    // Several in the same spot: fanned out, not covering each other.
     const at = new Map<string, Piece[]>();
     for (const p of out) {
       const k = `${Math.round(p.x)}:${Math.round(p.y)}`;
@@ -562,11 +443,11 @@
     return out;
   });
 
-  // ---- pilas --------------------------------------------------------------------
-  // Donde caben varias cosas en un lugar —una pieza sobre su casilla, casillas
-  // apiladas, las que se esconden detrás de «+N»— el hover abre la pila: una
-  // tarjeta con TODO lo que hay ahí, cada trabajo con su enlace. Mientras está
-  // abierta la lupa se queda quieta, para que nada se mueva debajo.
+  // ---- stacks -------------------------------------------------------------------
+  // Where several things share a place —a piece on its tile, stacked tiles, the
+  // ones hidden behind "+N"— hover opens the stack: a card with EVERYTHING
+  // there, each piece of work with its link. While it is open the lens stays
+  // still, so nothing moves underneath.
   type Stack = { key: string; x: number; y: number; mid: number; tiles: Tile[]; people: Piece[] };
   const stacks = $derived.by(() => {
     const out = new Map<string, Stack>();
@@ -584,8 +465,8 @@
     }
     return out;
   });
-  /** abre tarjeta si en su lugar hay más de una cosa, o si las casillas son
-      fichas redondas (Año, pantallas angostas): ahí no se lee nada sin ella */
+  /** opens a card if its place holds more than one thing, or if the tiles are
+      round chips (Year, narrow screens): there nothing reads without it */
   const crowded = (key?: string) => {
     const st = key ? stacks.get(key) : undefined;
     return !!st && (st.tiles.length + st.people.length > 1 || compact);
@@ -603,34 +484,34 @@
   }
   onDestroy(() => clearTimeout(stackTimer));
   const stack = $derived(stackKey ? stacks.get(stackKey) ?? null : null);
-  /** la tarjeta: arriba de la pila, o abajo si arriba no hay lugar en la vista */
+  /** the card: above the stack, or below if there is no room above in the view */
   const stackAt = $derived.by(() => {
     if (!stack || !scroller) return null;
     const L = lensed(stack.x, stack.y, stack.mid);
     const below = L.y - scroller.scrollTop < 300;
     const half = Math.min(150, span / 2);
-    // Arriba, por encima también de la pieza si hay una parada ahí.
+    // Above, also above the piece if one stands there.
     const up = (stack.people.length && stack.tiles.length ? 72 : 34) * L.s;
     return { x: Math.max(left + half - M / 2, Math.min(right - half + M / 2, L.x)), y: below ? L.y + 36 * L.s : L.y - up, below };
   });
   function stackRange(st: Stack) {
     const days = [...st.tiles.map((t) => t.day), ...st.people.filter((p) => !st.tiles.length && p.day).map((p) => p.day!)].sort();
-    if (!days.length) return 'Hoy';
+    if (!days.length) return t('Today');
     return days[0] === days[days.length - 1] ? fmtDay(days[0]) : `${fmtDay(days[0])} – ${fmtDay(days[days.length - 1])}`;
   }
 
-  // ---- desplazamiento sin fin ----------------------------------------------------
+  // ---- endless scrolling --------------------------------------------------------
   let scroller = $state<HTMLElement | null>(null);
-  /** qué altura del mundo está en el centro de la vista */
+  /** which height of the world is at the center of the view */
   let seen = $state(0);
-  /** cuánto se ha bajado, y hacia dónde fue el último paso (1 abajo, -1 arriba) */
+  /** how far it has scrolled, and which way the last step went (1 down, -1 up) */
   let scrollY = $state(0);
   let scrollDir = $state(1);
   let centered = $state(false);
   let growing = false;
   async function goToday(smooth = true) {
     if (!scroller) return;
-    // Tras un salto lejano hoy puede no estar en la ventana: se vuelve a armar.
+    // After a far jump today may not be in the window: it is rebuilt.
     if (!laneOf(0)) { resetWindow(); await tick(); smooth = false; }
     if (!now) return;
     scroller.scrollTo({ top: Math.max(0, now.y - scroller.clientHeight / 2), behavior: smooth ? 'smooth' : 'auto' });
@@ -641,10 +522,10 @@
       tick().then(() => goToday(false));
     }
   });
-  // Cambiar la escala es un zoom: hacia «Semana» se acerca, hacia «Año» se
-  // aleja. Dos tiempos, los dos con origen en hoy: la vista vieja se va (se
-  // agranda y se desvanece al acercarse; se encoge al alejarse) y la nueva llega
-  // del lado contrario. Sin movimiento si la persona lo pidió así.
+  // Changing the scale is a zoom: towards "Week" it zooms in, towards "Year" it
+  // zooms out. Two beats, both with today as origin: the old view leaves (grows
+  // and fades when zooming in; shrinks when zooming out) and the new one arrives
+  // from the opposite side. No motion if the person asked for that.
   const DEPTH: Record<Zoom, number> = { week: 0, month: 1, year: 2 };
   let world = $state<HTMLElement | null>(null);
   let zooming = false;
@@ -666,7 +547,7 @@
         ).finished.catch(() => {});
       }
       zoom = z;
-      try { localStorage.setItem(zoomKey, z); } catch { /* sin memoria, sólo esta vez */ }
+      try { localStorage.setItem(zoomKey, z); } catch { /* no memory, just this time */ }
       resetWindow();
       await tick();
       goToday(false);
@@ -689,7 +570,7 @@
       scrollDir = scroller.scrollTop >= scrollY ? 1 : -1;
       scrollY = scroller.scrollTop;
     }
-    // El cursor no se movió pero el camino sí: ¿sigue encima?
+    // The cursor did not move but the road did: is it still over it?
     if (aim.track) aimAt(aim.cx, aim.cy);
     if (!scroller || growing || zooming || !centered) return;
     const { scrollTop, clientHeight, scrollHeight } = scroller;
@@ -697,13 +578,13 @@
       growing = true;
       const before = total;
       lo -= step;
-      // Lo de arriba empuja todo `step` carriles: `scrollY` se corre ya, en el
-      // mismo cambio, para que el badge no lea por un cuadro una altura vieja
-      // sobre carriles nuevos (saltaba a un mes de antes y volvía).
+      // What is added above pushes everything down `step` lanes: `scrollY` is
+      // shifted now, in the same change, so the badge does not read an old height
+      // over new lanes for a frame (it jumped to a month before and back).
       scrollY += step * laneH;
       await tick();
-      // Lo que se agregó arriba empuja todo hacia abajo: se compensa para que
-      // la vista no salte.
+      // What was added above pushes everything down: compensate so the view
+      // does not jump.
       scroller.scrollTop += total - before;
       growing = false;
     } else if (scrollTop + clientHeight > scrollHeight - laneH * 2) {
@@ -714,20 +595,20 @@
     }
   }
 
-  // ---- texto ---------------------------------------------------------------------
-  const fmtDay = (day: string) => fromDay(day).toLocaleDateString('es', { day: 'numeric', month: 'short' });
+  // ---- text ---------------------------------------------------------------------
+  const fmtDay = (day: string) => fromDay(day).toLocaleDateString(i18n.lang, { day: 'numeric', month: 'short' });
   const cap = (s: string) => `${s[0].toUpperCase()}${s.slice(1)}`;
-  const monthLabel = (d: Date) => `${cap(d.toLocaleDateString('es', { month: 'long' }))} ${d.getFullYear()}`;
-  const short = (d: Date) => d.toLocaleDateString('es', { month: 'short' }).replace('.', '');
-  /** el número de semana (ISO con el lunes; si no, la 1 es la del 1 de enero) */
+  const monthLabel = (d: Date) => `${cap(d.toLocaleDateString(i18n.lang, { month: 'long' }))} ${d.getFullYear()}`;
+  const short = (d: Date) => d.toLocaleDateString(i18n.lang, { month: 'short' }).replace('.', '');
+  /** the week number (ISO when Monday; otherwise week 1 is the one with January 1st) */
   const isoWeek = (d: Date) => weekNumber(d, first);
   const weekRange = (a: Date) => {
     const b = addDays(a, 6);
     return a.getMonth() === b.getMonth() ? `${a.getDate()} – ${b.getDate()} ${short(b)}` : `${a.getDate()} ${short(a)} – ${b.getDate()} ${short(b)}`;
   };
   type LaneLabel = { head: string; week?: { n: number; range: string }; name: string };
-  /** la etiqueta de cada carril, y los títulos por nivel: el mes con su año (o el
-   *  año, en «Año») y, en «Semana», la semana cuando empieza */
+  /** each lane's label, and the titles per level: the month with its year (or
+   *  the year, in "Year") and, in "Week", the week when it starts */
   function laneLabel(ln: Lane): LaneLabel {
     const s = laneStart(ln.i);
     const e = addDays(laneStart(ln.i + 1), -1);
@@ -735,39 +616,39 @@
       return {
         head: s.getDate() === 1 || ln.i === lo ? monthLabel(s) : '',
         week: s.getDay() === first || ln.i === lo ? { n: isoWeek(s), range: weekRange(weekOf(s)) } : undefined,
-        // el día, entre caminos: en «Semana» cada carril es uno
-        name: `${s.toLocaleDateString('es', { weekday: 'short' }).replace('.', '')} ${s.getDate()} ${short(s)}`,
+        // the day, between roads: in "Week" each lane is one
+        name: `${s.toLocaleDateString(i18n.lang, { weekday: 'short' }).replace('.', '')} ${s.getDate()} ${short(s)}`,
       };
     }
     if (unit === 'week') {
       const head = e.getMonth() !== s.getMonth() || s.getDate() === 1 || ln.i === lo ? monthLabel(e.getMonth() !== s.getMonth() ? e : s) : '';
-      // la semana, entre caminos: en «Mes» cada carril es una
-      return { head, name: `Semana ${isoWeek(s)} · ${weekRange(s)}` };
+      // the week, between roads: in "Month" each lane is one
+      return { head, name: t('Week {n} · {range}', { n: isoWeek(s), range: weekRange(s) }) };
     }
     const q = Math.floor(s.getMonth() / 3) + 1;
-    // En «Año», sin indicador entre caminos: el trimestre lo dicen las marcas de mes.
+    // In "Year", no marker between roads: the month marks tell the quarter.
     return { head: q === 1 || ln.i === lo ? String(s.getFullYear()) : '', name: '' };
   }
-  // Las metas: una franja a cuadros que cruza el camino donde algo empieza y
-  // termina, con su bandera y, debajo, el día con su mes y año. En «Semana», al
-  // empezar el lunes y al terminar el domingo; en «Mes», donde cambia el mes
-  // (el último día de uno | el primero del otro). El día de antes va del lado
-  // de donde viene el camino.
+  // The finish lines: a checkered strip across the road where something starts
+  // and ends, with its flag and, below, the day with its month and year. In
+  // "Week", on starting Monday and ending Sunday; in "Month", where the month
+  // changes (the last day of one | the first of the next). The day before goes
+  // on the side the road comes from.
   type GateTag = { text: string; side: 'l' | 'r'; start: boolean };
   type Gate = { key: string; x: number; tags: GateTag[]; flag: boolean };
-  /** el día con su mes y año: «31 oct 2026». En una pantalla angosta, sin el año
-   *  (cerca del borde se saldría; el año va en el badge). */
+  /** the day with its month and year: "31 Oct 2026". On a narrow screen, without
+   *  the year (near the edge it would overflow; the year is in the badge). */
   const fullDay = (d: Date) => (narrow ? `${d.getDate()} ${short(d)}` : `${d.getDate()} ${short(d)} ${d.getFullYear()}`);
   function gates(ln: Lane): Gate[] {
     const tail = ln.forward ? right : left;
-    // del lado de antes / de después de la puerta, según hacia dónde corre el carril
+    // the side before / after the gate, depending on which way the lane runs
     const before = ln.forward ? 'l' : 'r', after = ln.forward ? 'r' : 'l';
     const s = laneStart(ln.i);
     if (unit === 'day') {
       const out: Gate[] = [];
-      // Una meta por semana, al terminar su último día: la bandera a cuadros es
-      // la llegada. El inicio lo dicen el día del carril siguiente y el título
-      // de la semana (dos franjas a los lados de una vuelta se leían como dos).
+      // One finish line per week, after its last day: the checkered flag is the
+      // arrival. The start is told by the next lane's day and the week's title
+      // (two strips on either side of a turn read as two).
       if (s.getDay() === (first + 6) % 7) out.push({ key: `out${ln.i}`, x: tail, flag: true, tags: [{ text: fullDay(s), side: before, start: false }] });
       return out;
     }
@@ -785,7 +666,7 @@
     }
     return [];
   }
-  /** en «Año», dónde empieza cada mes del trimestre */
+  /** in "Year", where each month of the quarter starts */
   function monthTicks(ln: Lane) {
     if (unit !== 'quarter') return [];
     const s = laneStart(ln.i);
@@ -794,21 +675,21 @@
       return { label: short(m), x: xOf(ln, slotIndex(isoDay(m), ln.i)) };
     });
   }
-  // ---- el título que se funde con el badge -------------------------------------
-  // Al subir bajo el badge, un título (el mes con su año; en «Semana», también la
-  // semana; en «Año», el año) se encoge y se desvanece, y el badge lo recibe: se
-  // ensancha y lo muestra junto a «Roadmap». Al volver, sale de nuevo.
+  // ---- the title that merges into the badge ------------------------------------
+  // Scrolling up under the badge, a title (the month with its year; in "Week",
+  // also the week; in "Year", the year) shrinks and fades, and the badge takes
+  // it: it widens and shows it next to "Roadmap". Going back, it comes out again.
   let rmHead = $state<HTMLElement | null>(null);
   let headH = $state(0);
-  /** la línea, en el scroller, donde un título ya pasó bajo el badge */
+  /** the line, in the scroller, where a title has passed under the badge */
   const headLine = $derived((rmHead?.offsetTop ?? 16) + headH + 4);
-  const MERGE = 80; // cuánto antes de la línea empieza a fundirse
+  const MERGE = 80; // how far before the line it starts merging
   const merge = (ln: Lane) => Math.max(0, Math.min(1, 1 - (ln.y + 4 - scrollY - headLine) / MERGE));
-  /** lo que el badge recibió: el mes con su año (el año, en «Año») y, en «Semana», la semana */
+  /** what the badge received: the month with its year (the year, in "Year") and, in "Week", the week */
   type Ctx = { key: string; month: string; week?: number };
   const ctx = $derived.by<Ctx | null>(() => {
     if (!lanes.length) return null;
-    // el carril cuyo título ya cruzó la línea, y hacia atrás el último de cada nivel
+    // the lane whose title already crossed the line, and backwards the last one of each level
     const i0 = Math.max(lo, Math.min(hi, lo + Math.floor((scrollY + headLine - 28) / laneH)));
     let month = '', week: number | undefined;
     for (let i = i0; i >= lo && (!month || (unit === 'day' && !week)); i--) {
@@ -819,11 +700,11 @@
     return month ? { key: `${month}·${week ?? ''}`, month, week } : null;
   });
   const reduceMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  // El ancho del badge, animado: con `width: max-content` CSS no lo anima solo.
-  // Sólo cuando cambia el TEXTO: `ctx` es un objeto nuevo en cada paso del
-  // scroll, y depender de él volvía a medir a media animación y la reiniciaba
-  // (el badge se abría y cerraba solo). Se mide lo que se VE antes de cambiar el
-  // DOM, y se anima de ahí a la medida nueva, sin otra animación encima.
+  // The badge's width, animated: with `width: max-content` CSS does not animate
+  // it. Only when the TEXT changes: `ctx` is a new object on every scroll step,
+  // and depending on it re-measured mid-animation and restarted it (the badge
+  // opened and closed on its own). What is SEEN is measured before changing the
+  // DOM, and animated from there to the new size, with no other animation on top.
   const ctxKey = $derived(ctx?.key ?? '');
   let fromW = 0;
   $effect.pre(() => {
@@ -843,11 +724,11 @@
     }
   });
 
-  // ---- minimapa ------------------------------------------------------------------
-  // Como el índice del Markdown: una columna de rayas a la derecha, cada una un
-  // mes (un trimestre en «Año»), más larga cuanto más trabajo tiene. Se ve la
-  // FORMA del tiempo sin leer nada; la del centro de la vista se enciende; al
-  // pasar se abre con nombres y cuentas, y un clic lleva ahí.
+  // ---- minimap ------------------------------------------------------------------
+  // Like the Markdown index: a column of dashes on the right, each one a month
+  // (a quarter in "Year"), longer the more work it has. The SHAPE of time shows
+  // without reading anything; the one at the center of the view lights up; on
+  // hover it opens with names and counts, and a click goes there.
   type Mark = { key: string; start: Date; label: string; n: number; late: number; today: boolean };
   const byQuarter = $derived(unit === 'quarter');
   const markOf = (d: Date) => new Date(d.getFullYear(), byQuarter ? Math.floor(d.getMonth() / 3) * 3 : d.getMonth(), 1);
@@ -876,7 +757,7 @@
     for (let d = a; d <= b; d = new Date(d.getFullYear(), d.getMonth() + stepM, 1)) {
       const k = isoDay(d);
       const q = Math.floor(d.getMonth() / 3) + 1;
-      out.push({ key: k, start: d, label: byQuarter ? `T${q} ${d.getFullYear()}` : monthLabel(d), n: count.get(k)?.n ?? 0, late: count.get(k)?.late ?? 0, today: k === isoDay(t0) });
+      out.push({ key: k, start: d, label: byQuarter ? t('Q{q} {year}', { q, year: d.getFullYear() }) : monthLabel(d), n: count.get(k)?.n ?? 0, late: count.get(k)?.late ?? 0, today: k === isoDay(t0) });
     }
     if (out.length > MAX_MARKS) {
       const ti = out.findIndex((m) => m.today);
@@ -885,7 +766,7 @@
     }
     return out;
   });
-  /** la marca del centro de la vista */
+  /** the mark at the center of the view */
   const activeMark = $derived.by(() => {
     if (!lanes.length) return '';
     const i = Math.max(lo, Math.min(hi, lo + Math.floor((seen - 24) / laneH)));
@@ -896,8 +777,8 @@
     if (m.today) { goToday(); return; }
     const i = laneIndex(isoDay(m.start));
     const ln = laneOf(i);
-    // Dentro de lo que ya está dibujado, se desliza; lejos, se arma la ventana
-    // alrededor del destino (sin dibujar todo lo de en medio) y se salta.
+    // Within what is already drawn, it slides; far away, the window is built
+    // around the target (without drawing everything in between) and it jumps.
     if (ln && i - 2 >= lo && i + perScreen <= hi) {
       scroller.scrollTo({ top: Math.max(0, ln.y - 80), behavior: 'smooth' });
       return;
@@ -905,7 +786,7 @@
     growing = true;
     lo = i - Math.ceil(perScreen * 3);
     hi = i + Math.ceil(perScreen * 5);
-    // la altura a la que se va a saltar, ya (ver el crecimiento en `onscroll`)
+    // the height it is about to jump to, now (see the growth in `onscroll`)
     scrollY = Math.max(0, 24 + (i - lo) * laneH - 80);
     await tick();
     const to = laneOf(i);
@@ -915,12 +796,12 @@
     growing = false;
   }
 
-  const kindName = { bubble: 'Módulo', thread: 'Hilo', event: 'Fecha del calendario' };
-  function describe(t: Tile) {
-    const bits = [t.name, kindName[t.kind]];
-    if (t.life) bits.push(bandName(t.life));
-    bits.push(fmtDay(t.day));
-    if (t.project) bits.push(t.project);
+  const kindName = { bubble: 'Module', thread: 'Thread', event: 'Calendar date' };
+  function describe(tile: Tile) {
+    const bits = [tile.name, t(kindName[tile.kind])];
+    if (tile.life) bits.push(bandName(tile.life));
+    bits.push(fmtDay(tile.day));
+    if (tile.project) bits.push(tile.project);
     return bits.join(' · ');
   }
   function open(t: Tile) {
@@ -928,24 +809,23 @@
     if (t.kind === 'thread' && t.seq) onopen?.(t.slug, t.seq);
     if (t.kind === 'bubble') { lastOpenBubble.set(t.id); onopenboard?.(t.slug); }
   }
-  const initials = (name: string) => name.split(/\s+/).map((s) => s[0]).join('').slice(0, 2).toUpperCase();
 </script>
 
 <div class="roadmap">
-  <!-- El mismo badge que Secuencia; los filtros y «Hoy», abajo al centro. El
-       equipo es el de la columna: aquí no se elige otro. -->
-  <header class="rm-head" bind:this={rmHead} bind:offsetHeight={headH} title="Sólo lectura · ↑ pasado · ↓ futuro">
+  <!-- The same badge as Sequence; filters and "Today", bottom center. The team
+       is the column's: no other is picked here. -->
+  <header class="rm-head" bind:this={rmHead} bind:offsetHeight={headH} title={t('Read only · ↑ past · ↓ future')}>
     <h1 class="pane-name display" aria-label="Roadmap"><Glyphs text={narrow && ctx ? '🗺' : '🗺 Roadmap'} tint /></h1>
     {#if ctx}
       {#key ctxKey}
-        <!-- Entra de donde viene el título: de abajo al bajar, de arriba al subir. -->
+        <!-- Enters from where the title comes: from below when scrolling down, from above when scrolling up. -->
         <span class="ctx" in:fly={{ y: 12 * scrollDir, duration: reduceMotion ? 0 : 280 }}>
           <span class="ctx-month display">{ctx.month}</span>
-          {#if ctx.week}<span class="ctx-week">{narrow ? `S${ctx.week}` : `Semana ${ctx.week}`}</span>{/if}
+          {#if ctx.week}<span class="ctx-week">{narrow ? t('W{n}', { n: ctx.week }) : t('Week {n}', { n: ctx.week })}</span>{/if}
         </span>
       {/key}
     {/if}
-    {#if error}<span class="err" role="alert">{error} <button onclick={load}>Reintentar</button></span>{/if}
+    {#if error}<span class="err" role="alert">{error} <button onclick={() => roadmap.reload()}>{t('Retry')}</button></span>{/if}
   </header>
 
   <div class="scroller" role="presentation" bind:this={scroller} bind:clientHeight={viewH} onscroll={onscroll} onpointermove={onmove} onpointerleave={onleave}>
@@ -954,7 +834,7 @@
     {:else}
       <div class="world" bind:this={world} style:height={`${total}px`} style:--rw={`${RW}px`} bind:clientWidth={width}>
         {#if width}
-          <!-- La cinta en relieve: sombra, costado, cara y brillo. -->
+          <!-- The embossed ribbon: shadow, side, face and shine. -->
           <svg class="road" width={width} height={total} aria-hidden="true">
             <defs>
               <pattern id="rm-checker" width="8" height="8" patternUnits="userSpaceOnUse">
@@ -971,13 +851,13 @@
                 </filter>
               {/if}
             </defs>
-            <!-- La sombra del tramo ensanchado va debajo de todo: así no mancha el camino. -->
+            <!-- The widened stretch's shadow goes under everything: so it does not stain the road. -->
             {#if swell.shadow && swell.box}<path class="road-shadow fill" d={swell.shadow} filter="url(#rm-swell-shadow)" />{/if}
             <path class="road-shadow" d={road} stroke-width={RW + 6} filter="url(#rm-shadow)" transform={`translate(0 ${Math.round(RW * 0.45)})`} />
             <path class="road-side" d={road} stroke-width={RW} transform={`translate(0 ${Math.round(RW * 0.28)})`} />
-            <!-- El costado ensanchado va DEBAJO de la cara de siempre: en una curva
-                 el costado corre a lo largo del camino y, encima, asomaría como una
-                 barra oscura más allá del corte de la lupa. -->
+            <!-- The widened side goes UNDER the usual face: on a curve the side
+                 runs along the road and, on top, would peek out as a dark bar
+                 past the lens cut. -->
             {#if swell.side}<path class="road-side fill swell" d={swell.side} />{/if}
             <path class="road-body" d={road} stroke-width={RW} />
             <path class="road-shine" d={road} stroke-width={Math.max(2, Math.round(RW * 0.14))} transform={`translate(0 ${-Math.round(RW * 0.28)})`} />
@@ -990,18 +870,18 @@
           {#each lanes as ln (ln.i)}
             {@const label = laneLabel(ln)}
             {#if ln.i === 0}<div class="now-band" style:top={`${ln.y}px`} style:height={`${laneH}px`}></div>{/if}
-            <!-- Los títulos, por nivel: el mes con su año, grande; la semana, mediana. -->
+            <!-- The titles, per level: the month with its year, big; the week, medium. -->
             {#if label.head || label.week}
               {@const mp = merge(ln)}
               <div class="titles" class:big={unit !== 'quarter'} style:top={`${ln.y + 4}px`}
                 style:opacity={mp ? 1 - mp : undefined} style:transform={mp ? `translateY(${-mp * 18}px) scale(${1 - mp * 0.3})` : undefined}>
                 {#if label.head}<span class="month display">{label.head}</span>{/if}
-                {#if label.week}<span class="week-head"><b class="display">Semana {label.week.n}</b> {label.week.range}</span>{/if}
+                {#if label.week}<span class="week-head"><b class="display">{t('Week {n}', { n: label.week.n })}</b> {label.week.range}</span>{/if}
               </div>
             {/if}
-            <!-- Arriba del carril, en el lado donde empieza: en «Semana», el día;
-                 en «Mes», la semana. En «Año» no hay. En una pantalla angosta los
-                 títulos (al centro) lo taparían: baja lo que ellos ocupan. -->
+            <!-- Above the lane, on the side where it starts: in "Week", the day;
+                 in "Month", the week. None in "Year". On a narrow screen the
+                 titles (centered) would cover it: it moves down by what they take. -->
             {#if label.name}
               {@const below = narrow ? (label.head && label.week ? 50 : label.head || label.week ? 28 : 0) : 0}
               <div class="lane-name" style:top={`${ln.y + 6 + below}px`}
@@ -1011,7 +891,7 @@
               {@const L = lensed(g.x, ln.mid, ln.mid)}
               {@const half = (RW * (1 + SWELL * swellAt(g.x, ln.mid))) / 2}
               <div class="gate" aria-hidden="true" style:left={`${L.x}px`} style:top={`${ln.mid - half - 4}px`} style:height={`${half * 2 + 8}px`}></div>
-              <!-- La bandera, plantada en el borde de arriba, ondea hacia donde va el camino. -->
+              <!-- The flag, planted on the top edge, waves towards where the road goes. -->
               {#if g.flag}<svg class="gate-flag" class:rev={!ln.forward} aria-hidden="true" width="32" height="36" viewBox="0 0 32 36"
                 style:left={`${L.x}px`} style:top={`${ln.mid - half - 40}px`}>
                 <rect class="pole" x="0" y="0" width="2.5" height="36" rx="1.25" />
@@ -1023,8 +903,8 @@
               {/each}
             {/each}
             {#each monthTicks(ln) as tk (tk.label)}
-              <!-- Bajo el borde del camino: con la lupa se corre como las casillas
-                   (marca la misma fecha), baja con el camino ensanchado y crece. -->
+              <!-- Under the road's edge: with the lens it shifts like the tiles
+                   (it marks the same date), moves down with the widened road and grows. -->
               {@const L = lensed(tk.x, ln.mid, ln.mid)}
               <div class="tick" style:left={`${L.x}px`} style:top={`${ln.mid + RW * (1 + SWELL * swellAt(tk.x, ln.mid)) * 0.78 + 8}px`} style:--s={L.s}>{tk.label}</div>
             {/each}
@@ -1032,32 +912,32 @@
 
           {#if now}
             {@const L = lensed(now.x, now.y, now.y)}
-            <div class="today" style:left={`${L.x}px`} style:top={`${L.y - (RW / 2) * L.s}px`} aria-label="Hoy">
-              <span class="flag">HOY</span>
+            <div class="today" style:left={`${L.x}px`} style:top={`${L.y - (RW / 2) * L.s}px`} aria-label={t('Today')}>
+              <span class="flag">{t('TODAY')}</span>
             </div>
           {/if}
 
-          {#each placed as t (t.key)}
-            {@const L = lensed(t.x, t.y, t.mid)}
-            {#if t.kind === 'event'}
-              <div class="sign" class:compact style:left={`${L.x}px`} style:top={`${L.y}px`} style:--s={L.s} style:z-index={2 + Math.round((L.s - 1) * 10)} title={crowded(t.group) ? undefined : describe(t)} role="img" aria-label={describe(t)}
-                onpointerenter={() => stackEnter(t.group)} onpointerleave={stackLeave}>
+          {#each placed as tl (tl.key)}
+            {@const L = lensed(tl.x, tl.y, tl.mid)}
+            {#if tl.kind === 'event'}
+              <div class="sign" class:compact style:left={`${L.x}px`} style:top={`${L.y}px`} style:--s={L.s} style:z-index={2 + Math.round((L.s - 1) * 10)} title={crowded(tl.group) ? undefined : describe(tl)} role="img" aria-label={describe(tl)}
+                onpointerenter={() => stackEnter(tl.group)} onpointerleave={stackLeave}>
                 <Icon of="calendar" size={compact ? '18px' : '20px'} tint />
-                {#if !compact}<span class="tname">{t.name}</span>{/if}
+                {#if !compact}<span class="tname">{tl.name}</span>{/if}
               </div>
             {:else}
-              <button class={`tile life-${t.life}`} class:compact
-                style:left={`${L.x}px`} style:top={`${L.y}px`} style:--s={L.s} style:z-index={2 + Math.round((L.s - 1) * 10)} style:width={compact ? undefined : `${Math.min(slotW(laneIndex(t.day)) - 10, 180)}px`}
-                title={crowded(t.group) ? undefined : describe(t)} aria-label={describe(t)} onclick={() => open(t)}
-                onpointerenter={() => stackEnter(t.group)} onpointerleave={stackLeave} onfocus={() => stackEnter(t.group)} onblur={stackLeave}>
-                <Icon of={bandFace(t.life ?? 'dormant')} size={compact ? '20px' : '22px'} tint />
+              <button class={`tile life-${tl.life}`} class:compact
+                style:left={`${L.x}px`} style:top={`${L.y}px`} style:--s={L.s} style:z-index={2 + Math.round((L.s - 1) * 10)} style:width={compact ? undefined : `${Math.min(slotW(laneIndex(tl.day)) - 10, 180)}px`}
+                title={crowded(tl.group) ? undefined : describe(tl)} aria-label={describe(tl)} onclick={() => open(tl)}
+                onpointerenter={() => stackEnter(tl.group)} onpointerleave={stackLeave} onfocus={() => stackEnter(tl.group)} onblur={stackLeave}>
+                <Icon of={bandFace(tl.life ?? 'dormant')} size={compact ? '20px' : '22px'} tint />
                 {#if !compact}
                   <span class="tbody">
-                    <span class="tname">{t.name}</span>
-                    <span class="tmeta">{t.kind === 'bubble' ? 'módulo' : `#${t.seq}`} · {fmtDay(t.day)}</span>
+                    <span class="tname">{tl.name}</span>
+                    <span class="tmeta">{tl.kind === 'bubble' ? t('module') : `#${tl.seq}`} · {fmtDay(tl.day)}</span>
                   </span>
                 {/if}
-                {#if t.more}<span class="more">+{t.more}</span>{/if}
+                {#if tl.more}<span class="more">+{tl.more}</span>{/if}
               </button>
             {/if}
           {/each}
@@ -1065,42 +945,42 @@
           {#each pieces as p (p.id)}
             {@const L = lensed(p.x, p.y, p.mid)}
             <div class="piece" class:late={p.late > 0} style:left={`${L.x}px`} style:top={`${L.y}px`} style:--s={L.s} style:z-index={L.s > 1.01 ? 11 : 10}
-              role="img" aria-label={`${p.name}: ${p.on ? `va en «${p.on}» (${fmtDay(p.day!)})` : 'nada abierto con fecha'}${p.late ? `, ${p.late} días de atraso` : ''}`}
-              title={crowded(p.group) ? undefined : `${p.name} · ${p.on ? `va en «${p.on}», ${fmtDay(p.day!)}` : 'nada abierto con fecha: espera en hoy'}${p.late ? ` · ${p.late} días de atraso` : ''}`}
+              role="img" aria-label={`${p.name}: ${p.on ? t('on "{name}" ({day})', { name: p.on, day: fmtDay(p.day!) }) : t('nothing open with a date')}${p.late ? `, ${t('{n} days late', { n: p.late })}` : ''}`}
+              title={crowded(p.group) ? undefined : `${p.name} · ${p.on ? t('on "{name}", {day}', { name: p.on, day: fmtDay(p.day!) }) : t('nothing open with a date: waits on today')}${p.late ? ` · ${t('{n} days late', { n: p.late })}` : ''}`}
               onpointerenter={() => stackEnter(p.group)} onpointerleave={stackLeave}>
               <span class="head">{#if p.avatar}<img src={p.avatar} alt="" />{:else}{initials(p.name)}{/if}</span>
             </div>
           {/each}
 
           {#if stack && stackAt}
-            <div class="stack-card" class:below={stackAt.below} role="group" aria-label={`Lo que hay aquí: ${stackRange(stack)}`}
+            <div class="stack-card" class:below={stackAt.below} role="group" aria-label={t('What is here: {range}', { range: stackRange(stack) })}
               style:left={`${stackAt.x}px`} style:top={`${stackAt.y}px`}
               onpointerenter={() => clearTimeout(stackTimer)} onpointerleave={stackLeave}>
               <header class="stack-head">
                 <span>{stackRange(stack)}</span>
-                <span class="stack-n">{stack.tiles.length + stack.people.length === 1 ? '1 cosa' : `${stack.tiles.length + stack.people.length} cosas`}</span>
+                <span class="stack-n">{stack.tiles.length + stack.people.length === 1 ? t('1 thing') : t('{n} things', { n: stack.tiles.length + stack.people.length })}</span>
               </header>
               {#each stack.people as p (p.id)}
                 <div class="stack-row who" class:late={p.late > 0}>
                   <span class="mini">{#if p.avatar}<img src={p.avatar} alt="" />{:else}{initials(p.name)}{/if}</span>
                   <span class="stack-body">
                     <span class="tname">{p.name}</span>
-                    <span class="tmeta">{p.on ? `va en «${p.on}»` : 'nada abierto con fecha'}{#if p.late}{' · '}<b class="late-n">{p.late} días de atraso</b>{/if}</span>
+                    <span class="tmeta">{p.on ? t('on "{name}"', { name: p.on }) : t('nothing open with a date')}{#if p.late}{' · '}<b class="late-n">{t('{n} days late', { n: p.late })}</b>{/if}</span>
                   </span>
                 </div>
               {/each}
-              {#each stack.tiles as t (t.key)}
-                {#if t.kind === 'event'}
+              {#each stack.tiles as tl (tl.key)}
+                {#if tl.kind === 'event'}
                   <div class="stack-row">
                     <Icon of="calendar" size="20px" tint />
-                    <span class="stack-body"><span class="tname">{t.name}</span><span class="tmeta">fecha del calendario · {fmtDay(t.day)}</span></span>
+                    <span class="stack-body"><span class="tname">{tl.name}</span><span class="tmeta">{t('calendar date')} · {fmtDay(tl.day)}</span></span>
                   </div>
                 {:else}
-                  <button class="stack-row work" onclick={() => open(t)}>
-                    <Icon of={bandFace(t.life ?? 'dormant')} size="20px" tint />
+                  <button class="stack-row work" onclick={() => open(tl)}>
+                    <Icon of={bandFace(tl.life ?? 'dormant')} size="20px" tint />
                     <span class="stack-body">
-                      <span class="tname">{t.name}</span>
-                      <span class="tmeta">{t.kind === 'bubble' ? 'módulo' : `#${t.seq}`} · {fmtDay(t.day)}{#if t.project}{` · ${t.project}`}{/if}</span>
+                      <span class="tname">{tl.name}</span>
+                      <span class="tmeta">{tl.kind === 'bubble' ? t('module') : `#${tl.seq}`} · {fmtDay(tl.day)}{#if tl.project}{` · ${tl.project}`}{/if}</span>
                     </span>
                   </button>
                 {/if}
@@ -1113,22 +993,22 @@
   </div>
 
   <div class="rm-filters">
-    <div class="seg" role="group" aria-label="Qué se ve en el camino">
-      <button class:on={mode === 'all'} aria-pressed={mode === 'all'} onclick={() => (mode = 'all')}>Todo</button>
-      <button class:on={mode === 'bubbles'} aria-pressed={mode === 'bubbles'} onclick={() => (mode = 'bubbles')}>Módulos</button>
-      <button class:on={mode === 'threads'} aria-pressed={mode === 'threads'} onclick={() => (mode = 'threads')}>Hilos</button>
+    <div class="seg" role="group" aria-label={t('What shows on the road')}>
+      <button class:on={mode === 'all'} aria-pressed={mode === 'all'} onclick={() => (mode = 'all')}>{t('Everything')}</button>
+      <button class:on={mode === 'bubbles'} aria-pressed={mode === 'bubbles'} onclick={() => (mode = 'bubbles')}>{t('Modules')}</button>
+      <button class:on={mode === 'threads'} aria-pressed={mode === 'threads'} onclick={() => (mode = 'threads')}>{t('Threads')}</button>
     </div>
-    <div class="seg zoom" role="group" aria-label="Qué llena la pantalla">
+    <div class="seg zoom" role="group" aria-label={t('What fills the screen')}>
       {#each Object.entries(ZOOMS) as [z, cfg] (z)}
-        <button class:on={zoom === z} aria-pressed={zoom === z} onclick={() => setZoom(z as Zoom)}>{cfg.label}</button>
+        <button class:on={zoom === z} aria-pressed={zoom === z} onclick={() => setZoom(z as Zoom)}>{t(cfg.label)}</button>
       {/each}
     </div>
-    <button class="today-btn" onclick={() => goToday()}>Hoy</button>
+    <button class="today-btn" onclick={() => goToday()}>{t('Today')}</button>
   </div>
 
   {#if board && marks.length}
-    <nav class="time-rail" aria-label="Ir a una fecha">
-      <div class="rail-head">Ir a</div>
+    <nav class="time-rail" aria-label={t('Go to a date')}>
+      <div class="rail-head">{t('Go to')}</div>
       <div class="list">
         {#each marks as m (m.key)}
           <button class="mark" class:active={m.key === activeMark} class:is-today={m.today} class:late={m.late > 0}
@@ -1136,8 +1016,8 @@
             aria-current={m.key === activeMark ? 'location' : undefined}
             onclick={() => jump(m)}>
             <span class="dash"></span>
-            <span class="mlabel">{m.label}{#if m.today}<b class="mtoday">{'\u00a0· hoy'}</b>{/if}</span>
-            {#if m.n}<span class="mcount" title={m.late ? `${m.late} atrasadas` : undefined}>{m.n}</span>{/if}
+            <span class="mlabel">{m.label}{#if m.today}<b class="mtoday">{'\u00a0· ' + t('today')}</b>{/if}</span>
+            {#if m.n}<span class="mcount" title={m.late ? t('{n} overdue', { n: m.late }) : undefined}>{m.n}</span>{/if}
           </button>
         {/each}
       </div>
@@ -1147,7 +1027,7 @@
 
 <style>
   .roadmap { position: relative; height: 100%; min-height: 0; display: flex; flex-direction: column; }
-  /* El badge titular: el mismo que Secuencia, flotando arriba al centro. */
+  /* The title badge: the same as Sequence, floating top center. */
   .rm-head {
     position: absolute; top: 1rem; left: 50%; transform: translateX(-50%); z-index: 25;
     display: flex; flex-wrap: nowrap; justify-content: center; align-items: center; gap: 0.6rem; overflow: hidden; white-space: nowrap;
@@ -1155,16 +1035,16 @@
     border: 1px solid var(--line); border-radius: 26px; background: var(--surface-solid);
     box-shadow: 0 4px 16px rgb(0 0 0 / 0.16);
   }
-  /* Los filtros, abajo al centro, planos en el HUD: cada grupo lleva su propio
-     borde, sin otra píldora alrededor. */
+  /* Filters, bottom center, flat in the HUD: each group has its own border,
+     with no other pill around. */
   .rm-filters {
     position: absolute; bottom: 1rem; left: 50%; transform: translateX(-50%); z-index: 25;
     display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0.5rem;
     width: max-content; max-width: calc(100% - 2rem);
   }
-  /* Sin lugar al centro entre las esquinas de abajo: sube sobre ellas. */
+  /* No room at the center between the bottom corners: it moves up over them. */
   @media (max-width: 1320px) { .rm-filters { bottom: 4.75rem; } }
-  /* Lo que el badge recibió del camino: el mes con su año, y la semana. */
+  /* What the badge received from the road: the month with its year, and the week. */
   .ctx { display: flex; align-items: baseline; gap: 0.45rem; padding-left: 0.6rem; border-left: 1px solid var(--line); }
   .ctx-month { font-size: 1.2rem; color: var(--text); }
   .ctx-week { font-size: 0.85rem; font-weight: 700; color: var(--muted); }
@@ -1179,10 +1059,10 @@
 
   .scroller { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
 
-  /* El minimapa: como el índice del Markdown (ThreadToc). Sin transform ni
-     backdrop-filter en el riel, por las mismas razones que allá. No se le
-     reserva margen (achicaría los lugares y las fichas perderían el nombre):
-     las rayas son cortas y caen, cuando mucho, sobre el borde de una vuelta. */
+  /* The minimap: like the Markdown index (ThreadToc). No transform or
+     backdrop-filter on the rail, for the same reasons as there. No margin is
+     reserved for it (it would shrink the places and the chips would lose their
+     names): the dashes are short and fall, at most, on the edge of a turn. */
   .time-rail {
     position: absolute; z-index: 24; right: 0.25rem; top: 0; bottom: 0; height: fit-content; margin-block: auto;
     display: flex; flex-direction: column; padding: 0.5rem 0.35rem;
@@ -1219,13 +1099,13 @@
   .time-rail:hover .dash, .time-rail:focus-within .dash { display: none; }
   .time-rail:hover .mlabel, .time-rail:hover .mcount, .time-rail:hover .mtoday,
   .time-rail:focus-within .mlabel, .time-rail:focus-within .mcount, .time-rail:focus-within .mtoday { display: inline; }
-  /* En un teléfono no hay lugar para el riel. */
+  /* On a phone there is no room for the rail. */
   @media (max-width: 900px) { .time-rail { display: none; } }
   .loading { height: 100%; display: grid; place-items: center; }
   .world { position: relative; width: 100%; max-width: 1360px; margin: 0 auto; }
 
-  /* El camino: una cinta en relieve. La sombra cae abajo, el costado (más
-     oscuro) asoma debajo de la cara, y un brillo corre por el borde de arriba. */
+  /* The road: an embossed ribbon. The shadow falls below, the (darker) side
+     peeks under the face, and a shine runs along the top edge. */
   .road { position: absolute; inset: 0 auto auto 0; pointer-events: none; overflow: visible; }
   .road path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
   .road path.fill { stroke: none; }
@@ -1251,7 +1131,7 @@
   .week-head { font-size: 0.8rem; color: var(--muted); }
   .week-head b { font-size: 1.15rem; font-weight: inherit; color: var(--text); margin-right: 0.2rem; }
   .lane-name { position: absolute; font-size: 0.7rem; font-weight: 700; color: var(--muted); pointer-events: none; white-space: nowrap; }
-  /* La meta: una franja a cuadros (dos columnas) que cruza el camino, y su bandera. */
+  /* The finish line: a checkered strip (two columns) across the road, and its flag. */
   .gate {
     position: absolute; width: 12px; translate: -50% 0; z-index: 1; pointer-events: none; border-radius: 2px;
     background: conic-gradient(#0f172a 25%, #fff 0 50%, #0f172a 0 75%, #fff 0) 0 0 / 12px 12px;
@@ -1281,7 +1161,7 @@
   }
   .flag::after { content: ''; position: absolute; left: 50%; top: calc(100% + 3px); width: 2px; height: 10px; background: var(--accent); transform: translateX(-50%); }
 
-  /* Las casillas: botones en relieve, del color de su banda. */
+  /* The tiles: embossed buttons, in their band's color. */
   .tile, .sign { position: absolute; translate: -50% -50%; scale: var(--s, 1); z-index: 2; }
   .tile {
     --band: #94a3b8;
@@ -1312,7 +1192,7 @@
   .sign.compact { padding: 0.2rem; }
   .sign .tname { font-weight: 600; }
 
-  /* Las piezas: el avatar, sin sombra, un poco arriba de su casilla. */
+  /* The pieces: the avatar, no shadow, a little above its tile. */
   .piece { position: absolute; z-index: 10; width: 0; height: 0; scale: var(--s, 1); }
   .piece .head {
     position: absolute; left: 0; bottom: 26px; transform: translateX(-50%);
@@ -1328,7 +1208,7 @@
     .titles.big .month { font-size: 1.45rem; }
     .pane-name { font-size: 1.25rem; }
   }
-  /* La pila abierta: una tarjeta que crece desde su lugar. */
+  /* The open stack: a card that grows from its place. */
   .stack-card {
     position: absolute; z-index: 30; width: min(300px, 86vw); max-height: 320px; overflow-y: auto;
     translate: -50% -100%; padding: 0.45rem; border-radius: 16px;
@@ -1341,7 +1221,7 @@
   .stack-card { display: flex; flex-direction: column; gap: 0.4rem; }
   .stack-head { display: flex; justify-content: space-between; gap: 0.5rem; padding: 0.15rem 0.4rem 0.1rem; font-size: 0.72rem; font-weight: 800; color: var(--muted); }
   .stack-n { font-weight: 600; }
-  /* Todas las filas iguales: contorno, y al pasar, fondo y contorno marcado. */
+  /* All rows alike: outline, and on hover, background and stronger outline. */
   .stack-row {
     display: flex; align-items: center; gap: 0.6rem; width: 100%; padding: 0.55rem 0.65rem;
     border: 1px solid var(--line); border-radius: 12px; background: transparent; text-align: left;

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/AngelMaldonado/bubble-work/internal/i18n"
 	"github.com/AngelMaldonado/bubble-work/internal/md"
 	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
@@ -62,6 +63,18 @@ func registerDocuments(app core.App, t *tree.Tree) {
 		}
 		record(e.App, e.Record.GetString("workspace"), "thread", e.Record.Id,
 			EvThreadCreated, actor, map[string]any{"name": e.Record.GetString("name")})
+		// Its first document, from a team template: the request may name one
+		// (`template`, or `none`); without it, the team's default. Best effort:
+		// the thread exists either way.
+		if isPersonAuth(e.Auth) {
+			choice := ""
+			if info, err := e.RequestInfo(); err == nil {
+				choice, _ = info.Body["template"].(string)
+			}
+			if _, err := StartFromTemplate(e.App, e.Auth, t, e.Record, choice); err != nil {
+				e.App.Logger().Warn("thread template not applied", "thread", e.Record.Id, "err", err)
+			}
+		}
 		return nil
 	})
 
@@ -210,9 +223,9 @@ func registerDocuments(app core.App, t *tree.Tree) {
 			if err != nil {
 				return e.BadRequestError(err.Error(), err)
 			}
-			// Los dos lados además del parche: un parche es lo que git imprime,
-			// y dos documentos es lo que una vista de diff necesita. Los dos
-			// salen de aquí para que nadie reconstruya un lado en el navegador.
+			// Both sides besides the patch: a patch is what git prints, and two
+			// documents is what a diff view needs. Both come from here so nobody
+			// rebuilds a side in the browser.
 			window := "last"
 			if since != "last" {
 				window = sinceOf(e.App, since)
@@ -276,8 +289,8 @@ func registerDocuments(app core.App, t *tree.Tree) {
 				return err
 			}
 			q := e.Request.URL.Query()
-			// La aplicación web no pide contexto: su lista de resultados enseña la
-			// línea, y el documento entero está a un clic.
+			// The web app asks for no context: its result list shows the line,
+			// and the whole document is one click away.
 			hits, err := t.Search(repo, q.Get("q"), atoiOr(q.Get("limit"), 50), 0)
 			if err != nil {
 				return e.BadRequestError(err.Error(), err)
@@ -323,31 +336,53 @@ func registerDocuments(app core.App, t *tree.Tree) {
 		// curl and the web UI reach the same bytes the MCP prompt does.
 		se.Router.GET("/api/guide", func(e *core.RequestEvent) error {
 			e.Response.Header().Set("Content-Type", "text/markdown; charset=utf-8")
-			_, err := e.Response.Write([]byte(SystemPrompt(e.App, "agents_guide")))
+			_, err := e.Response.Write([]byte(CutGuide(SystemPrompt(e.App, "agents_reference"), nil)))
 			return err
 		})
 
-		// La plantilla que una persona copia para configurar su asistente; lleva
-		// dentro la sección breve que el agente se instala (antes era
-		// `/api/house-rules`, una segunda copia de lo mismo). Markdown como la
-		// guía, por la misma razón: un navegador, un curl y la aplicación leen
-		// los mismos bytes.
+		// The template a person copies to configure their assistant; it carries
+		// inside the short section the agent installs (it used to be
+		// `/api/house-rules`, a second copy of the same thing). Markdown like the
+		// guide, for the same reason: a browser, a curl and the app read the same
+		// bytes.
 		//
-		// `connect.md` sale SIN rellenar. Los dos huecos —la URL del servidor y
-		// el token— los pone el cliente, que sabe con certeza por qué dirección
-		// llegó; el servidor tendría que adivinarla de `Host` y de las cabeceras
-		// que ponga el proxy de enfrente, y un prompt con la URL equivocada es
-		// un prompt que configura un servidor que no existe. Y el token no
-		// vuelve a viajar por una respuesta que nadie necesitaba.
+		// `connect.md` goes out UNFILLED. The two blanks —the server URL and the
+		// token— are filled by the client, which knows for certain which address
+		// it came through; the server would have to guess it from `Host` and from
+		// the headers the proxy in front sets, and a prompt with the wrong URL is
+		// a prompt that configures a server that does not exist. And the token
+		// does not travel again in a response nobody needed.
 		//
-		// `{{version}}` sí lo pone el servidor: es la huella de la sección
-		// (release.go). Va también en una cabecera, para los comandos por harness.
+		// `{{version}}` IS filled by the server: it is the section's fingerprint
+		// (release.go). It also goes in a header, for the per-harness commands.
 		se.Router.GET("/api/connect", func(e *core.RequestEvent) error {
 			e.Response.Header().Set("Content-Type", "text/markdown; charset=utf-8")
 			e.Response.Header().Set("X-Bubble-Connect-Version", ConnectVersion(e.App))
 			_, err := e.Response.Write([]byte(ConnectText(e.App)))
 			return err
 		})
+
+		// Rename (or move) a file: a wiki page or one a thread wrote beside its
+		// document.
+		se.Router.POST("/api/workspaces/{id}/document/move", func(e *core.RequestEvent) error {
+			ws, repo, err := reachWorkspace(e, e.Request.PathValue("id"))
+			if err != nil {
+				return err
+			}
+			var body struct {
+				From string `json:"from"`
+				To   string `json:"to"`
+			}
+			if err := e.BindBody(&body); err != nil {
+				err := i18n.Errorf("could not read")
+				return e.BadRequestError(err.Error(), err)
+			}
+			to, err := RenameDoc(e.App, e.Auth, t, ws, repo, body.From, body.To)
+			if err != nil {
+				return e.BadRequestError(err.Error(), err)
+			}
+			return e.JSON(http.StatusOK, map[string]any{"from": body.From, "path": to})
+		}).Bind(apis.RequireAuth())
 
 		se.Router.DELETE("/api/workspaces/{id}/document", func(e *core.RequestEvent) error {
 			ws, repo, err := reachWorkspace(e, e.Request.PathValue("id"))
@@ -421,8 +456,8 @@ func reachWorkspace(e *core.RequestEvent, id string) (*core.Record, string, erro
 	if err != nil {
 		return nil, "", e.NotFoundError("", err)
 	}
-	// La misma pregunta que las reglas: el lead del equipo del proyecto, o
-	// quien es miembro de él.
+	// The same question as the rules: the lead of the project's team, or
+	// whoever is a member of it.
 	if !canSee(e.App, e.Auth, ws.Id) {
 		return nil, "", e.NotFoundError("", nil)
 	}
@@ -471,7 +506,7 @@ func pagesOf(t *tree.Tree, repo, docPath string) []string {
 	return pagesFrom(entries, docPath)
 }
 
-// pagesFrom es pagesOf sobre un árbol ya leído (al reindexar, uno por repo).
+// pagesFrom is pagesOf over an already-read tree (when reindexing, one per repo).
 func pagesFrom(entries []tree.Entry, docPath string) []string {
 	dir := pagesDir(docPath) + "/"
 	var out []string
@@ -579,12 +614,13 @@ func atoiOr(s string, def int) int {
 
 // sinceOf turns the window a caller asked for into an instant git understands.
 //
-// Empty or "cycle" means the calibration's own window — the one the bands are
+// Empty, "window" or "cycle" (its old name, still accepted) means the heat
+// window — the one the bands are
 // computed against — read from `tuning` rather than hard-coded, so recalibrating
 // moves this number with everything else. Anything else is passed through: a
 // caller that knows the instant it wants should get it.
 func sinceOf(app core.App, since string) string {
-	if since != "" && since != "cycle" {
+	if since != "" && since != "window" && since != "cycle" {
 		return since
 	}
 	tun, err := tuningOf(app)
@@ -592,4 +628,78 @@ func sinceOf(app core.App, since string) string {
 		return time.Now().UTC().Add(-168 * time.Hour).Format(time.RFC3339)
 	}
 	return time.Now().UTC().Add(-tun.Cycle()).Format(time.RFC3339)
+}
+
+// RenameDoc renames a file of a workspace: a wiki page (under `docs/`, to any
+// other path in `docs/`) or one a thread wrote beside its document
+// (`threads/<thread>/…`, within the same folder). Nothing else is renamed here:
+// the README is the front page, a thread's document follows the thread's name,
+// and an asset would break the images that cite it.
+//
+// The file keeps its extension and does not overwrite another: if there is
+// already one at `to`, it is an error and not a replacement. A rename is a
+// commit (git follows it with `-M`) and warms nothing, like renaming a thread.
+func RenameDoc(app core.App, auth *core.Record, t *tree.Tree, ws *core.Record, repo, from, to string) (string, error) {
+	if auth == nil || !isPersonAuth(auth) {
+		return "", ErrNotAPerson
+	}
+	from = strings.TrimPrefix(strings.TrimSpace(from), "/")
+	to = strings.TrimPrefix(strings.TrimSpace(to), "/")
+	area, err := tree.Classify(from)
+	if err != nil {
+		return "", err
+	}
+	switch {
+	case from == tree.Readme:
+		return "", i18n.Errorf("the README is the project's front page: it is not renamed")
+	case area == tree.AreaThread && path.Dir(from) == tree.DirThreads:
+		return "", i18n.Errorf("a thread's document is named like the thread: rename the thread")
+	case area != tree.AreaDoc && area != tree.AreaThread:
+		return "", i18n.Errorf("only wiki pages and a thread's files are renamed")
+	}
+	if path.Ext(to) == "" {
+		to += path.Ext(from)
+	}
+	if !strings.EqualFold(path.Ext(to), path.Ext(from)) {
+		return "", i18n.Errorf("the file keeps its extension (%s)", path.Ext(from))
+	}
+	if area == tree.AreaThread {
+		// A thread's file stays in its thread's folder: only its name changes.
+		if !strings.Contains(to, "/") {
+			to = path.Dir(from) + "/" + to
+		}
+		if path.Dir(to) != path.Dir(from) {
+			return "", i18n.Errorf("a thread's file stays in its folder (%s)", path.Dir(from))
+		}
+	} else if !strings.HasPrefix(to, tree.DirDocs+"/") {
+		to = tree.DirDocs + "/" + to
+	}
+	toArea, err := tree.Classify(to)
+	if err != nil {
+		return "", err
+	}
+	if to == tree.Readme || toArea != area {
+		return "", i18n.Errorf("%q is not a place for this file", to)
+	}
+	if to == from {
+		return to, nil
+	}
+	// ReadBytes, not Read: Read reads a missing file as empty.
+	raw, err := t.ReadBytes(repo, from)
+	if err != nil {
+		return "", i18n.Errorf("that file does not exist")
+	}
+	content := string(raw)
+	if _, err := t.ReadBytes(repo, to); err == nil {
+		return "", i18n.Errorf("there is already a file at %s", to)
+	}
+	if err := t.Move(repo, from, to, actorLabel(auth), "rename: "+from+" → "+to); err != nil {
+		return "", err
+	}
+	// The owning thread's index (labels, search): out with the old one, the new one with its text.
+	if id, _ := ownerOf(app, ws, to); id != "" {
+		indexThread(app, t, repo, id, from, "")
+		indexThread(app, t, repo, id, to, content)
+	}
+	return to, nil
 }

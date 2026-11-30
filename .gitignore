@@ -1,15 +1,39 @@
 .env
 /dist/
+
+# The browser bundle is built, never committed (`just dev`, CI and the image
+# build it). The placeholder keeps `go build` working in a fresh clone.
+/web/dist/*
+!/web/dist/.gitkeep
 /pb_data/
 /repos/
 *.db
 .DS_Store
 
-# Generados desde `simple-icons` por `bun run logos`: una dependencia fijada
-# reproduce 3459 archivos, y versionarlos ensucia cada diff a cambio de nada.
+# Generated from `simple-icons` by `bun run logos`: a pinned dependency
+# reproduces 3459 files, and versioning them dirties every diff for nothing.
 frontend/public/logos/
 
-# Copia TEMPORAL de la base de v0 de reko. NUNCA se commitea: son megabytes de
-# datos y, sobre todo, es una copia de la única copia — el repositorio no es su
-# sitio, y un `git add -A` distraído la subiría para siempre.
+# TEMPORARY copy of reko's v0 database. NEVER commit it: it is megabytes of
+# data and, above all, a copy of the only copy. The repository is not its
+# place, and a careless `git add -A` would upload it forever.
 /v0-reko/
+
+# Local tooling and caches.
+__pycache__/
+.claude/
+.pi/
+skills-lock.json
+
+# Swift package build output (desktop/)
+.build/
+
+# ESP-IDF output (firmware/), if it is ever built locally
+firmware/build/
+firmware/managed_components/
+firmware/sdkconfig
+firmware/sdkconfig.old
+
+# bw binaries embedded by the server, built by scripts/build.sh
+/internal/bwdist/dist/*
+!/internal/bwdist/dist/README.md

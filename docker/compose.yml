@@ -1,0 +1,44 @@
+# One instance. CI publishes the image on every release; this file only says
+# which channel to follow and where the state lives.
+#
+#   docker compose -f docker/compose.yml up -d
+#
+# Updating is a person's decision: the update button inside the app, or
+# pulling the image again.
+services:
+  bubble:
+    image: ghcr.io/angelmaldonado/bubble-work:${BUBBLE_CHANNEL:-stable}
+    restart: unless-stopped
+    # The port on loopback only: in front sits the proxy that already
+    # terminates TLS. Publishing it on 0.0.0.0 would put an unencrypted server
+    # on the internet, and the MCP token travels in a header.
+    ports:
+      - "127.0.0.1:${BUBBLE_PORT:-8090}:8090"
+    volumes:
+      # ONE volume with both inside: the database and the markdown repositories
+      # are a single state (a commit without its row, or the other way round,
+      # means nothing), so they are backed up and restored together or not at all.
+      - bubble-data:/data
+    environment:
+      BUBBLE_DATA: /data/pb_data
+      BUBBLE_REPOS: /data/repos
+      # The device broker (the ESP collector): off while BUBBLE_MQTT_ADDR is
+      # empty. compose.devices.yml turns it on and publishes its port.
+      BUBBLE_MQTT_ADDR: ${BUBBLE_MQTT_ADDR:-}
+      BUBBLE_MQTT_HOST: ${BUBBLE_MQTT_HOST:-}
+      BUBBLE_MQTT_CERT: ${BUBBLE_MQTT_CERT:-}
+      BUBBLE_MQTT_KEY: ${BUBBLE_MQTT_KEY:-}
+      BUBBLE_MQTT_CA: ${BUBBLE_MQTT_CA:-}
+      BUBBLE_MQTT_SELFSIGNED: ${BUBBLE_MQTT_SELFSIGNED:-}
+    healthcheck:
+      # `/api/version` answers without the database and without a session: that
+      # makes a half-done start (migration running, disk full) show as what it
+      # is instead of as a container that is "up".
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8090/api/version"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+
+volumes:
+  bubble-data:

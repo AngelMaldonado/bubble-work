@@ -13,6 +13,7 @@ import './lib/theme.svelte';
 import { mount } from 'svelte';
 import App from './App.svelte';
 import { letEditorsKeepEscape } from './lib/escape';
+import { installScrollbars } from './lib/scrollbars';
 
 // Escape inside a text editor is the editor's — see `lib/escape.ts` for the
 // capture-phase reason this has to be installed here, at the window, rather
@@ -45,13 +46,20 @@ addEventListener(
   { capture: false },
 );
 
-// Revisión con fixtures, sin montar App ni conectar su sesión con la API.
-// Vite elimina esta rama y el import del prototipo del bundle de producción.
-if (import.meta.env.DEV && location.pathname.replace(/\/+$/, '') === '/theme/model') {
-  document.title = 'Prototipo del modelo · Bubble Work';
-  void import('./prototypes/ModelEvolution.svelte').then(({ default: Prototype }) => {
-    mount(Prototype, { target: document.getElementById('app')!, props: { viewer: 'review' } });
-  });
-} else {
+// The demo bubble, only under `vite dev` (a build drops this branch): its
+// hook goes in before the app's first request, so a forced state holds from
+// the start (lib/demo.svelte.ts).
+const demo = import.meta.env.DEV
+  ? Promise.all([import('./lib/demo.svelte'), import('./components/DemoBubble.svelte')]).then(([, m]) => m.default)
+  : Promise.resolve(null);
+
+demo.then((DemoBubble) => {
   mount(App, { target: document.getElementById('app')! });
-}
+  if (DemoBubble) {
+    const host = document.createElement('div');
+    document.body.append(host);
+    mount(DemoBubble, { target: host });
+  }
+  // Scrollbar thumbs drawn by the app, so they carry its cursors (lib/scrollbars.ts).
+  installScrollbars();
+});

@@ -1,14 +1,23 @@
-// Las funciones que se ven: las del departamento (`features`), matizadas por lo
-// que decide cada equipo (`team_features`). El valor de un equipo, si lo dice;
-// si no, el del departamento. Mi espacio no es de un equipo: siempre global.
+// The switched features: the department's (`features`), qualified by what each
+// team decides (`team_features`). A team's value if it says one; otherwise the
+// department's. Only Code and the experimental ones are switched: the views
+// (planner, sequence, roadmap, flow, inventory, My space) are opt-in per
+// person in their sidebar (lib/sidebar.svelte.ts), and artifacts are core.
 import type { Features, Team, TeamFeatureKey } from './api';
+import { t } from './i18n';
 
-export const TEAM_FEATURES: { key: TeamFeatureKey; label: string; icon: string }[] = [
-  { key: 'sequence', label: 'Secuencia', icon: 'compass' },
-  { key: 'roadmap', label: 'Roadmap', icon: 'map' },
+/** Per-team switches. `upcoming` locks the Settings controls without changing
+ *  saved or effective values. Changing the language reloads the page. */
+export const TEAM_FEATURES: { key: TeamFeatureKey; label: string; icon: string; experimental?: boolean; upcoming?: boolean; help: string }[] = [
+  { key: 'code', label: t('Code'), icon: 'tools', help: t('linked repositories, GitHub and BW-n') },
+  { key: 'fury', label: t('AI Fury'), icon: 'furious', experimental: true, upcoming: true, help: t('the important things that are breaking') },
+  { key: 'grillme', label: t('Grill Me'), icon: 'search', experimental: true, help: t('planning with an AI on the server') },
+  { key: 'watcher', label: t('Watcher'), icon: 'eyes', experimental: true, upcoming: true, help: t('wraps up each stretch of work and adds to the fury; needs AI fury') },
+  { key: 'dumper', label: t('Dumper'), icon: 'dump', experimental: true, upcoming: true, help: t('labels what comes into the Dump and groups it into themes; needs the AI') },
+  { key: 'betting', label: t('Betting table'), icon: 'chips', help: t('Shape Up planning: pitches, bets for a cycle, and an Inbox of bets. Off, the team plans by hand in Sequence and its Inbox is what was assigned and not seen') },
 ];
 
-/** ¿Encendida para este equipo? Sin equipo, la del departamento. */
+/** On for this team? Without a team, the department's value. */
 export function teamFeatureOn(global: Features, team: Pick<Team, 'features'> | undefined, key: TeamFeatureKey): boolean {
   const v = team?.features?.[key];
   if (v === 'on') return true;
@@ -16,13 +25,8 @@ export function teamFeatureOn(global: Features, team: Pick<Team, 'features'> | u
   return !!global[key];
 }
 
-/** Los ids de los equipos que tienen una función encendida. */
-export function teamsWith(global: Features, teams: (Pick<Team, 'features'> & { id: string })[], key: TeamFeatureKey): string[] {
-  return teams.filter((t) => teamFeatureOn(global, t, key)).map((t) => t.id);
-}
-
-/** Las funciones como las ve quien mira: las del equipo actual o, en «Todos
- *  los equipos», encendida si algún equipo de la vista la tiene. */
+/** The features as the viewer sees them: the current team's or, in "All
+ *  teams", on if any team in view has it. */
 export function effectiveFeatures(global: Features, teams: Pick<Team, 'features'>[]): Features {
   const out: Features = { ...global };
   for (const { key } of TEAM_FEATURES) {

@@ -11,6 +11,7 @@
  */
 @import '@skeletonlabs/skeleton-svelte';
 @import './bubble.css';
+@import './lib/paper.css';
 
 @custom-variant dark (&:where([data-mode='dark'], [data-mode='dark'] *));
 
@@ -24,15 +25,17 @@
 :root {
   --bg: var(--color-surface-100);
   --bg-2: var(--color-surface-200);
-  --glow-1: oklch(0.85 0.09 275 / 0.5);
-  --glow-2: oklch(0.88 0.08 210 / 0.45);
   /* The card's glassiness is a mix of the scale, not a colour of its own. */
   --surface: color-mix(in oklab, var(--color-surface-50) 68%, transparent);
   --surface-solid: var(--color-surface-50);
   --line: color-mix(in oklab, var(--color-surface-950) 12%, transparent);
-  --text: var(--color-surface-900);
-  --muted: var(--color-surface-600);
-  --faint: var(--color-surface-500);
+  /* Text takes the backdrop colour's hue, at tones that keep 4.5:1 on it
+     (lib/contrast.ts sets --ink-*); the scale is the fallback. */
+  --text: var(--ink-l, var(--color-surface-900));
+  --muted: var(--ink-muted-l, var(--color-surface-600));
+  --faint: var(--ink-faint-l, var(--color-surface-500));
+  --tint-mix: var(--tint-mix-l, 20%);
+  --grain: var(--grain-l, 0.8);
   --shadow: oklch(0.55 0.05 265 / 0.18);
   --shadow-strong: oklch(0.4 0.05 265 / 0.25);
   --hover: color-mix(in oklab, var(--color-surface-950) 7%, transparent);
@@ -74,14 +77,14 @@
 [data-mode='dark'] {
   --bg: var(--color-surface-950);
   --bg-2: oklch(0.14 0.02 265);
-  --glow-1: oklch(0.4 0.09 275 / 0.35);
-  --glow-2: oklch(0.38 0.08 210 / 0.3);
   --surface: color-mix(in oklab, var(--color-surface-900) 72%, transparent);
   --surface-solid: var(--color-surface-900);
   --line: color-mix(in oklab, var(--color-surface-50) 12%, transparent);
-  --text: var(--color-surface-100);
-  --muted: var(--color-surface-300);
-  --faint: var(--color-surface-400);
+  --text: var(--ink-d, var(--color-surface-100));
+  --muted: var(--ink-muted-d, var(--color-surface-300));
+  --faint: var(--ink-faint-d, var(--color-surface-400));
+  --tint-mix: var(--tint-mix-d, 24%);
+  --grain: var(--grain-d, 0.95);
   --shadow: oklch(0.08 0.03 265 / 0.45);
   --shadow-strong: oklch(0.06 0.03 265 / 0.6);
   --hover: color-mix(in oklab, var(--color-surface-50) 12%, transparent);
@@ -99,10 +102,10 @@
    of statuses cannot make it. Hot floats to the top and reads bright; what has
    gone cold sinks and desaturates. */
 
-/* Ritmo común de los modales. `space-y-*` no basta cuando una regla local
-   resetea el margin de un párrafo o una lista: gap pertenece al contenedor y
-   no desaparece al renderizar los componentes de Skeleton. La búsqueda es
-   compacta a propósito y conserva su propia distribución. */
+/* Shared rhythm for modals. `space-y-*` is not enough when a local rule
+   resets a paragraph's or a list's margin: gap belongs to the container and
+   does not vanish when Skeleton's components render. Search is compact on
+   purpose and keeps its own layout. */
 [data-scope='dialog'][data-part='content'].card:not(.omni) {
   display: flex;
   flex-direction: column;
@@ -134,14 +137,14 @@
   z-index: var(--z-float);
 }
 
-/* Una opción ELEGIDA bajo el puntero sigue pareciendo elegida.
+/* A SELECTED option under the pointer still looks selected.
  *
- * Skeleton pinta la elegida con `preset-filled` (casi negro) y la resaltada con
- * `preset-tonal` (gris claro), y la resaltada va después: al pasar por encima
- * de una opción ya elegida se volvía gris y parecía que se deseleccionaba. Aquí
- * se queda rellena y sólo se aclara un poco, con un velo encima del fondo —un
- * `box-shadow` interior, que pinta sobre el fondo y bajo el texto— claro en
- * modo claro y oscuro en modo oscuro. */
+ * Skeleton paints the selected one with `preset-filled` (near black) and the
+ * highlighted one with `preset-tonal` (light grey), and highlighted comes
+ * later: hovering an already selected option turned it grey, so it looked
+ * deselected. Here it stays filled and only lightens a little, with a veil
+ * over the background — an inset `box-shadow`, which paints over the
+ * background and under the text — light in light mode, dark in dark mode. */
 [data-scope='combobox'][data-part='item'][data-state='checked'][data-highlighted],
 [data-scope='listbox'][data-part='item'][data-state='checked'][data-highlighted],
 [data-scope='select'][data-part='item'][data-state='checked'][data-highlighted] {
@@ -180,15 +183,68 @@
   z-index: var(--z-toast);
 }
 
-/* Paint the fixed backdrop on the root canvas, not a body's first viewport.
-   Long standalone documents must never fall onto a different html background. */
+/* The backdrop: a colour with grain, chosen per person and per team
+   (lib/backdrop.svelte.ts sets the three variables). The colour is MIXED into
+   the theme's own background, never painted as is: the same pick is a pastel by
+   day and a deep tint by night, and text keeps its contrast in both. Two soft
+   pools of it give the page depth; the grain is a tiled noise over everything,
+   blended so it reads as texture, not dirt.
+   Painted on the root canvas, fixed, so a long document never falls onto a
+   different background. */
+:root {
+  --tint: #6d6af0;
+  /* Two grains. Dark: centred noise, blended soft-light, which shows both
+     light and dark specks. Light: soft-light barely acts on a pale page, so it
+     is two layers: dark specks multiplied (`--noise-light`, ::before) and
+     light specks screened (`--noise-specks`, ::after, another seed). One
+     darkens, the other lightens: the texture is as visible as in dark, and the
+     average brightness hardly moves (lib/contrast.ts counts what is left). */
+  --noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3CfeComponentTransfer%3E%3CfeFuncR type='linear' slope='2.2' intercept='-0.6'/%3E%3CfeFuncG type='linear' slope='2.2' intercept='-0.6'/%3E%3CfeFuncB type='linear' slope='2.2' intercept='-0.6'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --noise-light: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3CfeComponentTransfer%3E%3CfeFuncR type='linear' slope='2.2' intercept='-0.25'/%3E%3CfeFuncG type='linear' slope='2.2' intercept='-0.25'/%3E%3CfeFuncB type='linear' slope='2.2' intercept='-0.25'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  /* The light grain's bright half: white specks on black, screened. */
+  --noise-specks: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' seed='7' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3CfeComponentTransfer%3E%3CfeFuncR type='linear' slope='2.2' intercept='-0.95'/%3E%3CfeFuncG type='linear' slope='2.2' intercept='-0.95'/%3E%3CfeFuncB type='linear' slope='2.2' intercept='-0.95'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
 html {
   background:
-    radial-gradient(60rem 40rem at 15% -10%, var(--glow-1), transparent 60%),
-    radial-gradient(50rem 35rem at 85% 0%, var(--glow-2), transparent 55%),
-    linear-gradient(var(--bg), var(--bg-2));
+    radial-gradient(70rem 46rem at 10% -14%, color-mix(in oklab, var(--tint) calc(var(--tint-mix) * 1.4), transparent), transparent 62%),
+    radial-gradient(62rem 42rem at 100% 112%, color-mix(in oklab, var(--tint) calc(var(--tint-mix) * 1.1), transparent), transparent 60%),
+    linear-gradient(color-mix(in oklab, var(--tint) var(--tint-mix), var(--bg)), color-mix(in oklab, var(--tint) calc(var(--tint-mix) * 0.8), var(--bg-2)));
   background-attachment: fixed;
+  transition: background-color 0.3s ease;
 }
+/* The grain, behind everything the page draws (a negative layer of the root). */
+/* Screen headers: frosted glass. Translucent enough that the backdrop's colour
+   and grain show through, blurred and saturated so what scrolls beneath reads
+   as depth, not noise. Every screen's `.topbar` uses these two. */
+:root {
+  --header-bg: color-mix(in oklab, var(--bg) 42%, transparent);
+  --header-blur: blur(18px) saturate(1.5);
+}
+html::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-size: 240px 240px;
+  opacity: var(--grain);
+  background-image: var(--noise-light);
+  mix-blend-mode: multiply;
+}
+html[data-mode='dark']::before { background-image: var(--noise); mix-blend-mode: soft-light; }
+html::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image: var(--noise-specks);
+  background-size: 240px 240px;
+  background-position: 120px 60px;
+  mix-blend-mode: screen;
+  opacity: var(--grain);
+}
+html[data-mode='dark']::after { display: none; }
 body {
   margin: 0;
   /* A board is read at arm's length on a big screen. 15px was the browser
@@ -200,30 +256,6 @@ body {
 }
 
 #app { min-height: 100dvh; }
-
-/* Fine film-grain over the gradient — a fixed SVG turbulence layer, ported from
-   v0. It is what stops a big flat gradient from reading as a screenshot of a
-   gradient: the grain gives the surface a material. Turned up from v0's 0.09 /
-   0.14; the two numbers are the whole control. */
-:root { --grain: 0.16; }
-:root[data-mode='dark'] { --grain: 0.25; }
-
-body::before {
-  content: '';
-  position: fixed;
-  inset: 0;
-  /* BEHIND the content, not in front of it under a raised #app. Lifting #app to
-     `z-index: 1` to clear the grain also lifted it over everything portalled to
-     <body> — which is every menu, tooltip and popover Skeleton draws. A negative
-     z-index paints the grain above the body's background and below the content,
-     which is what it was for, and leaves the portal layer alone. */
-  z-index: -1;
-  pointer-events: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-  background-size: 160px 160px;
-  mix-blend-mode: overlay;
-  opacity: var(--grain);
-}
 
 /* The pointer, everywhere.
  *
@@ -314,11 +346,31 @@ html:root:has([data-cursor-lock='nwse-resize']) * { cursor: var(--cur-corner) !i
 html:root:has([data-cursor='grabbing']) *, html:root:has([data-cursor='grabbing']) *::before,
 html:root:has([data-cursor='grabbing']) *::after { cursor: var(--cur-grabbing) !important; }
 :disabled, [aria-disabled='true'] { cursor: var(--cur-arrow) !important; }
-/* Styled WebKit/Blink scrollbars avoid switching back to the native arrow.
-   OS-owned overlay scrollbars may still ignore CSS cursor declarations. */
-*::-webkit-scrollbar { width: 10px; height: 10px; cursor: var(--cur-arrow) !important; }
-*::-webkit-scrollbar-track { background: transparent; cursor: var(--cur-arrow) !important; }
-*::-webkit-scrollbar-thumb { background: color-mix(in oklab, var(--text) 28%, transparent); border: 2px solid transparent; border-radius: 10px; background-clip: padding-box; cursor: var(--cur-pointer) !important; }
+/* Scrollbars are ours (lib/scrollbars.ts). The browser paints native ones
+   itself and ignores CSS cursors over them, so hovering a thumb showed the
+   system arrow. They are hidden everywhere, and one overlay draws the thumb of
+   whatever box is scrolled or hovered, with the app's hand. Scrolling itself is
+   untouched: wheel, keys, touch and the thumb all still work. */
+* { scrollbar-width: none !important; }
+*::-webkit-scrollbar { display: none; width: 0; height: 0; }
+#bw-thumbs { position: fixed; inset: 0; z-index: 2147483000; pointer-events: none; }
+.bw-thumb {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: none;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--text) 30%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.25s ease, background 0.15s ease;
+  cursor: var(--cur-grab) !important;
+}
+.bw-thumb.on { display: block; }
+.bw-thumb-y { width: 6px; }
+.bw-thumb-x { height: 6px; }
+#bw-thumbs.awake .bw-thumb.on { opacity: 1; pointer-events: auto; }
+.bw-thumb:hover, #bw-thumbs.dragging .bw-thumb { background: color-mix(in oklab, var(--text) 52%, transparent); }
 
  /* Skeleton owns `.card` — shape and an interactive hover, composed with a
     preset for colour. Ours is the SURFACE, so it is named for what it is and the
@@ -456,6 +508,9 @@ html:root:has([data-cursor='grabbing']) *::after { cursor: var(--cur-grabbing) !
   transition: transform 0.15s ease, background 0.15s ease;
 }
 .float-btn:hover { background: var(--hover); transform: translateY(-1px); }
+/* A floating toggle that is on: ringed in the accent, so on and off read apart
+   without the tooltip. */
+.float-btn.toggle-btn.on { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in oklab, var(--accent) 45%, transparent), 0 6px 20px rgb(0 0 0 / 0.18); }
 .float-btn:active { transform: translateY(0); }
 
 /* A row that PACKS, for screens that carry a different number of these. Fixed
@@ -473,10 +528,10 @@ html:root:has([data-cursor='grabbing']) *::after { cursor: var(--cur-grabbing) !
 }
 .floats .float-btn { position: static; }
 
-/* La esquina de abajo a la izquierda del pane: la caja de repositorios y, a su
-   derecha, lo que se está pensando. Una fila que se empaca, como .floats: si no
-   hay caja, el cerebro ocupa la esquina en vez de dejar su hueco. Contra el
-   PANE, no la ventana (ver Shell: `corner`). */
+/* The pane's bottom-left corner: the repositories box and, to its right, what
+   is being thought. A row that packs, like .floats: with no box, the brain
+   takes the corner instead of leaving its gap. Against the PANE, not the
+   window (see Shell: `corner`). */
 .corner-dock {
   position: absolute;
   left: 1rem;
@@ -508,30 +563,29 @@ html:root:has([data-cursor='grabbing']) *::after { cursor: var(--cur-grabbing) !
   backdrop-filter: blur(2px);
 }
 
-/* El calendario, una sola vez.
+/* The calendar, once.
  *
- * Vivía dentro de la tarjeta del planeador, que es donde nació; la segunda
- * pantalla que pidió una fecha —el inventario, con su renovación— habría
- * necesitado una copia, y dos copias del mismo calendario se ven distinto la
- * semana en que alguien toca una. Las clases se pasan como props a los
- * componentes de Skeleton, así que no hay `:global` que valga: aquí ya es CSS
- * de la aplicación.
+ * It lived inside the planner card, where it was born; the second screen that
+ * asked for a date — the inventory, with its renewal — would have needed a
+ * copy, and two copies of the same calendar look different the week someone
+ * touches one. The classes are passed as props to Skeleton's components, so
+ * no `:global` would help: this is already app-level CSS.
  */
 .dp-control {
-  /* La caja la pone `.input` de Skeleton, que es la misma que llevan los demás
-     campos de la hoja: un calendario que se ve distinto al campo de al lado
-     parece de otro formulario. Esto sólo lo vuelve una FILA, para que el 🗓
-     quepa dentro del borde en vez de quedar como un botón aparte. */
+  /* The box comes from Skeleton's `.input`, the same one the sheet's other
+     fields wear: a calendar that looks different from the field next to it
+     seems to belong to another form. This only makes it a ROW, so the 🗓 fits
+     inside the border instead of sitting as a separate button. */
   display: flex;
   align-items: center;
   gap: 0.35rem;
 }
-/* El campo de dentro NO es otra caja.
+/* The inner field is NOT another box.
  *
- * Skeleton estiliza su `input` por parte, con su propio borde, su radio y su
- * fondo; dentro de un control que ya es la caja, eso se lee como una caja
- * dibujada dentro de otra. Se apunta al `data-part` y no al elemento porque por
- * elemento la regla de Skeleton gana y el borde de dentro se quedaba. */
+ * Skeleton styles its `input` by part, with its own border, radius and
+ * background; inside a control that already is the box, that reads as a box
+ * drawn inside another. It targets the `data-part`, not the element, because
+ * by element Skeleton's rule wins and the inner border stayed. */
 .dp-control input,
 .dp-control [data-part='input'] {
   min-width: 0;
@@ -595,9 +649,9 @@ html:root:has([data-cursor='grabbing']) *::after { cursor: var(--cur-grabbing) !
   }
   .dp-content [data-part='table-cell-trigger'][data-outside-range] { opacity: 0.35; }
 
-/* El aviso de tope de un campo (lib/limits). Global porque vive en la capa
-   superior, fuera de cualquier componente. `popover` trae márgenes y un
-   `inset: 0` que lo centraría en la pantalla; aquí se coloca bajo su campo. */
+/* A field's limit hint (lib/limits). Global because it lives in the top
+   layer, outside any component. `popover` brings margins and an `inset: 0`
+   that would centre it on screen; here it sits under its field. */
 .limit-hint {
   position: fixed;
   inset: auto;
@@ -633,7 +687,7 @@ textarea[aria-invalid='true'] {
   .limit-hint.nudge { animation: none; }
 }
 
-/* ---- Icon: barro en reposo, color bajo el cursor (components/Icon.svelte) ---- */
+/* ---- Icon: clay at rest, colour under the cursor (components/Icon.svelte) ---- */
 .icon {
   display: inline-grid;
   width: var(--icon-size, 1.25em);
@@ -664,20 +718,20 @@ textarea[aria-invalid='true'] {
   .icon img { transition: opacity 0.16s ease; }
   :is(button, a, [role='button']):hover > .icon img { transform: none; }
 }
-/* Desatada: las llamas ocupan el recuadro y dejan la cabeza más chica y más
-   abajo que las otras tres. Se agranda al dibujarla (las llamas salen del
-   recuadro) para que las cuatro cabezas midan lo mismo sin contar el fuego.
-   Medido superponiéndola a Furiosa: con 1.24 la carcasa y la pantalla
-   coinciden de oreja a oreja (con 1.18, sacado de la altura, quedaba chica);
-   el -10.8 % la sube a la misma altura. */
+/* Unleashed: the flames fill the frame and leave the head smaller and lower
+   than the other three. It is scaled up when drawn (the flames overflow the
+   frame) so all four heads measure the same, fire aside. Measured by
+   overlaying it on Furious: at 1.24 the shell and the screen match ear to ear
+   (1.18, taken from the height, came out small); the -10.8 % lifts it to the
+   same height. */
 .icon[data-icon='unleashed'], img.fury-unleashed { transform: translateY(-10.8%) scale(1.24); }
 
-/* «Desatada»: fondo de fuego que sube y baja (FuryLevelPick, FuryOrb). Un
-   degradado rojo → naranja → amarillo tres veces más alto que la caja, que va de
-   un extremo al otro y vuelve con suavizado, así que no salta entre ciclos.
-   `border-box` y sin repetir: medido desde el interior, el borde transparente
-   mostraba una repetición del otro extremo, un filo rojo en el pico. Las llamas
-   son FuryFlames, detrás del contenido. */
+/* "Unleashed": a fire background that rises and falls (FuryLevelPick,
+   FuryOrb). A red → orange → yellow gradient three times taller than the box,
+   travelling end to end and back with easing, so it does not jump between
+   cycles. `border-box` and no repeat: measured from the inside, the
+   transparent border showed a repeat of the other end, a red edge at the
+   peak. The flames are FuryFlames, behind the content. */
 .fury-fire {
   position: relative;
   isolation: isolate;
@@ -693,6 +747,94 @@ textarea[aria-invalid='true'] {
   .fury-fire { animation: none; background-position: 0 60%; }
 }
 
-/* Siempre a color (variante natural): bajo el cursor sólo crece un poco. */
+/* Always in colour (natural variant): under the cursor it only grows a little. */
 .icon.tinted img { opacity: 1; }
 :is(button, a, [role='button']):hover .icon.tinted img { transform: scale(1.08); }
+
+/* ── Buttons ──────────────────────────────────────────────────────────────
+   A touch bigger than Skeleton's and drawn with a slight border, so a tonal
+   button still reads as a button on a glass surface, and a filled one gets a
+   crisp edge. Outside any layer on purpose: Skeleton's `btn` is a utility, and
+   only an unlayered rule outranks it. No button sets its own padding, so
+   nothing is overridden by accident. Icon buttons (`btn-icon`) stay square. */
+.btn {
+  padding-block: calc(var(--btn-size) * 0.55);
+  padding-inline: calc(var(--btn-size) * 1.1);
+  border: 1px solid color-mix(in oklab, currentColor 22%, transparent);
+}
+
+/* ── Sliders ──────────────────────────────────────────────────────────────
+   Skeleton draws the filled part and the thumb's ring in the surface's ink;
+   ours take the controls' colour (`--accent`, the primary 500 the backdrop
+   generates), so a slider belongs to the same family as the buttons. */
+[data-scope='slider'][data-part='range'] { background: var(--accent); }
+[data-scope='slider'][data-part='thumb'] { box-shadow: inset 0 0 0 2px var(--accent); }
+input[type='range'] { accent-color: var(--accent); }
+
+/* ── Danger ───────────────────────────────────────────────────────────────
+   Skeleton's tonal error is 20% red over whatever is behind it: over a tinted
+   backdrop that turned brown in dark and pink in light. Ours mixes the red into
+   a NEUTRAL base of the mode, so it reads red over any backdrop, with a crisp
+   red edge and text that keeps 4.5:1. */
+.preset-tonal-error {
+  background-color: color-mix(in oklab, var(--color-error-500) 14%, var(--color-surface-50)) !important;
+  border-color: color-mix(in oklab, var(--color-error-500) 45%, transparent) !important;
+  color: var(--color-error-700) !important;
+}
+[data-mode='dark'] .preset-tonal-error {
+  background-color: color-mix(in oklab, var(--color-error-500) 24%, var(--color-surface-950)) !important;
+  border-color: color-mix(in oklab, var(--color-error-400) 55%, transparent) !important;
+  color: var(--color-error-200) !important;
+}
+.preset-tonal-error:hover:not(:disabled) { filter: none !important; background-color: color-mix(in oklab, var(--color-error-500) 22%, var(--color-surface-50)) !important; }
+[data-mode='dark'] .preset-tonal-error:hover:not(:disabled) { background-color: color-mix(in oklab, var(--color-error-500) 34%, var(--color-surface-950)) !important; }
+
+/* ── Checkboxes ───────────────────────────────────────────────────────────
+   A themed box everywhere, the same one the documents' task lists draw: the
+   browser's own is a grey square from another product. Not Zag's hidden
+   inputs (`data-part`), which must stay invisible. */
+input[type='checkbox']:not([data-part]) {
+  display: inline-grid;
+  place-content: center;
+  flex: none;
+  width: 1.1rem;
+  height: 1.1rem;
+  margin: 0;
+  appearance: none;
+  vertical-align: -0.2em;
+  border: 1.5px solid color-mix(in oklab, var(--faint) 82%, var(--text));
+  border-radius: 0.3rem;
+  background: color-mix(in oklab, var(--text) 6%, transparent);
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+input[type='checkbox']:not([data-part]):hover:not(:disabled) { border-color: var(--accent); }
+input[type='checkbox']:not([data-part]):checked {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+input[type='checkbox']:not([data-part]):checked::before {
+  width: 0.52rem;
+  height: 0.29rem;
+  border-bottom: 0.14rem solid white;
+  border-left: 0.14rem solid white;
+  content: '';
+  transform: translate(0, -0.06rem) rotate(-45deg);
+}
+input[type='checkbox']:not([data-part]):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+input[type='checkbox']:not([data-part]):disabled { opacity: 0.5; }
+label:has(> input[type='checkbox']:not([data-part])) { display: inline-flex; align-items: center; gap: 0.45rem; }
+
+/* The betting table's two moves, wherever a pitch is bet on or passed (the
+   table's panel, the pitch's dialog): fold red, raise gold. */
+.bet-fold,
+.bet-raise {
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; padding: 0.5rem 0.9rem;
+  border: 0; border-radius: 12px; font-weight: 900; font-size: 0.85rem; letter-spacing: 0.08em; text-transform: uppercase;
+  transition: transform 0.12s ease, filter 0.12s ease; cursor: pointer;
+}
+.bet-fold { background: #d9485f; color: white; box-shadow: inset 0 -3px 0 rgb(0 0 0 / 0.25); }
+.bet-raise { background: #f2c14e; color: #1d1d1d; box-shadow: inset 0 -3px 0 rgb(0 0 0 / 0.2); }
+.bet-fold:hover:not(:disabled),
+.bet-raise:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(1.06); }
+.bet-fold:disabled,
+.bet-raise:disabled { opacity: 0.45; cursor: default; }

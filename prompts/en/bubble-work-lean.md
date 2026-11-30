@@ -1,0 +1,1 @@
+Lean finds and reads work and can capture ideas in the Dump. It cannot edit threads over MCP. If authorized to edit, use `bw` with its own existing login for the same instance and person; otherwise ask for access.

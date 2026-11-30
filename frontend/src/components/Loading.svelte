@@ -1,6 +1,7 @@
 <script lang="ts">
   import BrandOrb from './BrandOrb.svelte';
-  let { compact = false, viewport = false, size, label = 'Cargando' }: { compact?: boolean; viewport?: boolean; size?: number; label?: string } = $props();
+  import { t } from '../lib/i18n';
+  let { compact = false, viewport = false, size, label = t('Loading') }: { compact?: boolean; viewport?: boolean; size?: number; label?: string } = $props();
   const orbSize = $derived(size ?? (compact ? 18 : 56));
 </script>
 

@@ -1,14 +1,15 @@
 import { api } from './api';
+import { RELEASE } from './release';
 
-// La bienvenida: se abre UNA vez, a quien no tiene `onboarded_at` en sus
-// preferencias. Quien ya existía cuando salió quedó marcado por la migración
-// 1788546000_onboarded, así que sólo la ve quien llega después.
+// The welcome: opens ONCE, for whoever has no `onboarded_at` in their
+// preferences. Whoever already existed when it shipped was marked by the
+// migration 1788546000_onboarded, so only people who arrive later see it.
 //
-// Se lee con `strict`: si la lectura falla, no se abre. Una red mala no es
-// razón para volver a explicarle todo a alguien cada mañana.
+// Read with `strict`: if the read fails, it does not open. A bad network is no
+// reason to explain everything again to someone every morning.
 class Onboarding {
   open = $state(false);
-  /** Vista otra vez desde Ajustes: no se bloquea nada ni se crea un token solo. */
+  /** Seen again from Settings: nothing is blocked and no token is created by itself. */
   replaying = $state(false);
   owner = '';
   async check() {
@@ -25,10 +26,15 @@ class Onboarding {
       this.open = false;
     }
   }
-  /** Terminar o saltarla es lo mismo: ya la vio. */
+  /** Finishing or skipping it is the same: they have seen it. Someone new
+   *  has also seen this release, as it is now: its "what's new" is not for
+   *  them (lib/releaseWelcome). A replay marks nothing new. */
   async done() {
+    const first = !this.replaying;
     this.open = false;
-    await api.setPrefs({ onboarded_at: new Date().toISOString() }).catch(() => {});
+    await api
+      .setPrefs(first ? { onboarded_at: new Date().toISOString(), seen_release: RELEASE } : { onboarded_at: new Date().toISOString() })
+      .catch(() => {});
   }
   /** Volver a verla, desde Ajustes → Yo. */
   replay() {

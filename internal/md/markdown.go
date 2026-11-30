@@ -29,14 +29,14 @@ var gm = goldmark.New(
 // RenderHTML converts GFM Markdown to safe HTML for the web interior view.
 func RenderHTML(markdown string) string { return renderHTML(markdown, false) }
 
-// RenderPageHTML es RenderHTML para un documento que se edita en la web: cada
-// bloque lleva la línea donde empieza (ver markSourceLines). No va en todo lo
-// demás —una respuesta, una entrada de un artefacto— porque ahí nadie cambia
-// entre markdown y renderizado.
+// RenderPageHTML is RenderHTML for a document edited on the web: each block
+// carries the line where it starts (see markSourceLines). Not used for
+// everything else (a reply, an artifact entry) because nobody switches between
+// markdown and rendered there.
 func RenderPageHTML(markdown string) string { return renderHTML(markdown, true) }
 
 func renderHTML(markdown string, lines bool) string {
-	// El frontmatter es clasificación, no texto: no se dibuja.
+	// Frontmatter is classification, not text: it is not rendered.
 	skipped := frontmatterLines(markdown)
 	markdown = StripFrontmatter(markdown)
 	if strings.TrimSpace(markdown) == "" {
@@ -54,8 +54,8 @@ func renderHTML(markdown string, lines bool) string {
 	return addressCheckboxes(src, doc, buf.String())
 }
 
-// frontmatterLines es cuántas líneas ocupa el bloque YAML que no se dibuja: lo
-// que hay que sumar a una línea del cuerpo para que sea la del documento.
+// frontmatterLines is how many lines the unrendered YAML block takes: what
+// must be added to a body line to get the document line.
 func frontmatterLines(content string) int {
 	body := StripFrontmatter(content)
 	if !strings.HasSuffix(content, body) {
@@ -64,13 +64,13 @@ func frontmatterLines(content string) int {
 	return strings.Count(content[:len(content)-len(body)], "\n")
 }
 
-// markSourceLines pone en cada bloque de primer nivel `data-line`: la línea del
-// DOCUMENTO (contando el frontmatter, desde 1) donde empieza. Es lo que deja al
-// cliente pasar de lo renderizado al markdown y de vuelta sin perder el sitio:
-// el número sale del mismo parseo que dibuja, no de comparar textos.
+// markSourceLines sets `data-line` on every top-level block: the DOCUMENT line
+// (counting the frontmatter, from 1) where it starts. That lets the client go
+// from rendered to markdown and back without losing its place: the number
+// comes from the same parse that renders, not from comparing text.
 //
-// Un contenedor (una lista, una cita) no tiene líneas propias; vale la de su
-// primer descendiente que sí las tiene.
+// A container (a list, a quote) has no lines of its own; it takes those of
+// its first descendant that does.
 func markSourceLines(src []byte, doc ast.Node, offset int) {
 	for n := doc.FirstChild(); n != nil; n = n.NextSibling() {
 		at := firstSegment(n)
@@ -150,7 +150,7 @@ const tocMin = 3
 // It arrives as a closed <details>: one line until somebody opens it. An
 // always-open TOC is the same space problem as an always-open image.
 func RenderThreadHTML(markdown string) string {
-	// El frontmatter es clasificación, no texto: no se dibuja.
+	// Frontmatter is classification, not text: it is not rendered.
 	skipped := frontmatterLines(markdown)
 	markdown = StripFrontmatter(markdown)
 	if strings.TrimSpace(markdown) == "" {

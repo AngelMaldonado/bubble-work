@@ -8,14 +8,14 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 )
 
-// nextThreadNumber reserva el siguiente #N de un proyecto. Una sola sentencia:
-// el upsert sube el contador y lo devuelve, así que dos altas a la vez no
-// pueden leer el mismo número, y un número no vuelve a salir aunque su hilo se
-// borre. Si el alta falla después, queda un hueco: un hueco no confunde a
-// nadie; un número repetido abre otro hilo desde una URL vieja.
+// nextThreadNumber reserves a project's next #N. One statement: the upsert
+// bumps the counter and returns it, so two creations at once cannot read the
+// same number, and a number never comes back even if its thread is deleted. If
+// the creation then fails, a gap is left: a gap confuses nobody; a repeated
+// number opens another thread from an old URL.
 //
-// No baja de lo que ya existe: si el contador quedara por detrás de los hilos
-// (una fila perdida, datos importados a mano), parte de MAX(seq).
+// It never goes below what already exists: if the counter fell behind the
+// threads (a lost row, hand-imported data), it starts from MAX(seq).
 func nextThreadNumber(app core.App, workspaceID string) (int, error) {
 	if workspaceID == "" {
 		return 0, errors.New("a thread is numbered within a workspace")

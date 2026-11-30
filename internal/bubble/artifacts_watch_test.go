@@ -23,9 +23,9 @@ func TestWatchCommandEndsWhenArtifactIsGone(t *testing.T) {
 		answer bool
 		want   string
 	}{
-		{"gone_before_poll", 404, false, "fin: el artefacto ya no está disponible seq=3\n"},
-		{"closed_during_poll", 200, false, "fin: el artefacto se cerró seq=3\n"},
-		{"answer_then_gone", 404, true, "respondidas Q1 seq=9\nfin: el artefacto ya no está disponible seq=9\n"},
+		{"gone_before_poll", 404, false, "end: the artifact is no longer available seq=3\n"},
+		{"closed_during_poll", 200, false, "end: the artifact was closed seq=3\n"},
+		{"answer_then_gone", 404, true, "answered Q1 seq=9\nend: the artifact is no longer available seq=9\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var calls atomic.Int32
@@ -39,16 +39,16 @@ func TestWatchCommandEndsWhenArtifactIsGone(t *testing.T) {
 					t.Errorf("since=%q, want %q", got, wantSeq)
 				}
 				if tc.answer && n == 1 {
-					fmt.Fprintln(w, "respondidas Q1 seq=9")
+					fmt.Fprintln(w, "answered Q1 seq=9")
 					return
 				}
 				w.WriteHeader(tc.status)
-				fmt.Fprintln(w, "fin: el artefacto se cerró seq=3")
+				fmt.Fprintln(w, "end: the artifact was closed seq=3")
 			}))
 			defer server.Close()
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
-			got, err := exec.CommandContext(ctx, "sh", "-c", watchCommand(server.URL, "artifact", "key", 3)).CombinedOutput()
+			got, err := exec.CommandContext(ctx, "sh", "-c", watchCommand("en", server.URL, "artifact", "key", 3)).CombinedOutput()
 			if err != nil {
 				t.Fatalf("watch did not terminate cleanly: %v; output %q", err, got)
 			}

@@ -13,14 +13,14 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 )
 
-// Los tags de un hilo salen del frontmatter de SU documento (md.Tags), no de
-// lo que diga un cliente. `threads.tags` es un índice: se recalcula cuando el
-// servidor escribe el documento principal del hilo y al arrancar, por si un
-// archivo cambió con el servidor apagado (una restauración, un git a mano).
-// Las páginas de la carpeta del hilo no cuentan: clasifica su documento.
+// A thread's tags come from the frontmatter of ITS document (md.Tags), not from
+// what a client says. `threads.tags` is an index: recomputed when the server
+// writes the thread's main document and at startup, in case a file changed
+// while the server was down (a restore, a hand-run git). Pages in the thread's
+// folder don't count: its document classifies it.
 
-// EvDocumentClassified: una escritura que sólo cambió los tags. Se registra y
-// no calienta, ni siquiera como pulso (ver la migración 1788540000).
+// EvDocumentClassified: a write that only changed the tags. Recorded, and does
+// not warm, not even as pulse (see migration 1788540000).
 const EvDocumentClassified = "document-classified"
 
 func threadTags(r *core.Record) []string {
@@ -29,9 +29,9 @@ func threadTags(r *core.Record) []string {
 	return out
 }
 
-// Cuánto tiene escrito un hilo (migración 1788541000): las palabras de su
-// documento y de las páginas `.md` de su carpeta, sin frontmatter, y sus
-// archivos: las páginas más las imágenes de `assets/` que citan, sin repetir.
+// How much a thread has written (migration 1788541000): the words of its
+// document and of the `.md` pages in its folder, without frontmatter, and its
+// files: the pages plus the `assets/` images they cite, without repeats.
 var mdAssetRef = regexp.MustCompile(`assets/[^\s)"'\]>|]+`)
 
 type docStats struct{ words, files int }
@@ -61,9 +61,9 @@ func threadDocStats(t *tree.Tree, repo, docPath, main string, entries []tree.Ent
 	return docStats{words: words, files: len(pages) + len(refs)}
 }
 
-// indexThread actualiza el índice de un hilo (tags y lo escrito) después de
-// escribir o borrar `path`, que es suyo. `content` es lo que quedó en `path`
-// (vacío si se borró).
+// indexThread updates a thread's index (tags and what is written) after
+// writing or deleting `path`, which is its own. `content` is what was left at
+// `path` (empty if it was deleted).
 func indexThread(app core.App, t *tree.Tree, repo, threadID, path, content string) {
 	th, err := app.FindRecordById("threads", threadID)
 	if err != nil {
@@ -85,24 +85,24 @@ func indexThread(app core.App, t *tree.Tree, repo, threadID, path, content strin
 	th.Set("tags", tags)
 	th.Set("doc_words", st.words)
 	th.Set("doc_files", st.files)
-	// app.Save, no SQL: así llega por realtime a quien mira el tablero.
+	// app.Save, not SQL: that way it reaches whoever watches the board via realtime.
 	if err := app.Save(th); err != nil {
-		slog.Error("índice del hilo: no se pudo guardar", "thread", threadID, "err", err)
+		slog.Error("thread index: could not save", "thread", threadID, "err", err)
 	}
 }
 
-// indexOwner: después de borrar `doc`, reindexa el hilo dueño, si lo tiene.
+// indexOwner: after deleting `doc`, reindexes the owning thread, if any.
 func indexOwner(app core.App, t *tree.Tree, ws *core.Record, repo, doc string) {
 	if id, _ := ownerOf(app, ws, doc); id != "" {
 		indexThread(app, t, repo, id, doc, "")
 	}
 }
 
-// reindexTags recorre los hilos y corrige el índice contra los archivos.
+// reindexTags walks the threads and fixes the index against the files.
 func reindexTags(app core.App, t *tree.Tree) {
 	rows, err := app.FindAllRecords("threads", dbx.NewExp("doc_path != ''"))
 	if err != nil {
-		slog.Error("tags: no se pudieron leer los hilos", "err", err)
+		slog.Error("tags: could not read the threads", "err", err)
 		return
 	}
 	repos := map[string]string{}
@@ -135,19 +135,19 @@ func reindexTags(app core.App, t *tree.Tree) {
 			continue
 		}
 		b, _ := json.Marshal(tags)
-		// SQL directo: al arrancar no hay nadie mirando, y no es una edición.
+		// Direct SQL: at startup nobody is watching, and it is not an edit.
 		if _, err := app.DB().NewQuery("UPDATE threads SET tags = {:t}, doc_words = {:w}, doc_files = {:f} WHERE id = {:id}").
 			Bind(dbx.Params{"t": string(b), "w": st.words, "f": st.files, "id": th.Id}).Execute(); err == nil {
 			fixed++
 		}
 	}
 	if fixed > 0 {
-		slog.Info("índice de hilos (tags y lo escrito) corregido contra los documentos", "hilos", fixed)
+		slog.Info("thread index (tags and words) corrected against the documents", "threads", fixed)
 	}
 }
 
 func registerThreadTags(app core.App, t *tree.Tree) {
-	// Un cliente no escribe el índice: ni al crear ni al editar el hilo.
+	// A client does not write the index: neither when creating nor editing the thread.
 	app.OnRecordCreateRequest("threads").BindFunc(func(e *core.RecordRequestEvent) error {
 		e.Record.Set("tags", nil)
 		e.Record.Set("doc_words", 0)

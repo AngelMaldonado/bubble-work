@@ -7,16 +7,16 @@
     /** A lucide component, not an emoji: the emoji alphabet belongs to the
         lifecycle, and spending it on furniture makes the signal harder to see. */
     icon?: Component<{ class?: string }>;
-    /** o un ícono 3D de la casa (`Icon`), siempre a color */
+    /** or one of the house 3D icons (`Icon`), always in colour */
     face?: string;
-    /** el nombre en monoespaciada: identificadores, no títulos */
+    /** the name in monospace: identifiers, not titles */
     mono?: boolean;
-    /** un punto al final de la fila: editado, desactualizado… */
+    /** a dot at the end of the row: edited, outdated… */
     dot?: 'on' | 'warn';
     /** Shown right-aligned on the row: a relation type, a count, a hint. */
     badge?: string;
-    /** Cuánto se escribió en este archivo dentro de la ventana. Dos números y
-     *  no uno: «+120 −4» y «+124 −8» son dos tardes distintas. */
+    /** How much was written in this file within the window. Two numbers, not
+     *  one: «+120 −4» and «+124 −8» are two different afternoons. */
     churn?: { added: number; removed: number };
     href?: string;
     external?: boolean;
@@ -38,17 +38,22 @@
   import { collection as treeCollection } from '@zag-js/tree-view';
   import type { Snippet } from 'svelte';
   import Icon from './Icon.svelte';
+  import { t } from '../lib/i18n';
 
   let {
     nodes,
     selected = '',
+    defaultCollapsed = [],
+    expandAll = false,
     onselect,
     branchActions,
     itemActions,
   }: {
     nodes: TreeNode[];
-    /** el id del nodo seleccionado, cuando quien llama lo sabe (la dirección) */
+    /** the selected node's id, when the caller knows it (the address) */
     selected?: string;
+    defaultCollapsed?: string[];
+    expandAll?: boolean;
     onselect?: (node: TreeNode) => void;
     /** Rendered at the right of a branch's row — the section's "+" button. */
     branchActions?: Snippet<[TreeNode]>;
@@ -67,13 +72,18 @@
     }),
   );
 
-  // Every branch open unless it was closed BY HAND. Zag's `defaultExpandedValue`
-  // is read once, so branches that appear later — the table of contents, which
-  // only exists after the document renders — would arrive collapsed. Holding the
-  // closed set instead of the open one keeps a growing tree open.
-  let closed = $state<string[]>([]);
+  // Store manual changes rather than a snapshot of the open branches so that
+  // branches that arrive later still follow their default.
+  let overrides = $state<Record<string, boolean>>({});
   const branches = $derived(collectBranches(nodes));
-  const expanded = $derived(branches.filter((id) => !closed.includes(id)));
+  const expanded = $derived(branches.filter((id) => expandAll || (overrides[id] ?? !defaultCollapsed.includes(id))));
+  function setExpanded(next: string[]) {
+    if (expandAll) return;
+    for (const id of branches) {
+      const open = next.includes(id);
+      if (open !== expanded.includes(id)) overrides[id] = open;
+    }
+  }
   function collectBranches(list: TreeNode[]): string[] {
     return list.flatMap((n) => (n.children?.length ? [n.id, ...collectBranches(n.children)] : []));
   }
@@ -113,13 +123,13 @@
         </TreeView.BranchContent>
       </TreeView.Branch>
     {:else}
-      <div class="row">
+      <div class="row" class:tile={!!itemActions}>
         <TreeView.Item onclick={() => open(node)} title={node.href ?? node.name}>
           {#if node.face}<Icon of={node.face} tint />{:else if node.icon}{@const Lucide = node.icon}<Lucide class="size-4 shrink-0" />{/if}
           <span class="node-name" class:mono={node.mono}>{node.name}</span>
           {#if node.dot}<span class="dot" class:warn={node.dot === 'warn'}></span>{/if}
           {#if node.churn && (node.churn.added || node.churn.removed)}
-            <span class="churn" title="en este ciclo">
+            <span class="churn" title={t('in this heat window')}>
               {#if node.churn.added}<span class="plus">+{node.churn.added}</span>{/if}
               {#if node.churn.removed}<span class="minus">−{node.churn.removed}</span>{/if}
             </span>
@@ -139,8 +149,7 @@
   collection={coll}
   selectedValue={selected ? [selected] : undefined}
   expandedValue={expanded}
-  onExpandedChange={(e: { expandedValue: string[] }) =>
-    (closed = branches.filter((id) => !e.expandedValue.includes(id)))}>
+  onExpandedChange={(e: { expandedValue: string[] }) => setExpanded(e.expandedValue)}>
   <TreeView.Tree>
     {#each nodes as node, i (node.id)}
       {@render treeNode({ node, indexPath: [i] })}
@@ -185,9 +194,9 @@
     font-weight: 600;
   }
 
-  /* Los números van pegados al borde, en la misma cinta que el contador — pero
-     sin fondo: dos pastillas en una fila de 200px compiten con el nombre, que
-     es lo que se está leyendo. */
+  /* The numbers sit at the edge, on the same band as the count — but without a
+     background: two pills in a 200px row compete with the name, which is what
+     is being read. */
   .churn {
     margin-left: auto;
     flex: none;
@@ -213,5 +222,14 @@
   .dot { flex: none; width: 7px; height: 7px; margin-left: auto; border-radius: 999px; background: var(--accent); }
   .dot.warn { background: #f59e0b; }
   .row :global([data-part='item']) { flex: 1; min-width: 0; }
-  .acts { flex: none; display: flex; align-items: center; }
+  .acts { flex: none; display: flex; align-items: center; gap: 0.1rem; padding-right: 0.15rem; }
+  /* A row with its own buttons is one tile, like the sidebar's projects: the
+     hover and the selection cover the whole row, buttons included, instead of
+     stopping where the name ends. */
+  .row.tile { border-radius: var(--radius-base, 8px); transition: background 0.12s ease; }
+  .row.tile:hover, .row.tile:focus-within { background: var(--hover); }
+  .row.tile:has(:global([data-selected])) { background: var(--hover); box-shadow: inset 0 0 0 1px var(--line); font-weight: 600; }
+  .row.tile :global([data-part='item']),
+  .row.tile :global([data-part='item']:hover),
+  .row.tile :global([data-part='item'][data-selected]) { background: transparent; box-shadow: none; }
 </style>

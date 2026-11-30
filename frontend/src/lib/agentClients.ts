@@ -1,24 +1,27 @@
-// Con qué agentes trabaja cada persona, y qué AGENTS.md les llegó.
+// Which agents each person works with, and which AGENTS.md reached them.
 //
-// Sale de sus tokens: el `clientInfo` que mandó cada agente al conectarse y la
-// release de `agents_md` que el servidor le entregó (release.go). Es el CLIENTE
-// —Claude Code, Codex, Cursor…—, no el modelo: MCP no dice qué modelo hay
-// detrás, y adivinarlo sería inventar.
+// Comes from their tokens: the `clientInfo` each agent sent on connecting and
+// the `agents_md` release the server delivered to it (release.go). It is the
+// CLIENT — Claude Code, Codex, Cursor… —, not the model: MCP does not say which
+// model is behind, and guessing would be inventing.
 import type { AgentReleases, AgentToken } from './api';
+import { t as tr } from './i18n';
 
-/** Una marca: logo de simple-icons (`/logos/<slug>.svg`) o, si no hay, una
- *  inicial. `hex` sólo en las de color; las negras toman el color del texto,
- *  para que se vean en el tema oscuro. */
+/** A brand: a simple-icons logo (`/logos/<slug>.svg`) or, without one, an
+ *  initial. `hex` only for coloured ones; black ones take the text colour, so
+ *  they show in the dark theme. */
 export type ClientBrand = { key: string; name: string; slug?: string; hex?: string; mono?: string };
 
-// En orden: la primera que encaja gana («claude-code» antes que «code»).
-// Codex (OpenAI) y Antigravity no tienen logo en simple-icons: van con inicial.
+// In order: the first match wins ("claude-code" before "code").
+// Codex (OpenAI) and Antigravity have no simple-icons logo: theirs come from
+// LobeHub's icons (`@lobehub/icons-static-svg`, MIT), kept in
+// scripts/logos-extra and copied into /logos with the rest (scripts/logos.mjs).
 const BRANDS: [RegExp, ClientBrand][] = [
-  // El logo de Claude y no el de Claude Code (`claudecode`, la mascota
-  // pixelada): se reconoce de un vistazo, y Claude Code siempre es Claude.
+  // Claude's logo and not Claude Code's (`claudecode`, the pixel mascot): it is
+  // recognised at a glance, and Claude Code is always Claude.
   [/claude/i, { key: 'claude', name: 'Claude Code', slug: 'claude', hex: 'D97757' }],
-  [/codex|openai/i, { key: 'codex', name: 'Codex', mono: 'Cx' }],
-  [/antigravity/i, { key: 'antigravity', name: 'Antigravity', mono: 'Ag' }],
+  [/codex|openai/i, { key: 'codex', name: 'Codex', slug: 'codex' }],
+  [/antigravity/i, { key: 'antigravity', name: 'Antigravity', slug: 'antigravity', hex: '3186FF' }],
   [/gemini/i, { key: 'gemini', name: 'Gemini CLI', slug: 'googlegemini', hex: '8E75B2' }],
   [/cursor/i, { key: 'cursor', name: 'Cursor', slug: 'cursor' }],
   [/copilot|visual studio code|vscode/i, { key: 'copilot', name: 'GitHub Copilot', slug: 'githubcopilot' }],
@@ -28,30 +31,30 @@ const BRANDS: [RegExp, ClientBrand][] = [
   [/^pi\b|pi-coding-agent/i, { key: 'pi', name: 'pi', mono: 'π' }],
 ];
 
-/** `client` es «nombre versión», como lo guarda el servidor. */
+/** `client` is "name version", as the server stores it. */
 export function brandOf(client: string): ClientBrand & { version: string } {
   const c = client.trim();
   const sp = c.lastIndexOf(' ');
   const version = sp > 0 && /\d/.test(c.slice(sp + 1)) ? c.slice(sp + 1) : '';
   const name = version ? c.slice(0, sp) : c;
   for (const [re, b] of BRANDS) if (re.test(name)) return { ...b, version };
-  return { key: `other:${name.toLowerCase()}`, name: name || 'desconocido', mono: (name[0] ?? '?').toUpperCase(), version };
+  return { key: `other:${name.toLowerCase()}`, name: name || tr('unknown'), mono: (name[0] ?? '?').toUpperCase(), version };
 }
 
 export type ClientUse = ClientBrand & { version: string; last: string; tokens: number };
 export type PersonAgents = {
-  /** sus clientes, del usado más recientemente al más viejo */
+  /** their clients, most recently used first */
   clients: ClientUse[];
-  /** la release de `agents_md` más reciente que le llegó a alguno de sus agentes */
+  /** the most recent `agents_md` release that reached any of their agents */
   release: { id: string; role: string; at: string; current: boolean } | null;
-  /** tiene agentes que usan el MCP y ninguno ha leído `agents_md` */
+  /** has agents using the MCP and none has read `agents_md` */
   neverRead: boolean;
 };
 
 const newer = (a?: string, b?: string) => (a ?? '') > (b ?? '');
 
-/** Por persona (`owner`), sólo tokens vivos que ya se usaron. Sin `cur` (un
- *  servidor anterior), `current` es falso: no se afirma lo que no se sabe. */
+/** Per person (`owner`), only live tokens that have been used. Without `cur`
+ *  (an older server), `current` is false: what is not known is not claimed. */
 export function agentsByPerson(tokens: AgentToken[], cur: AgentReleases | null): Record<string, PersonAgents> {
   const out: Record<string, PersonAgents> = {};
   for (const t of tokens) {

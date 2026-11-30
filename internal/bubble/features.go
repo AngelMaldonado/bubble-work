@@ -4,16 +4,24 @@ import (
 	"net/http"
 
 	"github.com/pocketbase/pocketbase/core"
+
+	"github.com/AngelMaldonado/bubble-work/internal/i18n"
+	"github.com/AngelMaldonado/bubble-work/internal/llm"
 )
 
-// Funciones por equipo (`team_features`) sobre las del departamento
-// (`features`): el valor de un equipo, si lo dice; si no, el global.
-//
-// Sólo secuencia y roadmap: son de cada equipo. Mi espacio es de cada persona y
-// se queda global.
+// Feature tiers. Core features are always on and have no switch: that includes
+// every view (planner, sequence, roadmap, flow, inventory, My space), which
+// each person opts into in their own sidebar, and thinking artifacts. Only
+// Code and the experimental ones are switched, per team (`team_features`) over
+// the department default (`features`): the team's value if it says one,
+// otherwise the default. An MCP session lists a switch's tools only when it is
+// on (mcpapi).
 
-// TeamFeatureKeys son las funciones que un equipo puede decidir por su cuenta.
-var TeamFeatureKeys = []string{"sequence", "roadmap"}
+// TeamFeatureKeys are the features a team decides for itself.
+var TeamFeatureKeys = []string{"code", "fury", "grillme", "watcher", "dumper", "betting"}
+
+// ExperimentalFeatures are switched per team like the others, and labelled.
+var ExperimentalFeatures = []string{"fury", "grillme", "watcher", "dumper"}
 
 func isTeamFeature(key string) bool {
 	for _, k := range TeamFeatureKeys {
@@ -40,7 +48,7 @@ func teamFeatureRow(app core.App, team string) *core.Record {
 	return r
 }
 
-// TeamFeatures es lo que un equipo dice de cada función: "on", "off" o "" (hereda).
+// TeamFeatures is what a team says of each feature: "on", "off" or "" (inherits).
 func TeamFeatures(app core.App, team string) map[string]string {
 	out := make(map[string]string, len(TeamFeatureKeys))
 	r := teamFeatureRow(app, team)
@@ -54,8 +62,8 @@ func TeamFeatures(app core.App, team string) map[string]string {
 	return out
 }
 
-// FeatureOn dice si una función está encendida para un equipo. Sin equipo, o
-// si el equipo no la decide, manda la del departamento.
+// FeatureOn says whether a feature is on for a team. With no team, or if the
+// team does not decide it, the department's rules.
 func FeatureOn(app core.App, team, key string) bool {
 	if isTeamFeature(key) {
 		if r := teamFeatureRow(app, team); r != nil {
@@ -70,8 +78,8 @@ func FeatureOn(app core.App, team, key string) bool {
 	return globalFeature(app, key)
 }
 
-// SetTeamFeature fija lo que un equipo dice de una función. Sólo quien lidera
-// el equipo; `value` es "on", "off" o "" para volver a heredar.
+// SetTeamFeature sets what a team says of a feature. Only whoever leads the
+// team; `value` is "on", "off" or "" to inherit again.
 func SetTeamFeature(app core.App, auth *core.Record, team, key, value string) (map[string]string, error) {
 	if !isPersonAuth(auth) && !IsSuperuser(auth) {
 		return nil, ErrNotAPerson
@@ -84,6 +92,22 @@ func SetTeamFeature(app core.App, auth *core.Record, team, key, value string) (m
 	}
 	if value != "" && value != "on" && value != "off" {
 		return nil, errFeatureValue
+	}
+	// The Watcher adds to the fury and talks to the instance's model: it needs
+	// both. Inheriting is allowed; the Watcher then waits for them.
+	if key == "watcher" && value == "on" {
+		if !FeatureOn(app, team, "fury") {
+			return nil, errWatcherNeedsFury
+		}
+		if c, _ := llm.LoadConfig(app); !c.Ready() {
+			return nil, errWatcherNeedsAI
+		}
+	}
+	// The Dumper talks to the instance's model too.
+	if key == "dumper" && value == "on" {
+		if c, _ := llm.LoadConfig(app); !c.Ready() {
+			return nil, errDumperNeedsAI
+		}
 	}
 	r := teamFeatureRow(app, team)
 	if r == nil {
@@ -101,15 +125,20 @@ func SetTeamFeature(app core.App, auth *core.Record, team, key, value string) (m
 	return TeamFeatures(app, team), nil
 }
 
+// featureError is a translatable message with the HTTP status it answers with.
 type featureError struct {
-	msg    string
+	msg    error
 	status int
 }
 
-func (e *featureError) Error() string { return e.msg }
+func (e *featureError) Error() string { return e.msg.Error() }
+func (e *featureError) Unwrap() error { return e.msg }
 
 var (
-	errNotTeamLead    = &featureError{"sólo un lead del equipo decide sus funciones", http.StatusForbidden}
-	errUnknownFeature = &featureError{"un equipo decide la secuencia o el roadmap; Mi espacio es del departamento", http.StatusBadRequest}
-	errFeatureValue   = &featureError{"el valor es on, off o vacío (hereda el del departamento)", http.StatusBadRequest}
+	errNotTeamLead      = &featureError{i18n.Errorf("only a lead of the team decides its features"), http.StatusForbidden}
+	errUnknownFeature   = &featureError{i18n.Errorf("a team decides Code, AI fury, Grill Me and the Watcher; everything else is always on"), http.StatusBadRequest}
+	errWatcherNeedsFury = &featureError{i18n.Errorf("the Watcher adds to the AI fury: turn AI fury on for the team first"), http.StatusBadRequest}
+	errWatcherNeedsAI   = &featureError{i18n.Errorf("the Watcher needs the instance's AI proxy: a global lead sets it in Settings → AI"), http.StatusBadRequest}
+	errDumperNeedsAI    = &featureError{i18n.Errorf("the Dumper needs the instance's AI proxy: a global lead sets it in Settings → AI"), http.StatusBadRequest}
+	errFeatureValue     = &featureError{i18n.Errorf("the value is on, off or empty (inherits the department's)"), http.StatusBadRequest}
 )

@@ -1,19 +1,20 @@
 <script lang="ts">
-  // Qué significan el tamaño y el color ahora mismo, y cuánto pasa el filtro.
+  // What size and color mean right now, and how much passes the filter.
   import type { Legend } from '../lib/encoding';
+  import { t } from '../lib/i18n';
 
   let { legend, colorLabel, filtering }: { legend: Legend; colorLabel: string; filtering: boolean } = $props();
 </script>
 
-<aside class="legend" aria-label="Leyenda de tamaño y color">
-  <p class="title">Color: {colorLabel}</p>
+<aside class="legend" aria-label={t('Size and color legend')}>
+  <p class="title">{t('Color: {label}', { label: colorLabel })}</p>
   <ul>
     {#each legend.colors as c (c.key)}
       <li><span class="dot" style:background={`linear-gradient(150deg, ${c.g1} 8%, ${c.g2} 52%, ${c.g3} 96%)`}></span>{c.label}</li>
     {/each}
   </ul>
   {#if legend.size}<p class="size"><span class="sz s1"></span><span class="sz s2"></span><span class="sz s3"></span>{legend.size}</p>{/if}
-  {#if filtering}<p class="count">{legend.filtered} de {legend.total} pasan el filtro</p>{/if}
+  {#if filtering}<p class="count">{t('{n} of {total} pass the filter', { n: legend.filtered, total: legend.total })}</p>{/if}
 </aside>
 
 <style>

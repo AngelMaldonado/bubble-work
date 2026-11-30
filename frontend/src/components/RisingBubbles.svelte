@@ -1,6 +1,6 @@
 <script lang="ts">
-  // Las burbujas que suben detrás de la puerta (SignIn) y de la bienvenida
-  // (Onboarding): el clima de las dos pantallas donde todavía no hay trabajo.
+  // The bubbles rising behind the door (SignIn) and the welcome (Onboarding):
+  // the weather of the two screens where there is no work yet.
   //
   // The bands, as bubbles that RISE. That is the claim moving: buoyancy is not a
   // colour, it is what the thing does, and a bubble sitting still is a dot.

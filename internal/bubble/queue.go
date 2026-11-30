@@ -5,55 +5,56 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/AngelMaldonado/bubble-work/internal/i18n"
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
 )
 
-// Las dos columnas laterales de la secuencia, paginadas.
+// The sequence's two side columns, paginated.
 //
-// A la izquierda lo que todavía no está en la línea y sigue abierto, lo más
-// reciente primero; a la derecha lo que ya se terminó. Las dos crecen sin
-// techo, y son justo las que no caben en `/api/board`: aquella respuesta
-// compone el departamento ENTERO en un instante para poder clasificarlo por
-// calor, y es lo correcto para un tablero que se lee de un vistazo. Una lista
-// de todo lo que se ha terminado desde que existe el departamento no se lee de
-// un vistazo — se recorre—, así que se pide por páginas.
+// On the left, what is not yet on the line and still open, newest first; on
+// the right, what is already finished. Both grow without a ceiling, and they
+// are exactly the ones that don't fit in `/api/board`: that response composes
+// the WHOLE department in an instant so it can sort it by heat, which is right
+// for a board read at a glance. A list of everything finished since the
+// department exists is not read at a glance — it is walked—, so it is fetched
+// in pages.
 //
-// Lo que NO se manda aquí es el calor. Una fila de estas columnas ya dice lo
-// único que hace falta saber de ella —está fuera de la línea, o está hecha— y
-// calcular la banda de cada una costaría recorrer sus eventos para contestar
-// una pregunta que nadie hace en esta pantalla.
+// What is NOT sent here is heat. A row in these columns already says the only
+// thing worth knowing about it —it is off the line, or it is done— and
+// computing each one's band would mean walking its events to answer a question
+// nobody asks on this screen.
 
-// QueueCard es una fila de una de las dos columnas: lo justo para dibujar la
-// misma tarjeta que el kanban.
+// QueueCard is a row of one of the two columns: just enough to draw the same
+// card as the kanban.
 type QueueCard struct {
 	ID string `json:"id"`
-	// El #N del hilo dentro de su proyecto. Un módulo no tiene.
+	// The thread's #N within its project. A module has none.
 	Seq       int    `json:"seq,omitempty"`
 	Workspace string `json:"workspace"`
 	Name      string `json:"name"`
-	// La burbuja de un hilo. En la cola de módulos, vacío: el módulo ES la
-	// burbuja.
+	// A thread's bubble. In the module queue, empty: the module IS the
+	// bubble.
 	Bubble   string `json:"bubble,omitempty"`
 	Priority string `json:"priority,omitempty"`
 	Due      string `json:"due_date,omitempty"`
-	// Cuándo nació, que es por lo que se ordenan estas columnas.
+	// When it was born, which is what these columns sort by.
 	Created string `json:"created"`
-	// Quién la tiene: los asignados de un hilo, los responsables de un módulo.
+	// Who holds it: a thread's assignees, a module's owners.
 	People []string `json:"people,omitempty"`
-	// Su paso en la línea, para saber si vuelve a un sitio o entra por primera
-	// vez. Cero en la columna de la izquierda, por definición.
+	// Its step on the line, to tell whether it returns to a place or enters
+	// for the first time. Zero in the left column, by definition.
 	Sequence int `json:"sequence,omitempty"`
 }
 
-// QueuePage es una página y si hay más detrás.
+// QueuePage is a page and whether there are more behind it.
 type QueuePage struct {
 	Items []QueueCard `json:"items"`
 	Page  int         `json:"page"`
-	// `more` y no un total: contar todo lo terminado de un departamento para
-	// decidir si pintar un botón es una consulta cara por una respuesta que se
-	// contesta pidiendo un elemento de más.
+	// `more` and not a total: counting everything a department has finished
+	// to decide whether to paint a button is an expensive query for an answer
+	// obtained by asking for one extra item.
 	More bool `json:"more"`
 }
 
@@ -70,7 +71,7 @@ func registerQueue(app core.App) {
 				return err
 			}
 			q := e.Request.URL.Query()
-			// La secuencia es de un equipo: con `team`, sólo sus proyectos.
+			// The sequence belongs to a team: with `team`, only its projects.
 			if team := q.Get("team"); team != "" {
 				in := ws[:0]
 				for _, w := range ws {
@@ -82,44 +83,47 @@ func registerQueue(app core.App) {
 			}
 			kind := q.Get("kind")
 			if kind != "threads" && kind != "bubbles" {
-				return e.BadRequestError("kind es `threads` o `bubbles`", nil)
+				err := i18n.Errorf("kind is `threads` or `bubbles`")
+				return e.BadRequestError(err.Error(), err)
 			}
 			state := q.Get("state")
 			if state != "open" && state != "done" {
-				return e.BadRequestError("state es `open` o `done`", nil)
+				err := i18n.Errorf("state is `open` or `done`")
+				return e.BadRequestError(err.Error(), err)
 			}
 			page := atoiOr(q.Get("page"), 1)
 			if page < 1 {
 				page = 1
 			}
 			if page > queueMaxPage {
-				return e.BadRequestError("esa página está demasiado lejos", nil)
+				err := i18n.Errorf("that page is too far away")
+				return e.BadRequestError(err.Error(), err)
 			}
 			per := atoiOr(q.Get("perPage"), queuePerPage)
 			if per < 1 || per > queuePerPage {
 				per = queuePerPage
 			}
 
-			// Sin workspaces alcanzables la respuesta es una página vacía, no un
-			// error: alguien que no está en ningún proyecto tiene una cola vacía,
-			// y eso es una respuesta.
+			// With no reachable workspaces the answer is an empty page, not an
+			// error: someone who is in no project has an empty queue, and that
+			// is an answer.
 			if len(ws) == 0 {
 				return e.JSON(http.StatusOK, QueuePage{Items: []QueueCard{}, Page: page})
 			}
 			where := []string{reachFilter(ws)}
 			switch {
 			case kind == "threads" && state == "open":
-				// «Fuera de la línea» y «sin terminar». Lo terminado se pregunta
-				// por el ESTADO y no por `completed_at`: esa columna existe en el
-				// esquema y no la escribe nadie, así que filtrar por ella habría
-				// dado por abierto todo lo cerrado.
+				// «Off the line» and «unfinished». Finished is asked by STATE
+				// and not by `completed_at`: that column exists in the schema
+				// and nobody writes it, so filtering on it would have treated
+				// everything closed as open.
 				where = append(where,
 					"(sequence = 0 || sequence = null)",
 					"(state = '' || state.group != 'completed')")
 			case kind == "threads":
-				// Lo hecho que falta REVISAR, no el historial entero: revisado
-				// sale de aquí. Es lo que hace que esta columna sea una cola de
-				// trabajo —se vacía— y no una lista que sólo crece.
+				// What is done and still to REVIEW, not the whole history:
+				// reviewed leaves here. That is what makes this column a work
+				// queue —it empties— and not a list that only grows.
 				where = append(where, "state.group = 'completed'", "reviewed_at = ''")
 			case kind == "bubbles" && state == "open":
 				where = append(where, "(sequence = 0 || sequence = null)", "closed_at = ''")
@@ -127,8 +131,8 @@ func registerQueue(app core.App) {
 				where = append(where, "closed_at != ''", "reviewed_at = ''")
 			}
 
-			// Uno de más: si vuelve, hay otra página. Contar el total sería una
-			// consulta entera para pintar un botón.
+			// One extra: if it comes back, there is another page. Counting the
+			// total would be a whole query to paint a button.
 			rows, err := e.App.FindRecordsByFilter(
 				kind, strings.Join(where, " && "), "-created", per+1, (page-1)*per, dbx.Params{},
 			)
@@ -166,9 +170,9 @@ func registerQueue(app core.App) {
 	})
 }
 
-// reachFilter limita una consulta a los workspaces de quien pregunta. La misma
-// frontera que el board, escrita como filtro: sin esto, paginar sería una
-// puerta para leer el trabajo de un proyecto en el que no se está.
+// reachFilter limits a query to the asker's workspaces. The same boundary as
+// the board, written as a filter: without it, paging would be a door to read
+// the work of a project one is not in.
 func reachFilter(ws []*core.Record) string {
 	parts := make([]string, 0, len(ws))
 	for _, w := range ws {

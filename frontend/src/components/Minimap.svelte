@@ -14,6 +14,7 @@
   //   · no `backdrop-filter` on the rail either — a fixed element nested under a
   //     stacking context samples an empty backdrop in Chromium. Solid fill.
   import { onMount } from 'svelte';
+  import { t } from '../lib/i18n';
   import type { Lifecycle } from '../lib/api';
   import { bandFace, bandName, bandOrder } from '../lib/bands';
 
@@ -88,7 +89,7 @@
   });
 </script>
 
-<aside class="minimap" aria-label="navegar el board">
+<aside class="minimap" aria-label={t('navigate the board')}>
   <div class="inner">
     <div class="list">
       {#each groups as g (g.band)}

@@ -2,8 +2,7 @@
   // The wiki, against the real repository.
   //
   // Same split as `Thread.svelte`: `WikiView` draws, this holds the tree, the
-  // page and what a click on a file means. The two containers exist so the
-  // views stay drawable with invented data in /theme/mock.
+  // page and what a click on a file means.
   import { ApiError, api, type Entry, type Workspace } from '../lib/api';
   import { Dialog, Portal } from '@skeletonlabs/skeleton-svelte';
   import type { TreeNode } from './SideTree.svelte';
@@ -12,6 +11,8 @@
   import WikiView from './WikiView.svelte';
   import Crumbs from './Crumbs.svelte';
   import { readTreeSelection, saveTreeSelection } from '../lib/treeSelection';
+  import { t } from '../lib/i18n';
+  import { DocBases, docKey } from '../lib/docTarget';
 
   let {
     workspace,
@@ -29,8 +30,8 @@
   } = $props();
 
   let entries = $state<Entry[]>([]);
-  // Los mismos números que en el thread, de la misma llamada: cuánto se escribió
-  // en cada página dentro del ciclo.
+  // The same numbers as in the thread, from the same call: how much was written
+  // on each page within the cycle.
   let churn = $state<Record<string, { added: number; removed: number }>>({});
   let html = $state('');
   let error = $state('');
@@ -47,6 +48,26 @@
   let naming = $state(false);
   let fresh = $state('');
   let doomed = $state(false);
+  // Rename the open page: the path inside docs/, without the extension.
+  let renaming = $state(false);
+  let newName = $state('');
+  function askRename() {
+    newName = path.replace(/^docs\//, '').replace(/\.md$/, '');
+    renaming = true;
+  }
+  async function rename() {
+    const to = newName.trim().replace(/^\/+/, '');
+    renaming = false;
+    if (!to) return;
+    try {
+      const out = await api.renamePath(workspace.id, path, to.startsWith('docs/') ? to : `docs/${to}`);
+      await loadTree();
+      saveTreeSelection(api.me?.id ?? 'local', selectionScope, out.path);
+      onopen?.(out.path, true);
+    } catch (e) {
+      error = (e as Error).message;
+    }
+  }
 
   // The tree comes back FLAT — a list of paths, which is what the filesystem
   // has. The nesting is derived here rather than on the server for the same
@@ -100,6 +121,7 @@
     const generation = ++readGeneration, selected = path, owner = workspace.id;
     try {
       const doc = await api.readPath(owner, selected);
+      bases.seen(doc);
       if (generation !== readGeneration || owner !== workspace.id || selected !== path) return;
       html = doc.html;
       content = doc.content;
@@ -114,28 +136,39 @@
   }
 
   async function tickTodo(index: number, done: boolean) {
-    if (ticking || !loadedPath || loadedOwner !== workspace.id || loadedPath !== path) throw new Error('Espera a que se lea o guarde este documento.');
+    if (ticking || !loadedPath || loadedOwner !== workspace.id || loadedPath !== path) throw new Error(t('Wait until this document is read or saved.'));
     ticking = true;
     const at = loadedPath, owner = workspace.id;
     try {
       const out = await api.patchPath(owner, at, { base: hash, todo: { index, done } });
+      bases.seen(out);
       if (path === at && workspace.id === owner) { readGeneration++; html = out.html; content = out.content; hash = out.hash; }
     } finally { ticking = false; }
   }
 
-  async function save(markdown: string): Promise<boolean> {
+  // To the page the text was read from, with that page's hash. Not `path`:
+  // it moves the moment another page is picked, while the text it would be
+  // given is still the old page's.
+  const bases = new DocBases();
+  const onScreen = (key: string) => docKey(loadedOwner, loadedPath) === key && loadedPath === path && loadedOwner === workspace.id;
+  async function save(markdown: string, key: string): Promise<boolean> {
+    const to = bases.target(key);
+    if (!to) return false;
     try {
-      const out = await api.patchPath(workspace.id, path, { base: hash, content: markdown });
-      html = out.html;
-      content = out.content;
-      hash = out.hash;
-      error = '';
+      const out = await api.patchPath(to.workspace, to.path, { base: to.base, content: markdown });
+      bases.seen(out);
+      if (onScreen(key)) {
+        html = out.html;
+        content = out.content;
+        hash = out.hash;
+        error = '';
+      }
       await loadTree(); // a page that did not exist does now
       return true;
     } catch (e) {
-      error =
+      if (onScreen(key)) error =
         e instanceof ApiError && e.conflict
-          ? 'Esta página cambió en otro lado, así que tu escritura no se guardó. Recárgala para ver lo que hay.'
+          ? t('This page changed elsewhere, so your writing was not saved. Reload it to see what is there.')
           : (e as Error).message;
       return false;
     }
@@ -200,7 +233,7 @@
 {#if error}
   <p class="failed" role="alert">
     {error}
-    <button onclick={() => (error = '')} aria-label="cerrar">×</button>
+    <button onclick={() => (error = '')} aria-label={t('close')}>×</button>
   </p>
 {/if}
 
@@ -220,6 +253,7 @@
   ondiff={(since) => api.diff(workspace.id, path, since)}
   onnew={() => (naming = true)}
   ondelete={() => (doomed = true)}
+  onrename={path.startsWith('docs/') ? askRename : undefined}
   onopen={(id) => {
     // A folder's row is not a page. Zag reports the selection either way, so
     // the filter lives here rather than in the tree.
@@ -236,24 +270,60 @@
         <Dialog.Content class="card bg-surface-100-900 w-full max-w-sm space-y-4 p-5 shadow-xl">
           <div>
             <Crumbs parts={[workspace.name, 'docs']} />
-            <Dialog.Title class="text-lg font-bold">Nueva página</Dialog.Title>
+            <Dialog.Title class="text-lg font-bold">{t('New page')}</Dialog.Title>
           </div>
           <Dialog.Description class="muted text-sm">
-            Va bajo <code>docs/</code>. Puedes anidarla escribiendo la ruta:
-            <code>arquitectura/decisiones.md</code>.
+            {t('Goes under')} <code>docs/</code>. {t('You can nest it by writing the path:')}
+            <code>{t('architecture/decisions.md')}</code>.
           </Dialog.Description>
           <form onsubmit={(e) => { e.preventDefault(); create(); }}>
             <input
               class="input"
-              placeholder="¿Cómo se llama?"
+              placeholder={t('What is it called?')}
               autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
               bind:value={fresh}
               {@attach (el: HTMLInputElement) => el.focus()} />
             <div class="mt-4 flex justify-end gap-2">
               <button type="button" class="btn btn-sm preset-tonal-surface" onclick={() => (naming = false)}>
-                Cancelar
+                {t('Cancel')}
               </button>
-              <button class="btn btn-sm preset-filled-primary-500" disabled={!fresh.trim()}>Crear</button>
+              <button class="btn btn-sm preset-filled-primary-500" disabled={!fresh.trim()}>{t('Create')}</button>
+            </div>
+          </form>
+        </Dialog.Content>
+      </Dialog.Positioner>
+    </Portal>
+  </Dialog>
+{/if}
+
+{#if renaming}
+  <Dialog open onOpenChange={() => (renaming = false)}>
+    <Portal>
+      <Dialog.Backdrop class="scrim" style="z-index: var(--z-drawer-scrim)" />
+      <Dialog.Positioner
+        class="fixed inset-0 flex items-center justify-center p-4"
+        style="z-index: var(--z-drawer)">
+        <Dialog.Content class="card bg-surface-100-900 w-full max-w-sm space-y-4 p-5 shadow-xl">
+          <div>
+            <Crumbs parts={[workspace.name, 'docs']} />
+            <Dialog.Title class="text-lg font-bold">{t('Rename "{path}"', { path })}</Dialog.Title>
+          </div>
+          <Dialog.Description class="muted text-sm">
+            {t('Stays under')} <code>docs/</code>{t('; write a path to move it to another folder:')}
+            <code>{t('architecture/decisions')}</code>{t('. Links other pages have to it do not change on their own.')}
+          </Dialog.Description>
+          <form onsubmit={(e) => { e.preventDefault(); rename(); }}>
+            <input
+              class="input"
+              autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
+              bind:value={newName}
+              {@attach (el: HTMLInputElement) => { el.focus(); el.select(); }} />
+            <div class="mt-4 flex justify-end gap-2">
+              <button type="button" class="btn btn-sm preset-tonal-surface" onclick={() => (renaming = false)}>
+                {t('Cancel')}
+              </button>
+              <button class="btn btn-sm preset-filled-primary-500"
+                disabled={!newName.trim() || `docs/${newName.trim().replace(/\.md$/, '')}.md` === path}>{t('Rename')}</button>
             </div>
           </form>
         </Dialog.Content>
@@ -272,15 +342,14 @@
         <Dialog.Content class="card bg-surface-100-900 w-full max-w-md space-y-4 p-5 shadow-xl">
           <div>
             <Crumbs parts={[workspace.name, 'docs']} />
-            <Dialog.Title class="text-lg font-bold">¿Borrar «{path}»?</Dialog.Title>
+            <Dialog.Title class="text-lg font-bold">{t('Delete "{path}"?', { path })}</Dialog.Title>
           </div>
           <Dialog.Description class="muted text-sm">
-            Sale del árbol y del repositorio. Lo escrito sigue en la historia de
-            git, que es de donde se recupera si hacía falta.
+            {t('It leaves the tree and the repository. What was written stays in the git history, which is where it is recovered from if needed.')}
           </Dialog.Description>
           <div class="flex justify-end gap-2">
-            <button class="btn btn-sm preset-tonal-surface" onclick={() => (doomed = false)}>Cancelar</button>
-            <button class="btn btn-sm preset-filled-error-500" onclick={remove}>Borrar</button>
+            <button class="btn btn-sm preset-tonal-surface" onclick={() => (doomed = false)}>{t('Cancel')}</button>
+            <button class="btn btn-sm preset-filled-error-500" onclick={remove}>{t('Delete')}</button>
           </div>
         </Dialog.Content>
       </Dialog.Positioner>

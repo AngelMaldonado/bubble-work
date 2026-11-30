@@ -8,9 +8,8 @@ import (
 	"testing"
 )
 
-// La tabla que el arranque tiene que cumplir. Es la razón de que `Decide` esté
-// separado de los procesos: lo que hay que poder afirmar es esto, no que
-// os/exec funciona.
+// The table the launcher has to honour. It is why `Decide` is kept apart from
+// the processes: what has to be asserted is this, not that os/exec works.
 func TestDecide(t *testing.T) {
 	cases := []struct {
 		name               string
@@ -20,33 +19,33 @@ func TestDecide(t *testing.T) {
 		wantTag            string
 		wantRollback       bool
 	}{
-		{"una actualización pedida se aplica",
+		{"a requested update is applied",
 			"v1.0.0", "v1.0.0", "v1.1.0", true, PendingExit, "v1.1.0", false},
 
-		{"la nueva no contestó: se vuelve a la última buena",
+		{"the new one did not answer: go back to the last good",
 			"v1.1.0", "v1.0.0", "", false, 1, "v1.0.0", true},
 
-		{"...y da igual cómo se haya muerto",
+		{"...no matter how it died",
 			"v1.1.0", "v1.0.0", "", false, 0, "v1.0.0", true},
 
-		{"sin versión anterior no hay a dónde volver: se reintenta",
+		{"no previous version to go back to: retry",
 			"v1.0.0", "v1.0.0", "", false, 1, "v1.0.0", false},
 
-		{"servía y se cayó: se relanza la misma, no es una actualización fallida",
+		{"it was serving and crashed: relaunch the same one, not a failed update",
 			"v1.1.0", "v1.1.0", "", true, 1, "v1.1.0", false},
 
-		{"un código de actualización sin nada pendiente no inventa una versión",
+		{"an update exit code with nothing pending does not invent a version",
 			"v1.0.0", "v1.0.0", "", true, PendingExit, "v1.0.0", false},
 	}
 	for _, c := range cases {
 		got := Decide(c.cur, c.good, c.pending, c.healthy, c.code)
 		if got.Tag != c.wantTag || got.Rollback != c.wantRollback {
-			t.Errorf("%s: Decide(%q,%q,%q,%v,%d) = {%q rollback:%v}, quería {%q rollback:%v}",
+			t.Errorf("%s: Decide(%q,%q,%q,%v,%d) = {%q rollback:%v}, want {%q rollback:%v}",
 				c.name, c.cur, c.good, c.pending, c.healthy, c.code,
 				got.Tag, got.Rollback, c.wantTag, c.wantRollback)
 		}
 		if got.Why == "" {
-			t.Errorf("%s: sin explicación — un rollback que no se explica es un misterio en el log", c.name)
+			t.Errorf("%s: no explanation; an unexplained rollback is a mystery in the log", c.name)
 		}
 	}
 }
@@ -63,18 +62,18 @@ func TestSeedYPunteros(t *testing.T) {
 		t.Fatal(err)
 	}
 	if s.Current() != "v1.0.0" || s.LastGood() != "v1.0.0" {
-		t.Fatalf("tras sembrar: current=%q last-good=%q", s.Current(), s.LastGood())
+		t.Fatalf("after seeding: current=%q last-good=%q", s.Current(), s.LastGood())
 	}
 	st, err := os.Stat(s.Binary("v1.0.0"))
 	if err != nil {
-		t.Fatalf("el binario no quedó instalado: %v", err)
+		t.Fatalf("the binary was not installed: %v", err)
 	}
 	if st.Mode()&0o111 == 0 {
-		t.Error("quedó sin permiso de ejecución, que es la mitad de instalarlo")
+		t.Error("it has no execute permission, which is half of installing it")
 	}
 
-	// Sembrar otra vez no pisa lo que ya hay: una instancia que ya se actualizó
-	// no debe volver a la versión de la imagen cada vez que reinicia.
+	// Seeding again does not overwrite what is there: an instance that already
+	// updated must not go back to the image's version every time it restarts.
 	if err := s.SetCurrent("v1.1.0"); err != nil {
 		t.Fatal(err)
 	}
@@ -85,11 +84,11 @@ func TestSeedYPunteros(t *testing.T) {
 		t.Fatal(err)
 	}
 	if s.Current() != "v1.1.0" {
-		t.Errorf("sembrar pisó la versión vigente: %q", s.Current())
+		t.Errorf("seeding overwrote the version in force: %q", s.Current())
 	}
 
-	// Un puntero que apunta a un binario que ya no está se reinstala en vez de
-	// dejar la instancia sin arrancar.
+	// A pointer to a binary that is no longer there is reinstalled instead of
+	// leaving the instance unable to start.
 	if err := os.Remove(s.Binary("v1.1.0")); err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +96,7 @@ func TestSeedYPunteros(t *testing.T) {
 		t.Fatal(err)
 	}
 	if s.Current() != "v1.0.0" {
-		t.Errorf("con el binario ausente debía reinstalarse, y current quedó %q", s.Current())
+		t.Errorf("with the binary missing it should be reinstalled, and current is %q", s.Current())
 	}
 }
 
@@ -113,38 +112,38 @@ func TestSeedAdoptaUnaImagenMasNueva(t *testing.T) {
 	}
 
 	if s.Adopts("v1.1.0") || s.Adopts("v1.0.0") || s.Adopts("dev") {
-		t.Error("sólo una versión más nueva se adopta")
+		t.Error("only a newer version is adopted")
 	}
 	if !s.Adopts("v1.2.0") {
-		t.Error("una imagen más nueva debía adoptarse")
+		t.Error("a newer image should be adopted")
 	}
 
-	// Coolify cambió la imagen: la versión nueva pasa a ser la vigente, y la
-	// anterior sigue siendo la red.
+	// Coolify changed the image: the new version becomes the one in force, and
+	// the previous one stays the net.
 	if err := s.Seed(exe, "v1.2.0"); err != nil {
 		t.Fatal(err)
 	}
 	if s.Current() != "v1.2.0" {
-		t.Errorf("una imagen más nueva debía adoptarse, y current quedó %q", s.Current())
+		t.Errorf("a newer image should be adopted, and current is %q", s.Current())
 	}
 	if s.LastGood() != "v1.1.0" {
-		t.Errorf("adoptarla no puede declararla buena antes de contestar: last-good=%q", s.LastGood())
+		t.Errorf("adopting it must not mark it good before it answers: last-good=%q", s.LastGood())
 	}
 	if _, err := os.Stat(s.Binary("v1.2.0")); err != nil {
-		t.Errorf("el binario de la imagen no quedó instalado: %v", err)
+		t.Errorf("the image's binary was not installed: %v", err)
 	}
 
-	// Una imagen más vieja, o la misma, no toca nada.
+	// An older image, or the same one, touches nothing.
 	for _, tag := range []string{"v1.0.0", "v1.2.0", "dev"} {
 		if err := s.Seed(exe, tag); err != nil {
 			t.Fatal(err)
 		}
 		if s.Current() != "v1.2.0" {
-			t.Errorf("sembrar %s movió la vigente a %q", tag, s.Current())
+			t.Errorf("seeding %s moved the version in force to %q", tag, s.Current())
 		}
 	}
 
-	// La que ya falló no se reintenta al reiniciar con la misma imagen.
+	// The one that already failed is not retried when restarting with the same image.
 	if err := s.SetCurrent("v1.1.0"); err != nil {
 		t.Fatal(err)
 	}
@@ -155,14 +154,14 @@ func TestSeedAdoptaUnaImagenMasNueva(t *testing.T) {
 		t.Fatal(err)
 	}
 	if s.Current() != "v1.1.0" {
-		t.Errorf("reintentó una versión que ya había fallado: current=%q", s.Current())
+		t.Errorf("retried a version that had already failed: current=%q", s.Current())
 	}
-	// ...pero la siguiente imagen sí.
+	// ...but the next image is.
 	if err := s.Seed(exe, "v1.3.0"); err != nil {
 		t.Fatal(err)
 	}
 	if s.Current() != "v1.3.0" {
-		t.Errorf("una fallida no debe bloquear la siguiente: current=%q", s.Current())
+		t.Errorf("a failed one must not block the next: current=%q", s.Current())
 	}
 }
 
@@ -190,11 +189,11 @@ func TestSnapshot(t *testing.T) {
 		got[f.Name] = true
 	}
 	if !got["data.db"] || !got["storage/x/a.png"] {
-		t.Errorf("la copia no trae la base y los archivos: %v", got)
+		t.Errorf("the backup lacks the database and the files: %v", got)
 	}
 	for name := range got {
 		if strings.HasPrefix(name, "backups/") {
-			t.Errorf("la copia se metió a sí misma o a las anteriores: %s", name)
+			t.Errorf("the backup included itself or earlier backups: %s", name)
 		}
 	}
 }
@@ -202,16 +201,16 @@ func TestSnapshot(t *testing.T) {
 func TestHealthURL(t *testing.T) {
 	cases := map[string]string{
 		"127.0.0.1:8090": "http://127.0.0.1:8090/api/version",
-		// Lo que trae la imagen. Escuchar «en todas» no es una dirección a la
-		// que se pueda llamar, y preguntarle a 0.0.0.0 falla en silencio — que
-		// aquí significaría dar por muerta una versión que estaba viva.
+		// What the image brings. Listening "on all" is not an address that can
+		// be called, and asking 0.0.0.0 fails silently — which here would mean
+		// declaring dead a version that was alive.
 		"0.0.0.0:8090": "http://127.0.0.1:8090/api/version",
 		":8090":        "http://127.0.0.1:8090/api/version",
 		"":             "http://127.0.0.1:8090/api/version",
 	}
 	for addr, want := range cases {
 		if got := HealthURL(addr); got != want {
-			t.Errorf("HealthURL(%q) = %q, quería %q", addr, got, want)
+			t.Errorf("HealthURL(%q) = %q, want %q", addr, got, want)
 		}
 	}
 }

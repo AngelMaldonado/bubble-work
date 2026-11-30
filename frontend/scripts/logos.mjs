@@ -1,20 +1,20 @@
-// Los logos de marca, escritos a disco desde `simple-icons`.
+// Brand logos, written to disk from `simple-icons`.
 //
-// Se GENERAN y no se versionan, que es la diferencia honesta con los renders de
-// 3dicons: aquellos se bajaron una vez de un CDN ajeno y viven aquí porque ese
-// CDN puede mudarse; estos salen de una dependencia fijada en package.json, y
-// tres mil quinientos archivos en el repositorio ensucian cada diff a cambio de
-// nada que no se pueda reproducir con una línea.
+// They are GENERATED, not versioned — the honest difference from the 3dicons
+// renders: those were downloaded once from someone else's CDN and live here
+// because that CDN may move; these come from a dependency pinned in
+// package.json, and three and a half thousand files in the repository would
+// dirty every diff for nothing a single line cannot reproduce.
 //
-// Un archivo por marca, monocromo. El color lo pone la pantalla: la baldosa
-// dibuja el SVG como MÁSCARA y le pinta el fondo — gris en reposo, el color de
-// la marca al pasar por encima. Con una imagen normal harían falta dos archivos
-// por logo para el mismo efecto.
+// One monochrome file per brand. The screen sets the colour: the tile draws the
+// SVG as a MASK and paints its background — grey at rest, the brand colour on
+// hover. With a plain image it would take two files per logo for the same
+// effect.
 //
-// La licencia de los SVG es CC0; la MARCA sigue siendo de su dueño. Mostrar el
-// logo de Cloudflare para decir «esto está en Cloudflare» es uso nominativo, que
-// es justo para lo que sirve.
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
+// The SVGs are licensed CC0; the BRAND still belongs to its owner. Showing the
+// Cloudflare logo to say «this runs on Cloudflare» is nominative use, which is
+// exactly what it is for.
+import { copyFileSync, mkdirSync, readdirSync, writeFileSync, rmSync } from 'node:fs';
 import * as si from 'simple-icons';
 
 const OUT = new URL('../public/logos/', import.meta.url);
@@ -31,7 +31,15 @@ for (const key of Object.keys(si)) {
   );
   index.push({ slug: icon.slug, title: icon.title, hex: icon.hex });
 }
-// El índice se carga entero para poder buscar; por eso lleva sólo lo que la
-// búsqueda necesita, y el dibujo se pide por separado cuando hay que dibujarlo.
+// Brands simple-icons does not carry (Codex, Antigravity): versioned beside this
+// script, from LobeHub's icons (`@lobehub/icons-static-svg`, MIT). Same shape —
+// one monochrome SVG per brand, drawn as a mask — so the screen cannot tell them
+// apart. Not added to the index: they are client logos, not searchable brands.
+const EXTRA = new URL('./logos-extra/', import.meta.url);
+for (const file of readdirSync(EXTRA)) {
+  if (file.endsWith('.svg')) copyFileSync(new URL(file, EXTRA), new URL(file, OUT));
+}
+// The index is loaded whole so it can be searched; that is why it holds only
+// what search needs, and the drawing is fetched separately when it must be drawn.
 writeFileSync(new URL('index.json', OUT), JSON.stringify(index));
-console.log(`${index.length} logos en public/logos`);
+console.log(`${index.length} logos in public/logos`);

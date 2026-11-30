@@ -1,7 +1,8 @@
 <script lang="ts">
   import Loading from './Loading.svelte';
   import FilterPick from './FilterPick.svelte';
-  const ROLES = [{ value: 'member', label: 'miembro' }, { value: 'lead', label: 'lead' }];
+  import { t } from '../lib/i18n';
+  const ROLES = [{ value: 'member', label: t('member') }, { value: 'lead', label: 'lead' }];
   // Who is in this workspace, and how somebody else gets in.
   //
   // Belonging was a row nobody could write from the product: the rules have
@@ -53,13 +54,13 @@
   let doom = $state<Doom>(null);
   let picked = $state('');
   let hunting = $state('');
-  // Tu propio nombre, editable donde se lee. `display_name` es opcional y una
-  // cuenta creada desde el dashboard casi nunca lo trae, así que sin esto la
-  // única forma de dejar de ser un correo era el dashboard otra vez.
+  // Your own name, editable where it is read. `display_name` is optional and an
+  // account created from the dashboard almost never has one, so without this the
+  // only way to stop being an email address was the dashboard again.
   let renamingMe = $state(false);
   let myName = $state('');
 
-  const nameOf = (p: Person) => p.display_name || p.email || 'sin nombre';
+  const nameOf = (p: Person) => p.display_name || p.email || t('no name');
 
   // May I write here? The server is the authority — every rule below reads
   // `memberships.role = 'lead'`, plus the global lead's bypass — and this is
@@ -126,8 +127,8 @@
     write(() => api.invite(workspace.id, who));
   }
 
-  /** Tu nombre, y la copia que el resto de la app lleva de ti. Sin el refresh
-   *  el panel se actualiza y el saludo de arriba sigue diciendo el anterior. */
+  /** Your name, and the copy of you the rest of the app carries. Without the
+   *  refresh the panel updates and the greeting up top still says the old one. */
   const renameMe = (name: string) =>
     write(async () => {
       await api.update('users', api.me!.id, { display_name: name });
@@ -136,9 +137,9 @@
 
   function drop(m: Member) {
     doom = {
-      title: `¿Sacar a ${m.name} de ${workspace.name}?`,
-      body: 'Deja de ver este proyecto: su board, sus hilos y su wiki. Lo que escribió se queda, y volver a entrar es otra invitación.',
-      verb: 'Sacar',
+      title: t('Remove {name} from {workspace}?', { name: m.name, workspace: workspace.name }),
+      body: t('They stop seeing this project: its board, its threads and its wiki. What they wrote stays, and coming back takes another invitation.'),
+      verb: t('Remove from project'),
       go: () => write(() => api.remove('memberships', m.id)),
     };
   }
@@ -146,43 +147,43 @@
 
 <svelte:window onresize={() => { if (open) fitPopup(); }} onkeydown={(e) => { if (e.key === 'Escape') open = false; }} />
 {#if hover}
-  <div class="people-hover" role="group" aria-label="Usuarios de {workspace.name}" bind:this={root}
+  <div class="people-hover" role="group" aria-label={t('Users of {workspace}', { workspace: workspace.name })} bind:this={root}
     onmouseenter={() => (open = true)} onmouseleave={() => { if (!root?.contains(document.activeElement)) open = false; }}
     onfocusin={() => (open = true)} onfocusout={(e) => { if (!root?.contains(e.relatedTarget as Node)) open = false; }}>
-    <button class="float-btn" aria-label="Usuarios de {workspace.name}" aria-expanded={open} onclick={() => (open = true)}><Icon of="people" size="1.6rem" tint /></button>
+    <button class="float-btn" aria-label={t('Users of {workspace}', { workspace: workspace.name })} aria-expanded={open} onclick={() => (open = true)}><Icon of="people" size="1.6rem" tint /></button>
     {#if open}
       <div class="people-bridge" style:transform={`translateX(${shift}px)`}>
-        <section class="people-panel" aria-label="Lista de usuarios">
-          <h3><Icon of="people" tint /> Usuarios · {workspace.name}</h3>
+        <section class="people-panel" aria-label={t('User list')}>
+          <h3><Icon of="people" tint /> {t('Users · {workspace}', { workspace: workspace.name })}</h3>
           {#if error}<p class="err" role="alert">{error}</p>{/if}
-          {#if loading}<Loading size={32} label="Cargando usuarios" />{/if}
+          {#if loading}<Loading size={32} label={t('Loading users')} />{/if}
           <div class="people-list">
             <ul>
               {#each members as m (m.id)}
                 <li class="person-row">
                   <span class="face" aria-hidden="true">{#if m.avatar}<img src={m.avatar} alt="" />{:else}{m.name.slice(0, 1).toUpperCase()}{/if}</span>
-                  <span class="identity"><b>{m.name}</b><small>{m.role === 'lead' ? 'Lead' : 'Miembro'}{m.user === api.me?.id ? ' · tú' : ''}</small></span>
+                  <span class="identity"><b>{m.name}</b><small>{m.role === 'lead' ? 'Lead' : t('Member')}{m.user === api.me?.id ? t(' · you') : ''}</small></span>
                   {#if canInvite}<button class="person-action" {@attach (el) => rowSquare(el, '.person-row')}
                     disabled={busy || loading || (m.role === 'lead' && leads <= 1)}
-                    aria-label="Expulsar {m.name}" title={m.role === 'lead' && leads <= 1 ? 'No se puede expulsar al último lead' : `Expulsar ${m.name}`} onclick={() => drop(m)}>−</button>{/if}
+                    aria-label={t('Kick {name}', { name: m.name })} title={m.role === 'lead' && leads <= 1 ? t('The last lead cannot be kicked') : t('Kick {name}', { name: m.name })} onclick={() => drop(m)}>−</button>{/if}
                 </li>
               {/each}
             </ul>
             {#if canInvite}
-              <h4>Invitar al board</h4>
-              <input class="input" aria-label="Buscar usuario para invitar" placeholder="Buscar usuario…" bind:value={hunting} />
+              <h4>{t('Invite to the board')}</h4>
+              <input class="input" aria-label={t('Search for a user to invite')} placeholder={t('Search user…')} bind:value={hunting} />
               <ul>
                 {#each outsiders as p (p.id)}
                   <li class="person-row">
                     <span class="face" aria-hidden="true">{nameOf(p).slice(0, 1).toUpperCase()}</span>
                     <span class="identity"><b>{nameOf(p)}</b><small>{p.email}</small></span>
-                    <button class="person-action" {@attach (el) => rowSquare(el, '.person-row')} disabled={busy || loading} aria-label="Invitar {nameOf(p)}" onclick={() => write(() => api.invite(workspace.id, p.id))}>+</button>
+                    <button class="person-action" {@attach (el) => rowSquare(el, '.person-row')} disabled={busy || loading} aria-label={t('Invite {name}', { name: nameOf(p) })} onclick={() => write(() => api.invite(workspace.id, p.id))}>+</button>
                   </li>
-                {:else}<li class="muted text-sm p-2">No hay usuarios por invitar con ese nombre.</li>{/each}
+                {:else}<li class="muted text-sm p-2">{t('No users to invite with that name.')}</li>{/each}
               </ul>
             {/if}
           </div>
-          <button class="link people-more" onclick={() => (details = true)}>Roles y mi perfil</button>
+          <button class="link people-more" onclick={() => (details = true)}>{t('Roles and my profile')}</button>
         </section>
       </div>
     {/if}
@@ -198,7 +199,7 @@
       <Dialog.Content class="card bg-surface-100-900 w-full max-w-lg space-y-4 p-5 shadow-xl">
         <header class="flex items-start gap-3">
           <Dialog.Title class="min-w-0 flex-1 text-lg font-bold">
-            Personas de {workspace.name}
+            {t('People of {workspace}', { workspace: workspace.name })}
           </Dialog.Title>
           <Dialog.CloseTrigger class="btn btn-sm preset-tonal-surface">✕</Dialog.CloseTrigger>
         </header>
@@ -216,7 +217,7 @@
               {#if m.user === api.me?.id && renamingMe}
                 <input
                   class="mine"
-                  placeholder="¿Cómo te llamas?"
+                  placeholder={t('What is your name?')}
                   autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
                   bind:value={myName} {@attach limited('users.name')}
                   {@attach (el: HTMLInputElement) => { el.focus(); el.select(); }}
@@ -231,35 +232,35 @@
               {:else if m.user === api.me?.id}
                 <button
                   class="min-w-0 flex-1 truncate text-left"
-                  title="cambiar tu nombre"
+                  title={t('change your name')}
                   onclick={() => { myName = api.me?.display_name ?? ''; renamingMe = true; }}>
-                  {m.name} <span class="faint text-xs">(tú)</span>
+                  {m.name} <span class="faint text-xs">{t('(you)')}</span>
                 </button>
               {:else}
                 <span class="min-w-0 flex-1 truncate">{m.name}</span>
               {/if}
               {#if canInvite}
-                <!-- El rol se cambia aquí mismo. `lead` en un workspace es quien
-                     invita y quien configura; no es el lead global, que es un
-                     campo de la persona y vive en otra parte. -->
+                <!-- The role is changed right here. `lead` in a workspace is who
+                     invites and configures; it is not the global lead, which is
+                     a field of the person and lives elsewhere. -->
                 {#if m.role === 'lead' && leads === 1}
-                  <span class="role-fixed" title="es el último lead">lead</span>
+                  <span class="role-fixed" title={t('is the last lead')}>lead</span>
                 {:else}
-                  <span class="role-pick"><FilterPick portal={false} items={ROLES} value={m.role} allowEmpty={false} label={`rol de ${m.name}`}
+                  <span class="role-pick"><FilterPick portal={false} items={ROLES} value={m.role} allowEmpty={false} label={t('role of {name}', { name: m.name })}
                     onchange={(r) => r && r !== m.role && write(() => api.setRole(m.id, r as 'lead' | 'member'))} /></span>
                 {/if}
                 <button
                   class="x"
-                  aria-label="sacar a {m.name}"
+                  aria-label={t('take {name} out', { name: m.name })}
                   disabled={m.role === 'lead' && leads === 1}
-                  title={m.role === 'lead' && leads === 1 ? 'es el último lead' : 'sacar'}
+                  title={m.role === 'lead' && leads === 1 ? t('is the last lead') : t('remove from project')}
                   onclick={() => drop(m)}>×</button>
               {:else}
-                <span class="faint text-xs">{m.role === 'lead' ? 'lead' : 'miembro'}</span>
+                <span class="faint text-xs">{m.role === 'lead' ? 'lead' : t('member')}</span>
               {/if}
             </li>
           {:else}
-            <li class="faint text-sm">Nadie todavía.</li>
+            <li class="faint text-sm">{t('Nobody yet.')}</li>
           {/each}
         </ul>
 
@@ -268,7 +269,7 @@
             <Combobox
               openOnClick
               class="min-w-0 flex-1"
-              placeholder="¿A quién invitas?"
+              placeholder={t('Who are you inviting?')}
               {collection}
               value={picked ? [picked] : []}
               inputValue={hunting}
@@ -287,23 +288,22 @@
                         <Combobox.ItemIndicator />
                       </Combobox.Item>
                     {:else}
-                      <p class="faint px-2 py-1 text-xs">ya está todo el mundo aquí</p>
+                      <p class="faint px-2 py-1 text-xs">{t('everybody is already here')}</p>
                     {/each}
                   </Combobox.Content>
                 </Combobox.Positioner>
               </Portal>
             </Combobox>
             <button class="btn btn-sm preset-filled-primary-500" disabled={!picked} onclick={invite}>
-              Invitar
+              {t('Invite')}
             </button>
           </div>
           <p class="faint text-xs">
-            Entra como miembro: ve el board, escribe y crea trabajo. Un lead además invita y
-            configura el flujo.
+            {t('They join as a member: they see the board, write and create work. A lead also invites and configures the flow.')}
           </p>
         {:else}
           <p class="faint text-xs">
-            Solo un lead de este proyecto puede invitar o sacar a alguien.
+            {t('Only a lead of this project can invite or remove somebody.')}
           </p>
         {/if}
       </Dialog.Content>
@@ -330,7 +330,7 @@
   .person-action:hover:not(:disabled) { background: var(--hover); }
   .person-action:disabled { color: var(--faint); opacity: 0.5; cursor: not-allowed; }
   .people-more { display: block; margin-top: 0.7rem; font-size: 0.8rem; }
-  /* La cara de alguien en una fila: su foto, o su inicial. */
+  /* Somebody's face in a row: their photo, or their initial. */
   .face {
     display: grid;
     flex: none;

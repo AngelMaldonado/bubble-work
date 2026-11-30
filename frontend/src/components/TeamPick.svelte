@@ -1,10 +1,10 @@
 <script lang="ts">
-  // El selector de equipo de las barras (planeador, secuencia, roadmap,
-  // canales): el mismo menú del tema que el de la columna, no un `<select>`
-  // nativo —el sistema dibuja ese menú y no le llega el tema—. Una píldora con
-  // el icono y el nombre del equipo, y una lista que marca el actual y los
-  // privados.
+  // The team picker of the bars (planner, sequence, roadmap, channels): the
+  // same themed menu as the column's, not a native `<select>` —the system draws
+  // that menu and the theme does not reach it—. A pill with the team's icon and
+  // name, and a list that marks the current one and the private ones.
   import { Menu, Portal } from '@skeletonlabs/skeleton-svelte';
+  import { t } from '../lib/i18n';
   import ChevronsUpDownIcon from '@lucide/svelte/icons/chevrons-up-down';
   import CheckIcon from '@lucide/svelte/icons/check';
   import Icon from './Icon.svelte';
@@ -14,16 +14,16 @@
     teams,
     value,
     onchange,
-    label = 'Equipo',
+    label = t('Team'),
   }: {
     teams: Pick<Team, 'id' | 'name' | 'personal'>[];
     value: string;
     onchange?: (id: string) => void;
-    /** lo que dice el botón a un lector de pantalla */
+    /** what the button says to a screen reader */
     label?: string;
   } = $props();
 
-  const now = $derived(teams.find((t) => t.id === value) ?? teams[0]);
+  const now = $derived(teams.find((tm) => tm.id === value) ?? teams[0]);
 </script>
 
 <Menu positioning={{ placement: 'bottom-start' }} onSelect={(e: { value: string }) => onchange?.(e.value)}>
@@ -39,12 +39,12 @@
   <Portal>
     <Menu.Positioner>
       <Menu.Content class="team-pick-menu">
-        {#each teams as t (t.id)}
-          <Menu.Item value={t.id}>
-            <span class="face"><Icon of={t.personal ? 'key' : 'people'} tint /></span>
-            <Menu.ItemText>{t.name}</Menu.ItemText>
-            {#if t.personal}<span class="tag">privado</span>{/if}
-            {#if t.id === now?.id}<CheckIcon class="size-4 check" aria-label="actual" />{/if}
+        {#each teams as tm (tm.id)}
+          <Menu.Item value={tm.id}>
+            <span class="face"><Icon of={tm.personal ? 'key' : 'people'} tint /></span>
+            <Menu.ItemText>{tm.name}</Menu.ItemText>
+            {#if tm.personal}<span class="tag">{t('private')}</span>{/if}
+            {#if tm.id === now?.id}<CheckIcon class="size-4 check" aria-label={t('current')} />{/if}
           </Menu.Item>
         {/each}
       </Menu.Content>

@@ -16,6 +16,7 @@
 // agrees with the page it is inside.
 
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
+import { i18n } from './i18n';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { EditorState, Prec, type Extension } from '@codemirror/state';
@@ -40,10 +41,13 @@ export interface MarkdownEditor {
   setDoc(text: string): void;
   focus(): void;
   cursor(): number;
-  /** La línea (desde 1) que está arriba del todo en la caja del editor. */
+  /** The selected range (offsets in the text, as JavaScript counts them);
+   *  from === to when nothing is selected. */
+  selection(): { from: number; to: number };
+  /** The line (from 1) at the very top of the editor's box. */
   topLine(): number;
-  /** Lleva la línea `line` (desde 1) arriba de la caja; con `caret`, el cursor
-   *  va a su principio. Para volver del renderizado al mismo sitio. */
+  /** Brings line `line` (from 1) to the top of the box; with `caret`, the
+   *  cursor goes to its start. To come back from the render to the same spot. */
   revealLine(line: number, caret: boolean): void;
   caret(): CaretPoint | null;
   /** Replace a range and place the caret at an offset inside the new text. */
@@ -161,16 +165,15 @@ async function vimExtensions(opts: EditorOptions) {
   return { exts: [vim({ status: true }), drawSelection()], Vim, getCM };
 }
 
-/** Un diff, montado sobre el mismo editor.
+/** A diff, mounted on the same editor.
  *
- *  `@codemirror/merge` en lugar de una librería de diff aparte: es de los mismos
- *  autores del editor que esta aplicación ya carga, así que el diff sale con la
- *  misma fuente, el mismo tema y el mismo desplazamiento que el markdown de al
- *  lado — y no entra un segundo sistema de estilos para que una pantalla se vea
- *  como otra aplicación.
+ *  `@codemirror/merge` rather than a separate diff library: it is by the same
+ *  authors as the editor this app already loads, so the diff comes out with
+ *  the same font, theme and scrolling as the markdown beside it — and no second
+ *  styling system comes in to make one screen look like another app.
  *
- *  Los dos lados los da el SERVIDOR: git ya sabe qué cambió, y calcularlo otra
- *  vez aquí sería una segunda respuesta a la misma pregunta.
+ *  The SERVER gives both sides: git already knows what changed, and computing
+ *  it again here would be a second answer to the same question.
  */
 export async function createDiffView(opts: {
   parent: HTMLElement;
@@ -189,8 +192,8 @@ export async function createDiffView(opts: {
     a: { doc: opts.before, extensions: common },
     b: { doc: opts.after, extensions: common },
     parent: opts.parent,
-    // Unificado y no dos columnas: la columna de un thread es angosta y dos
-    // paneles de 40 caracteres hacen ilegibles los dos.
+    // Unified, not two columns: a thread's column is narrow and two 40-char
+    // panes make both unreadable.
     collapseUnchanged: { margin: 3, minSize: 6 },
     gutter: false,
     highlightChanges: true,
@@ -277,7 +280,7 @@ export async function createMarkdownEditor(opts: EditorOptions): Promise<Markdow
   view.contentDOM.setAttribute('autocomplete', 'off');
   view.contentDOM.setAttribute('autocorrect', 'on');
   view.contentDOM.setAttribute('spellcheck', 'true');
-  view.contentDOM.setAttribute('lang', 'es');
+  view.contentDOM.setAttribute('lang', i18n.lang);
 
   const api: MarkdownEditor = {
     destroy: () => {
@@ -294,6 +297,7 @@ export async function createMarkdownEditor(opts: EditorOptions): Promise<Markdow
     },
     focus: () => view.focus(),
     cursor: () => view.state.selection.main.head,
+    selection: () => ({ from: view.state.selection.main.from, to: view.state.selection.main.to }),
     topLine() {
       const top = view.scrollDOM.getBoundingClientRect().top;
       const block = view.lineBlockAtHeight(top - view.documentTop);

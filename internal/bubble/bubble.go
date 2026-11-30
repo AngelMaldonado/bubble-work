@@ -12,13 +12,14 @@ import (
 
 	"github.com/pocketbase/pocketbase/core"
 
+	"github.com/AngelMaldonado/bubble-work/internal/i18n"
 	"github.com/AngelMaldonado/bubble-work/internal/tree"
 )
 
 // Register binds Bubble's hooks and routes to the app.
 func Register(app core.App, t *tree.Tree) {
-	// El equipo primero: el proyecto se valida y se completa antes de
-	// fundarlo.
+	// The team first: the project is validated and completed before it is
+	// founded.
 	registerTeams(app)
 	registerThreadTeam(app)
 	registerThreadTags(app, t)
@@ -34,15 +35,24 @@ func Register(app core.App, t *tree.Tree) {
 	app.OnRecordCreateRequest("threads").BindFunc(relationInSameWorkspace("bubble", "bubbles"))
 	app.OnRecordUpdateRequest("threads").BindFunc(relationInSameWorkspace("bubble", "bubbles"))
 
-	app.OnRecordCreateRequest("comments").BindFunc(stampAuthor("author"))
 	app.OnRecordCreateRequest("thread_links").BindFunc(stampAuthor("added_by"))
-	app.OnRecordCreateRequest("inbox_items").BindFunc(stampAuthor("captured_by"))
+	app.OnRecordCreateRequest("dump_items").BindFunc(stampAuthor("captured_by"))
 
 	app.OnRecordUpdateRequest("memberships").BindFunc(keepALead(false))
 	app.OnRecordDeleteRequest("memberships").BindFunc(keepALead(true))
 
 	registerDocuments(app, t)
+	registerDump(app)
+	registerPitches(app)
+	registerOps(app, t)
+	registerVoice(app)
+	registerSeen(app)
 	registerEvidence(app)
+	registerLanguage(app)
+	registerFlowLog(app)
+	registerFlow(app)
+	registerForge(app)
+	registerTemplates(app)
 	registerBoard(app)
 	registerReadPlanner(app)
 	registerPresence(app)
@@ -50,6 +60,7 @@ func Register(app core.App, t *tree.Tree) {
 	registerAttachments(app, t)
 	registerLimits(app)
 	registerTokens(app)
+	registerBwLogin(app)
 	registerPeople(app)
 	registerSequence(app)
 	registerQueue(app)
@@ -174,25 +185,30 @@ func foundingMembership(e *core.RecordRequestEvent) error {
 // workspace has no state for that" — which is true, and useless as a first
 // experience.
 //
-// Three, because three is the argument every team actually has: not started,
-// doing, done. They are ordinary rows — rename them, add to them, delete them;
-// the only thing that matters to the model is which GROUP each one is in.
+// Five: not started, committed, doing, in review, done. Committed and review
+// feed the flow log (an iteration's plan, review waiting time). They are
+// ordinary rows — rename them, add to them, delete them; the only thing that
+// matters to the model is which GROUP each one is in. Their names are written
+// in the instance's language: they are rows, and from then on data.
 func foundingStates(app core.App, workspace string) error {
 	states, err := app.FindCollectionByNameOrId("states")
 	if err != nil {
 		return err
 	}
+	lang := InstanceLang(app)
 	for i, s := range []struct {
 		name, group string
 		isDefault   bool
 	}{
-		{"Por hacer", "backlog", true},
-		{"En curso", "started", false},
-		{"Hecho", "completed", false},
+		{"To do", "backlog", true},
+		{"Committed", "unstarted", false},
+		{"In progress", "started", false},
+		{"In review", "review", false},
+		{"Done", "completed", false},
 	} {
 		r := core.NewRecord(states)
 		r.Set("workspace", workspace)
-		r.Set("name", s.name)
+		r.Set("name", i18n.T(lang, s.name))
 		r.Set("group", s.group)
 		r.Set("position", i+1)
 		r.Set("is_default", s.isDefault)
@@ -215,11 +231,11 @@ func foundingStates(app core.App, workspace string) error {
 // and left no row. One field on one record needs no transaction of its own; the
 // save has one already.
 //
-// El número sale de `nextThreadNumber`: un contador por proyecto que no
-// reutiliza el de un hilo borrado y no deja a dos altas leer el mismo. Antes era
-// MAX(seq)+1, que hacía ambas cosas. El índice único (workspace, seq) sigue de
-// red. Sin proyecto no se numera aquí: la validación del registro lo rechaza
-// con su propio mensaje.
+// The number comes from `nextThreadNumber`: a per-project counter that does not
+// reuse a deleted thread's number and does not let two creates read the same
+// one. It used to be MAX(seq)+1, which did both. The unique index (workspace,
+// seq) stays as a net. With no project nothing is numbered here: the record's
+// validation refuses it with its own message.
 func assignSeq(e *core.RecordRequestEvent) error {
 	ws := e.Record.GetString("workspace")
 	if ws == "" {

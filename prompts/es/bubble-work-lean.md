@@ -1,0 +1,1 @@
+Ligero permite encontrar y leer trabajo, y capturar ideas en el Dump. No puede editar hilos por MCP. Si tienes autorización para editar, usa `bw` con su propia sesión existente para la misma instancia y persona; si no, pide acceso.

@@ -9,36 +9,46 @@ import (
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
+
+	"github.com/AngelMaldonado/bubble-work/internal/i18n"
 )
 
-// Equipos: la frontera del CONTENIDO.
+// Teams: the boundary of CONTENT.
 //
-// Un equipo agrupa proyectos y tiene sus leads. El rol `lead` de una persona
-// es de ADMINISTRACIÓN (personas, tokens, prompts, inventario) y además la hace
-// lead implícita de todo equipo que no sea personal. Un equipo personal sólo lo
-// ve quien está en él: ni otro lead global. Invitar a alguien a un proyecto
-// (membresía de proyecto) le enseña ese proyecto y nada más del equipo.
+// A team groups projects and has its leads. A person's `lead` role is about
+// ADMINISTRATION (people, tokens, prompts, inventory) and also makes them an
+// implicit lead of every team that is not personal. A personal team is seen
+// only by whoever is in it: not even another global lead. Inviting someone to a
+// project (project membership) shows them that project and nothing else of the
+// team.
 //
-// Las mismas preguntas que hacen las reglas de las colecciones
-// (migrations/1788532000_teams.go), hechas aquí para las puertas que no pasan
-// por ellas: MCP, rutas propias y `app.Save`.
+// The same questions the collection rules ask (migrations/1788532000_teams.go),
+// asked here for the doors that do not go through them: MCP, own routes and
+// `app.Save`.
 
-// TeamView es un equipo como lo ve quien pregunta.
+// TeamView is a team as the asker sees it.
 type TeamView struct {
 	ID       string       `json:"id"`
 	Name     string       `json:"name"`
 	Personal bool         `json:"personal"`
 	Owner    string       `json:"owner,omitempty"`
-	Role     string       `json:"role"`               // lead | member: el tuyo
-	Implicit bool         `json:"implicit,omitempty"` // lead por ser lead global
+	Role     string       `json:"role"`               // lead | member: yours
+	Implicit bool         `json:"implicit,omitempty"` // lead by being a global lead
 	Members  []TeamMember `json:"members,omitempty"`
-	// Lo que el equipo decide de cada función: "on", "off" o "" (hereda la
-	// del departamento). features.go
+	// What the team decides for each feature: "on", "off" or "" (inherits the
+	// department's). features.go
 	Features map[string]string `json:"features"`
+	// The team's iteration: its length in weeks (0 is none) and the day the
+	// first one started. flow.go
+	CycleWeeks    int    `json:"cycle_weeks"`
+	CooldownWeeks int    `json:"cooldown_weeks"`
+	CycleStart    string `json:"cycle_start,omitempty"`
+	// Minutes its people's Reports wait for answers.
+	ReportExpiry int `json:"report_expiry_minutes"`
 }
 
-// TeamMember es una fila de un equipo. `global` dice que es lead global: lo es
-// de todo equipo compartido aunque su fila diga otra cosa.
+// TeamMember is a row of a team. `global` says they are a global lead: lead of
+// every shared team whatever their row says.
 type TeamMember struct {
 	User   string `json:"user"`
 	Name   string `json:"name"`
@@ -58,7 +68,7 @@ func teamRow(app core.App, teamID, userID string) *core.Record {
 	return r
 }
 
-// LeadsTeam: el lead global si el equipo no es personal, o una fila de lead.
+// LeadsTeam: the global lead if the team is not personal, or a lead row.
 func LeadsTeam(app core.App, auth *core.Record, teamID string) bool {
 	if IsSuperuser(auth) {
 		return true
@@ -77,20 +87,20 @@ func LeadsTeam(app core.App, auth *core.Record, teamID string) bool {
 	return r != nil && r.GetString("role") == "lead"
 }
 
-// InTeam: lead del equipo, o cualquier fila en él.
+// InTeam: lead of the team, or any row in it.
 func InTeam(app core.App, auth *core.Record, teamID string) bool {
 	return LeadsTeam(app, auth, teamID) || (isPersonAuth(auth) && teamRow(app, teamID, auth.Id) != nil)
 }
 
-// TeamRef es el contexto de algo, como lo lee un agente: qué equipo y si es
-// personal (privado).
+// TeamRef is the context of something, as an agent reads it: which team and
+// whether it is personal (private).
 type TeamRef struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`
 	Personal bool   `json:"personal"`
 }
 
-// TeamRefOf describe un equipo por su id; vacío si no existe.
+// TeamRefOf describes a team by its id; empty if it does not exist.
 func TeamRefOf(app core.App, teamID string) TeamRef {
 	t, err := app.FindRecordById("teams", teamID)
 	if err != nil {
@@ -99,12 +109,12 @@ func TeamRefOf(app core.App, teamID string) TeamRef {
 	return TeamRef{ID: t.Id, Name: t.GetString("name"), Personal: t.GetBool("personal")}
 }
 
-// WorkspaceTeam es el contexto de un proyecto.
+// WorkspaceTeam is the context of a project.
 func WorkspaceTeam(app core.App, wsID string) TeamRef {
 	return TeamRefOf(app, teamOfWorkspace(app, wsID))
 }
 
-// teamOfWorkspace es el equipo de un proyecto.
+// teamOfWorkspace is the team of a project.
 func teamOfWorkspace(app core.App, wsID string) string {
 	ws, err := app.FindRecordById("workspaces", wsID)
 	if err != nil {
@@ -113,13 +123,13 @@ func teamOfWorkspace(app core.App, wsID string) string {
 	return ws.GetString("team")
 }
 
-// LeadsWorkspaceTeam: ¿lideras el equipo de este proyecto?
+// LeadsWorkspaceTeam: do you lead this project's team?
 func LeadsWorkspaceTeam(app core.App, auth *core.Record, wsID string) bool {
 	return LeadsTeam(app, auth, teamOfWorkspace(app, wsID))
 }
 
-// TeamsOf son los equipos que la persona ve, con su papel en cada uno: los
-// compartidos primero, los personales al final.
+// TeamsOf are the teams the person sees, with their role in each: shared ones
+// first, personal ones last.
 func TeamsOf(app core.App, auth *core.Record) ([]TeamView, error) {
 	if !isPersonAuth(auth) {
 		return nil, ErrNotAPerson
@@ -141,13 +151,19 @@ func TeamsOf(app core.App, auth *core.Record) ([]TeamView, error) {
 			continue
 		}
 		v.Features = TeamFeatures(app, t.Id)
+		v.CycleWeeks = t.GetInt("cycle_weeks")
+		v.CooldownWeeks = t.GetInt("cooldown_weeks")
+		v.ReportExpiry = TeamReportExpiry(t)
+		if d := t.GetDateTime("cycle_start"); !d.IsZero() {
+			v.CycleStart = d.Time().Format("2006-01-02")
+		}
 		out = append(out, v)
 	}
 	sort.SliceStable(out, func(i, j int) bool { return !out[i].Personal && out[j].Personal })
 	return out, nil
 }
 
-// LedTeams son los ids de los equipos que la persona lidera.
+// LedTeams are the ids of the teams the person leads.
 func LedTeams(app core.App, auth *core.Record) []string {
 	ts, _ := TeamsOf(app, auth)
 	out := []string{}
@@ -159,8 +175,8 @@ func LedTeams(app core.App, auth *core.Record) []string {
 	return out
 }
 
-// DefaultTeam es a dónde va lo que no dice equipo: el que la persona eligió en
-// la aplicación (`prefs.team`), o su primer equipo compartido, o el personal.
+// DefaultTeam is where what names no team goes: the one the person picked in
+// the app (`prefs.team`), or their first shared team, or the personal one.
 func DefaultTeam(app core.App, auth *core.Record) string {
 	if !isPersonAuth(auth) {
 		return ""
@@ -182,15 +198,15 @@ func DefaultTeam(app core.App, auth *core.Record) string {
 	return ""
 }
 
-// ResolveTeam acepta el id o el nombre de un equipo que la persona ve; vacío
-// es su equipo por defecto.
+// ResolveTeam accepts the id or the name of a team the person sees; empty is
+// their default team.
 func ResolveTeam(app core.App, auth *core.Record, idOrName string) (string, error) {
 	idOrName = strings.TrimSpace(idOrName)
 	if idOrName == "" {
 		if t := DefaultTeam(app, auth); t != "" {
 			return t, nil
 		}
-		return "", fmt.Errorf("no estás en ningún equipo: pide a un lead que te agregue")
+		return "", i18n.Errorf("you are not in any team: ask a lead to add you")
 	}
 	ts, err := TeamsOf(app, auth)
 	if err != nil {
@@ -203,10 +219,10 @@ func ResolveTeam(app core.App, auth *core.Record, idOrName string) (string, erro
 		}
 		names = append(names, t.Name)
 	}
-	return "", fmt.Errorf("no ves ningún equipo %q; los tuyos: %s", idOrName, strings.Join(names, ", "))
+	return "", i18n.Errorf("you see no team %q; yours: %s", idOrName, strings.Join(names, ", "))
 }
 
-// TeamMembersOf es quién está en un equipo (las filas explícitas).
+// TeamMembersOf is who is in a team (the explicit rows).
 func TeamMembersOf(app core.App, teamID string) []TeamMember { return teamMembersOf(app, teamID) }
 
 func teamMembersOf(app core.App, teamID string) []TeamMember {
@@ -224,8 +240,8 @@ func teamMembersOf(app core.App, teamID string) []TeamMember {
 
 // ---- hooks ---------------------------------------------------------------------
 
-// Un proyecto nace en un equipo del que eres parte; vacío, en el tuyo por
-// defecto. Moverlo de equipo es de un lead global que lidere los dos.
+// A project is born in a team you are part of; empty, in your default one.
+// Moving it to another team is for a global lead who leads both.
 func workspaceTeamOnCreate(e *core.RecordRequestEvent) error {
 	if !isPersonAuth(e.Auth) {
 		return e.Next()
@@ -236,7 +252,8 @@ func workspaceTeamOnCreate(e *core.RecordRequestEvent) error {
 		e.Record.Set("team", t)
 	}
 	if t == "" || !InTeam(e.App, e.Auth, t) {
-		return e.BadRequestError("un proyecto nace en un equipo del que eres parte", nil)
+		err := i18n.Errorf("a project is born in a team you are part of")
+		return e.BadRequestError(err.Error(), err)
 	}
 	return e.Next()
 }
@@ -249,31 +266,37 @@ func workspaceTeamOnUpdate(e *core.RecordRequestEvent) error {
 	now := e.Record.GetString("team")
 	if was != now {
 		if !isGlobalLead(e.Auth) || !LeadsTeam(e.App, e.Auth, was) || !LeadsTeam(e.App, e.Auth, now) {
-			return e.ForbiddenError("mover un proyecto de equipo es de un lead global que lidere los dos equipos", nil)
+			err := i18n.Errorf("moving a project to another team is for a global lead who leads both teams")
+			return e.ForbiddenError(err.Error(), err)
 		}
 	}
 	return e.Next()
 }
 
-// Una idea va a un equipo del que eres parte; vacía, al tuyo por defecto.
+// An idea goes to a team you are part of; empty, to your default one. The
+// global lead's empty is the global bucket: what still has to find its team.
 func ideaTeamOnCreate(e *core.RecordRequestEvent) error {
 	if !isPersonAuth(e.Auth) {
 		return e.Next()
 	}
 	t := e.Record.GetString("team")
+	if t == "" && isGlobalLead(e.Auth) {
+		return e.Next()
+	}
 	if t == "" {
 		t = DefaultTeam(e.App, e.Auth)
 		e.Record.Set("team", t)
 	}
 	if t == "" || !InTeam(e.App, e.Auth, t) {
-		return e.BadRequestError("una idea va al inbox de un equipo del que eres parte", nil)
+		err := i18n.Errorf("an idea goes to the Dump of a team you are part of")
+		return e.BadRequestError(err.Error(), err)
 	}
 	return e.Next()
 }
 
-// Un objetivo o una fecha del calendario son de un equipo y los pone un lead
-// de ese equipo; sin equipo, el de por defecto.
-func ledTeamOnCreate(what string) func(e *core.RecordRequestEvent) error {
+// An objective or a calendar date belongs to a team and is set by a lead of
+// that team; with no team, the default one. `denied` is what the others hear.
+func ledTeamOnCreate(denied error) func(e *core.RecordRequestEvent) error {
 	return func(e *core.RecordRequestEvent) error {
 		if !isPersonAuth(e.Auth) {
 			return e.Next()
@@ -284,28 +307,29 @@ func ledTeamOnCreate(what string) func(e *core.RecordRequestEvent) error {
 			e.Record.Set("team", t)
 		}
 		if t == "" || !LeadsTeam(e.App, e.Auth, t) {
-			return e.ForbiddenError(what+" lo pone un lead del equipo", nil)
+			return e.ForbiddenError(denied.Error(), denied)
 		}
 		return e.Next()
 	}
 }
 
-// ---- rutas -----------------------------------------------------------------------
+// ---- routes ----------------------------------------------------------------------
 
-// Un módulo cuelga de un objetivo de SU equipo: el de su proyecto.
+// A module hangs from an objective of ITS team: its project's.
 func bubbleObjectiveSameTeam(e *core.RecordRequestEvent) error {
 	if o := e.Record.GetString("objective"); o != "" {
 		obj, err := e.App.FindRecordById("objectives", o)
 		if err != nil || obj.GetString("team") != teamOfWorkspace(e.App, e.Record.GetString("workspace")) {
-			return e.BadRequestError("un módulo cuelga de un objetivo del equipo de su proyecto", nil)
+			err := i18n.Errorf("a module hangs from an objective of its project's team")
+			return e.BadRequestError(err.Error(), err)
 		}
 	}
 	return e.Next()
 }
 
-// Una persona nueva llega al primer equipo compartido (el de siempre, TI)
-// como miembro: sin equipo no podría ni capturar una idea. A nivel de
-// registro, no de petición, para que también lo haga `bubble person`.
+// A new person joins the first shared team (the usual one, TI) as a member:
+// with no team they could not even capture an idea. At record level, not
+// request level, so `bubble person` does it too.
 func joinDefaultTeam(e *core.RecordEvent) error {
 	if err := e.Next(); err != nil {
 		return err
@@ -337,15 +361,15 @@ func joinDefaultTeam(e *core.RecordEvent) error {
 	}
 	row.Set("role", role)
 	if err := e.App.Save(row); err != nil {
-		e.App.Logger().Error("no se pudo sumar a la persona a su equipo", "user", e.Record.Id, "error", err)
+		e.App.Logger().Error("could not add the person to their team", "user", e.Record.Id, "error", err)
 	}
 	ensurePersonal(e.App, e.Record)
 	return nil
 }
 
-// ensurePersonal: todo lead global tiene su equipo personal, su contexto
-// privado. Se crea al darlo de alta como lead o al ascenderlo; quitarle el rol
-// no se lo quita (sigue siendo suyo).
+// ensurePersonal: every global lead has their personal team, their private
+// context. It is created when they are added as a lead or promoted; removing
+// the role does not take it away (it is still theirs).
 func ensurePersonal(app core.App, u *core.Record) {
 	if u.GetString("role") != "lead" || u.GetString("deleted_at") != "" {
 		return
@@ -354,7 +378,7 @@ func ensurePersonal(app core.App, u *core.Record) {
 		return
 	}
 	if _, err := CreateTeam(app, u, "", true); err != nil {
-		app.Logger().Error("no se pudo crear el equipo personal", "user", u.Id, "error", err)
+		app.Logger().Error("could not create the personal team", "user", u.Id, "error", err)
 	}
 }
 
@@ -369,7 +393,10 @@ func personalOnPromote(e *core.RecordEvent) error {
 func registerTeams(app core.App) {
 	app.OnRecordAfterCreateSuccess("users").BindFunc(joinDefaultTeam)
 	app.OnRecordAfterUpdateSuccess("users").BindFunc(personalOnPromote)
-	// Asignar es invitar (ver joinAssigned).
+	// A new one has an owner: its creator unless people are named.
+	app.OnRecordCreateRequest("bubbles").BindFunc(ownedOnRequest)
+	app.OnRecordCreateRequest("threads").BindFunc(ownedOnRequest)
+	// Assigning is inviting (see joinAssigned).
 	app.OnRecordCreateRequest("bubbles").BindFunc(assignedOnRequest("owners"))
 	app.OnRecordUpdateRequest("bubbles").BindFunc(assignedOnRequest("owners"))
 	app.OnRecordCreateRequest("threads").BindFunc(assignedOnRequest("assignees"))
@@ -378,9 +405,10 @@ func registerTeams(app core.App) {
 	app.OnRecordUpdateRequest("bubbles").BindFunc(bubbleObjectiveSameTeam)
 	app.OnRecordCreateRequest("workspaces").BindFunc(workspaceTeamOnCreate)
 	app.OnRecordUpdateRequest("workspaces").BindFunc(workspaceTeamOnUpdate)
-	app.OnRecordCreateRequest("inbox_items").BindFunc(ideaTeamOnCreate)
-	app.OnRecordCreateRequest("objectives").BindFunc(ledTeamOnCreate("un objetivo"))
-	app.OnRecordCreateRequest("calendar_events").BindFunc(ledTeamOnCreate("una fecha del calendario"))
+	app.OnRecordCreateRequest("dump_items").BindFunc(ideaTeamOnCreate)
+	app.OnRecordUpdateRequest("dump_items").BindFunc(ideaTeamOnUpdate)
+	app.OnRecordCreateRequest("objectives").BindFunc(ledTeamOnCreate(i18n.Errorf("an objective is set by a lead of the team")))
+	app.OnRecordCreateRequest("calendar_events").BindFunc(ledTeamOnCreate(i18n.Errorf("a calendar date is set by a lead of the team")))
 
 	app.OnServe().BindFunc(func(se *core.ServeEvent) error {
 		person := apis.RequireAuth("users")
@@ -396,16 +424,18 @@ func registerTeams(app core.App) {
 			return e.JSON(http.StatusOK, map[string]any{"teams": ts, "default": DefaultTeam(e.App, e.Auth)})
 		}).Bind(person)
 
-		// Un equipo compartido lo crea un admin (lead global).
+		// A shared team is created by an admin (global lead).
 		se.Router.POST("/api/teams", func(e *core.RequestEvent) error {
 			if !isGlobalLead(e.Auth) {
-				return e.ForbiddenError("un equipo lo crea un lead global", nil)
+				err := i18n.Errorf("a team is created by a global lead")
+				return e.ForbiddenError(err.Error(), err)
 			}
 			var body struct {
 				Name string `json:"name"`
 			}
 			if err := e.BindBody(&body); err != nil || strings.TrimSpace(body.Name) == "" {
-				return e.BadRequestError("un equipo necesita un nombre", err)
+				err := i18n.Errorf("a team needs a name")
+				return e.BadRequestError(err.Error(), err)
 			}
 			t, err := CreateTeam(e.App, e.Auth, body.Name, false)
 			if err != nil {
@@ -414,10 +444,11 @@ func registerTeams(app core.App) {
 			return e.JSON(http.StatusOK, map[string]any{"id": t.Id, "name": t.GetString("name")})
 		}).Bind(person)
 
-		// Mi equipo personal: uno por lead global.
+		// My personal team: one per global lead.
 		se.Router.POST("/api/teams/personal", func(e *core.RequestEvent) error {
 			if !isGlobalLead(e.Auth) {
-				return e.ForbiddenError("un equipo personal es de un lead global", nil)
+				err := i18n.Errorf("a personal team belongs to a global lead")
+				return e.ForbiddenError(err.Error(), err)
 			}
 			var body struct {
 				Name string `json:"name"`
@@ -435,17 +466,29 @@ func registerTeams(app core.App) {
 			if !LeadsTeam(e.App, e.Auth, id) {
 				return e.NotFoundError("", nil)
 			}
+			// Partial: the name, the cycle, or both.
 			var body struct {
-				Name string `json:"name"`
+				Name *string `json:"name"`
+				CycleSettings
 			}
-			if err := e.BindBody(&body); err != nil || strings.TrimSpace(body.Name) == "" {
-				return e.BadRequestError("un equipo necesita un nombre", err)
+			if err := e.BindBody(&body); err != nil {
+				err := i18n.Errorf("the change was not understood")
+				return e.BadRequestError(err.Error(), err)
 			}
 			t, err := e.App.FindRecordById("teams", id)
 			if err != nil {
 				return e.NotFoundError("", err)
 			}
-			t.Set("name", strings.TrimSpace(body.Name))
+			if body.Name != nil {
+				if strings.TrimSpace(*body.Name) == "" {
+					err := i18n.Errorf("a team needs a name")
+					return e.BadRequestError(err.Error(), err)
+				}
+				t.Set("name", strings.TrimSpace(*body.Name))
+			}
+			if err := applyCycleSettings(t, body.CycleSettings); err != nil {
+				return e.BadRequestError(err.Error(), err)
+			}
 			if err := e.App.Save(t); err != nil {
 				return e.BadRequestError(err.Error(), err)
 			}
@@ -459,12 +502,14 @@ func registerTeams(app core.App) {
 				return e.NotFoundError("", nil)
 			}
 			if !t.GetBool("personal") && !isGlobalLead(e.Auth) {
-				return e.ForbiddenError("un equipo compartido lo borra un lead global", nil)
+				err := i18n.Errorf("a shared team is deleted by a global lead")
+				return e.ForbiddenError(err.Error(), err)
 			}
 			var n int
 			_ = e.App.DB().NewQuery("SELECT COUNT(*) FROM workspaces WHERE team = {:t}").Bind(dbx.Params{"t": id}).Row(&n)
 			if n > 0 {
-				return e.BadRequestError(fmt.Sprintf("el equipo tiene %d proyectos: muévelos o bórralos primero", n), nil)
+				err := i18n.Errorf("the team has %d projects: move or delete them first", n)
+				return e.BadRequestError(err.Error(), err)
 			}
 			if err := e.App.Delete(t); err != nil {
 				return e.BadRequestError(err.Error(), err)
@@ -472,28 +517,28 @@ func registerTeams(app core.App) {
 			return e.NoContent(http.StatusNoContent)
 		}).Bind(person)
 
-		// Lo que un equipo decide de sus funciones (features.go). Lo decide un
-		// lead del equipo; `value` vacío vuelve a heredar la del departamento.
+		// What a team decides about its features (features.go). A lead of the
+		// team decides; an empty `value` inherits the department's again.
 		se.Router.POST("/api/teams/{id}/features", func(e *core.RequestEvent) error {
 			var body struct {
 				Key   string `json:"key"`
 				Value string `json:"value"`
 			}
 			if err := e.BindBody(&body); err != nil {
-				return e.BadRequestError("no se pudo leer", err)
+				err := i18n.Errorf("could not read")
+				return e.BadRequestError(err.Error(), err)
 			}
 			f, err := SetTeamFeature(e.App, e.Auth, e.Request.PathValue("id"), body.Key, body.Value)
 			if fe, ok := err.(*featureError); ok {
-				return e.Error(fe.status, fe.msg, nil)
+				return e.Error(fe.status, fe.msg.Error(), fe.msg)
 			} else if err != nil {
 				return e.BadRequestError(err.Error(), err)
 			}
 			return e.JSON(http.StatusOK, map[string]any{"features": f})
 		}).Bind(person)
 
-		// Quién está en un equipo. Lo administra un lead del equipo; en uno
-		// personal no entra nadie más: a otra persona se la invita a un
-		// PROYECTO, no al equipo.
+		// Who is in a team. A lead of the team manages it; nobody else joins a
+		// personal one: another person is invited to a PROJECT, not the team.
 		se.Router.POST("/api/teams/{id}/members", func(e *core.RequestEvent) error {
 			id := e.Request.PathValue("id")
 			var body struct {
@@ -501,7 +546,8 @@ func registerTeams(app core.App) {
 				Role string `json:"role"`
 			}
 			if err := e.BindBody(&body); err != nil {
-				return e.BadRequestError("no se pudo leer", err)
+				err := i18n.Errorf("could not read")
+				return e.BadRequestError(err.Error(), err)
 			}
 			if err := SetTeamMember(e.App, e.Auth, id, body.User, body.Role); err != nil {
 				return e.BadRequestError(err.Error(), err)
@@ -520,13 +566,13 @@ func registerTeams(app core.App) {
 	})
 }
 
-// CreateTeam crea un equipo. Uno personal queda a nombre de quien lo crea, que
-// es su lead; sólo puede haber uno por persona.
+// CreateTeam creates a team. A personal one belongs to whoever creates it, who
+// is its lead; there can only be one per person.
 func CreateTeam(app core.App, auth *core.Record, name string, personal bool) (*core.Record, error) {
 	name = strings.TrimSpace(name)
 	if personal {
 		if _, err := app.FindFirstRecordByFilter("teams", "personal = true && owner = {:o}", dbx.Params{"o": auth.Id}); err == nil {
-			return nil, fmt.Errorf("ya tienes un equipo personal")
+			return nil, i18n.Errorf("you already have a personal team")
 		}
 		if name == "" {
 			name = "Personal · " + personName(auth)
@@ -536,7 +582,7 @@ func CreateTeam(app core.App, auth *core.Record, name string, personal bool) (*c
 		}
 	}
 	if name == "" {
-		return nil, fmt.Errorf("un equipo necesita un nombre")
+		return nil, i18n.Errorf("a team needs a name")
 	}
 	col, err := app.FindCollectionByNameOrId("teams")
 	if err != nil {
@@ -574,15 +620,18 @@ func CreateTeam(app core.App, auth *core.Record, name string, personal bool) (*c
 	return t, nil
 }
 
-// SetTeamMember pone (role lead|member) o quita (role vacío) a alguien de un
-// equipo. Lo hace un lead del equipo. En uno personal no entra nadie más.
+// SetTeamMember puts (role lead|member) or removes (empty role) someone in a
+// team. A lead of the team does it. Nobody else joins a personal one.
 func SetTeamMember(app core.App, auth *core.Record, teamID, user, role string) error {
 	t, err := app.FindRecordById("teams", teamID)
-	if err != nil || !LeadsTeam(app, auth, teamID) {
+	if err != nil {
 		return ErrDenied
 	}
+	if err := ActOrRoot(app, auth).On(teamID).LeadOrDenied().Err(); err != nil {
+		return err
+	}
 	if t.GetBool("personal") {
-		return fmt.Errorf("a un equipo personal no entra nadie más: invita a la persona a un PROYECTO del equipo")
+		return i18n.Errorf("nobody else joins a personal team: invite the person to a PROJECT of the team")
 	}
 	row := teamRow(app, teamID, user)
 	if role == "" {
@@ -592,7 +641,7 @@ func SetTeamMember(app core.App, auth *core.Record, teamID, user, role string) e
 		return app.Delete(row)
 	}
 	if role != "lead" && role != "member" {
-		return fmt.Errorf("el papel en un equipo es lead o member, no %q", role)
+		return i18n.Errorf("the role in a team is lead or member, not %q", role)
 	}
 	if _, err := activePeople(app, []string{user}); err != nil {
 		return err

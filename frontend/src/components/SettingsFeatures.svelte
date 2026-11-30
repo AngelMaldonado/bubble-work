@@ -1,12 +1,15 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
-  // Funciones: qué partes del producto tiene encendidas el departamento.
+  // Features: which parts of the product the department has turned on.
   //
-  // Encender o apagar es del lead global, y lo nota todo el departamento a la
-  // vez. Apagar no borra nada: los datos se quedan y volver a encender trae las
-  // cosas como estaban.
+  // Turning on or off belongs to the global lead, and the whole department
+  // notices at once. Turning off deletes nothing: the data stays and turning
+  // back on brings things back as they were.
   import { Switch } from '@skeletonlabs/skeleton-svelte';
   import { api, type Features } from '../lib/api';
+  import { TEAM_FEATURES } from '../lib/features';
+  import FilterPick from './FilterPick.svelte';
+  import { i18n, t } from '../lib/i18n';
 
   let { features, onfeatures }: { features: Features; onfeatures?: (f: Features) => void } = $props();
 
@@ -29,87 +32,60 @@
 
 <section class="set-section">
   <p class="set-lead">
-    Partes del producto que el departamento puede encender o apagar. Apagar no borra nada: al
-    volver a encenderla, todo está como se dejó.
+    {t('Parts of the product the department can turn on or off. Turning off deletes nothing: when turned back on, everything is as it was left.')}
   </p>
   <p class="set-lead">
-    La secuencia y el roadmap son de cada equipo: aquí se elige el valor por defecto, y cada
-    equipo puede encenderlas o apagarlas por su cuenta en Ajustes → Equipos. Mi espacio es de cada
-    persona y vale para todos.
+    {t('Only Code and the experimental features are switched: the default is picked here, and each team can turn them on or off on its own in Settings → Teams. When off, a feature does not reach the agents either: its tools do not show up. The views (planner, sequence, roadmap, flow, inventory, My space) are always there: each person picks the ones they want in their sidebar, in Settings → My user.')}
   </p>
 
   {#if error}<p class="set-err" role="alert">{error}</p>{/if}
+  <div class="set-card">
+    <div class="lang" class:off={saving || !features.id}>
+      <b>{t('Instance language')}</b>
+      <FilterPick items={[{ value: 'en', label: t('English') }, { value: 'es', label: t('Spanish') }]}
+        value={features.language ?? 'en'} label={t('Instance language')} allowEmpty={false}
+        onchange={async (v) => {
+          const language = v === 'es' ? 'es' : 'en';
+          if (language === (features.language ?? 'en')) return;
+          await set({ language });
+          i18n.set(language, i18n.person);
+        }} />
+    </div>
+    <p class="help">
+      {t('The default for everyone who has not chosen their own, and the language agents are addressed in: the guide, the tool descriptions and the server messages they read.')}
+    </p>
+  </div>
   {#if !features.id}
-    <p class="set-err">No hay fila de funciones en el servidor: falta aplicar la migración.</p>
+    <p class="set-err">{t('There is no features row on the server: the migration has not been applied.')}</p>
   {/if}
 
   <div class="set-card">
-    <div class="feature">
-      <Switch
-        checked={features.space !== false}
-        disabled={saving || !features.id}
-        onCheckedChange={(e: { checked: boolean }) => set({ space: e.checked })}>
-        <Switch.Control><Switch.Thumb /></Switch.Control>
-        <Switch.Label><Icon of="pin" tint /> Mi espacio</Switch.Label>
-        <Switch.HiddenInput />
-      </Switch>
-      <p class="help">
-        Un lienzo personal de post-its: notas, imágenes y enlaces a proyectos, sólo para quien las
-        escribe. Encendido aparece como «Mi espacio» en la columna. Apagarlo no borra ninguna nota.
-      </p>
-    </div>
-    <div class="feature">
-      <Switch
-        checked={features.sequence}
-        disabled={saving || !features.id}
-        onCheckedChange={(e: { checked: boolean }) => set({ sequence: e.checked })}>
-        <Switch.Control><Switch.Thumb /></Switch.Control>
-        <Switch.Label><Icon of="compass" tint /> Secuencia de ejecución</Switch.Label>
-        <Switch.HiddenInput />
-      </Switch>
-      <p class="help">
-        Una sola línea con el orden en que el departamento ejecuta los hilos, con pasos en
-        paralelo, que se recorre sola al terminar hilos. Encendida aparece como panel del planeador,
-        como «Secuencia» en la columna, en el cajón de cada burbuja y en la tool <code>next</code>
-        del MCP.
-      </p>
-    </div>
-    <div class="feature">
-      <Switch
-        checked={!!features.roadmap}
-        disabled={saving || !features.id}
-        onCheckedChange={(e: { checked: boolean }) => set({ roadmap: e.checked })}>
-        <Switch.Control><Switch.Thumb /></Switch.Control>
-        <Switch.Label><Icon of="map" tint /> Roadmap</Switch.Label>
-        <Switch.HiddenInput />
-      </Switch>
-      <p class="help">
-        El calendario como un camino que serpentea: hacia arriba el pasado, hacia abajo el futuro.
-        Los módulos e hilos con fecha son casillas con su banda, y cada persona es una pieza parada
-        en lo primero que le toca. Sólo lectura. Encendido aparece como «Roadmap» en la columna.
-      </p>
-    </div>
-    <div class="feature">
-      <Switch
-        checked={!!features.fury}
-        disabled={saving || !features.id}
-        onCheckedChange={(e: { checked: boolean }) => set({ fury: e.checked })}>
-        <Switch.Control><Switch.Thumb /></Switch.Control>
-        <Switch.Label><Icon of="furious" tint /> Furia de IA</Switch.Label>
-        <Switch.HiddenInput />
-      </Switch>
-      <p class="help">
-        La IA se enoja cuando algo importante se rompe: prioridad alta vencida, burbuja inflada,
-        olvidada o sin dueño. Encendida, los agentes la ven por MCP con sus razones. Las reglas están
-        en Ajustes → Furia, donde se pueden calibrar con datos reales antes de encenderla. Es del
-        departamento: vale para todos los equipos.
-      </p>
-    </div>
+    {#each TEAM_FEATURES as f (f.key)}
+      {@const mascot = f.key === 'watcher' || f.key === 'dumper'}
+      <div class="feature">
+        <div class="feature-control" title={f.upcoming ? t('Coming soon') : undefined}>
+          <Switch
+            checked={!f.upcoming && !!features[f.key]}
+            disabled={f.upcoming || saving || !features.id}
+            onCheckedChange={(e: { checked: boolean }) => set({ [f.key]: e.checked })}>
+            <Switch.Control><Switch.Thumb /></Switch.Control>
+            <Switch.Label><Icon of={mascot ? `${f.key}-working` : f.icon} size={mascot ? '1.6em' : undefined} tint /> {f.label}</Switch.Label>
+            <Switch.HiddenInput />
+          </Switch>
+          {#if f.upcoming}<span class="help">{t('Coming soon')}</span>{/if}
+        </div>
+        <p class="help">{f.help}{f.experimental && !f.upcoming ? '. Experimental.' : '.'}</p>
+      </div>
+    {/each}
   </div>
 </section>
 
 <style>
+  .lang { display: flex; align-items: center; gap: 0.6rem; }
+  .lang.off { opacity: 0.55; pointer-events: none; }
+  .lang :global([data-scope='combobox'][data-part='root']) { width: min(16rem, 100%); }
   .feature { display: flex; flex-direction: column; gap: 0.4rem; }
+  .feature-control { display: flex; align-items: center; flex-wrap: wrap; gap: 0.6rem; }
   .feature + .feature { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--line); }
-  .help { margin: 0; color: var(--faint); font-size: 0.8rem; line-height: 1.45; }
+  .help { margin: 0; color: var(--faint); font-size: 0.88rem; line-height: 1.45; }
 </style>

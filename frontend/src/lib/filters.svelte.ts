@@ -1,25 +1,23 @@
 /**
- * Lo que eligió quien mira: una preferencia y un «dónde ibas».
+ * What the viewer chose: a preference and a "where you were".
  *
- * Aquí vivió también el filtro por proyecto del board de Todos —unas fichas
- * sobre las bandas— y se quitó entero: en Todos, lo que se está pidiendo es ver
- * TODO junto, y limitarlo a unos cuantos proyectos es volver a mirar un
- * proyecto, que la columna de la izquierda hace con un clic y sin esconder
- * nada.
+ * The project filter of the All board also lived here — chips over the bands —
+ * and was removed entirely: in All, what is asked for is to see EVERYTHING
+ * together, and limiting it to a few projects is looking at a project again,
+ * which the left column does with one click and without hiding anything.
  *
- * Ninguna de las dos cosas va en la dirección, que es la misma decisión que
- * tomó v0 y por la misma razón: la dirección lleva QUÉ estás mirando —un board,
- * un thread, una página— y por eso se puede mandar a alguien. Un enlace que
- * arrastrara la columna colapsada de quien lo mandó enseñaría al que lo abre una
- * aplicación que no es la suya.
+ * Neither goes in the address, the same decision v0 made for the same reason:
+ * the address carries WHAT you are looking at — a board, a thread, a page — and
+ * that is why it can be sent to someone. A link dragging along the sender's
+ * collapsed column would show whoever opens it an app that is not theirs.
  */
 
 /**
- * Si la columna de la izquierda está colapsada.
+ * Whether the left column is collapsed.
  *
- * En `localStorage` porque es una PREFERENCIA: quien trabaja con la columna
- * estrecha la quiere estrecha mañana, y volver a colapsarla en cada recarga es
- * pedirle que repita una decisión que ya tomó.
+ * In `localStorage` because it is a PREFERENCE: whoever works with a narrow
+ * column wants it narrow tomorrow, and collapsing it again on every reload is
+ * asking them to repeat a decision already made.
  */
 const RAIL_KEY = 'bw.rail';
 
@@ -28,8 +26,8 @@ export const rail = {
     try {
       return localStorage.getItem(RAIL_KEY) === '1';
     } catch {
-      // Una pestaña privada, o un navegador que bloquea el almacenamiento, abre
-      // con la columna ancha — que es el valor por defecto, no un error.
+      // A private tab, or a browser that blocks storage, opens with the wide
+      // column — which is the default, not an error.
       return false;
     }
   },
@@ -37,18 +35,86 @@ export const rail = {
     try {
       localStorage.setItem(RAIL_KEY, on ? '1' : '0');
     } catch {
-      // Sin memoria, la elección vale para esta sesión. No es motivo para no
-      // poder colapsarla.
+      // Without storage, the choice holds for this session. No reason not to
+      // be able to collapse it.
     }
   },
 };
 
 /**
- * Qué burbuja estaba abierta cuando te fuiste a un thread.
+ * How wide the open left column is, in px. Dragged by its edge; a preference
+ * like the rail.
+ */
+const SIDE_W_KEY = 'bw.sidebar-w';
+export const SIDE_W = { min: 220, max: 440, start: 280 };
+export const sidebarWidth = {
+  get(): number {
+    try {
+      const n = Number(localStorage.getItem(SIDE_W_KEY));
+      if (n >= SIDE_W.min && n <= SIDE_W.max) return n;
+    } catch {
+      // the default width
+    }
+    return SIDE_W.start;
+  },
+  set(px: number): void {
+    try {
+      localStorage.setItem(SIDE_W_KEY, String(Math.round(px)));
+    } catch {
+      // without storage, it holds for this session
+    }
+  },
+};
+
+/**
+ * Whether the projects list in the left column is folded. A preference like
+ * the rail, and kept the same way.
+ */
+const PROJECTS_KEY = 'bw.projects-folded';
+
+export const projectsFolded = {
+  get(): boolean {
+    try {
+      return localStorage.getItem(PROJECTS_KEY) === '1';
+    } catch {
+      return false;
+    }
+  },
+  set(on: boolean): void {
+    try {
+      localStorage.setItem(PROJECTS_KEY, on ? '1' : '0');
+    } catch {
+      // without storage, it holds for this session
+    }
+  },
+};
+
+/** Whether the chats list in the left column is folded, like the projects. */
+const CHATS_KEY = 'bw.chats-folded';
+
+export const chatsFolded = {
+  get(): boolean {
+    try {
+      return localStorage.getItem(CHATS_KEY) === '1';
+    } catch {
+      return false;
+    }
+  },
+  set(on: boolean): void {
+    try {
+      localStorage.setItem(CHATS_KEY, on ? '1' : '0');
+    } catch {
+      // without storage, it holds for this session
+    }
+  },
+};
+
+/**
+ * Which bubble was open when you went to a thread.
  *
- * En `sessionStorage` y no junto a lo anterior: esto NO es una preferencia, es
- * dónde ibas — vale para esta pestaña y para este rato, y encontrártelo mañana
- * al abrir el board sería una ventana que nadie pidió.
+ * In `sessionStorage`, not next to the above: this is NOT a preference, it is
+ * where you were — it holds for this tab and this while, and finding it
+ * tomorrow when opening the board would be a window nobody asked for.
  */
 const OPEN_KEY = 'bw.open-bubble';
 
@@ -65,20 +131,21 @@ export const lastOpenBubble = {
       if (id) sessionStorage.setItem(OPEN_KEY, id);
       else sessionStorage.removeItem(OPEN_KEY);
     } catch {
-      // igual que arriba: sin memoria, el board abre sin cajón
+      // same as above: without storage, the board opens without a drawer
     }
   },
 };
 
 /**
- * A dónde volver en el planeador después de abrir un hilo desde una tarjeta.
+ * Where to return in the planner after opening a thread from a card.
  *
- * En `sessionStorage`, como la burbuja abierta del board: es «dónde ibas» en
- * esta pestaña, no una preferencia. Se escribe al irse y se CONSUME al volver —
- * leerla dos veces reabriría la tarjeta cada vez que alguien entra al planeador.
+ * In `sessionStorage`, like the board's open bubble: it is "where you were" in
+ * this tab, not a preference. Written on leaving and CONSUMED on returning —
+ * reading it twice would reopen the card every time someone enters the planner.
  */
 const RETURN_KEY = 'bw.planner-return';
 
+// `face` values are stored identifiers, not text.
 export type PlannerReturn = { card: string; face: 'plan' | 'hilos'; scroll: number };
 
 export const plannerReturn = {
@@ -86,7 +153,7 @@ export const plannerReturn = {
     try {
       sessionStorage.setItem(RETURN_KEY, JSON.stringify(v));
     } catch {
-      // sin memoria de sesión, volver deja el planeador como estaba
+      // without session storage, returning leaves the planner as it was
     }
   },
   peek(): PlannerReturn | null {
@@ -100,37 +167,36 @@ export const plannerReturn = {
     try {
       sessionStorage.removeItem(RETURN_KEY);
     } catch {
-      // nada que limpiar
+      // nothing to clear
     }
   },
 };
 
 /**
- * Lo que el planeador está escondiendo ahora mismo.
+ * What the planner is hiding right now.
  *
- * FILTRAR, no buscar: ⌘K navega —te lleva a una tarjeta, a un hilo, a una
- * página— y esto esconde del tablero lo que no coincide, sin moverte de sitio.
- * Dos superficies porque son dos preguntas distintas: «llévame a esto» y
- * «enséñame sólo esto».
+ * FILTER, not search: ⌘K navigates — takes you to a card, a thread, a page —
+ * and this hides from the board what does not match, without moving you. Two
+ * surfaces because they are two different questions: "take me to this" and
+ * "show me only this".
  *
- * En `localStorage`, como el orden de las columnas y los paneles, y por la
- * misma razón: acomodar mi tablero no es acomodar el de los demás. Y en el
- * navegador, no en la dirección: un enlace que arrastrara los filtros de quien
- * lo mandó enseñaría al que lo abre un tablero con cosas escondidas y ninguna
- * pista de por qué.
+ * In `localStorage`, like the order of columns and panels, for the same
+ * reason: arranging my board is not arranging everyone else's. And in the
+ * browser, not the address: a link dragging along the sender's filters would
+ * show whoever opens it a board with hidden things and no clue why.
  */
 const PLANNER_KEY = 'bw.planner-filters';
 
 export type PlannerFilters = {
-  /** texto libre, contra el nombre de la tarjeta */
+  /** free text, against the card's name */
   q: string;
-  /** id del workspace */
+  /** workspace id */
   project: string;
-  /** id de la persona */
+  /** person id */
   owner: string;
-  /** id del objetivo; `none` es «sin objetivo», que es una respuesta */
+  /** objective id; `none` is "no objective", which is an answer */
   objective: string;
-  /** la banda de calor: hot, dormant, rip, closed */
+  /** the heat band: hot, dormant, rip, closed */
   band: string;
 };
 
@@ -148,8 +214,8 @@ export const plannerFilters = {
       const raw = JSON.parse(localStorage.getItem(PLANNER_KEY) ?? 'null');
       return raw && typeof raw === 'object' ? { ...NO_FILTERS, ...raw } : { ...NO_FILTERS };
     } catch {
-      // Sin memoria, el tablero abre sin esconder nada — que es el valor por
-      // defecto y no un error.
+      // Without storage, the board opens hiding nothing — which is the default,
+      // not an error.
       return { ...NO_FILTERS };
     }
   },
@@ -157,7 +223,7 @@ export const plannerFilters = {
     try {
       localStorage.setItem(PLANNER_KEY, JSON.stringify(v));
     } catch {
-      // vale para esta sesión
+      // holds for this session
     }
   },
 };

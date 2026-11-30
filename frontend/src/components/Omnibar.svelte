@@ -38,10 +38,14 @@
   //     for after a pause, because a request per keystroke is a request per
   //     keystroke;
   //   · commands, which are not found but named, and so live behind `/`.
+  //
+  // And it captures: whatever is typed can always go to the team's Dump (the
+  // last row), and `/brain …` keeps it in one's private Brain instead.
   import { Dialog, Portal } from '@skeletonlabs/skeleton-svelte';
   import SearchIcon from '@lucide/svelte/icons/search';
   import { pieces, rank, type Range } from '../lib/fuzzy';
   import { tick } from 'svelte';
+  import { t } from '../lib/i18n';
 
   let {
     open = $bindable(false),
@@ -57,6 +61,7 @@
     /** ask the server. Called after a pause, never per keystroke. */
     onquery,
     onpick,
+    oncapture,
   }: {
     open?: boolean;
     items?: Hit[];
@@ -66,6 +71,8 @@
     prompt?: string;
     onquery?: (q: string) => void;
     onpick?: (hit: Hit) => void;
+    /** keep what was typed: in the team's Dump, or in one's Brain */
+    oncapture?: (text: string, where: 'dump' | 'brain') => void;
   } = $props();
 
   let q = $state('');
@@ -78,11 +85,19 @@
   type Row =
     | { kind: 'head'; key: string; label: string }
     | { kind: 'hit'; key: string; hit: Hit; ranges: Range[] }
-    | { kind: 'cmd'; key: string; cmd: Command; ranges: Range[] };
+    | { kind: 'cmd'; key: string; cmd: Command; ranges: Range[] }
+    | { kind: 'cap'; key: string; text: string; where: 'dump' | 'brain' };
+
+  /** `/brain …`: what follows goes to the Brain. */
+  const brainText = $derived(/^\/brain\b/i.test(q) ? q.replace(/^\/brain\b\s*/i, '').trim() : null);
 
   const rows = $derived.by((): Row[] => {
     const out: Row[] = [];
     if (slash) {
+      if (oncapture && brainText !== null) {
+        if (brainText) out.push({ kind: 'cap', key: 'cap:brain', text: brainText, where: 'brain' });
+        return out;
+      }
       for (const c of rank(term, commands, (c) => c.title)) {
         out.push({ kind: 'cmd', key: 'c:' + c.id, cmd: c, ranges: c.match.ranges });
       }
@@ -107,8 +122,13 @@
     // The server's hits are already the answer to this exact query; ranking them
     // again against the same string only reorders somebody else's ordering.
     if (found.length) {
-      out.push({ kind: 'head', key: 'h:texto', label: 'En el texto' });
+      out.push({ kind: 'head', key: 'h:texto', label: t('In the text') });
       for (const f of found) out.push({ kind: 'hit', key: 'f:' + f.id, hit: f, ranges: [] });
+    }
+    // Always last: what was typed, kept as it is.
+    if (oncapture && term) {
+      out.push({ kind: 'head', key: 'h:cap', label: t('Capture') });
+      out.push({ kind: 'cap', key: 'cap:dump', text: term, where: 'dump' });
     }
     return out;
   });
@@ -139,14 +159,14 @@
     return () => clearTimeout(timer);
   });
 
-  // La lista desplaza por dentro. Moverse con las flechas sin que ella siga
-  // al cursor es elegir algo que no se ve: se lleva la fila marcada a la vista
-  // —lo justo, sin centrarla—, y en la primera se sube del todo para que se lea
-  // el encabezado de su grupo.
+  // The list scrolls inside. Moving with the arrows without the list following
+  // the cursor is choosing something unseen: the marked row is brought into
+  // view —just enough, not centred—, and on the first one it scrolls all the
+  // way up so its group's heading can be read.
   let list = $state<HTMLUListElement | null>(null);
-  // Mientras se navega con el teclado, el ratón quieto no manda: al desplazarse
-  // la lista, la fila que queda bajo el puntero recibiría `mouseenter` y se
-  // llevaría el cursor. Moverlo de verdad lo devuelve.
+  // While navigating by keyboard, a still mouse does not rule: as the list
+  // scrolls, the row left under the pointer would get `mouseenter` and take the
+  // cursor. Actually moving the mouse gives it back.
   let byKeys = false;
   const hover = (i: number) => {
     if (!byKeys) cursor = i;
@@ -181,6 +201,7 @@
     if (!row || row.kind === 'head') return;
     open = false;
     if (row.kind === 'cmd') row.cmd.run();
+    else if (row.kind === 'cap') oncapture?.(row.text, row.where);
     else onpick?.(row.hit);
   }
 
@@ -207,9 +228,9 @@
           <input autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other"
             bind:value={q}
             onkeydown={keys}
-            placeholder={prompt || 'Buscar, o «/» para un comando…'}
+            placeholder={prompt || t('Search, or "/" for a command…')}
             {@attach (el: HTMLInputElement) => el.focus()} />
-          {#if searching}<span class="wait"><Loading compact label="Buscando" /></span>{/if}
+          {#if searching}<span class="wait"><Loading compact label={t('Searching')} /></span>{/if}
           <kbd>esc</kbd>
         </label>
 
@@ -217,6 +238,15 @@
           {#each rows as r (r.key)}
             {#if r.kind === 'head'}
               <li class="head">{r.label}</li>
+            {:else if r.kind === 'cap'}
+              {@const i = index(r)}
+              <li>
+                <button class="hit" class:on={i === cursor} onmouseenter={() => hover(i)} onclick={() => run(r)}>
+                  <span class="ico"><Icon of={r.where === 'brain' ? 'brain' : 'dump'} /></span>
+                  <span class="t">{r.where === 'brain' ? t('Keep in your Brain:') : t('Dump:')} <b>{r.text}</b></span>
+                  <span class="kind">{r.where === 'brain' ? t('private') : t('team')}</span>
+                </button>
+              </li>
             {:else if r.kind === 'cmd'}
               {@const i = index(r)}
               <li>
@@ -226,7 +256,7 @@
                     {#each pieces(r.cmd.title, r.ranges) as p}<span class:hi={p.on}>{p.text}</span>{/each}
                   </span>
                   {#if r.cmd.hint}<span class="hint">{r.cmd.hint}</span>{/if}
-                  <span class="kind">comando</span>
+                  <span class="kind">{t('command')}</span>
                 </button>
               </li>
             {:else}
@@ -245,9 +275,10 @@
           {/each}
           {#if !pickable.length}
             <li class="none">
-              {#if slash}Ningún comando con «{term}»
-              {:else if searching}Buscando «{term}»…
-              {:else}Nada con «{term}»{/if}
+              {#if slash && brainText !== null}{t('Type what to keep after /brain')}
+              {:else if slash}{t('No command with "{term}"', { term })}
+              {:else if searching}{t('Searching "{term}"…', { term })}
+              {:else}{t('Nothing with "{term}"', { term })}{/if}
             </li>
           {/if}
         </ul>

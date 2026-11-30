@@ -1,0 +1,15 @@
+# Devices (the ESP collector), opt-in: add this file to turn the broker on.
+#
+#   docker compose -f docker/compose.yml -f docker/compose.devices.yml up -d
+#
+# MQTT over TLS only, each device with its own secret: unlike the web port,
+# it is published on every interface, for the devices on your network.
+# In .env: BUBBLE_MQTT_HOST (the name or address devices dial) and either a
+# certificate (BUBBLE_MQTT_CERT/KEY, paths inside the container: mount them,
+# e.g. under /data) or BUBBLE_MQTT_SELFSIGNED=1 for a CA of the instance's own.
+services:
+  bubble:
+    ports:
+      - "${BUBBLE_MQTT_PORT:-8883}:8883"
+    environment:
+      BUBBLE_MQTT_ADDR: ":8883"

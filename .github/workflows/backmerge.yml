@@ -1,10 +1,9 @@
-# Lo que entró en main sin pasar por wip vuelve a wip, como PR.
+# What reached main without passing through wip goes back to wip, as a PR.
 #
-# Un hotfix sale de main, se mergea a main y se publica; `wip` no se entera. Si
-# nadie lo devuelve, wip sigue sin el arreglo y el siguiente PR wip→main lo
-# descubre como conflicto. Esto abre el PR main→wip en cuanto pasa — y nada más:
-# mergearlo es decisión de quien está trabajando en wip, cuando le venga bien.
-# Mover origin/wip por su cuenta sería cambiarle la rama debajo de los pies.
+# A hotfix branches from main, merges and releases; wip does not know. This opens
+# the main → wip PR as soon as that happens, and nothing more: merging it is the
+# call of whoever works on wip. Moving origin/wip by itself would change the
+# branch under their feet.
 name: backmerge
 
 on:
@@ -15,56 +14,53 @@ concurrency:
   group: backmerge
   cancel-in-progress: false
 
-# Abrir un PR con el GITHUB_TOKEN necesita además, en el repositorio,
-# Settings → Actions → General → «Allow GitHub Actions to create and approve pull
-# requests». Sin eso, `gh pr create` falla aquí y lo dice.
+# Opening a PR with GITHUB_TOKEN also needs, in the repository, Settings →
+# Actions → General → "Allow GitHub Actions to create and approve pull requests".
+# Without it, `gh pr create` fails here and says so.
 permissions:
   contents: read
   pull-requests: write
 
 jobs:
   backmerge:
-    # Donde diga RUNS_ON, o en GitHub (deploy/CI.md).
+    # Wherever RUNS_ON says, or on GitHub (docs/development.md).
     runs-on: ${{ fromJSON(vars.RUNS_ON || '"ubuntu-latest"') }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - run: scripts/ci-gh.sh
+      - run: scripts/release/ci-gh.sh
         env:
           GH_TOKEN: ${{ github.token }}
 
-      # ¿Hay en main algo que wip no tiene? Sin contar merges: cada PR wip→main
-      # deja un commit de merge que wip no lleva, y eso no es trabajo que falte.
-      # Lo que cuenta son los commits normales — los de un hotfix, o el squash de
-      # su PR.
+      # Does main have something wip lacks? Merges aside: a merge commit is not
+      # missing work. What counts are normal commits: a hotfix's, or its squash.
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
           git fetch --quiet origin wip
           missing="$(git rev-list --no-merges --count origin/wip..origin/main)"
           if [[ "$missing" == 0 ]]; then
-            echo "wip ya tiene todo lo de main"; exit 0
+            echo "wip already has everything on main"; exit 0
           fi
-          echo "main lleva $missing commit(s) que wip no tiene:"
+          echo "main has $missing commit(s) wip lacks:"
           git log --no-merges --oneline origin/wip..origin/main
 
-          # El PR tiene main como cabeza, así que uno abierto se actualiza solo
-          # con cada push: no se abre otro.
+          # The PR's head is main, so an open one updates itself on every push.
           open="$(gh pr list --base wip --head main --state open --json url --jq '.[0].url')"
           if [[ -n "$open" ]]; then
-            echo "ya abierto: $open"; exit 0
+            echo "already open: $open"; exit 0
           fi
 
           {
-            echo "Lo que entró en \`main\` sin pasar por \`wip\` (normalmente un hotfix):"
+            echo "What reached \`main\` without passing through \`wip\` (usually a hotfix):"
             echo
             git log --no-merges --format='- %s (%h)' origin/wip..origin/main
             echo
-            echo "Mergéalo cuando te venga bien y luego \`git pull\` en wip. Si choca,"
-            echo "resuélvelo en local (\`git merge origin/main\` en wip y push): el PR se"
-            echo "cierra solo."
+            echo "Merge it when convenient, then \`git pull\` on wip. On a conflict,"
+            echo "resolve it locally (\`git merge origin/main\` on wip, then push): the"
+            echo "PR closes itself."
           } > /tmp/body.md
           gh pr create --base wip --head main \
             --title "chore: main → wip" --body-file /tmp/body.md

@@ -13,19 +13,17 @@ import (
 
 	"github.com/AngelMaldonado/bubble-work/internal/bubble"
 	"github.com/AngelMaldonado/bubble-work/internal/flow"
+	"github.com/AngelMaldonado/bubble-work/internal/report"
 	"github.com/AngelMaldonado/bubble-work/internal/tree"
 )
 
 // What the model is given is capped, so a busy team still fits in one call:
-// the busiest threads first, each with its newest events and comments and the
-// start of its diff.
+// the busiest threads first, each with its newest events and the start of its diff.
 const (
-	maxThreads  = 40
-	maxQuiet    = 30
-	maxEvents   = 20
-	maxComments = 8
-	maxComment  = 500
-	maxDiff     = 3000
+	maxThreads = 40
+	maxQuiet   = 30
+	maxEvents  = 20
+	maxDiff    = 3000
 )
 
 // Person is someone the wrap-up may speak of.
@@ -45,7 +43,6 @@ type Activity struct {
 	Assignees []string `json:"assignees"`
 	InPlan    bool     `json:"plan"`
 	Events    []string `json:"events"`
-	Comments  []string `json:"comments,omitempty"`
 	Diff      string   `json:"diff,omitempty"`
 	Fury      []string `json:"fury,omitempty"`
 
@@ -106,7 +103,7 @@ func PeriodLabel(w Window) string {
 func stamp(t time.Time) string { return t.UTC().Format("2006-01-02 15:04:05.000Z") }
 
 // Gather reads a team's window: who is in the team, every thread that moved
-// (events, comments, the diff of its document, its fury), and the planned
+// (events, the diff of its document, its fury), and the planned
 // threads that stayed quiet. `periods` are flow.Cycles' for the team, so the
 // window's cycle plan can be measured.
 func Gather(app core.App, tr *tree.Tree, teamID string, w Window, periods []flow.Period) (Bundle, error) {
@@ -186,7 +183,6 @@ func Gather(app core.App, tr *tree.Tree, teamID string, w Window, periods []flow
 		}
 		repo, slug := ws.GetString("repo_path"), ws.GetString("slug")
 		events := windowEvents(app, ws.Id, w)
-		comments := windowComments(app, ws.Id, w)
 		for _, th := range board.Threads {
 			ref := fmt.Sprintf("%s#%d", slug, th.Seq)
 			b.Refs[ref] = th.ID
@@ -200,8 +196,8 @@ func Gather(app core.App, tr *tree.Tree, teamID string, w Window, periods []flow
 					fury = append(fury, r.Text)
 				}
 			}
-			evs, cs := events[th.ID], comments[th.ID]
-			if len(evs) == 0 && len(cs) == 0 {
+			evs := events[th.ID]
+			if len(evs) == 0 {
 				if plan[th.ID] && th.StateGroup != flow.Completed && th.StateGroup != flow.Cancelled {
 					for _, a := range th.Assignees {
 						addPerson(a, "")
@@ -212,7 +208,7 @@ func Gather(app core.App, tr *tree.Tree, teamID string, w Window, periods []flow
 			}
 			a := &Activity{
 				Ref: ref, Name: th.Name, Bubble: bubbles[th.Bubble], Group: th.StateGroup, Priority: th.Priority,
-				Assignees: who, InPlan: plan[th.ID], Fury: fury, id: th.ID, score: len(evs) + len(cs),
+				Assignees: who, InPlan: plan[th.ID], Fury: fury, id: th.ID, score: len(evs),
 			}
 			for _, as := range th.Assignees {
 				addPerson(as, "")
@@ -226,13 +222,6 @@ func Gather(app core.App, tr *tree.Tree, teamID string, w Window, periods []flow
 			a.Events = merge(a.Events)
 			if len(a.Events) > maxEvents {
 				a.Events = a.Events[len(a.Events)-maxEvents:]
-			}
-			for _, c := range cs {
-				addPerson(c.author, "")
-				a.Comments = append(a.Comments, fmt.Sprintf("%s · %s: %s", c.at.UTC().Format("01-02 15:04"), name(c.author), cut(c.body, maxComment)))
-			}
-			if len(a.Comments) > maxComments {
-				a.Comments = a.Comments[len(a.Comments)-maxComments:]
 			}
 			if wrote && tr != nil && repo != "" {
 				if fresh, err := app.FindRecordById("threads", th.ID); err == nil {
@@ -267,7 +256,7 @@ func Gather(app core.App, tr *tree.Tree, teamID string, w Window, periods []flow
 		b.People = append(b.People, *p)
 	}
 	sort.Slice(b.People, func(i, j int) bool { return b.People[i].Name < b.People[j].Name })
-	b.Reports = windowReports(app, b.People, w)
+	b.Reports = windowReports(app, teamID, b.People, w)
 	return b, nil
 }
 
@@ -285,7 +274,7 @@ const maxReportItems = 12
 
 // windowReports reads (never writes: internal/report does) the published
 // Reports of the bundle's people whose day falls in the window.
-func windowReports(app core.App, people []Person, w Window) []PersonReport {
+func windowReports(app core.App, teamID string, people []Person, w Window) []PersonReport {
 	from, to := w.Start.Format("2006-01-02"), w.End.Format("2006-01-02")
 	out := []PersonReport{}
 	for _, p := range people {
@@ -295,20 +284,22 @@ func windowReports(app core.App, people []Person, w Window) []PersonReport {
 			continue
 		}
 		for _, r := range rows {
+			if team, scoped := report.ScopedTeam(app, r); scoped && team != teamID {
+				continue
+			}
 			pr := PersonReport{Person: p.ID, Day: r.GetString("day"), Summary: cut(r.GetString("summary"), 600),
 				ByExpiry: r.GetBool("by_expiry"), Items: []string{}}
-			var items []struct {
-				Title    string `json:"title"`
-				Proposed struct {
-					Logbook string `json:"logbook"`
-				} `json:"proposed"`
-			}
+			var items []report.Item
 			_ = jsonUnmarshal(r.GetString("items"), &items)
 			for i, it := range items {
 				if i == maxReportItems {
 					break
 				}
-				pr.Items = append(pr.Items, cut(it.Title+": "+it.Proposed.Logbook, 200))
+				line := it.Proposed.Logbook
+				if it.Destination == "unmatched" {
+					line = it.What
+				}
+				pr.Items = append(pr.Items, cut(it.Title+": "+line, 200))
 			}
 			out = append(out, pr)
 		}
@@ -341,8 +332,7 @@ func (e event) line(name func(string) string) string {
 	return fmt.Sprintf("%s · %s · %s", when, who, e.kind)
 }
 
-// The events worth telling: evidence and moves. Comments come from their own
-// collection; classifications and wiki writes say nothing about the work.
+// The events worth telling: thread evidence and state changes.
 var told = []any{bubble.EvStateChanged, bubble.EvDocumentChanged, bubble.EvThreadCreated, bubble.EvThreadCompleted, bubble.EvLinkAdded}
 
 func windowEvents(app core.App, ws string, w Window) map[string][]event {
@@ -363,32 +353,6 @@ func windowEvents(app core.App, ws string, w Window) map[string][]event {
 		e.at, _ = time.Parse("2006-01-02 15:04:05.000Z", r.At)
 		_ = jsonUnmarshal(r.Meta, &e.meta)
 		out[r.Target] = append(out[r.Target], e)
-	}
-	return out
-}
-
-type comment struct {
-	author, body string
-	at           time.Time
-}
-
-func windowComments(app core.App, ws string, w Window) map[string][]comment {
-	var rows []struct {
-		Thread  string `db:"thread"`
-		Author  string `db:"author"`
-		Body    string `db:"body"`
-		Created string `db:"created"`
-	}
-	_ = app.DB().NewQuery(
-		"SELECT c.thread AS thread, c.author AS author, c.body AS body, c.created AS created " +
-			"FROM comments c JOIN threads t ON t.id = c.thread " +
-			"WHERE t.workspace = {:ws} AND c.created >= {:s} AND c.created < {:e} ORDER BY c.created",
-	).Bind(dbx.Params{"ws": ws, "s": stamp(w.Start), "e": stamp(w.End)}).All(&rows)
-	out := map[string][]comment{}
-	for _, r := range rows {
-		c := comment{author: r.Author, body: r.Body}
-		c.at, _ = time.Parse("2006-01-02 15:04:05.000Z", r.Created)
-		out[r.Thread] = append(out[r.Thread], c)
 	}
 	return out
 }

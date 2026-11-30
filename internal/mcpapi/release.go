@@ -11,10 +11,7 @@ import (
 	"github.com/AngelMaldonado/bubble-work/internal/i18n"
 )
 
-// The `agents_md` release and what the server sees each agent holds.
-//
-// It lives here and not in `bubble` because the tool table is part of what the
-// agent reads, and the table comes from this package's registry.
+// The `agents_md` release for this connection's profile and role.
 
 // agentsRelease is what `agents_md` returns to a role, without the header, and
 // its fingerprint. The department's way of working goes AT THE END: the last
@@ -33,48 +30,23 @@ func releaseFor(app core.App, auth *core.Record, role string, tb *toolbox) (agen
 		return agentsRelease{}, err
 	}
 	lang := tb.lang
-	dept := i18n.T(lang, "The lead has not written this role's way of working yet. Follow the guide and each project's `README.md`.")
-	if doc.Version != "" {
-		dept = doc.Content
+	key := "agents_guide"
+	switch tb.profile {
+	case bubble.ProfileWork:
+		key = "agents_guide_work"
+	case bubble.ProfileLean:
+		key = "agents_guide_lean"
 	}
-	var body string
-	if tb.lean {
-		// The short guide: what is here and how to find it. Writing goes
-		// through `bw`, so neither the long guide nor how to write markdown.
-		body = bubble.CutGuide(bubble.SystemPrompt(app, "agents_guide_lean"), tb.on) + "\n\n" +
-			catalog(lang, tb.entries) + "\n---\n\n"
-	} else {
-		body = bubble.CutGuide(bubble.SystemPrompt(app, "agents_guide"), tb.on) + "\n\n" +
-			catalog(lang, tb.entries) + "\n---\n\n" +
-			bubble.SystemPrompt(app, "markdown") + "\n\n---\n\n"
-	}
-	body += sectionNote(app, lang) +
-		i18n.Sprintf(lang, "# The department's way of working (%s)", doc.Role) + "\n\n" + dept + "\n"
+	body := strings.TrimSpace(bubble.SystemPrompt(app, "agents_orientation")) + "\n\n" +
+		strings.TrimSpace(bubble.CutGuide(bubble.SystemPrompt(app, key), tb.on)) + "\n\n---\n\n" +
+		i18n.Sprintf(lang, "# The department's way of working (%s)", doc.Role) + "\n\n" + doc.Content + "\n"
 	return agentsRelease{doc: doc, body: body, id: bubble.Fingerprint(body), lang: lang}, nil
-}
-
-// sectionNote brings the current section the connection prompt installs, so an
-// agent with an old one replaces it without anybody pasting anything again.
-// It only REPLACES: an agent without that section (pi injects it another way)
-// has no reason to write it.
-func sectionNote(app core.App, lang string) string {
-	sec := bubble.ConnectSection(app)
-	if sec == "" {
-		return ""
-	}
-	v := bubble.ConnectVersion(app)
-	return i18n.Sprintf(lang, "## Your «Bubble Work» section (current: `%s`)\n\n"+
-		"If your project instructions (`CLAUDE.md`, `AGENTS.md`, `.cursorrules`…) have a «Bubble Work» section "+
-		"that does not mark `bubble-work connect %s`, replace it WHOLE with this one, keeping the project it already "+
-		"had in place of `<SLUG>`. If they have none, do not add it on your own. If your MCP configuration "+
-		"carries the header `%s`, set it to `%s` (it takes effect on reconnecting).\n\n", v, v, bubble.ConnectHeader, v) +
-		"```markdown\n" + sec + "\n```\n\n---\n\n"
 }
 
 // agentsHead is the first line of `agents_md`.
 func agentsHead(r agentsRelease) string {
 	if r.doc.Version == "" {
-		return i18n.Sprintf(r.lang, "AGENTS.md (%s) · release %s · the department has not written any version yet", r.doc.Role, r.id)
+		return i18n.Sprintf(r.lang, "AGENTS.md (%s) · release %s · shared default guidelines", r.doc.Role, r.id)
 	}
 	return i18n.Sprintf(r.lang, "AGENTS.md (%s) · release %s · version %s · %s · by %s",
 		r.doc.Role, r.id, r.doc.Version, r.doc.Created, r.doc.Author)

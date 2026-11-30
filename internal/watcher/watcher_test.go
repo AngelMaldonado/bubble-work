@@ -179,9 +179,6 @@ func TestWrapUp(t *testing.T) {
 	w := newWorld(t)
 	th := w.thread(t, "Payments")
 	w.write(t, th, "# Payments\n\n- [ ] charge the card\n")
-	if _, err := bubble.Comment(w.app, w.person, th.Id, "Blocked on the bank's sandbox"); err != nil {
-		t.Fatal(err)
-	}
 
 	// Ana's Report of today is published; another, unpublished, is not read.
 	reports, err := w.app.FindCollectionByNameOrId("reports")
@@ -219,8 +216,8 @@ func TestWrapUp(t *testing.T) {
 		t.Fatalf("run: status %s manual %v calls %d (%s)", last.GetString("status"), last.GetBool("manual"), last.GetInt("calls"), last.GetString("error"))
 	}
 
-	// What the model was given: the thread with its write, its comment and its
-	// diff; Ana among the people. The base model, since no step overrides it.
+	// What the model was given: the thread with its write and diff; Ana among
+	// the people. The base model, since no step overrides it.
 	if f.Requests() != 3 || f.Calls[1].Tool != "team_assessment" || f.Calls[2].Tool != "" {
 		t.Fatalf("%d requests, want the wrap-up, the assessment and Ana's message", f.Requests())
 	}
@@ -235,8 +232,7 @@ func TestWrapUp(t *testing.T) {
 	if err := json.Unmarshal([]byte(call.Messages[1].Content), &in); err != nil {
 		t.Fatal(err)
 	}
-	if len(in.Threads) != 1 || in.Threads[0].Ref != "alpha#1" || !strings.Contains(in.Threads[0].Diff, "+- [ ] charge the card") ||
-		len(in.Threads[0].Comments) != 1 || !strings.Contains(in.Threads[0].Comments[0], "Blocked on the bank's sandbox") {
+	if len(in.Threads) != 1 || in.Threads[0].Ref != "alpha#1" || !strings.Contains(in.Threads[0].Diff, "+- [ ] charge the card") {
 		t.Fatalf("the bundle: %+v", in.Threads)
 	}
 	if len(in.People) != 1 || in.People[0].Name != "Ana" {

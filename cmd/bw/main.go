@@ -22,6 +22,15 @@ const usage = `bw — Bubble Work from the terminal
   bw logout [host]           forget a login here
   bw status                  who you are, what is checked out
   bw doctor                  whether bw can work here
+  bw guide                   compact guide and live department rules
+
+  bw open <thread>           open one assignment (accepts a Bubble link)
+  bw review <thread-id>      submit review with JSON on stdin: base, edits, checks, evidence
+  bw context --team <team>   team rules and cycle (--project <slug> also works)
+  bw bets <team> [bet-id]    read assigned bets; never place one
+  bw pitch list <team>      list pitches for a team
+  bw pitch read <pitch-id>  read one pitch
+  bw pitch draft <team>     create a draft from JSON on stdin: title, body, appetite
 
   bw fetch [thread]          a thread in a few lines (--json for all of it)
   bw checkout <thread>       its document and pages on disk, to edit
@@ -60,6 +69,8 @@ func main() {
 	commands := map[string]func([]string){
 		"login": cmdLogin, "logout": cmdLogout, "status": cmdStatus, "doctor": cmdDoctor,
 		"fetch": cmdFetch, "checkout": cmdCheckout, "push": cmdPush, "new": cmdNew, "state": cmdState,
+		"guide": workflow("guide"), "open": workflow("open"), "review": workflow("review"),
+		"context": workflow("context"), "bets": workflow("bets"), "pitch": workflow("pitch"),
 		"install": cmdInstall, "uninstall": cmdUninstall, "update": cmdUpdate, "collect": cmdCollect, "hook": cmdHook,
 	}
 	run, ok := commands[cmd]

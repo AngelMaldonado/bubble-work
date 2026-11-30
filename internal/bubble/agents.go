@@ -5,6 +5,8 @@ import (
 
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
+
+	"github.com/AngelMaldonado/bubble-work/prompts"
 )
 
 // The department's AGENTS.md: the way of working the lead writes and every
@@ -31,8 +33,8 @@ func AgentsRole(auth *core.Record) string {
 }
 
 // ReadAgents fetches the version in force of a role. An empty `role` is the
-// caller's. With no versions it returns a document with an empty `Version` —
-// not an error: a department that has not written how it works yet.
+// caller's. Teams share the built-in guidelines until a lead publishes that
+// role's own text. The default has no version or author.
 func ReadAgents(app core.App, auth *core.Record, role string) (AgentsDoc, error) {
 	if auth == nil {
 		return AgentsDoc{}, ErrDenied
@@ -45,8 +47,12 @@ func ReadAgents(app core.App, auth *core.Record, role string) (AgentsDoc, error)
 	}
 	out := AgentsDoc{Role: role}
 	rows, err := app.FindRecordsByFilter("agents_md", "role = {:r}", "-created", 1, 0, dbx.Params{"r": role})
-	if err != nil || len(rows) == 0 {
+	if err != nil {
 		return out, err
+	}
+	if len(rows) == 0 {
+		out.Content = prompts.Text(InstanceLang(app), "agents-default.md")
+		return out, nil
 	}
 	r := rows[0]
 	out.Version = r.Id

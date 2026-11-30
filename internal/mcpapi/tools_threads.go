@@ -14,6 +14,12 @@ type threadArg struct {
 	Thread string `json:"thread" jsonschema:"the thread's id"`
 }
 
+func resolveCardThread(c *caller, ref string) (string, error) {
+	return bubble.ResolveThreadRef(c.app, c.auth, c.base, ref)
+}
+
+func threadLink(base, project string, seq int) string { return bubble.ThreadURL(base, project, seq) }
+
 // addThreadTools registers creating, changing and completing threads, their history and evidence.
 func addThreadTools(tb *toolbox) {
 	type newThreadArg struct {
@@ -62,6 +68,7 @@ func addThreadTools(tb *toolbox) {
 		out := map[string]any{
 			"id": th.Id, "seq": th.GetInt("seq"), "name": th.GetString("name"),
 			"doc_path": th.GetString("doc_path"), "project": ws.GetString("slug"), "assignees": th.GetStringSlice("assignees"),
+			"url":      threadLink(c.base, ws.GetString("slug"), th.GetInt("seq")),
 			"team":     bubble.TeamRefOf(c.app, ws.GetString("team")),
 			"template": applied, "templates": names,
 		}
@@ -72,35 +79,44 @@ func addThreadTools(tb *toolbox) {
 	})
 
 	type setThreadArg struct {
-		Thread    string    `json:"thread" jsonschema:"the thread's id"`
+		Thread    string    `json:"thread" jsonschema:"thread id, project#number, or local thread URL"`
 		Name      *string   `json:"name,omitempty" jsonschema:"renaming moves its file, and git follows"`
 		Bubble    *string   `json:"bubble,omitempty" jsonschema:"the id of a module in the same project; empty leaves it loose"`
 		Priority  *string   `json:"priority,omitempty" jsonschema:"P1, P2, P3 or P4: this piece's own priority, separate from its module's; empty clears it. Only a team lead"`
 		Assignees *[]string `json:"assignees,omitempty" jsonschema:"people ids (people_list); whoever cannot see the project JOINS it if you can invite (project or team lead); empty leaves it unassigned"`
 		Due       *string   `json:"due,omitempty" jsonschema:"a day, 2026-09-15: this piece's own deadline; empty clears it"`
-		State     *string   `json:"state,omitempty" jsonschema:"the name of a project state (thread_get lists them) or a group: committed, started, review (ask for review), completed (finish it)"`
+		State     *string   `json:"state,omitempty" jsonschema:"a state name or group: committed, started, review (request review), completed (finish)"`
 		Labels    *[]string `json:"labels,omitempty" jsonschema:"label names; those that do not exist in the project are created; empty clears them"`
 	}
 	add(tb, "Threads", sets, "Update thread", &mcp.Tool{
 		Name: "thread_update",
 		Description: "Changes what about a thread is not its document: name, module, assignees, deadline, state, labels and priority. " +
 			"Its own priority (P1…P4) is separate from its module's and only a lead of the project's team " +
-			"sets it; if you are not one, propose it in a comment. What it is for and when it is due belong to the MODULE " +
+			"sets it. What it is for and when it is due belong to the MODULE " +
 			"(`bubble_update`). Its place in the sequence is set by a team lead (`sequence_set`).",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in setThreadArg) (*mcp.CallToolResult, any, error) {
 		c, err := from(ctx)
 		if err != nil {
 			return nil, nil, err
 		}
-		th, err := bubble.SetThread(c.app, c.auth, in.Thread, bubble.ThreadEdit{
+		id, err := resolveCardThread(c, in.Thread)
+		if err != nil {
+			return nil, nil, err
+		}
+		th, err := bubble.SetThread(c.app, c.auth, id, bubble.ThreadEdit{
 			Name: in.Name, Bubble: in.Bubble, Priority: in.Priority,
 			Assignees: in.Assignees, Due: in.Due, State: in.State, Labels: in.Labels,
 		})
 		if err != nil {
 			return nil, nil, err
 		}
+		ws, _, err := bubble.WorkspaceFor(c.app, c.auth, th.GetString("workspace"))
+		if err != nil {
+			return nil, nil, err
+		}
 		return jsonOut(map[string]any{
 			"id": th.Id, "seq": th.GetInt("seq"), "name": th.GetString("name"),
+			"url":      threadLink(c.base, ws.GetString("slug"), th.GetInt("seq")),
 			"doc_path": th.GetString("doc_path"), "bubble": th.GetString("bubble"),
 			"priority": th.GetString("priority"),
 			"team":     bubble.WorkspaceTeam(c.app, th.GetString("workspace")),
@@ -169,6 +185,9 @@ func addThreadTools(tb *toolbox) {
 
 // addThreadCardTools registers the thread card and its relations.
 func addThreadCardTools(tb *toolbox) {
+	type cardArg struct {
+		Thread string `json:"thread" jsonschema:"thread id, project#number, or a thread URL from this Bubble instance"`
+	}
 	add(tb, "Threads", reads, "Thread card", &mcp.Tool{
 		Name: "thread_get",
 		Description: "A thread's card, everything that is not its document: project, module, state (and the " +
@@ -176,24 +195,29 @@ func addThreadCardTools(tb *toolbox) {
 			"evidence and whether you have it pinned; and `fury` if AI fury says it is in trouble. Its document " +
 			"is read with `document_read`; its other files are listed in `pages`, relative to its folder " +
 			"(`document_read` with `thread` and that `path`).",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in threadArg) (*mcp.CallToolResult, any, error) {
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in cardArg) (*mcp.CallToolResult, any, error) {
 		c, err := from(ctx)
 		if err != nil {
 			return nil, nil, err
 		}
-		out, err := bubble.ThreadGet(c.app, c.auth, in.Thread)
+		id, err := resolveCardThread(c, in.Thread)
+		if err != nil {
+			return nil, nil, err
+		}
+		out, err := bubble.ThreadGet(c.app, c.auth, id)
 		if err != nil {
 			return nil, nil, err
 		}
 		// Its other files, so an agent knows a page exists before writing.
 		pages := []string{}
-		if th, _, repo, err := bubble.ThreadFor(c.app, c.auth, in.Thread); err == nil {
+		if th, _, repo, err := bubble.ThreadFor(c.app, c.auth, id); err == nil {
 			pages = threadPages(c, repo, th.GetString("doc_path"))
 		}
 		return jsonOut(struct {
 			bubble.ThreadInfo
 			Pages []string `json:"pages"`
-		}{out, pages}), nil, nil
+			URL   string   `json:"url"`
+		}{out, pages, threadLink(c.base, out.Project, out.Seq)}), nil, nil
 	})
 
 	type relateArg struct {

@@ -60,30 +60,21 @@
   {/if}
 
   <div class="set-card">
-    <div class="feature">
-      <Switch
-        checked={!!features.fury}
-        disabled={saving || !features.id}
-        onCheckedChange={(e: { checked: boolean }) => set({ fury: e.checked })}>
-        <Switch.Control><Switch.Thumb /></Switch.Control>
-        <Switch.Label><Icon of="furious" tint /> {t('AI fury')}</Switch.Label>
-        <Switch.HiddenInput />
-      </Switch>
-      <p class="help">
-        {t('The AI gets angry when something important breaks: overdue high priority, bloated, forgotten or ownerless bubble. When on, agents see it through MCP with its reasons. The rules are in Settings → Fury, where they can be calibrated with real data before turning it on. Experimental.')}
-      </p>
-    </div>
-    {#each TEAM_FEATURES.filter((f) => f.key !== 'fury') as f (f.key)}
+    {#each TEAM_FEATURES as f (f.key)}
+      {@const mascot = f.key === 'watcher' || f.key === 'dumper'}
       <div class="feature">
-        <Switch
-          checked={!!features[f.key]}
-          disabled={saving || !features.id}
-          onCheckedChange={(e: { checked: boolean }) => set({ [f.key]: e.checked })}>
-          <Switch.Control><Switch.Thumb /></Switch.Control>
-          <Switch.Label><Icon of={f.icon} tint /> {f.label}</Switch.Label>
-          <Switch.HiddenInput />
-        </Switch>
-        <p class="help">{f.help}{f.experimental ? '. Experimental.' : '.'}</p>
+        <div class="feature-control" title={f.upcoming ? t('Coming soon') : undefined}>
+          <Switch
+            checked={!f.upcoming && !!features[f.key]}
+            disabled={f.upcoming || saving || !features.id}
+            onCheckedChange={(e: { checked: boolean }) => set({ [f.key]: e.checked })}>
+            <Switch.Control><Switch.Thumb /></Switch.Control>
+            <Switch.Label><Icon of={mascot ? `${f.key}-working` : f.icon} size={mascot ? '1.6em' : undefined} tint /> {f.label}</Switch.Label>
+            <Switch.HiddenInput />
+          </Switch>
+          {#if f.upcoming}<span class="help">{t('Coming soon')}</span>{/if}
+        </div>
+        <p class="help">{f.help}{f.experimental && !f.upcoming ? '. Experimental.' : '.'}</p>
       </div>
     {/each}
   </div>
@@ -94,6 +85,7 @@
   .lang.off { opacity: 0.55; pointer-events: none; }
   .lang :global([data-scope='combobox'][data-part='root']) { width: min(16rem, 100%); }
   .feature { display: flex; flex-direction: column; gap: 0.4rem; }
+  .feature-control { display: flex; align-items: center; flex-wrap: wrap; gap: 0.6rem; }
   .feature + .feature { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--line); }
   .help { margin: 0; color: var(--faint); font-size: 0.88rem; line-height: 1.45; }
 </style>

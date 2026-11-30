@@ -1,12 +1,13 @@
 <script lang="ts">
   // A Report: what the collector's AI drafted from a person's machine at their
   // checkout, the questions it asks, and what publishing will write. Its
-  // person answers and publishes; a lead of their team reads it. Unanswered,
-  // it publishes itself at its expiry with the recommendations, and says so.
+  // person answers and publishes, or it publishes itself by expiry. A Report
+  // from /collect is already published and has no review period.
   import { api, type Report } from '../lib/api';
   import { effectiveItems, minutesLeft } from '../lib/report';
   import { t } from '../lib/i18n';
   import Loading from './Loading.svelte';
+  import FocusHeader from './FocusHeader.svelte';
 
   let { id = '', onback }: { id?: string; onback?: () => void } = $props();
 
@@ -76,39 +77,44 @@
   const where = (it: (typeof items)[number]) =>
     it.destination === 'thread' ? t('to its thread')
     : it.destination === 'new-thread' ? t('a new thread: {name}', { name: it.new_thread_name || it.title })
+    : it.destination === 'unmatched' ? t('Unmatched · Report only')
     : t('to the Dump');
 </script>
 
 <main class="report-page">
-  <header class="bar">
-    <button class="btn btn-sm preset-tonal-surface" onclick={() => onback?.()}>← {t('Back')}</button>
-    {#if report}
-      <h1>{report.mine ? t('Your Report of {day}', { day: report.day }) : t('{name}’s Report of {day}', { name: report.person_name, day: report.day })}</h1>
-      <span class="status {report.status}">
-        {#if report.status === 'published'}{report.by_expiry ? t('published by expiry') : t('published')}
-        {:else if report.status === 'waiting'}{t('waiting for answers')}{:else}{t('ready to publish')}{/if}
-      </span>
-    {/if}
-  </header>
+  <FocusHeader backLabel={t('Brain')} backDescription={t('Back to Brain')} {onback} title={t('Report')} />
 
-  {#if error}<p class="err" role="alert">{error}</p>{/if}
+  {#if error}<p class="err page-error" role="alert">{error}</p>{/if}
   {#if !report && !error}
     <Loading label={t('Reading the Report')} />
-  {:else if report}
-    <section class="card">
-      <p class="summary">{report.summary}</p>
-      <p class="meta">
-        {#each report.parts as p, i (i)}{#if i}, {/if}{p.host}{p.drafted_by ? ` · ${p.drafted_by}` : ''}{/each}
+  {/if}
+  {#if report}
+  <article class="paper paper-newsprint edition">
+    <header class="masthead">
+      <h2>{report.mine ? t('Your Report of {day}', { day: report.day }) : t('{name}’s Report of {day}', { name: report.person_name, day: report.day })}</h2>
+      <div class="edition-meta">
+        <span class="status">
+          {#if report.status === 'published'}{report.by_expiry ? t('published by expiry') : t('published')}
+          {:else if report.status === 'waiting'}{t('waiting for answers')}{:else}{t('ready to publish')}{/if}
+        </span>
         {#if left !== null}
-          · {left > 0 ? t('publishes itself with the recommendations in {n} min', { n: left }) : t('publishing itself now')}
+          <span>{left > 0 ? t('publishes itself with the recommendations in {n} min', { n: left }) : t('publishing itself now')}</span>
         {/if}
-      </p>
-      <p class="hint">{t('Drafted by an AI on the machine from git, the AI sessions and the shell; nothing is published until you do, or until it expires.')}</p>
+      </div>
+    </header>
+    <section class="story">
+      <p class="summary">{report.summary}</p>
+      {#if report.parts.length}
+        <p class="meta">{#each report.parts as p, i (i)}{#if i}, {/if}{p.host}{p.drafted_by ? ` · ${p.drafted_by}` : ''}{/each}</p>
+      {/if}
+      <p class="hint">{report.expires_at
+        ? t('Drafted by an AI on the machine from git, the AI sessions and the shell; nothing is published until you do, or until it expires.')
+        : t('Published directly by /collect.')}</p>
     </section>
 
     {#if report.questions.length}
-      <section class="card">
-        <h2>{t('Questions')}</h2>
+      <section class="story">
+        <h3>{t('Questions')}</h3>
         {#each report.questions as q (q.id)}
           {@const own = report.own_answers?.[q.id]}
           {@const chosen = own ? '' : report.answers[q.id]}
@@ -149,9 +155,9 @@
       </section>
     {/if}
 
-    <section class="card">
-      <h2>{report.status === 'published' ? t('What was published') : t('What publishing writes')}</h2>
-      <ul class="items">
+    <section class="story">
+      <h3>{report.status === 'published' ? t('What was published') : t('What publishing writes')}</h3>
+      <ul class="items" class:printed={report.status === 'published' && items.length > 1}>
         {#each items as it (it.id)}
           {@const o = outcomes.get(it.id)}
           <li class:out={it.excluded || o?.skipped} class:bad={!!it.problem || (o && !o.ok && !o.skipped)}>
@@ -163,7 +169,8 @@
             </div>
             {#if it.excluded || o?.skipped}<p class="note">{t('Left out by an answer.')}</p>
             {:else}
-              {#if it.proposed.logbook}<p class="line">{it.proposed.logbook}</p>{/if}
+              {#if it.destination === 'unmatched'}<p class="line">{it.what}</p>
+              {:else if it.proposed.logbook}<p class="line">{it.proposed.logbook}</p>{/if}
               {#if it.proposed.ticks?.length}<p class="ticks">☑ {it.proposed.ticks.join(' · ')}</p>{/if}
               {#if it.proposed.state}<p class="ticks">→ {it.proposed.state}</p>{/if}
               {#if it.byRecommendation && !o}<p class="note">{t('As the recommendation leaves it, unless you answer.')}</p>{/if}
@@ -183,22 +190,31 @@
         </div>
       {/if}
     </section>
+  </article>
   {/if}
 </main>
 
 <style>
-  .report-page { min-height: 100dvh; background: var(--bg); color: var(--text); padding: 1rem; display: grid; gap: 0.9rem; align-content: start; max-width: 52rem; margin: 0 auto; }
-  .bar { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
-  h1 { margin: 0; font-family: var(--font-display); font-size: 1.25rem; flex: 1; min-width: 12rem; }
-  h2 { margin: 0 0 0.6rem; font-size: 0.72rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
-  .status { padding: 0.15rem 0.6rem; border-radius: 999px; font-size: 0.75rem; font-weight: 700; border: 1px solid var(--line); }
-  .status.waiting { background: color-mix(in oklab, var(--color-warning-500) 20%, transparent); }
-  .status.ready { background: color-mix(in oklab, var(--accent) 16%, transparent); }
-  .card { border: 1px solid var(--line); border-radius: 14px; background: var(--surface-solid); padding: 1rem 1.1rem; }
-  .summary { margin: 0 0 0.4rem; line-height: 1.5; }
-  .meta, .hint, .why, .note { margin: 0; font-size: 0.8rem; color: var(--muted); }
+  .report-page { min-height: 100dvh; padding-bottom: 4rem; }
+  .edition {
+    width: min(54rem, calc(100% - 2rem));
+    margin: clamp(1rem, 4vw, 3rem) auto 0;
+    padding: clamp(1rem, 4vw, 2.5rem);
+    overflow-wrap: anywhere;
+    color-scheme: light;
+  }
+  .masthead { border-block: 3px double var(--line); padding: 0.8rem 0; text-align: center; }
+  .masthead h2 { margin: 0; font-weight: 800; font-size: clamp(1.6rem, 4vw, 3rem); letter-spacing: -0.035em; line-height: 1.1; }
+  .edition-meta { display: flex; justify-content: center; align-items: center; gap: 0.35rem 0.8rem; flex-wrap: wrap; margin-top: 0.5rem; font: 0.75rem/1.45 system-ui, sans-serif; color: var(--muted); }
+  .status, .story h3 { font-weight: 750; text-transform: uppercase; letter-spacing: 0.1em; }
+  .story { padding: 1rem 0; }
+  .story + .story { border-top: 1px solid var(--line); }
+  .story:last-child { padding-bottom: 0; }
+  .story h3 { margin: 0 0 0.7rem; font-family: system-ui, sans-serif; font-size: 0.73rem; }
+  .summary { margin: 0 0 0.5rem; font-size: 1.2rem; line-height: 1.45; }
+  .meta, .hint, .why, .note { margin: 0; font-size: 0.85rem; color: var(--muted); }
   .hint { margin-top: 0.3rem; }
-  .q { border: 0; margin: 0 0 1rem; padding: 0; }
+  .q { min-width: 0; border: 0; margin: 0 0 1rem; padding: 0; }
   .q:last-child { margin-bottom: 0; }
   legend { font-weight: 650; display: flex; gap: 0.5rem; align-items: baseline; flex-wrap: wrap; }
   .req, .opt, .tag, .conf { font-size: 0.66rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; padding: 0.05rem 0.4rem; border-radius: 6px; }
@@ -212,17 +228,19 @@
   .choice.rec { border-style: dashed; }
   .choice .effect { grid-column: 1 / -1; font-size: 0.78rem; color: var(--muted); }
   .own-box { display: grid; gap: 0.4rem; }
-  .own-box textarea { width: 100%; resize: vertical; }
+  .own-box textarea { width: 100%; resize: vertical; border-color: var(--line); background: transparent; color: var(--text); }
   .own-actions { display: flex; justify-content: flex-end; gap: 0.4rem; }
-  .items { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.6rem; }
-  .items li { padding: 0.6rem 0.7rem; border-radius: 10px; border: 1px solid var(--line); }
-  .items li.out { opacity: 0.55; }
-  .items li.bad { border-color: color-mix(in oklab, var(--color-error-500) 50%, var(--line)); }
+  .items { list-style: none; margin: 0; padding: 0; }
+  .items.printed { column-width: 18rem; column-count: 2; column-gap: 2rem; column-rule: 1px solid var(--line); }
+  .items li { break-inside: avoid; border-top: 1px solid var(--line); padding: 0.65rem 0; }
+  .items li.out { color: var(--muted); }
+  .items li.bad { border-color: #9a403a; }
   .row { display: flex; gap: 0.5rem; align-items: baseline; flex-wrap: wrap; }
   .kind { font-size: 0.66rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
   .dest { font-size: 0.78rem; color: var(--muted); }
-  .line { margin: 0.3rem 0 0; font-size: 0.88rem; }
+  .line { margin: 0.3rem 0 0; font-size: 1rem; line-height: 1.45; }
   .ticks { margin: 0.2rem 0 0; font-size: 0.8rem; color: var(--muted); }
-  .err { margin: 0.3rem 0 0; font-size: 0.82rem; color: var(--color-error-500); }
+  .err { margin: 0.3rem 0 0; font-size: 0.82rem; color: #912e27; }
+  .page-error { margin: 1rem auto; width: min(54rem, calc(100% - 2rem)); color: var(--color-error-500); }
   .foot { display: flex; justify-content: flex-end; align-items: center; gap: 0.75rem; margin-top: 0.9rem; flex-wrap: wrap; }
 </style>

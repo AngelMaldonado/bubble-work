@@ -2,6 +2,7 @@ package mcpapi
 
 import (
 	"context"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -20,13 +21,13 @@ func addPlanTools(tb *toolbox) {
 			"lead: `now` is the first step with open threads (several = they run in parallel), `then` the next " +
 			"step, and `mine` the first open thread in the sequence that is yours: assigned to you, or " +
 			"unassigned in a module you are accountable for. Finishing a thread moves the sequence forward by itself. A thread in " +
-			"trouble carries `fury` (AI fury): its level and the reasons.",
+			"trouble carries `fury` (AI fury): its level and the reasons. `period` gives the current build cycle or cooldown, when known.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in nextArg) (*mcp.CallToolResult, any, error) {
 		c, err := from(ctx)
 		if err != nil {
 			return nil, nil, err
 		}
-		out, err := bubble.Next(c.app, c.auth, in.Team)
+		out, err := bubble.Next(c.app, c.auth, in.Team, time.Now().UTC())
 		if err != nil {
 			return nil, nil, err
 		}

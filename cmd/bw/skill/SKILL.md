@@ -5,17 +5,13 @@ description: Work on Bubble Work threads with the `bw` CLI — read a thread's b
 
 # Bubble Work through `bw`
 
-Bubble Work is where the person's department plans its work and records it in **threads**, each with a markdown document (why it exists, the plan as `- [ ]` checkboxes, a Logbook). `bw` talks to it for you, so documents never pass through your context and you never handle a token.
-
-## Do not report progress step by step
-
-At the end of the day the person's checkout collect drafts their Report from git and this session, and they confirm it. Do the work; write in the thread only what the work itself needs (the plan, a decision, a checkbox that is really done).
+The `bubble-work` Operator skill explains when to use MCP or a local checkout. Before writing with `bw`, confirm the instance and person with `bw status` and read the live rules with `bw guide` if needed.
 
 ## Commands
 
 | Need | Command |
 |---|---|
-| The thread in a few lines: state, outline, open checkboxes, comments, local copy | `bw fetch <thread>` |
+| The thread in a few lines: state, outline, open checkboxes, local copy | `bw fetch <thread>` |
 | Its document and pages on disk, to edit | `bw checkout <thread>` (prints the paths) |
 | Send the edits back | `bw push` |
 | A new thread (you own it) | `bw new <project> <name>` (checks it out) |
@@ -27,17 +23,11 @@ A thread is its id or `project#number`. After `bw checkout` in a repository, lat
 
 ## How to work
 
-1. **Search before creating.** `bw fetch` the thread the person names. If they name none, ask, or use the lean MCP tools (`sequence_next`, `document_search`) to find the half-done thread that already exists.
+1. `bw fetch` opens the named thread. If you don't have a reference, ask or search narrowly with MCP if connected.
 2. `bw checkout <thread>`, then edit the printed files with your normal file tools. A new file in the pages folder becomes one of the thread's pages.
 3. Tick a checkbox (`- [x]`) only when that step is really done.
 4. `bw push`. If it says **conflict**, someone else changed the same lines: resolve the `<<<<<<<` markers in the file, then `bw push` again. Never delete their text to make the conflict go away.
-5. When the work is done, `bw state review` (someone checks it) or `bw state completed`.
-
-## Writing the document
-
-- Write it in the shape the work has: no template is required. `## Definition of Done` (verifiable facts) and `## Logbook` are optional, at most once each.
-- Checkboxes count anywhere in the document; only real `- [ ]` lines.
-- Keep it current and short: it is where the next person starts.
+5. For a review handoff, use `submit_review` over MCP if connected, or `bw review` when using the CLI. A request for review does not approve or complete the thread.
 
 ## When bw is missing or fails
 

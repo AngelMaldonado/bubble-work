@@ -54,11 +54,12 @@ event kinds warm:
 | a thread reaches a `completed` state | the outcome happened |
 | evidence is linked | proof that reality changed outside the tool |
 
-These are recorded and warm nothing: comments, state changes, renames, labels,
+These are recorded and warm nothing: state changes, renames, labels,
 tags, relations, assignments, priority, presence, writes to the wiki or a
 workspace `README.md`. A save that leaves the file identical records nothing.
 
-A **comment is pulse**: it keeps a bubble out of 🪦 but never wakes it.
+Thread comments were removed and their text deleted. Their events still count
+as historical pulse, not heat.
 
 Heat, priority and lifecycle are **never stored**. They are pure functions of
 the stored rows and the current time (`internal/heat`).
@@ -129,9 +130,10 @@ one; otherwise it completes directly.
 | **Bet** | A bubble carrying its pitch, the cycle it was bet for and its appetite, in a project of the team, owned by one or more people of it and due at the cycle's end. Past its cycle and still open it is **over appetite** (derived): nothing closes it by itself, and continuing is betting again. |
 | **Inbox** | What is yours and new, as cards. In a team with the **betting table** (a per-team switch, on by default): the bets you own (a lead also sees their team's), each showing what was bet as chips; a card reads its pitch, and the cards sort by cycle, newest, size, name or project. In a team without it, which plans by hand in Sequence: the threads assigned to you that you have not opened yet; opening one takes it out, being assigned again brings it back. |
 | **Report** | A person's account of a day, one per person per day. At their checkout `bw collect` reads, on their machine, git in their repositories, their AI sessions (Claude Code, Codex), `bw`'s shell history and their unpushed thread copies, and an AI CLI there drafts it: per item what changed and what publishing writes (a Logbook line, checkboxes, a state, a new thread, the Dump), with up to 5 questions where it is unsure, each **required** or optional. The raw sources never leave the machine. The person answers at `/report` (the Inbox shows a waiting one), or from BubbleBar, with a choice or in their own words (the question's items then keep their draft, with the words on their Logbook line), and publishes it; unanswered, it publishes itself an hour after the checkout with the recommendations, marked **by expiry**. Publishing writes through the normal operations, so it warms as they do; the Report itself warms nothing. It is read by its person and the leads of their teams, and the Watcher reads published ones next to the flow log. |
+| **`/collect`** | An optional skill that publishes the person's Report directly from verified work in one shared project. It adds Logbook lines to matching threads and keeps unmatched work only in the Report. It never creates threads or changes their state. The person and leads of the project's team can read it. It uses the same daily Report slot as `bw collect`. |
 | **Collector** | A person's own small device (an ESP32 with a screen and a buzzer) that beeps when their Report waits for answers: when it starts waiting and 20 and 40 minutes later, and it clears once published. Claimed in **Settings → Devices** over USB; it hears only about its person's Reports. BOOT silences it; held 5 s, it forgets its settings. |
-| **Edit with AI** | A one-line request under every Markdown editor (a thread's document and pages, the wiki, prompts, a pitch, a module's description, notes): the instance's AI proposes the edit (of what is selected, or the whole text), shown in place against the text, and the person reverts it or applies it. Applying it is saving it as if it had been typed; the AI itself writes nothing. |
-| **Grill Me** | Chats with an AI that runs on the server and reads the team's work, at `/chats`; the sidebar lists a person's chats under **Chats**, each named by the AI after its first answer. A chat can plan: it proposes bubbles and threads, and nothing is written until the person accepts. |
+| **Edit with AI** | A one-line request under every Markdown editor (a thread's document and pages, the wiki, a pitch, a module's description, notes): the instance's AI proposes the edit (of what is selected, or the whole text), shown in place against the text, and the person reverts it or applies it. Applying it is saving it as if it had been typed; the AI itself writes nothing. |
+| **Grill Me** | Optional server-side AI chats (`/chats`), off by default. The team switch also gates the chat API. A chat can propose bubbles and threads, and nothing is written until the person accepts. This switch does not affect MCP planning or grill artifacts. |
 | **Roadmap** | A per-team view of bubbles over time. |
 | **Everything** | Every bubble and thread of the projects you can see, in the team you are in. Anyone in two or more shared teams can also open it over **All teams**. |
 | **Focus view** | A per-person switch: Everything and the boards show only your threads that are committed, in progress or in review, the bubbles that hold them and the open bubbles you own. It hides; it changes nothing. |
@@ -162,12 +164,14 @@ questions a person answers) or a temporary markdown document an agent
 publishes. They live in their creator's Brain, warm nothing, are not
 committed, and expire after 30 days of inactivity unless pinned.
 
-**The Brain** (the brain in the corner) is each person's private scratchpad:
-quick dumps (⌘K `/brain …`, an agent's `brain_capture`), their artifacts and
-Grill Me sessions, and **My space** (*Mi espacio*), their sticky-note canvas.
-Nobody else sees it, not even a global lead; no planning reads it; it warms
-nothing. Something leaves it only by its owner's hand: *Send to Dump* copies a
-dump into a team's Dump, *Make it a note* puts it on the canvas.
+**The Brain** (the brain in the corner) brings together a person's thoughts,
+grills, temporary artifacts, My space notes and recent Reports, newest first.
+The dock counts grills, temporary artifacts and notes. Agents use
+`brain_capture` for thoughts, `artifact_create` for grills or temporary
+Markdown, and `space_note_create` for notes, where their token allows it.
+These are private and warm nothing. *Send to Dump* shares a copy of a thought
+with the team; *Make it a note* puts it on the canvas. Reports, including
+`/collect` Reports, keep their existing sharing rules.
 
 ## Integrations
 
@@ -192,7 +196,7 @@ instance must be reachable from GitHub for the webhook to arrive.
 
 | Tier | Features |
 |---|---|
-| **Core**, always on | teams, projects, bubbles, threads, documents, comments, evidence, Dump, people, objectives, personal pins, cycles, flow, thinking artifacts (grills, ephemeral markdown), the Brain |
+| **Core**, always on | teams, projects, bubbles, threads, documents, evidence, Dump, people, objectives, personal pins, cycles, flow, thinking artifacts (grills, ephemeral markdown), the Brain |
 | **Views**, opt-in per person | planner and flow (leads only), sequence, roadmap, inventory (with a lead's invitation), My space |
 | **Per-team switch** | code (repos, GitHub, `BW-n`) |
 | **Ways of working**, per team | the betting table (pitches, bets, the Inbox of bets); on by default |
@@ -220,7 +224,7 @@ cycle and never cross into its cooldown. It needs AI fury on for the team and
 the instance's AI proxy. Three steps, each a call to the model:
 
 1. **Wrap-up**, per team: what moved, from the flow log, the documents'
-   changes, comments and the rules' fury. A team where nothing moved costs no
+   changes and the rules' fury. A team where nothing moved costs no
    call.
 2. **Assessment**, per team: each person's factor, −1, 0 or +1, added to the
    rules' level on their light and their AI head (clamped to Zen…Unleashed).

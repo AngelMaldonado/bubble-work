@@ -210,6 +210,9 @@ func createToken(e *core.RequestEvent) error {
 		err := i18n.Errorf("days cannot be negative; 0 is no expiry")
 		return e.BadRequestError(err.Error(), err)
 	}
+	if strings.TrimSpace(body.Profile) == "" {
+		body.Profile = ProfileWork
+	}
 	profile, err := profileOf(body.Profile)
 	if err != nil {
 		return e.BadRequestError(err.Error(), err)
@@ -254,6 +257,7 @@ func issueToken(app core.App, owner, name string, days int, profile string) (*co
 // Desktop, ChatGPT).
 const (
 	ProfileLean = "lean"
+	ProfileWork = "work"
 	ProfileFull = "full"
 )
 
@@ -262,8 +266,9 @@ const AgentProfileKey = "bubbleAgentProfile"
 
 // TokenProfile is a token's profile; empty reads as lean.
 func TokenProfile(r *core.Record) string {
-	if r.GetString("profile") == ProfileFull {
-		return ProfileFull
+	switch p := r.GetString("profile"); p {
+	case ProfileWork, ProfileFull:
+		return p
 	}
 	return ProfileLean
 }
@@ -272,10 +277,12 @@ func profileOf(s string) (string, error) {
 	switch strings.TrimSpace(s) {
 	case "", ProfileLean:
 		return ProfileLean, nil
+	case ProfileWork:
+		return ProfileWork, nil
 	case ProfileFull:
 		return ProfileFull, nil
 	}
-	return "", i18n.Errorf("a token's profile is %q or %q", ProfileLean, ProfileFull)
+	return "", i18n.Errorf("a token's profile is %q, %q or %q", ProfileLean, ProfileWork, ProfileFull)
 }
 
 // profileToken changes which surface a token opens: its owner's, or any for

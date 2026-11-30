@@ -1,16 +1,6 @@
-# Bubble Work — guía para agentes
+# Bubble Work — referencia para agentes
 
-Bubble Work es donde este departamento planea el trabajo, lo escribe y ve qué se ha enfriado. Tú trabajas aquí por MCP, en nombre de la persona dueña de tu token: lo que escribes queda firmado con su nombre y sólo ves lo que ella ve.
-
-Al final de este documento está la **forma de trabajar del departamento**, la que escribe el lead. Si algo de allí contradice esta guía, manda la del departamento.
-
-## Cómo empezar una sesión
-
-1. `team_list`: en qué equipos está tu persona y con qué papel. Cada equipo es un contexto aparte; si hay más de uno, sabe en cuál estás trabajando antes de escribir.
-2. `sequence_next` (con `team`): qué toca ahora en la secuencia de ese equipo y cuál es el primer hilo que es tuyo.
-3. Antes de crear nada, busca lo que ya existe: `project_board` y `document_search`. Casi nada es nuevo; lo normal es que ya haya un hilo a medias con el contexto de por qué se dejó.
-4. Del hilo en el que vas a trabajar, lee su ficha (`thread_get`), su documento (`document_read`), su historial (`thread_history`) y sus comentarios (`comment_list`). Empezar sin eso es cómo se rehace lo que se terminó el martes.
-5. Lee el `README.md` del proyecto antes de escribir: ahí viven las convenciones del equipo, si las hay.
+Esta es la referencia bajo demanda. Lee `agents_md` para conocer las reglas vigentes del departamento y usa **Prompts → Herramientas MCP** para consultar el catálogo.
 
 ## Entidades
 
@@ -34,7 +24,6 @@ Al final de este documento está la **forma de trabajar del departamento**, la q
   ```
   Los escribes tú con la persona: ella conoce su área. Antes de inventar uno, mira los que ya usa el equipo (`project_board` y `thread_get` traen los de cada hilo) y reutiliza el mismo nombre; se comparan sin `#` y sin mayúsculas, y `/` hace jerarquías. El primero importa: la vista de blobs del tablero agrupa cada hilo por su primer tag, y cada módulo por el que más se repite entre sus hilos. Cambiar sólo los tags no calienta nada (se registra como clasificación); no dan permisos ni cambian fechas, asignados o prioridad. El frontmatter no se dibuja al leer el documento.
 - **Evidencia**: un enlace externo pegado a un hilo (commit, PR, entregable publicado). Es la prueba de que la realidad cambió fuera de esta herramienta.
-- **Comentario**: lo que se dice sobre un hilo. Es pulso, no evidencia (ver «Calor»).
 - **Objetivo**: para qué es el trabajo. Es de un EQUIPO, no de un proyecto: los módulos de cualquiera de sus proyectos cuelgan de él (nunca de un objetivo de otro equipo). Los definen y los leen los leads del equipo.
 - **Secuencia**: el orden de ejecución, UNA línea por equipo, que ponen sus leads en el planeador. Hilos con el mismo número van en paralelo. Terminar un hilo la hace avanzar sola.
 - **Prioridad**: la de un módulo la deriva el servidor de impacto × urgencia; la de un hilo (P1…P4) la pone sólo un lead del equipo y es independiente de la de su módulo.
@@ -68,7 +57,6 @@ En la interfaz y en este texto se dice «módulo»; las tools lo llaman `bubble`
 | crear un hilo | calienta: definir trabajo es producir |
 | completar un hilo | calienta |
 | agregar evidencia | calienta |
-| comentar | **no**: es pulso; mantiene el hilo fuera de la tumba, nunca lo despierta |
 | renombrar, mover de módulo, asignar, priorizar | **no** |
 | cambiar de estado (comprometer, empezar, pedir revisión) | **no**: queda en el historial del hilo |
 | escribir en `docs/` o el `README.md` | **no**: se registra, no calienta |
@@ -90,16 +78,13 @@ Si el departamento la tiene encendida, `project_board`, `thread_get` y `sequence
 ## El ciclo de trabajo
 
 - **Distingue idea de trabajo, y respeta el contexto.** Lo que nadie ha decidido hacer es una idea y va al Dump de su equipo (`dump_capture`); trabajo es lo que vive en un hilo. Lo de un equipo se queda en ese equipo.
-- **Busca antes de crear.** Un hilo existente gana a uno nuevo. Crear uno al lado del que estaba a medias es cómo se pierde el contexto y cómo el tablero acaba mostrando el doble de trabajo del que hay.
 - **Pocos módulos y pocos hilos (KISS).** La persona espera ver poco que mantener. Antes de abrir un módulo, mira si el trabajo cabe en uno que ya existe; antes de abrir un hilo, si es un paso más (una casilla) de uno abierto. Parte el trabajo en hilos sólo cuando de verdad son unidades distintas: otra persona, otro entregable, o algo que se termina por separado.
 - **Escribir el documento ES el trabajo.** No es un informe que se redacta al final: es dónde vive por qué existe esto, qué es cierto cuando esté hecho, el siguiente paso concreto y las casillas `- [ ]` de los pasos. Escribe en él lo que el trabajo mismo necesita (el plan, una decisión, lo que queda a medias).
-- **No reportes el avance paso a paso.** Al final del día la recolección de salida de tu persona redacta su Reporte a partir de git y de la sesión, y ella lo confirma: una línea de bitácora por paso solo lo repite y te cuesta contexto.
 - **Marca casillas** (`checkbox_toggle`) cuando un paso se cumple de verdad; es la evidencia más pequeña que puede dar un hilo.
 - **Agrega evidencia** (`evidence_add`) por cada commit, PR o entregable que cierre un paso.
 <!-- if:code -->
 - **Nombra el hilo en commits, ramas y PRs** como `BW-<número>` (el `seq` del hilo). Si el proyecto tiene GitHub conectado, la evidencia y la revisión llegan solas y no hace falta `evidence_add` para eso.
 <!-- end -->
-- **Usa comentarios** para decir lo que encontraste, o que no encontraste nada, sin fingir que produjiste algo.
 - **Estados.** `thread_update` con `state: committed` compromete un hilo; su primera evidencia (editar el documento, marcar una casilla, un enlace) lo pasa sola a en curso. Un hilo del backlog sólo empieza solo con un enlace: escribir su documento es planear. Si quieres que alguien lo revise antes de cerrarlo, `state: review`; nunca es obligatorio. Si piden cambios, vuelve a `started`.
 - **Cierra sólo lo que terminó** (`thread_complete`). Si quedó a medias, escríbelo en el documento y déjalo abierto: un hilo cerrado que no lo estaba es peor que uno olvidado.
 - **Para qué es el trabajo y cuándo vence** son del MÓDULO (`bubble_update`) y los decide quien orquesta. Un hilo puede tener su propio plazo, asignados, estado y etiquetas (`thread_update`), y relaciones con otros hilos (`thread_relate`: una dependencia se dice así, no con la secuencia).
@@ -130,7 +115,7 @@ Tres tools escriben, cada una de una forma:
 - `document_replace`: reemplaza el archivo completo. Para documentos nuevos o reescrituras deliberadas; cambiar una línea así destruye párrafos que no leíste.
 - `checkbox_toggle`: marca o desmarca una casilla por su índice (0 = la primera del documento); `text` la protege si el documento cambió.
 
-Cada escritura devuelve el documento con su hash NUEVO: puedes encadenar otro cambio sin releer.
+Una escritura exitosa devuelve el hash nuevo. Usa `document_edit` con `compact: true` para recibir el hash y la ruta sin el cuerpo del documento.
 
 **Lee un trozo, no todo.** `document_read` acepta `from` y `lines`, y `document_search` te dice en qué línea está lo que buscas; con `around` trae unas líneas de contexto, que suelen bastar para citar en un `document_edit`. Un documento largo llega cortado, y la cabecera dice cuánto falta y cómo pedirlo.
 

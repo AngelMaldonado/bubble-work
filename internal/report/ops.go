@@ -194,6 +194,7 @@ func init() {
 			}
 			since := c.Now.AddDate(0, 0, -days).Format("2006-01-02")
 			people := []string{c.Auth.Id}
+			teamID := ""
 			if in.Team != "" {
 				team, err := bubble.ResolveTeam(c.App, c.Auth, in.Team)
 				if err != nil {
@@ -202,6 +203,7 @@ func init() {
 				if !bubble.LeadsTeam(c.App, c.Auth, team) {
 					return nil, bubble.Forbidden(i18n.Errorf("only the team's leads read its people's Reports"))
 				}
+				teamID = team
 				people = people[:0]
 				for _, m := range bubble.TeamMembersOf(c.App, team) {
 					people = append(people, m.User)
@@ -212,6 +214,11 @@ func init() {
 				rows, _ := c.App.FindRecordsByFilter("reports", "person = {:p} && day >= {:s}", "-day", 0, 0,
 					dbx.Params{"p": p, "s": since})
 				for _, r := range rows {
+					if teamID != "" {
+						if team, scoped := ScopedTeam(c.App, r); scoped && team != teamID {
+							continue
+						}
+					}
 					out = append(out, decode(r).view(c.App, c.Auth))
 				}
 			}

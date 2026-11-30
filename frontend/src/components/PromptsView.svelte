@@ -1,21 +1,14 @@
 <script lang="ts">
   import Loading from './Loading.svelte';
-  // Everything said to the AI, in one place: the AGENTS.md files, the binary's
-  // documents (guide, house rules, connect, grill) and each MCP tool's
-  // description — which is what an agent reads to decide whether and how to
-  // call it.
-  //
-  // The same experience as the wiki: the left column picks, the document reads
-  // rendered and is edited with the same DocEditor (CodeMirror, vim, the `/`
-  // menu). What the editor hands over is a draft; a button creates the version,
-  // because each save reaches every agent on its next call.
+  // Read-only catalog of prompts, shipped skills, and MCP tool references.
   import { t } from '../lib/i18n';
   import { api, type PromptInfo } from '../lib/api';
   import { ago } from '../lib/when';
-  import DocEditor from './DocEditor.svelte';
+  import ToolReference from './ToolReference.svelte';
   import Prose from './Prose.svelte';
   import Icon from './Icon.svelte';
-  import SideTree, { type TreeNode } from './SideTree.svelte';
+  import SideTree from './SideTree.svelte';
+  import { promptTree } from '../lib/promptTree';
   import TreePanel from './TreePanel.svelte';
   import { readTreeSelection, saveTreeSelection } from '../lib/treeSelection';
 
@@ -35,25 +28,19 @@
   let list = $state<PromptInfo[]>([]);
   let remembered = $state('');
   let doc = $state<PromptInfo | null>(null);
-  let draft = $state<string | null>(null);
   let html = $state('');
-  let editing = $state(false);
-  let saving = $state(false);
   let error = $state('');
-  let saved = $state(false);
   let filter = $state('');
 
-  const groups: { id: PromptInfo['group']; name: string; face: string }[] = [
+  const groups: { id: PromptInfo['group']; name: string; face: string }[] = $derived([
     { id: 'agentes', name: t('Agents'), face: 'robot' },
     { id: 'sistema', name: t('System'), face: 'gear' },
-    { id: 'tools', name: t('Tools'), face: 'tools' },
-  ];
-  const shown = $derived(
-    list.filter((p) => !filter || (p.title + ' ' + p.key).toLowerCase().includes(filter.toLowerCase())),
-  );
+    { id: 'in_app', name: t('In-app agents'), face: 'eyes' },
+    { id: 'skills', name: t('Skills'), face: 'book' },
+    { id: 'tools', name: t('MCP tools'), face: 'tools' },
+  ]);
   const current = $derived(key || remembered || list[0]?.key || '');
-  const markdown = $derived(draft ?? doc?.content ?? '');
-  const dirty = $derived(draft !== null && draft !== (doc?.content ?? ''));
+  const markdown = $derived(doc?.content ?? '');
 
   async function loadList() {
     try {
@@ -67,8 +54,8 @@
 
   async function loadDoc(k: string) {
     if (!k) return;
-    draft = null;
-    saved = false;
+    doc = null;
+    html = '';
     error = '';
     try {
       const next = await api.prompt(k);
@@ -92,47 +79,10 @@
     }).catch(() => {});
   });
 
-  async function publish(reset = false) {
-    if (!doc || saving || (!reset && (!dirty || draft === null))) return;
-    saving = true;
-    error = '';
-    try {
-      doc = await api.savePrompt(doc.key, reset ? '' : (draft ?? ''), reset);
-      draft = null;
-      saved = true;
-      loadList();
-    } catch (e) {
-      error = (e as Error).message;
-    } finally {
-      saving = false;
-    }
-  }
-
-  /** The categories as branches of Skeleton's tree, like the wiki. */
-  const tree = $derived<TreeNode[]>(
-    groups
-      .map((g) => ({
-        id: `group:${g.id}`,
-        name: g.name,
-        face: g.face,
-        children: shown
-          .filter((p) => p.group === g.id)
-          .map((p) => ({
-            id: p.key,
-            name: p.title,
-            face: faceOf(p),
-            mono: p.group === 'tools',
-            dot: p.stale ? ('warn' as const) : p.edited && p.group !== 'agentes' ? ('on' as const) : undefined,
-          })),
-      }))
-      .filter((g) => g.children.length),
-  );
-
-  function faceOf(p: PromptInfo) {
-    if (p.group === 'agentes') return p.key.endsWith('planner') ? 'map' : 'tools';
-    if (p.group === 'tools') return 'link';
-    return { agents_guide: 'book', markdown: 'document', connect: 'robot', grill: 'brain', ephemeral_markdown: 'document' }[p.key] ?? 'prompt';
-  }
+  const tree = $derived(promptTree(list, groups, filter));
+  const defaultCollapsed = $derived((tree.find((g) => g.id === 'group:tools')?.children ?? [])
+    .filter((g) => g.children && !g.children.some((p) => p.id === current))
+    .map((g) => g.id));
 </script>
 
 <div class="screen" aria-label="prompts">
@@ -146,7 +96,7 @@
       <h2 class="doc">{doc.title}</h2>
       <span class="faint meta">
         {#if doc.group === 'agentes'}
-          {doc.updated ? t('version from {ago} · by {author}', { ago: ago(doc.updated), author: doc.author || t('no name') }) : t('there is no version yet')}
+          {doc.updated ? t('version from {ago} · by {author}', { ago: ago(doc.updated), author: doc.author || t('no name') }) : t('Shared default guidelines')}
         {:else if doc.edited}
           {t('edited {ago} · by {author}', { ago: ago(doc.updated ?? ''), author: doc.author || t('no name') })}
         {:else}
@@ -155,16 +105,7 @@
       </span>
     {/if}
     <span class="grow"></span>
-    {#if doc?.editable}
-      {#if dirty}<span class="pending">{t('unsaved changes')}</span>{/if}
-      {#if doc.group !== 'agentes' && doc.edited}
-        <button class="btn btn-sm preset-tonal-surface" disabled={saving} onclick={() => publish(true)}
-          title={t('Go back to the text the binary ships')}>{t('Restore the original')}</button>
-      {/if}
-      <button class="btn btn-sm preset-filled-primary-500" disabled={!dirty || saving} onclick={() => publish()}>
-        {#if saving}<Loading compact label={t('Saving prompt')} />{:else}{t('Save version')}{/if}
-      </button>
-    {:else if doc}
+    {#if doc}
       <span class="pending">{t('read only')}</span>
     {/if}
   </div>
@@ -175,7 +116,7 @@
       <input class="input find" type="search" placeholder={t('Search a prompt…')} bind:value={filter}
         autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" />
       <div class="tree">
-        <SideTree nodes={tree} selected={current} onselect={(n) => !n.children && onpick?.(n.id)} />
+        <SideTree nodes={tree} selected={current} {defaultCollapsed} expandAll={!!filter.trim()} onselect={(n) => !n.children && onpick?.(n.id)} />
       </div>
     </aside>
     </TreePanel>
@@ -185,22 +126,17 @@
         <p class="hint"><Icon of="question" tint /> <span>{doc.hint}</span></p>
         {#if doc.stale}
           <p class="card warn">
-            <Icon of="warning" tint /> {t("The binary's original changed since this version was written. Check whether the new text belongs here, or restore the original.")}
+            <Icon of="warning" tint /> {t('A published override is still in use. The shipped text has changed since it was published.')}
           </p>
         {/if}
-        {#if saved}
-          <p class="card notice">
-            <Icon of="check" tint /> {t('Saved. Agents read it on their')} <strong>{t('next call')}</strong>{t('; tell the team what changed.')}
-          </p>
-        {/if}
-        {#if error}<p class="err" role="alert">{error}</p>{/if}
         {#key doc.key}
-          {#if doc.editable}
-            <DocEditor aiWhat="a prompt that agents or the instance's AI read" {markdown} {html} scrollKey={`prompts/${doc.key}`} bind:editing autosave={false} onsave={(md) => { draft = md; }} />
-          {:else if markdown}
+          {#if markdown}
             <Prose {html} scrollKey={`prompts/${doc.key}`} />
           {:else}
             <p class="faint text-sm">{t('Nothing is written here yet.')}</p>
+          {/if}
+          {#if doc.tool_spec}
+            <ToolReference name={doc.title} spec={doc.tool_spec} />
           {/if}
         {/key}
       {:else if error}
@@ -258,7 +194,14 @@
     overflow: hidden;
   }
   .find { font-size: 0.85rem; }
-  .tree { flex: 1; overflow-y: auto; scrollbar-width: thin; }
+  .tree {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    /* Put the overlay thumb by the divider, outside the padded tree rows. */
+    margin-inline: -0.7rem;
+    padding-inline: 0.7rem 1rem;
+  }
   .content { flex: 1; min-width: 0; overflow-y: auto; padding: 1rem 1.5rem 4rem; }
   .content.pending { padding: 0; display: flex; }
   .hint {
@@ -270,7 +213,7 @@
     color: var(--muted);
     font-size: 0.88rem;
   }
-  .warn, .notice, .err {
+  .warn, .err {
     display: flex;
     gap: 0.5rem;
     align-items: flex-start;

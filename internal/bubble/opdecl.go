@@ -11,6 +11,8 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
+
+	"github.com/AngelMaldonado/bubble-work/internal/tree"
 )
 
 // "One operation, two doors", declared once.
@@ -44,8 +46,10 @@ const (
 // Ctx is who calls an operation, and when.
 type Ctx struct {
 	App  core.App
+	Tree *tree.Tree
 	Auth *core.Record
 	Now  time.Time
+	Base string
 }
 
 // Op declares an operation. Name empty: REST only (on purpose: betting, for
@@ -78,7 +82,7 @@ type Operation interface {
 	// Call runs it with arguments in JSON (the MCP door).
 	Call(c Ctx, args []byte) (any, error)
 	routes() []string
-	serve(e *core.RequestEvent) error
+	serve(e *core.RequestEvent, t *tree.Tree) error
 }
 
 var operations []Operation
@@ -120,7 +124,7 @@ func (o Op[In, Out]) routes() []string { return o.Routes }
 
 // serve is the REST door: the body, then the query and the path, into the
 // input; Run; the output as JSON, or the error with its status (Fail).
-func (o Op[In, Out]) serve(e *core.RequestEvent) error {
+func (o Op[In, Out]) serve(e *core.RequestEvent, t *tree.Tree) error {
 	var in In
 	if m := e.Request.Method; m != http.MethodGet && m != http.MethodDelete && e.Request.ContentLength != 0 {
 		if err := e.BindBody(&in); err != nil {
@@ -146,7 +150,7 @@ func (o Op[In, Out]) serve(e *core.RequestEvent) error {
 			}
 		}
 	}
-	out, err := o.Run(Ctx{App: e.App, Auth: e.Auth, Now: time.Now()}, in)
+	out, err := o.Run(Ctx{App: e.App, Tree: t, Auth: e.Auth, Now: time.Now(), Base: BaseURL(e.App, e.Request)}, in)
 	if err != nil {
 		return Fail(e, err)
 	}
@@ -203,12 +207,12 @@ func setByJSONName(v reflect.Value, name, text string) bool {
 }
 
 // registerOps mounts every declared operation's REST routes.
-func registerOps(app core.App) {
+func registerOps(app core.App, t *tree.Tree) {
 	app.OnServe().BindFunc(func(se *core.ServeEvent) error {
 		for _, op := range operations {
 			for _, r := range op.routes() {
 				method, path, _ := strings.Cut(r, " ")
-				se.Router.Route(method, path, op.serve).Bind(apis.RequireAuth("users"))
+				se.Router.Route(method, path, func(e *core.RequestEvent) error { return op.serve(e, t) }).Bind(apis.RequireAuth("users"))
 			}
 		}
 		return se.Next()

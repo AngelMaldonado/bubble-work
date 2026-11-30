@@ -20,6 +20,7 @@
   import { live } from '../lib/live.svelte';
   import { ago, when } from '../lib/when';
   import Prose from './Prose.svelte';
+  import FocusHeader from './FocusHeader.svelte';
 
   let { id, onback }: { id: string; onback: () => void } = $props();
 
@@ -234,14 +235,10 @@
 </script>
 
 <div class="art">
-  <header class="bar">
-    <button class="btn btn-sm preset-tonal-surface" onclick={onback}>← {t('back')}</button>
-    {#if art}
-      <div class="head">
-        <span class="kind"><Icon of={art.kind === 'markdown' ? 'document' : 'fire'} tint /> {art.kind === 'markdown' ? t('.md document · read only') : t('grill')}</span>
-        <h1>{art.title}</h1>
-      </div>
-      <div class="facts">
+  <FocusHeader backLabel={t('Brain')} backDescription={t('Back to Brain')} {onback} title={art?.title ?? t('Temporary artifacts')}>
+    {#snippet actions()}
+      {#if art}
+        <span class="chip"><Icon of={art.kind === 'markdown' ? 'document' : 'fire'} tint /> {art.kind === 'markdown' ? t('.md document · read only') : t('grill')}</span>
         {#if art.watched}
           <span class="chip watched"><Icon of="eyes" tint /> {t('your agent is waiting for your answers')}</span>
         {:else if art.live}
@@ -256,9 +253,9 @@
         {#if canDelete}<button class="chip delete-artifact" onclick={remove} disabled={sending || deleting}>
           {#if deleting}<Loading compact label={t('Deleting artifact')} />{:else}<Icon of="trash" danger /> {t('Delete artifact')}{/if}
         </button>{/if}
-      </div>
-    {/if}
-  </header>
+      {/if}
+    {/snippet}
+  </FocusHeader>
 
   {#if failed}<p class="oops" role="alert">{failed}</p>{/if}
 
@@ -403,29 +400,13 @@
   .published h2 { color: var(--faint); font-size: 0.9rem; margin-bottom: 1.5rem; }
   .artifact-loading { height: calc(100dvh - 10rem); min-height: 10rem; }
   .art { min-height: 100vh; padding-bottom: 6rem; }
-  .bar {
-    position: sticky;
-    top: 0;
-    z-index: var(--z-chrome);
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.8rem;
-    padding: 0.7rem 1.2rem;
-    border-bottom: 1px solid var(--line);
-    background: var(--surface-solid);
-  }
-  .head { display: flex; flex-direction: column; min-width: 0; flex: 1; }
-  .kind { font-size: 0.72rem; color: var(--muted); }
-  h1 { font-size: 1.15rem; font-weight: 750; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .facts { display: flex; flex-wrap: wrap; gap: 0.4rem; }
   .chip {
-    padding: 0.2rem 0.6rem;
+    padding: 0.1rem 0.5rem;
     border: 1px solid var(--line);
     border-radius: 999px;
-    font-size: 0.75rem;
+    font-size: 0.72rem;
     background: transparent;
-    color: inherit;
+    color: var(--muted);
   }
   .chip.live { border-color: tomato; display: inline-flex; align-items: center; gap: 0.4rem; }
   .chip .dot { width: 8px; height: 8px; border-radius: 999px; background: tomato; }

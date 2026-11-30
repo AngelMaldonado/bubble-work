@@ -50,6 +50,8 @@ func publish(app core.App, auth *core.Record, s *stored, byExpiry bool, now time
 				o.Thread, err = newThread(app, auth, it, day, line)
 			case "dump":
 				err = toDump(app, auth, it)
+			case "unmatched":
+				// The Report itself is the destination.
 			default:
 				err = i18n.Errorf("an item goes to a thread, a new thread or the Dump, not %q", it.Destination)
 			}

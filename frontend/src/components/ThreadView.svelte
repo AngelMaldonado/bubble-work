@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
+  import FocusHeader from './FocusHeader.svelte';
   import PriorityBadge from './PriorityBadge.svelte';
   import { bandFace, bandName } from '../lib/bands';
   // A thread's interior — a faithful port of v0's ThreadView.
@@ -73,8 +74,6 @@
     onstate,
     onmove,
     ondelete,
-    ontalk,
-    talk = 0,
   }: {
     seq: number;
     title: string;
@@ -135,10 +134,6 @@
     onstate?: (id: string) => void;
     onmove?: () => void;
     ondelete?: () => void;
-    /** open the comments */
-    ontalk?: () => void;
-    /** how many there are, so you need not open them to know */
-    talk?: number;
   } = $props();
 
 
@@ -168,7 +163,6 @@
   const current = $derived(states.find((s) => s.id === stateId));
   const actions = $derived([
     { k: 'move', face: '↔', label: t('Move to another bubble'), go: onmove },
-    { k: 'talk', face: '💬', label: talk ? t('Comments ({n})', { n: talk }) : t('Comments'), go: ontalk },
     { k: 'search', face: '🔍', label: t('Search · ⌘K'), go: onsearch },
     { k: 'delete', face: '🗑', label: t('Delete the thread'), tone: 'danger', go: ondelete },
     // A verb nobody gave a handler is not drawn. The alternative is a button
@@ -212,10 +206,7 @@
 </script>
 
 <div class="screen band-{lifecycle}" aria-label={t('thread')}>
-  <div class="topbar">
-    <button class="back" onclick={onback} aria-label={t('back to the board')}>
-      <span aria-hidden="true">←</span> {t('board')}
-    </button>
+  <FocusHeader backLabel={t('board')} backDescription={t('back to the board')} {onback}>
     <!-- The path sits in the same bar, before the name: project / module /
          #N name. Each level is a button (a link shaped as a button, so
          ⌘/Ctrl+click still opens another tab). A second bar repeated the
@@ -264,8 +255,7 @@
       {/if}
       {#if assignees.length}<span class="chip who">{assignees.join(', ')}</span>{/if}
     </div>
-
-  </div>
+  </FocusHeader>
 
   <div class="body">
     <!-- Skeleton's Navigation, in the shape its own example uses: Header and
@@ -465,43 +455,12 @@
      put because of where they are rather than because they are pinned on top of
      something moving. */
   .screen {
-    --topbar-h: 46px;
     display: flex;
     flex-direction: column;
     height: 100dvh;
     overflow: hidden;
     background: transparent;
   }
-  .topbar {
-    position: sticky;
-    top: 0;
-    z-index: 25;
-    display: flex;
-    align-items: center;
-    gap: 0.7rem;
-    padding: 0.55rem 1.25rem;
-    font-size: 0.75rem;
-    color: var(--faint);
-    background: var(--header-bg);
-    -webkit-backdrop-filter: var(--header-blur);
-    backdrop-filter: var(--header-blur);
-    border-bottom: 1px solid var(--line);
-  }
-  .back {
-    flex: none;
-    display: inline-flex;
-    align-items: center;
-    gap: 0.4rem;
-    padding: 0.25rem 0.7rem;
-    border-radius: 999px;
-    border: 1px solid var(--line);
-    background: var(--surface-solid);
-    color: var(--muted);
-    cursor: pointer;
-    font-size: 0.75rem;
-  }
-  .back:hover { color: var(--text); background: var(--hover); }
-
   .seq {
     flex: none;
     font-size: 0.82rem;

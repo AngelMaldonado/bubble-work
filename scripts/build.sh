@@ -20,6 +20,15 @@ if [[ ! -f web/dist/index.html || "${BUBBLE_BUNDLE:-0}" == "1" ]]; then
   (cd frontend && { [[ -d node_modules ]] || bun install --frozen-lockfile; } && bun run build)
 fi
 
+# Package the menu-bar app on a Mac with Swift available. Linux release builds
+# receive the staged archive from the macOS job instead of compiling Swift.
+if [[ "$(uname -s)" == Darwin ]] && xcrun --find swift >/dev/null 2>&1; then
+  bar_zip=internal/bwdist/dist/BubbleBar.zip
+  if [[ ! -f "$bar_zip" ]] || [[ -n "$(find desktop/macos/{Sources,Assets,Package.swift,build.sh,icns.sh} scripts/bubblebar-dist.sh -type f -newer "$bar_zip" -print -quit)" ]]; then
+    bash scripts/bubblebar-dist.sh
+  fi
+fi
+
 # bw, for every target: the server embeds it and serves it at /bw/install.
 # Go's cache makes this quick when cmd/bw has not changed.
 scripts/bwdist.sh "$VERSION"

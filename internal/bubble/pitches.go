@@ -44,6 +44,7 @@ type Pitch struct {
 	Team       string   `json:"team"`
 	TeamName   string   `json:"team_name"`
 	Title      string   `json:"title"`
+	URL        string   `json:"url,omitempty"`
 	Body       string   `json:"body,omitempty"`
 	Appetite   string   `json:"appetite"`
 	Status     string   `json:"status"`

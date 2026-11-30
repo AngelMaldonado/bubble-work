@@ -20,23 +20,21 @@ var (
 
 // Brief is what fetch says, also as JSON (--json).
 type Brief struct {
-	ID       string   `json:"id"`
-	Ref      string   `json:"ref"`
-	Name     string   `json:"name"`
-	Project  string   `json:"project"`
-	Bubble   string   `json:"bubble,omitempty"`
-	State    string   `json:"state"`
-	Group    string   `json:"state_group"`
-	Owners   []string `json:"owners,omitempty"`
-	Lines    int      `json:"lines"`
-	Done     int      `json:"done"`
-	Open     []string `json:"open"`
-	Outline  []string `json:"outline"`
-	Pages    []string `json:"pages,omitempty"`
-	Comments int      `json:"comments"`
-	Latest   string   `json:"latest_comment,omitempty"`
-	Local    string   `json:"local,omitempty"`
-	Changed  bool     `json:"local_changes,omitempty"`
+	ID      string   `json:"id"`
+	Ref     string   `json:"ref"`
+	Name    string   `json:"name"`
+	Project string   `json:"project"`
+	Bubble  string   `json:"bubble,omitempty"`
+	State   string   `json:"state"`
+	Group   string   `json:"state_group"`
+	Owners  []string `json:"owners,omitempty"`
+	Lines   int      `json:"lines"`
+	Done    int      `json:"done"`
+	Open    []string `json:"open"`
+	Outline []string `json:"outline"`
+	Pages   []string `json:"pages,omitempty"`
+	Local   string   `json:"local,omitempty"`
+	Changed bool     `json:"local_changes,omitempty"`
 }
 
 // outlineOf reads headings and checkboxes outside code fences.
@@ -77,17 +75,6 @@ func cmdFetch(args []string) {
 		b.Owners = append(b.Owners, a.Name)
 	}
 	b.Outline, b.Open, b.Done, b.Lines = outlineOf(doc.Content)
-	var comments []struct {
-		Body string `json:"body"`
-	}
-	if text, err := c.Call("comment_list", map[string]any{"thread": id}); err == nil {
-		_ = json.Unmarshal([]byte(text), &comments)
-	}
-	b.Comments = len(comments)
-	if n := len(comments); n > 0 {
-		last := comments[n-1]
-		b.Latest = clip(strings.Join(strings.Fields(last.Body), " "), 160)
-	}
 	if co, ok := st.Checkouts[id]; ok {
 		b.Local = co.dir()
 		b.Changed = len(co.changed()) > 0
@@ -125,9 +112,6 @@ func cmdFetch(args []string) {
 			break
 		}
 		fmt.Printf("  [ ] %s\n", clip(o, 140))
-	}
-	if b.Comments > 0 {
-		fmt.Printf("comments: %d · latest: %s\n", b.Comments, b.Latest)
 	}
 	if b.Local != "" {
 		state := "no local changes"

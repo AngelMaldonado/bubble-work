@@ -131,7 +131,7 @@ func summarize(input string, es bool) map[string]any {
 	for _, p := range b.People {
 		refs, names := []string{}, []string{}
 		for _, t := range b.Threads {
-			if involved(t.Assignees, t.Events, t.Comments, p.Name) {
+			if involved(t.Assignees, t.Events, p.Name) {
 				refs, names = append(refs, t.Ref), append(names, t.Name)
 			}
 		}
@@ -140,14 +140,6 @@ func summarize(input string, es bool) map[string]any {
 			if contains(q.Assignees, p.Name) {
 				findings = append(findings, map[string]any{"text": say(es, q.Name+" is planned for the cycle and did not move.",
 					q.Name+" está planeado para el ciclo y no se movió."), "refs": []string{q.Ref}})
-			}
-		}
-		for _, t := range b.Threads {
-			for _, c := range t.Comments {
-				if strings.Contains(c, p.Name) && (strings.Contains(strings.ToLower(c), "block") || strings.Contains(strings.ToLower(c), "bloque")) {
-					findings = append(findings, map[string]any{"text": say(es, "A blocker shows only in the comments of "+t.Name+".",
-						"Un bloqueo aparece sólo en los comentarios de "+t.Name+"."), "refs": []string{t.Ref}})
-				}
 			}
 		}
 		if len(refs) == 0 && len(findings) == 0 {
@@ -276,11 +268,11 @@ func contains(list []string, s string) bool {
 	return false
 }
 
-func involved(assignees, events, comments []string, name string) bool {
+func involved(assignees, events []string, name string) bool {
 	if contains(assignees, name) {
 		return true
 	}
-	for _, l := range append(append([]string{}, events...), comments...) {
+	for _, l := range events {
 		if strings.Contains(l, " "+name+" ") || strings.Contains(l, " "+name+":") {
 			return true
 		}

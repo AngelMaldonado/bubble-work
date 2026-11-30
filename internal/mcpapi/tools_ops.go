@@ -36,7 +36,7 @@ func addOps(tb *toolbox) {
 				if err != nil {
 					return nil, nil, err
 				}
-				out, err := op.Call(bubble.Ctx{App: c.app, Auth: c.auth, Now: time.Now()}, args)
+				out, err := op.Call(bubble.Ctx{App: c.app, Tree: c.tree, Auth: c.auth, Now: time.Now(), Base: c.base}, args)
 				if err != nil {
 					return nil, nil, err
 				}

@@ -5,7 +5,7 @@
   //
   // The category goes in the ADDRESS (`/ajustes/tokens`): "look at your tokens"
   // is sent as a link, and reloading does not take you back to the first one.
-  // So each row is an anchor with its address, and picking it is navigating.
+  // Available rows link to their addresses; upcoming ones only show a tooltip.
   import { Navigation, Portal, Tooltip } from '@skeletonlabs/skeleton-svelte';
   import InfoIcon from '@lucide/svelte/icons/info';
   import PanelLeftIcon from '@lucide/svelte/icons/panel-left';
@@ -62,7 +62,7 @@
   // the global lead: they are its decisions, and a tab a member can only look
   // at without touching is noise on their screen. A group left empty is not
   // drawn.
-  type Tab = { id: string; label: string; face: string };
+  type Tab = { id: string; label: string; face: string; upcoming?: boolean };
   const groups = $derived(
     [
       {
@@ -73,7 +73,7 @@
           // The address is still `tokens` (linked from "Connect your AI");
           // what reads is what it connects: your agent.
           { id: 'tokens', label: t('Agent'), face: '🤖' },
-          { id: 'devices', label: t('Devices'), face: '📟' },
+          { id: 'devices', label: t('Devices'), face: '📟', upcoming: true },
         ],
       },
       {
@@ -95,12 +95,12 @@
               ]
             : []),
           // Everyone reads it: it is why something is furious. The global lead edits it.
-          { id: 'fury', label: t('Fury'), face: '😡' },
+          { id: 'fury', label: t('Fury'), face: '😡', upcoming: true },
           // The instance's AI, the one Grill Me uses: one key for everyone.
-          ...(isLead ? [{ id: 'ai', label: t('AI'), face: '🧠' }] : []),
+          ...(isLead ? [{ id: 'ai', label: t('AI'), face: '🧠', upcoming: true }] : []),
           // The AI that wraps up each stretch of work: the global lead's.
-          ...(isLead ? [{ id: 'watcher', label: t('Watcher'), face: 'watcher-working' }] : []),
-          ...(isLead ? [{ id: 'dumper', label: t('Dumper'), face: 'dumper-working' }] : []),
+          ...(isLead ? [{ id: 'watcher', label: t('Watcher'), face: 'watcher-working', upcoming: true }] : []),
+          ...(isLead ? [{ id: 'dumper', label: t('Dumper'), face: 'dumper-working', upcoming: true }] : []),
         ],
       },
       {
@@ -131,6 +131,17 @@
   );
 </script>
 
+{#snippet categoryLabel(tb: Tab)}
+  {#if tb.face}
+    <Icon of={tb.face} size="22px" tint />
+  {:else}
+    <span class="me" aria-hidden="true">
+      {#if me.avatar}<img src={avatarUrl(me, '64x64')} alt="" />{:else}{(me.display_name || me.email || '?')[0].toUpperCase()}{/if}
+    </span>
+  {/if}
+  <span data-scope="navigation" data-part="trigger-text" data-layout={layout}>{tb.label}</span>
+{/snippet}
+
 <div class="screen" aria-label={t('settings')}>
   <div class="topbar">
     <button class="back" onclick={onback} aria-label={t('back to the board')}>
@@ -159,26 +170,34 @@
               {/if}
             {#each g.tabs as tb (tb.id)}
               <div class="row" class:on={current === tb.id}>
-                <!-- An anchor and not a `Navigation.Trigger`: it is a PLACE, with
-                     an address. It carries Skeleton's `data-part` by hand to
-                     look like its rows (same as the pinned ones in the
-                     projects column). -->
-                <a class="cat" data-scope="navigation" data-part="trigger" data-layout={layout}
-                  href={settingsUrl(tb.id)} title={tb.label} aria-current={current === tb.id ? 'page' : undefined}
-                  onclick={(e) => {
-                    if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0 || !ontab) return;
-                    e.preventDefault();
-                    ontab(tb.id);
-                  }}>
-                  {#if tb.face}
-                    <Icon of={tb.face} size="22px" tint />
-                  {:else}
-                    <span class="me" aria-hidden="true">
-                      {#if me.avatar}<img src={avatarUrl(me, '64x64')} alt="" />{:else}{(me.display_name || me.email || '?')[0].toUpperCase()}{/if}
-                    </span>
-                  {/if}
-                  <span data-scope="navigation" data-part="trigger-text" data-layout={layout}>{tb.label}</span>
-                </a>
+                {#if tb.upcoming}
+                  <Tooltip positioning={{ placement: 'right' }}>
+                    <Tooltip.Trigger>
+                      {#snippet element(attributes: Record<string, unknown>)}
+                        <!-- No action. Keep it focusable so keyboard users get the tooltip. -->
+                        <button {...attributes} class="cat" type="button" aria-label={tb.label} aria-disabled="true"
+                          data-scope="navigation" data-part="trigger" data-layout={layout}>
+                          {@render categoryLabel(tb)}
+                        </button>
+                      {/snippet}
+                    </Tooltip.Trigger>
+                    <Portal>
+                      <Tooltip.Positioner>
+                        <Tooltip.Content>{t('Coming soon')}</Tooltip.Content>
+                      </Tooltip.Positioner>
+                    </Portal>
+                  </Tooltip>
+                {:else}
+                  <a class="cat" data-scope="navigation" data-part="trigger" data-layout={layout}
+                    href={settingsUrl(tb.id)} title={tb.label} aria-current={current === tb.id ? 'page' : undefined}
+                    onclick={(e) => {
+                      if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0 || !ontab) return;
+                      e.preventDefault();
+                      ontab(tb.id);
+                    }}>
+                    {@render categoryLabel(tb)}
+                  </a>
+                {/if}
               </div>
             {/each}
             {/each}
@@ -304,6 +323,8 @@
   .cat, .cat:visited { text-decoration: none; color: inherit; }
   /* The picked one gets background and border, like the picked project in the column. */
   .row.on .cat { background: var(--hover); box-shadow: inset 0 0 0 1px var(--line); font-weight: 600; }
+  .cat[aria-disabled='true'] { opacity: 0.5; cursor: not-allowed; }
+  .cat[aria-disabled='true']:hover { background: transparent; }
   .me { flex: none; display: grid; place-content: center; width: 22px; height: 22px; overflow: hidden; border-radius: 999px; background: var(--hover); color: var(--muted); font-size: 0.76rem; font-weight: 700; }
   .me img { width: 100%; height: 100%; object-fit: cover; }
 

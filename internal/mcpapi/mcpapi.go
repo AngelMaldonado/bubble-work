@@ -35,9 +35,8 @@ type caller struct {
 	// where this agent reached the server; what its links and scripts use
 	base string
 	// the agent token it came in with; empty for a browser session
-	token string
-	// its token opens the lean surface (bubble.ProfileLean)
-	lean bool
+	token   string
+	profile string
 }
 
 type ctxKey struct{}
@@ -56,22 +55,13 @@ func from(ctx context.Context) (*caller, error) {
 // therefore IS that person for every rule in the system. There is no agent
 // identity to manage, and nothing an agent can reach that its person cannot.
 func Register(app core.App, t *tree.Tree) {
-	// The server carries the tool descriptions, and those are editable in the
-	// app (Prompts). So it is rebuilt — once — whenever a prompt is saved, and
-	// the next request already sees the new text. Stateless transport: nothing
-	// lives in the old server worth keeping.
-	//
-	// The first build runs before the database is open: it only registers the
-	// built-in descriptions as the originals (with no app, Prompt returns them).
-	// The first request builds again, now reading the edits. Cleared first: a
-	// process that registers a second app (the Go API tests boot one per test)
-	// must not read through the first one's closed database.
+	// Register the full documentation catalog once, using the English source
+	// schemas before feature or profile filtering. Later builds read published
+	// overrides and expose only tools available to their caller.
 	promptApp = nil
-	build(nil, "es", false)
+	build(nil, "en", bubble.ProfileFull)
 	promptApp = app
-	// One server per set of switched-on features, built on first use and
-	// rebuilt when a prompt is edited: what a session lists follows the
-	// caller's teams (toolFeature, switchesFor).
+	// What a session lists follows its teams and profile (toolFeature, switchesFor).
 	type built struct {
 		s  *mcp.Server
 		tb *toolbox
@@ -81,36 +71,33 @@ func Register(app core.App, t *tree.Tree) {
 		servers = map[string]built{}
 		gen     = int64(-1)
 	)
-	current := func(on map[string]bool, lang string, lean bool) (*mcp.Server, *toolbox) {
+	current := func(on map[string]bool, lang, profile string) (*mcp.Server, *toolbox) {
 		mu.Lock()
 		defer mu.Unlock()
 		if g := bubble.PromptsGen(); g != gen {
 			servers = map[string]built{}
 			gen = g
 		}
-		k := lang + "|" + switchKey(on)
-		if lean {
-			k += "|lean"
-		}
+		k := lang + "|" + profile + "|" + switchKey(on)
 		if b, ok := servers[k]; ok {
 			return b.s, b.tb
 		}
-		s, tb := build(on, lang, lean)
+		s, tb := build(on, lang, profile)
 		servers[k] = built{s, tb}
 		return s, tb
 	}
 	// Grill Me's in-process client reads with every read tool.
-	localCurrent = func() (*mcp.Server, *toolbox) { return current(nil, bubble.InstanceLang(app), false) }
+	localCurrent = func() (*mcp.Server, *toolbox) { return current(nil, bubble.InstanceLang(app), bubble.ProfileFull) }
 	localTree = t
 
 	handler := mcp.NewStreamableHTTPHandler(
 		func(r *http.Request) *mcp.Server {
 			c, err := from(r.Context())
 			if err != nil {
-				s, _ := current(nil, bubble.InstanceLang(app), false)
+				s, _ := current(nil, bubble.InstanceLang(app), bubble.ProfileFull)
 				return s
 			}
-			s, _ := current(switchesFor(c.app, c.auth), bubble.InstanceLang(c.app), c.lean)
+			s, _ := current(switchesFor(c.app, c.auth), bubble.InstanceLang(c.app), c.profile)
 			return s
 		},
 		&mcp.StreamableHTTPOptions{
@@ -130,9 +117,11 @@ func Register(app core.App, t *tree.Tree) {
 			tok, _ := e.Get(bubble.AgentTokenKey).(string)
 			// A browser session (no token) is a person at the app: every tool.
 			profile, _ := e.Get(bubble.AgentProfileKey).(string)
+			if tok == "" {
+				profile = bubble.ProfileFull
+			}
 			ctx := context.WithValue(e.Request.Context(), ctxKey{},
-				&caller{app: e.App, auth: e.Auth, tree: t, base: bubble.BaseURL(e.App, e.Request), token: tok,
-					lean: tok != "" && profile != bubble.ProfileFull})
+				&caller{app: e.App, auth: e.Auth, tree: t, base: bubble.BaseURL(e.App, e.Request), token: tok, profile: profile})
 			handler.ServeHTTP(e.Response, e.Request.WithContext(ctx))
 			return nil
 		}
@@ -143,13 +132,14 @@ func Register(app core.App, t *tree.Tree) {
 		// agent read. They are fingerprints: they say nothing about the content.
 		se.Router.GET("/api/agents/release", func(e *core.RequestEvent) error {
 			on, lang := switchesFor(e.App, e.Auth), bubble.InstanceLang(e.App)
-			_, tb := current(on, lang, false)
+			_, tb := current(on, lang, bubble.ProfileFull)
 			out := releases(e.App, e.Auth, tb)
-			// A lean token reads the short guide: its release is another one.
-			_, lt := current(on, lang, true)
-			for k, v := range releases(e.App, e.Auth, lt) {
-				if k != "connect" {
-					out[k+"_lean"] = v
+			for _, p := range []string{bubble.ProfileLean, bubble.ProfileWork} {
+				_, scoped := current(on, lang, p)
+				for k, v := range releases(e.App, e.Auth, scoped) {
+					if k != "connect" {
+						out[k+"_"+p] = v
+					}
 				}
 			}
 			return e.JSON(http.StatusOK, out)
@@ -169,8 +159,7 @@ var promptApp core.App
 // union and dilutes every description.
 
 // toolKind says what a tool does to the world. It drives the MCP annotations
-// (a client may approve only reads, or ask before what deletes) and the column
-// of the `agents_md` table.
+// (a client may approve only reads, or ask before what deletes).
 type toolKind int
 
 const (
@@ -180,17 +169,11 @@ const (
 	destroys                 // deletes or replaces
 )
 
-// toolEntry is a row of the tool table an agent reads.
+// toolEntry lets the in-app agent bridge distinguish reads from writes.
 type toolEntry struct {
-	group, name, summary string
-	kind                 toolKind
+	name string
+	kind toolKind
 }
-
-// toolGroups is the order of the categories in the table (English; rendered
-// with i18n.T).
-var toolGroups = []string{"Guide", "Teams", "People and changes", "Projects", "Modules (bubbles)", "Threads",
-	"Documents", "Attachments", "Comments", "Dump (ideas)", "Pitches", "Reports", "Devices", "Temporary artifacts", "Plan and sequence",
-	"My space", "Pins", "Infrastructure"}
 
 // toolbox gathers what is registered on a server.
 type toolbox struct {
@@ -199,17 +182,22 @@ type toolbox struct {
 	// the switched-on features; nil means every tool
 	on map[string]bool
 	// the language descriptions and errors are rendered in: the instance's
-	lang string
-	// only the lean set is listed (leanTools), with the short guide
-	lean bool
+	lang    string
+	profile string
 }
 
 // leanTools is what a lean token lists: enough to find and read the work and
-// to capture an idea. Writing a thread goes through `bw` (its own full token),
-// and progress is reported by the checkout collect, not step by step.
+// to capture an idea. Writing a thread requires independently granted access.
 var leanTools = map[string]bool{
 	"agents_md": true, "project_list": true, "project_board": true, "document_search": true,
 	"document_read": true, "thread_get": true, "sequence_next": true, "dump_capture": true,
+}
+
+var workExtra = map[string]bool{
+	"team_context": true, "bet_lookup": true, "inventory_list": true,
+	"artifact_create": true, "artifact_append": true, "artifact_read": true, "artifact_wait": true, "artifact_handoff": true,
+	"thread_create": true, "document_edit": true, "thread_update": true, "evidence_add": true,
+	"work_open": true, "submit_review": true, "report_collect": true,
 }
 
 // toolFeature is the switch a tool belongs to; empty is core, always listed.
@@ -264,19 +252,20 @@ func switchKey(on map[string]bool) string {
 	return strings.Join(keys, ",")
 }
 
-// add is mcp.AddTool with the current description (the binary's is registered
-// as the original; an edit made in Prompts replaces it), the annotations its
-// kind calls for, and a row in the catalogue.
+// add applies the current description, schema, and annotations to mcp.AddTool.
 func add[In, Out any](tb *toolbox, group string, kind toolKind, title string, t *mcp.Tool, h mcp.ToolHandlerFor[In, Out]) {
 	// Descriptions are written in English and rendered in the instance's
-	// language (i18n catalogue); a lead's edit in Prompts wins over both.
+	// language (i18n catalogue); published overrides still take precedence.
 	desc := i18n.T(tb.lang, t.Description)
-	bubble.RegisterToolPrompt(t.Name, desc)
 	if f := toolFeature(t.Name); f != "" && tb.on != nil && !tb.on[f] {
 		return // its feature is off for this caller: not listed, not callable
 	}
-	if tb.lean && !leanTools[t.Name] {
-		return // a lean token: not listed, not callable
+	allowed := leanTools[t.Name]
+	if tb.profile == bubble.ProfileWork {
+		allowed = (allowed && t.Name != "thread_get") || workExtra[t.Name]
+	}
+	if tb.profile != bubble.ProfileFull && !allowed {
+		return // outside the token's surface: not listed, not callable
 	}
 	t.Description = bubble.Prompt(promptApp, "tool/"+t.Name, desc)
 	if t.InputSchema == nil {
@@ -301,14 +290,28 @@ func add[In, Out any](tb *toolbox, group string, kind toolKind, title string, t 
 		a.DestructiveHint = &d
 		a.IdempotentHint = kind == sets
 	}
+	if promptApp == nil {
+		// The warm build uses English and registers every canonical tool. The
+		// reference is separate from what MCP sends, so it costs no agent context.
+		schema, _ := t.InputSchema.(*jsonschema.Schema)
+		example := toolExamples[t.Name]
+		bubble.RegisterToolPrompt(t.Name, group, desc, func(lang string) *bubble.ToolReference {
+			var input *jsonschema.Schema
+			if schema != nil {
+				input = schema.CloneSchemas()
+				localize(input, lang)
+			}
+			return &bubble.ToolReference{InputSchema: input, ReadOnly: kind == reads, Destructive: kind == destroys, ToolExample: example}
+		})
+	}
 	t.Title = title
 	t.Annotations = a
 	mcp.AddTool(tb.s, t, h)
-	tb.entries = append(tb.entries, toolEntry{group: group, name: t.Name, summary: firstSentence(t.Description), kind: kind})
+	tb.entries = append(tb.entries, toolEntry{name: t.Name, kind: kind})
 	// The Dump was the inbox: its tools answer to their old names for one
 	// release, unlisted in the catalogue, so agents set up before keep working.
 	// A lean token is newer than the rename: no old names.
-	if rest, ok := strings.CutPrefix(t.Name, "dump_"); ok && !tb.lean {
+	if rest, ok := strings.CutPrefix(t.Name, "dump_"); ok && tb.profile == bubble.ProfileFull {
 		old := *t
 		old.Name = "inbox_" + rest
 		old.Description = fmt.Sprintf(i18n.T(tb.lang, "Old name of %s, kept for one release: call %s."), t.Name, t.Name)
@@ -328,77 +331,37 @@ func localize(s *jsonschema.Schema, lang string) {
 	localize(s.Items, lang)
 }
 
-// firstSentence is what fits in a table row: the first sentence of the current
-// description, so an edit in Prompts changes the table too.
-func firstSentence(s string) string {
-	s = strings.TrimSpace(s)
-	for i := 0; i < len(s); i++ {
-		if s[i] == '.' && (i+1 == len(s) || s[i+1] == ' ' || s[i+1] == '\n') {
-			s = s[:i+1]
-			break
-		}
-	}
-	if r := []rune(s); len(r) > 220 {
-		s = string(r[:219]) + "…"
-	}
-	return s
-}
-
-// catalog is the table of tools by category, in a language. It is generated
-// from the registry, so it cannot name a tool that does not exist nor forget a
-// new one.
-func catalog(lang string, entries []toolEntry) string {
-	var b strings.Builder
-	b.WriteString(i18n.T(lang, "## Tools by category") + "\n\n")
-	b.WriteString(i18n.T(lang, "Names and parameters in English; what they return, in English or JSON.") + " ")
-	b.WriteString(i18n.T(lang, "**R** only reads · **A** adds without overwriting anything · **S** sets a value (repeating it changes nothing) · **D** deletes or replaces.") + "\n")
-	// The mark letter follows the language: one format per kind.
-	row := map[toolKind]string{
-		reads:    "| `%s` | %s | R |\n",
-		adds:     "| `%s` | %s | A |\n",
-		sets:     "| `%s` | %s | S |\n",
-		destroys: "| `%s` | %s | D |\n",
-	}
-	for _, g := range toolGroups {
-		first := true
-		for _, e := range entries {
-			if e.group != g {
-				continue
-			}
-			if first {
-				b.WriteString("\n### " + i18n.T(lang, g) + "\n\n| tool | " + i18n.T(lang, "what for") + " | |\n|---|---|---|\n")
-				first = false
-			}
-			b.WriteString(i18n.Sprintf(lang, row[e.kind], e.name, strings.ReplaceAll(e.summary, "|", "\\|")))
-		}
-	}
-	return b.String()
-}
-
 // none is the input of a tool that takes no arguments.
 type none struct{}
 
-func build(on map[string]bool, lang string, lean bool) (*mcp.Server, *toolbox) {
+func build(on map[string]bool, lang, profile string) (*mcp.Server, *toolbox) {
 	s := mcp.NewServer(&mcp.Implementation{
 		Name:    "bubble-work",
 		Version: "3",
 	}, nil)
-	tb := &toolbox{s: s, on: on, lang: lang, lean: lean}
+	tb := &toolbox{s: s, on: on, lang: lang, profile: profile}
 	// `instructions` per caller (release.go): the loader that arrives with every
 	// session without relying on the model remembering `agents_md`.
 	s.AddReceivingMiddleware(instructionsMiddleware(tb))
 
-	// The guide is also an MCP PROMPT, from the same bytes: not every client
-	// lists prompts, but those that do find it there.
+	// Clients that list MCP prompts can open the same live guide there.
 	s.AddPrompt(&mcp.Prompt{
 		Name:        "bubble-work",
-		Description: i18n.T(lang, "How Bubble Work works: entities, what warms, how to write."),
-	}, func(context.Context, *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
+		Description: i18n.T(lang, "The short live Bubble Work guide and department guidelines."),
+	}, func(ctx context.Context, _ *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
+		c, err := from(ctx)
+		if err != nil {
+			return nil, err
+		}
+		r, err := releaseFor(c.app, c.auth, "", tb)
+		if err != nil {
+			return nil, err
+		}
 		return &mcp.GetPromptResult{
 			Description: "Bubble Work",
 			Messages: []*mcp.PromptMessage{{
 				Role:    "user",
-				Content: &mcp.TextContent{Text: bubble.CutGuide(bubble.SystemPrompt(promptApp, "agents_guide"), nil)},
+				Content: &mcp.TextContent{Text: r.body},
 			}},
 		}, nil
 	})
@@ -409,7 +372,6 @@ func build(on map[string]bool, lang string, lean bool) (*mcp.Server, *toolbox) {
 	addThreadTools(tb)
 	addAttachmentTools(tb)
 	addDocumentTools(tb)
-	addCommentTools(tb)
 	addArtifactTools(tb)
 	addPlanTools(tb)
 	addInventoryReadTools(tb)

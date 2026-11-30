@@ -535,21 +535,6 @@ export type Member = {
   avatar?: string;
 };
 
-/** What somebody said in a thread. The body is markdown: the same server that
- *  renders the document renders it, because two renderers agree until they
- *  stop agreeing. */
-export type Comment = {
-  id: string;
-  thread: string;
-  author: string;
-  name: string;
-  /** their avatar's URL, or empty */
-  avatar: string;
-  body: string;
-  created: string;
-  mine: boolean;
-};
-
 /** The inventory: where what makes all this work lives. It is not work and
  *  warms nothing; it is the first thing somebody looks for at three a.m. */
 /** A code repository linked to the workspace. `name` may be empty: then the
@@ -656,12 +641,11 @@ export type AgentToken = {
   release_read?: string;
   release_role?: string;
   release_read_at?: string;
-  /** which MCP surface it opens: lean (a few reads, the short guide; writing
-   *  goes through bw) or full (every tool). */
+  /** Which MCP surface it opens: Lean, Work, or Full. */
   profile?: TokenProfile;
 };
 
-export type TokenProfile = 'lean' | 'full';
+export type TokenProfile = 'lean' | 'work' | 'full';
 
 /** A person's Report of a day (internal/report): what the collector's AI
  *  drafted from their machine, the questions it asks, and their answers. */
@@ -673,7 +657,7 @@ export type ReportItem = {
   title: string;
   kind: 'work' | 'decision' | 'blocker';
   what: string;
-  destination: 'thread' | 'new-thread' | 'dump';
+  destination: 'thread' | 'new-thread' | 'dump' | 'unmatched';
   thread?: string;
   new_thread_name?: string;
   new_thread_bubble?: string;
@@ -721,6 +705,8 @@ export type AgentReleases = {
   /** what a lean token reads: the short guide */
   operators_lean?: string;
   planner_lean?: string;
+  operators_work?: string;
+  planner_work?: string;
   connect?: string;
 };
 
@@ -795,19 +781,32 @@ export interface AgentStatus {
 export interface PersonalNote {id:string;owner:string;workspace:string;kind?:'note'|'dump';title:string;body:string;color:string;created?:string;updated:string;x:number;y:number;w:number;h:number;}
 export interface PersonalAsset {id:string;collectionId:string;owner:string;workspace:string;note:string;name:string;file:string;}
 
+export interface ToolSpec {
+  input_schema: {
+    properties?: Record<string, { type?: string | string[]; description?: string }>;
+    required?: string[];
+  };
+  read_only: boolean;
+  destructive: boolean;
+  arguments: Record<string, unknown>;
+  result: unknown;
+  format?: 'text' | 'protocol' | 'image';
+}
+
 export interface PromptInfo {
   key: string;
   title: string;
-  group: 'agentes' | 'sistema' | 'tools';
+  group: 'agentes' | 'sistema' | 'in_app' | 'skills' | 'tools';
+  category?: string;
+  category_label?: string;
   hint: string;
   edited: boolean;
   /** the binary's original changed since the current version was written */
   stale: boolean;
   updated?: string;
   author?: string;
-  editable: boolean;
   content?: string;
-  original?: string;
+  tool_spec?: ToolSpec;
 }
 
 /** Development only: the demo bubble (lib/demo.svelte.ts) puts a function
@@ -1304,21 +1303,12 @@ class Api {
     return this.call<ThreadRecord>(`/api/collections/threads/records/${encodeURIComponent(id)}`);
   }
 
-  // ---- the department's AGENTS.md ----
-
-  /** A role's current version: the most recent. `null` if there is none yet. */
+  // ---- read-only prompt catalog ----
   async prompts() {
     return this.call<PromptInfo[]>('/api/prompts');
   }
   async prompt(key: string) {
     return this.call<PromptInfo>(`/api/prompt?key=${encodeURIComponent(key)}`);
-  }
-  /** Saving is a new version; `reset` goes back to the binary's original. */
-  savePrompt(key: string, content: string, reset = false) {
-    return this.call<PromptInfo>('/api/prompt', {
-      method: 'POST',
-      body: JSON.stringify({ key, content, reset }),
-    });
   }
 
   // ---- agent tokens ----
@@ -1331,7 +1321,7 @@ class Api {
     return out.items.map((t) => ({ ...t, ownerName: named(t.expand?.owner, '') }));
   }
 
-  createToken(name: string, days: number, profile: TokenProfile = 'lean') {
+  createToken(name: string, days: number, profile: TokenProfile = 'work') {
     return this.call<AgentToken>('/api/tokens', { method: 'POST', body: JSON.stringify({ name, days, profile }) });
   }
 
@@ -1840,37 +1830,6 @@ class Api {
    *  invoice belongs to none. */
   fileUrl(collection: string, id: string, file: string) {
     return `/api/files/${collection}/${id}/${file}`;
-  }
-
-  /** What was said in a thread, oldest to newest: a conversation reads
-   *  downwards, and the last line is the one you were waiting for. */
-  async comments(thread: string): Promise<Comment[]> {
-    const out = await this.call<{
-      items: {
-        id: string; thread: string; author: string; body: string; created: string;
-        expand?: { author?: { display_name?: string; email?: string; deleted_at?: string; avatar?: string } };
-      }[];
-    }>(
-      `/api/collections/comments/records?perPage=500&sort=created&expand=author` +
-        `&filter=${encodeURIComponent(`thread='${thread}'`)}`,
-    );
-    return out.items.map((c) => ({
-      id: c.id,
-      thread: c.thread,
-      author: c.author,
-      name: named(c.expand?.author, 'alguien'),
-      avatar: avatarUrl({ id: c.author, avatar: c.expand?.author?.avatar }, '64x64'),
-      body: c.body,
-      created: c.created,
-      mine: c.author === this.me?.id,
-    }));
-  }
-
-  /** The author is NOT sent: the server stamps it, so nobody signs as someone
-   *  else. Sending it from here would be asking permission for something
-   *  already decided. */
-  comment(thread: string, body: string) {
-    return this.create<{ id: string }>('comments', { thread, body });
   }
 
   /** "Still here." The server stamps the time; this only says who asked. */

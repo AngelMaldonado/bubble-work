@@ -1,7 +1,7 @@
 // Package report is a person's Report: their account of a day of work,
 // drafted at their checkout by an AI on their own machine (`bw collect` reads
 // git, the AI sessions and their thread copies; the raw sources never leave
-// it), and confirmed by them.
+// it), and confirmed by them; or directly published by their /collect run.
 //
 // A Report is an INPUT, like a document: what the person says they did. The
 // AI's draft is kept apart from what the person chose, and what publishing
@@ -10,8 +10,8 @@
 // operations (a thread's document, its state, a new thread, the Dump), and
 // those warm as they always do. This package is the only writer of `reports`.
 //
-// Readers: the person, and the leads of the teams the person is in. The
-// Watcher reads published ones next to the flow log.
+// Readers: the person and their team leads. A scoped /collect Report is read
+// only by leads of its project's team. The Watcher reads published ones.
 package report
 
 import (
@@ -42,7 +42,7 @@ type Item struct {
 	// work, decision or blocker
 	Kind string `json:"kind"`
 	What string `json:"what"`
-	// thread (an open one, by id), new-thread or dump
+	// thread (by id), new-thread, dump or unmatched (Report only)
 	Destination string `json:"destination"`
 	Thread      string `json:"thread,omitempty"`
 	// for a new thread: its name, and the bubble (id) or project (slug) it goes in
@@ -100,6 +100,7 @@ type ItemPatch struct {
 type Part struct {
 	Host      string   `json:"host"`
 	At        string   `json:"at"`
+	Project   string   `json:"project,omitempty"` // project id for a scoped /collect Report
 	DraftedBy string   `json:"drafted_by,omitempty"`
 	Sources   []string `json:"sources,omitempty"`
 }
@@ -245,6 +246,9 @@ func mayRead(app core.App, auth, rec *core.Record) bool {
 	}
 	if !bubble.IsPerson(auth) {
 		return false
+	}
+	if team, scoped := ScopedTeam(app, rec); scoped {
+		return bubble.LeadsTeam(app, auth, team)
 	}
 	rows, _ := app.FindRecordsByFilter("team_members", "user = {:u}", "", 0, 0, dbx.Params{"u": person})
 	for _, m := range rows {

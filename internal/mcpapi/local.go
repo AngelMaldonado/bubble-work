@@ -22,8 +22,7 @@ import (
 // time one changes.
 
 var (
-	// the server's current builder (Register); rebuilt when a description is
-	// edited in Prompts
+	// The same tool builder as external MCP connections.
 	localCurrent func() (*mcp.Server, *toolbox)
 	localTree    *tree.Tree
 )
@@ -35,7 +34,7 @@ var (
 // and what is not planning (inventory, My space, pins, artifacts).
 var PlanningReads = []string{
 	"team_list", "project_list", "project_board", "thread_get", "thread_history",
-	"document_list", "document_search", "document_read", "comment_list",
+	"document_list", "document_search", "document_read",
 	"sequence_next", "objective_list", "people_list", "change_list",
 	"dump_list", "dump_read", "pitch_list", "pitch_read",
 }

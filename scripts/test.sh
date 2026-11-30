@@ -233,22 +233,10 @@ chk "...and alice does get a 404 for that same one" \
   "$(code "$API/api/collections/bubbles/records/$BU_B" -H "Authorization: $A")" 404
 chk "anonymous does not see threads" "$(curl -s "$API/api/collections/threads/records" | j "['totalItems']")" 0
 
-# authorship: the server imposes it, the client does not choose it
-C1=$(post comments "$B" "{\"thread\":\"$T1ID\",\"author\":\"$AID\",\"body\":\"firmado como alice\"}")
-chk ">>> bob's comment is signed by BOB even though he asked for alice" "$(echo "$C1"|j "['author']")" "$BID"
-C1ID=$(echo "$C1"|j "['id']")
-# What is said stays said: the thread is a record you APPEND to. Not even the
-# author rewrites it — a thread whose sentences change stops being useful to understand
-# why something was decided, and the replies end up answering what is no longer there.
-# 403 and not 404, and the difference says something: a 404 is "no rule includes
-# you" and hides whether the row exists; a 403 is "this door is closed to
-# everyone", which is exactly what happens here.
-chk ">>> alice cannot edit bob's comment" \
-  "$(code -X PATCH "$API/api/collections/comments/records/$C1ID" -H "Authorization: $A" -H "$JS" -d '{"body":"editado"}')" 403
-chk ">>> nor can bob edit his own: comments are written, not rewritten" \
-  "$(code -X PATCH "$API/api/collections/comments/records/$C1ID" -H "Authorization: $B" -H "$JS" -d '{"body":"editado"}')" 403
-chk ">>> and nobody deletes them" \
-  "$(code -X DELETE "$API/api/collections/comments/records/$C1ID" -H "Authorization: $B")" 403
+chk ">>> a member cannot post new thread comments" \
+  "$(pcode comments "$B" "{\"thread\":\"$T1ID\",\"body\":\"removed feature\"}")" 404
+chk ">>> the comments collection no longer exists" \
+  "$(code "$API/api/collections/comments/records" -H "Authorization: $A")" 404
 
 L1=$(post thread_links "$B" "{\"thread\":\"$T1ID\",\"url\":\"https://example.com/pr/1\",\"title\":\"PR\",\"added_by\":\"$AID\"}")
 chk "the link is credited to whoever added it, not to whoever it claimed" "$(echo "$L1"|j "['added_by']")" "$BID"
@@ -533,8 +521,8 @@ chk ">>> the write that changed NOTHING left no evidence" \
   "$(evcount "(target='$T1ID'%26%26kind='document-changed')")" 4
 chk ">>> a link leaves evidence" \
   "$(evcount "(target='$T1ID'%26%26kind='link-added')")" 1
-chk ">>> so does a comment, but it is pulse" \
-  "$(evcount "(target='$T1ID'%26%26kind='comment')")" 1
+chk ">>> the rejected comment recorded no pulse" \
+  "$(evcount "(target='$T1ID'%26%26kind='comment')")" 0
 chk ">>> the wiki is recorded at workspace grain" \
   "$([ "$(evcount "(kind='doc-changed')")" -ge 4 ] && echo si || echo no)" si
 chk ">>> ...and NEVER at thread grain" \
@@ -956,8 +944,8 @@ chk ">>> the connect prompt comes out NOT filled in: the client fills the gaps" 
   "$(curl -s "$API/api/connect" | grep -c '{{token}}')" 1
 chk ">>> ...and carries the section an agent installs, with the project gap" \
   "$(curl -s "$API/api/connect" | grep -c '<SLUG>')" 2
-chk ">>> ...and the section makes reading agents_md mandatory" \
-  "$(curl -s "$API/api/connect" | grep -c 'llama a `agents_md` y síguela')" 1
+chk ">>> ...and asks permission to install the project section" \
+  "$(curl -s "$API/api/connect" | grep -c 'Pregunta antes de añadir o reemplazar esta sección')" 1
 # The section carries its version, set by the server; the same one goes in a
 # header for the per-harness commands.
 CONNV=$(curl -s -D - -o /dev/null "$API/api/connect" | tr -d '\r' | sed -nE 's/^[Xx]-[Bb]ubble-[Cc]onnect-[Vv]ersion: (.*)$/\1/p')
@@ -972,11 +960,11 @@ chk ">>> house_rules no longer exists: it was a second copy" \
   "$(curl -s "$API/api/house-rules" | grep -c '<SLUG>')" 0
 
 # ---- the department's AGENTS.md: the lead writes it, every agent reads it ----
-chk ">>> with no versions, agents_md says so instead of failing" \
+chk ">>> with no versions, agents_md inherits the shared defaults" \
   "$(mcptext "$A" agents_md '{}' | head -1 | sed -E 's/release [0-9a-f]{16}/release R/')" \
-  "AGENTS.md (operators) · release R · el departamento todavía no ha escrito ninguna versión"
-chk "...and carries the current section, to replace an old one" \
-  "$(mcptext "$A" agents_md '{}' | grep -c "^Versión de esta sección: \`bubble-work connect $CONNV\`.$")" 1
+  "AGENTS.md (operators) · release R · reglas compartidas por defecto"
+chk "...without installing or replacing a local section" \
+  "$(mcptext "$A" agents_md '{}' | grep -c 'bubble-work connect')" 0
 ARG="{\"role\":\"operators\",\"content\":\"x\",\"author\":\"$AID\"}"
 chk ">>> a member does NOT create a version" \
   "$(pcode agents_md "$A" "$ARG")" 400
@@ -999,16 +987,10 @@ chk ">>> the lead gets the planner one" \
   "$(mcptext "$C" agents_md '{}' | lastdept)" "# Plan v1"
 chk "...and can read the operators one" \
   "$(mcptext "$C" agents_md '{"role":"operators"}' | lastdept)" "# WoW v2"
-chk ">>> agents_md carries the Bubble guide" \
-  "$(mcptext "$A" agents_md '{}' | sed -n 3p)" "# Bubble Work — guía para agentes"
-chk ">>> ...the entities, with wiki, artifacts and pins" \
-  "$(mcptext "$A" agents_md '{}' | grep -cE '^- \*\*(Proyecto|Módulo|Hilo|Artefactos temporales|Pines)\*\*')" 5
-chk ">>> ...and the tools table, generated from the registry" \
-  "$(mcptext "$A" agents_md '{}' | grep -cE '^\| `[a-z_]+` \|')" 80
-chk ">>> ...by category" \
-  "$(mcptext "$A" agents_md '{}' | grep -c '^### Módulos (burbujas)$')" 1
-chk ">>> ...and the grilling protocol does NOT: it arrives when the artifact is created" \
-  "$(mcptext "$A" agents_md '{}' | grep -c '^# Interrogatorio a través de Bubble')" 0
+chk ">>> agents_md carries a short orientation" \
+  "$(mcptext "$A" agents_md '{}' | sed -n 3p)" "# Bubble Work"
+chk ">>> ...without the tool table or artifact protocol" \
+  "$(mcptext "$A" agents_md '{}' | grep -cE '^## Tools por categoría|^# Protocolo de interrogatorio privado')" 0
 AGV=$(list agents_md "$C" | j "['items'][0]['id']")
 chk ">>> a version isn't edited" \
   "$(code -X PATCH "$API/api/collections/agents_md/records/$AGV" -H "Authorization: $C" -H "$JS" -d '{"content":"otra"}')" 403
@@ -1018,8 +1000,8 @@ chk ">>> nor deleted" \
 chk ">>> the guide is a prompt AND a tool (not every client lists prompts)" \
   "$(mcp "$A" "prompts/list" "{}" | python3 -c 'import sys,json
 print(",".join(p["name"] for p in json.load(sys.stdin)["result"]["prompts"]))')" bubble-work
-chk "/api/guide serves the same guide as agents_md" \
-  "$(curl -s "$API/api/guide" | head -1)" "# Bubble Work — guía para agentes"
+chk "/api/guide serves the on-demand agent reference" \
+  "$(curl -s "$API/api/guide" | head -1)" "# Bubble Work — referencia para agentes"
 chk "without a token, /mcp doesn't answer" \
   "$(curl -s -o /dev/null -w '%{http_code}' -X POST "$API/mcp" -H "$JS" -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}')" 401
 
@@ -1229,26 +1211,6 @@ chk ">>> ...whoever isn't one sees the plan with no objectives" \
   "$(mcptext "$A" objective_list "{}" | python3 -c 'import sys,json;print(len(json.load(sys.stdin)["objectives"]))')" 0
 chk ">>> ...and the inbox does NOT cross MCP, not even their own" \
   "$(mcptext "$B" objective_list "{}" | python3 -c 'import sys,json;print("inbox" in json.load(sys.stdin))')" False
-
-# Commenting is PULSE: it keeps the thread out of the grave and does NOT warm it. It's
-# exactly what lets an agent say "I searched and there was nothing" without pretending
-# it produced evidence.
-ARG="{\"thread\":\"$NTID\",\"body\":\"Revisé el log y no encontré el error\"}"
-chk ">>> an agent comments" \
-  "$(mcptext "$A" comment_create "$ARG" | python3 -c 'import sys,json;print("si" if json.load(sys.stdin).get("id") else "no")')" si
-ARG="{\"thread\":\"$NTID\"}"
-chk ">>> ...and reads the thread" \
-  "$(mcptext "$A" comment_list "$ARG" | python3 -c 'import sys,json;print(len(json.load(sys.stdin)) >= 1)')" True
-ARG="{\"project\":\"alpha\"}"
-chk ">>> commenting does NOT warm: it stays as pulse" \
-  "$(mcptext "$A" project_board "$ARG" | python3 -c 'import sys,json
-t=next(x for x in json.load(sys.stdin)["threads"] if x["id"]=="'"$NTID"'")
-print("si" if t["pulse"] else t)')" si
-chk ">>> the stream filters by the rule: erin doesn't get what she can't read" \
-  "$(curl -s "$API/api/collections/comments/records?perPage=1" -H "Authorization: $ER" | j "['totalItems']")" 0
-ARG="{\"thread\":\"$NTID\",\"body\":\"hola\"}"
-chk ">>> erin doesn't comment on a thread she can't reach" \
-  "$(mcptext "$ER" comment_create "$ARG" | grep -c "not found")" 1
 
 ARG="{\"thread\":\"$NTID\"}"
 chk ">>> timeline: what happened to the thread and when" \
@@ -1817,14 +1779,14 @@ rm -f "$APNG" "$APNG.dl" "$ATXT"
 echo
 tpost(){ curl -s -X POST "$API/api/tokens$2" -H "Authorization: $1" -H "$JS" -d "$3"; }
 tcode(){ code -X POST "$API/api/tokens$2" -H "Authorization: $1" -H "$JS" -d "$3"; }
-NEWTOK=$(tpost "$A" "" '{"name":"agente de alice","days":0}')
+NEWTOK=$(tpost "$A" "" '{"name":"agente de alice","days":0,"profile":"lean"}')
 TOK=$(echo "$NEWTOK" | j "['token']")
 TOKID=$(echo "$NEWTOK" | j "['id']")
 chk ">>> alice generates an agent token, and it is shown to her once" "${TOK:0:3}" "bw_"
 chk "...with no expiry if asked that way" "$(echo "$NEWTOK" | j "['expires_at']")" ""
 chk ">>> with it, an agent enters the MCP as alice" \
   "$(mcptext "Bearer $TOK" project_list '{}' | grep -c '"alpha"')" 1
-chk "...and the token is lean unless asked otherwise" "$(echo "$NEWTOK" | j "['profile']")" lean
+chk "...and the token keeps the requested lean profile" "$(echo "$NEWTOK" | j "['profile']")" lean
 chk "...so it lists only the lean tools" \
   "$(curl -s -X POST "$API/mcp" -H "Authorization: Bearer $TOK" -H "$JS" -H 'Accept: application/json, text/event-stream' \
      -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | sed -nE 's/^data: (.*)$/\1/p' | tail -1 \
@@ -1844,8 +1806,8 @@ REL=$(echo "$INS" | head -1 | sed -nE 's/.*release ([0-9a-f]{16}).*/\1/p')
 chk ">>> initialize brings instructions with the current release" "${#REL}" 16
 chk "...which fit in what Claude Code delivers" \
   "$(echo "$INIT" | python3 -c 'import sys,json;s=json.load(sys.stdin)["result"]["instructions"];print(len(s.encode("utf-16-le"))//2<=2048)')" True
-chk "...and point to agents_md and to the current section" \
-  "$(echo "$INS" | grep -c -e '`agents_md`' -e "bubble-work connect $CONNV")" 2
+chk "...and point to agents_md and identify the setup version" \
+  "$(echo "$INS" | grep -c -e '`agents_md`' -e "sección de conexión $CONNV")" 2
 chk "...the same release /api/agents/release reports" \
   "$(curl -s "$API/api/agents/release" -H "Authorization: $A" | j "['operators_lean']")" "$REL"
 chk ">>> the server records the agent's client" "$(tokrec client)" "claude-code 2.1.2"
@@ -2439,14 +2401,12 @@ chk ">>> handed off, it is no longer written" \
   "$(mcptext "$A" artifact_append '{"id":"'$GID'","entries":[{"type":"note","data":{"text":"x"}}]}' | grep -c 'read-only')" 1
 chk ">>> grilling warms NOTHING: no event" \
   "$(curl -s "$API/api/collections/events/records?perPage=1" -H "Authorization: $SU" | j "['totalItems']")" "$EV0"
-chk ">>> agents_md teaches paragraphs without hard-wrap to the operator" \
-  "$(mcptext "$A" agents_md '{}' | grep -c 'no hagas hard-wrap')" 1
-chk ">>> ...and to the planner too" \
-  "$(mcptext "$C" agents_md '{}' | grep -c 'no hagas hard-wrap')" 1
+chk ">>> the on-demand Markdown prompt teaches paragraphs without hard-wrap" \
+  "$(curl -s "$API/api/prompt?key=markdown" -H "Authorization: $A" | j "['content']" | grep -c 'no hagas hard-wrap')" 1
 chk ">>> the grill protocol arrives when one is created" \
   "$(mcptool "$A" artifact_create '{"kind":"grill","topic":"protocolo"}' | python3 -c 'import sys,json
 c=json.load(sys.stdin)["result"]["content"]
-print(len(c), c[1]["text"].splitlines()[0], "url" in json.loads(c[0]["text"]))')" "2 # Interrogatorio a través de Bubble True"
+print(len(c), c[1]["text"].splitlines()[0], "url" in json.loads(c[0]["text"]))')" "2 # Protocolo de interrogatorio privado True"
 
 NOTE2=$(mcptext "$A" dump_capture '{"note":"Cobrar por adelantado"}' | j "['id']")
 GR2=$(mcptext "$A" artifact_create '{"kind":"grill","idea":"'$NOTE2'"}')
@@ -2713,37 +2673,15 @@ chk ">>> the read planner requires a session" "$(code "$API/api/planner/read")" 
 # the original.
 echo
 chk ">>> the list brings the AGENTS.md files, the system and the tools" \
-  "$(curl -s "$API/api/prompts" -H "Authorization: $A" | python3 -c 'import sys,json;d=json.load(sys.stdin);g={x["group"] for x in d};print(sorted(g), any(x["key"]=="tool/document_edit" for x in d), any(x["key"] in ("guide","house_rules") for x in d))')" "['agentes', 'sistema', 'tools'] True False"
+  "$(curl -s "$API/api/prompts" -H "Authorization: $A" | python3 -c 'import sys,json;d=json.load(sys.stdin);g={x["group"] for x in d};print(sorted(g), any(x["key"]=="tool/document_edit" for x in d), any(x["key"] in ("guide","house_rules") for x in d))')" "['agentes', 'in_app', 'sistema', 'skills', 'tools'] True False"
 chk ">>> a member reads them" "$(code "$API/api/prompt?key=agents_guide" -H "Authorization: $A")" 200
 chk "...except the planner's AGENTS.md, which belongs to the lead" "$(code "$API/api/prompt?key=agents/planner" -H "Authorization: $A")" 404
 chk "...but doesn't edit them" \
   "$(code -X POST "$API/api/prompt" -H "Authorization: $A" -H "$JS" -d '{"key":"agents_guide","content":"x"}')" 403
-chk ">>> the lead edits a tool's description" \
-  "$(curl -s -X POST "$API/api/prompt" -H "Authorization: $C" -H "$JS" -d '{"key":"tool/thread_history","content":"EDITADA: qué le pasó al hilo"}' | j "['edited']")" True
-chk "...and the agent sees it on the next call" \
-  "$(mcp "$A" "tools/list" "{}" | python3 -c 'import sys,json;print([t["description"] for t in json.load(sys.stdin)["result"]["tools"] if t["name"]=="thread_history"][0])')" "EDITADA: qué le pasó al hilo"
-chk ">>> restoring goes back to the binary's original" \
-  "$(curl -s -X POST "$API/api/prompt" -H "Authorization: $C" -H "$JS" -d '{"key":"tool/thread_history","reset":true}' | j "['edited']")" False
-chk "...and so does the agent" \
-  "$(mcp "$A" "tools/list" "{}" | python3 -c 'import sys,json;print([t["description"] for t in json.load(sys.stdin)["result"]["tools"] if t["name"]=="thread_history"][0].startswith("EDITADA"))')" False
-chk ">>> the edited guide is what agents_md serves" \
-  "$(curl -s -X POST "$API/api/prompt" -H "Authorization: $C" -H "$JS" -d '{"key":"agents_guide","content":"# Guía editada"}' >/dev/null; mcptext "$A" agents_md '{}' | sed -n 3p)" "# Guía editada"
-chk ">>> ...and the tools table stays: it's generated, not edited" \
-  "$(mcptext "$A" agents_md '{}' | grep -c '^## Tools por categoría')" 1
-curl -s -X POST "$API/api/prompt" -H "Authorization: $C" -H "$JS" -d '{"key":"agents_guide","reset":true}' >/dev/null
-# Instructions arrive in every session and Claude Code cuts them at 2,048
-# characters without warning: what doesn't fit isn't saved.
-LONGINS=$(python3 -c 'import json;print(json.dumps({"key":"instructions","content":"x"*2100}))')
-chk ">>> instructions longer than 2,048 characters are rejected" \
-  "$(code -X POST "$API/api/prompt" -H "Authorization: $C" -H "$JS" -d "$LONGINS")" 400
-curl -s -X POST "$API/api/prompt" -H "Authorization: $C" -H "$JS" -d '{"key":"instructions","content":"EDITADAS release {{release}} ({{role}})"}' >/dev/null
-chk "...and ones that fit arrive in the next initialize, filled in" \
-  "$(mcp "$A" initialize '{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}' | j "['result']['instructions']" | sed -E 's/[0-9a-f]{16}/R/')" "EDITADAS release R (operators)"
-curl -s -X POST "$API/api/prompt" -H "Authorization: $C" -H "$JS" -d '{"key":"instructions","reset":true}' >/dev/null
-chk ">>> an empty prompt is rejected: you have to restore" \
-  "$(code -X POST "$API/api/prompt" -H "Authorization: $C" -H "$JS" -d '{"key":"grill","content":"  "}')" 400
-chk ">>> the AGENTS.md is saved through the same door" \
-  "$(curl -s -X POST "$API/api/prompt" -H "Authorization: $C" -H "$JS" -d '{"key":"agents/operators","content":"# Operadores v2"}' | j "['content']")" "# Operadores v2"
+chk ">>> Prompts is read-only even for the global lead" \
+  "$(code -X POST "$API/api/prompt" -H "Authorization: $C" -H "$JS" -d '{"key":"tool/thread_history","content":"EDITADA"}')" 403
+chk ">>> a tool page includes a request and response example" \
+  "$(curl -s "$API/api/prompt?key=tool/work_open" -H "Authorization: $A" | j "['tool_spec']['arguments']['thread']")" "moon-library#7"
 chk ">>> nobody writes a version through the records API" \
   "$(pcode prompt_versions "$C" '{"key":"agents_guide","content":"x","author":"'$CID'"}')" 403
 
@@ -3186,6 +3124,9 @@ gm(){ curl -s "$@" -H "$JS"; }
 chk "unconfigured, the AI says it isn't there" "$(gm "$API/api/ai/config" -H "Authorization: $A" | j "['configured']")" False
 chk ">>> only the global lead configures the AI" \
   "$(code -X POST "$API/api/ai/config" -H "Authorization: $A" -H "$JS" -d '{"base_url":"http://x","api_key":"k","model":"m"}')" 403
+chk ">>> the team must opt in before the API opens a session" \
+  "$(code -X POST "$API/api/grillme/sessions" -H "Authorization: $A" -H "$JS" -d "{\"team\":\"$TI\",\"text\":\"hola\"}")" 403
+chk "a lead enables Grill Me for the team" "$(featc "$C" "$TI" '{"key":"grillme","value":"on"}')" 200
 chk "...and without AI no session opens" \
   "$(code -X POST "$API/api/grillme/sessions" -H "Authorization: $A" -H "$JS" -d "{\"team\":\"$TI\",\"text\":\"hola\"}")" 400
 chk "testing with a bad key gives the proxy's phrase" \

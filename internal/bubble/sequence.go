@@ -3,10 +3,13 @@ package bubble
 import (
 	"net/http"
 	"sort"
+	"time"
 
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
+
+	"github.com/AngelMaldonado/bubble-work/internal/flow"
 )
 
 // The department's execution sequence.
@@ -43,8 +46,8 @@ type NextStep struct {
 // default team): the current step (its open threads, in parallel), the next
 // one, and the first open thread of the sequence that is theirs (assigned, or
 // unassigned in a bubble they own). Only with threads they can see. Each team
-// has its own line.
-func Next(app core.App, auth *core.Record, team string) (map[string]any, error) {
+// has its own line and calendar, which may be in a build cycle or cooldown.
+func Next(app core.App, auth *core.Record, team string, now time.Time) (map[string]any, error) {
 	if !isPersonAuth(auth) {
 		return nil, ErrNotAPerson
 	}
@@ -158,6 +161,11 @@ func Next(app core.App, auth *core.Record, team string) (map[string]any, error) 
 	out := map[string]any{"enabled": true, "now": step(0), "then": step(1), "mine": mine}
 	if teamID != "" {
 		out["team"] = map[string]any{"id": teamID, "name": teamName}
+		if c, ok := cycleOf(app, teamID); ok {
+			if periods := flow.Cycles(c.anchor, c.weeks, c.cooldown, now, 1); len(periods) > 0 {
+				out["period"] = periods[0]
+			}
+		}
 	}
 	return out, nil
 }

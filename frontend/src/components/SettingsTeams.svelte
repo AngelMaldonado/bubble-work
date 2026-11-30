@@ -189,10 +189,10 @@
           {@const on = teamFeatureOn(features, tm, f.key)}
           <!-- One card per feature: the icon in colour if on, in clay if not;
                below, who decides it. -->
-          <div class="feat" class:on>
+          <div class="feat" class:on title={f.upcoming ? t('Coming soon') : undefined}>
             <Icon of={f.icon} tint={on} clay={!on} size="2.4rem" />
             <div class="feat-body">
-              <b class="feat-name">{f.label}{#if f.experimental}<span class="exp">{t('experimental')}</span>{/if}</b>
+              <b class="feat-name">{f.label}{#if f.upcoming}<span class="exp">{t('Coming soon')}</span>{:else if f.experimental}<span class="exp">{t('experimental')}</span>{/if}</b>
               <span class="feat-state">
                 {on ? (own ? t('On by the team') : t('On, inherited')) : own ? t('Off by the team') : t('Off, inherited')}
               </span>
@@ -200,7 +200,7 @@
                 <span class="seg" role="radiogroup" aria-label={t('{feature} in {team}', { feature: f.label, team: tm.name })}>
                   {#each CHOICES as c (c.value)}
                     <button type="button" role="radio" aria-checked={own === c.value} class:sel={own === c.value}
-                      disabled={!!busy} onclick={() => setFeature(tm, f.key, c.value)}>{c.label}</button>
+                      disabled={f.upcoming || !!busy} onclick={() => setFeature(tm, f.key, c.value)}>{c.label}</button>
                   {/each}
                 </span>
               {/if}

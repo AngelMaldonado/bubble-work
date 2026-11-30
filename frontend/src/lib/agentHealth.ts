@@ -26,9 +26,10 @@ export const short = (v?: string) => (v ?? '').slice(0, 7);
 
 /** Unused, no releases (an old server) or revoked: nothing to say. */
 /** The release a token should have read: its role's, and the short guide's
- *  if the token is lean. No profile is a server from before profiles: full. */
+ *  for Lean or Work. No profile is a server from before profiles: Full. */
 export function wantedRelease(t: Pick<AgentToken, 'release_role' | 'profile'>, cur: AgentReleases | null, role = t.release_role): string {
   if (!cur) return '';
+  if (t.profile === 'work') return (role === 'planner' ? cur.planner_work : cur.operators_work) ?? '';
   const lean = t.profile === 'lean';
   if (role === 'planner') return (lean ? cur.planner_lean : cur.planner) ?? '';
   return (lean ? cur.operators_lean : cur.operators) ?? '';

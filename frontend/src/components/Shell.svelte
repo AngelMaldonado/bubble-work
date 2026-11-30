@@ -543,12 +543,13 @@
           {#if !chatsShut}
             <Navigation.Group class="views chats" id="side-chats">
               <Navigation.Menu>
-                <div class="proj" class:on={chat === ''}>
-                  <a class="pin-row" data-scope="navigation" data-part="trigger" data-layout="sidebar" href={chatHref('')}
-                    title={t('New chat')} onclick={(e) => routeClick(e, '')}>
-                    <span class="pin plus"><PlusIcon size={14} /></span>
+                <div class="proj off">
+                  <span class="pin-row" data-scope="navigation" data-part="trigger" data-layout="sidebar"
+                    role="link" aria-disabled="true" title={t('Coming soon')}>
+                    <span class="pin"><PlusIcon size={14} /></span>
                     <span data-scope="navigation" data-part="trigger-text" data-layout="sidebar">{t('New chat')}</span>
-                  </a>
+                    <span class="off-why">{t('Coming soon')}</span>
+                  </span>
                 </div>
                 {#each listedChats as c (c.id)}
                   <div class="proj tile" class:on={chat === c.id}>
@@ -1087,7 +1088,6 @@
     font-size: 0.72rem; font-weight: 700;
   }
   /* A chat: its mode in the square; thinking pulses, a failed turn is red. */
-  .pin.plus { background: var(--accent); color: var(--color-primary-contrast-500, white); }
   .pin.think { box-shadow: 0 0 0 2px var(--accent); animation: chat-think 1.2s ease-in-out infinite; }
   .pin.bad { box-shadow: 0 0 0 2px var(--color-error-500, #c33); }
   @keyframes chat-think { 50% { opacity: 0.45; } }

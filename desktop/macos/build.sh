@@ -5,6 +5,7 @@
 #
 # Usage:
 #   desktop/macos/build.sh [dest-dir]     # default dest: ~/Applications
+#   BUBBLEBAR_PACKAGE=1 desktop/macos/build.sh <staging-dir>  # universal, no registration
 #
 # BubbleBar lives in the macOS status bar (top-right, like Drive / Tailscale):
 # an icon that changes with Bubble Work's activity, and a native dropdown that
@@ -22,6 +23,11 @@ name="BubbleBar"
 bundleid="mx.cuby.bubblebar"
 exe="BubbleBar"
 dest="${1:-$HOME/Applications}"
+package="${BUBBLEBAR_PACKAGE:-0}"
+if [[ "$package" == 1 && $# == 0 ]]; then
+  echo 'Packaging requires a staging directory.' >&2
+  exit 1
+fi
 
 here="$(cd "$(dirname "$0")" && pwd)"
 app="$dest/$name.app"
@@ -33,7 +39,7 @@ mkdir -p "$dest"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 
 # Assemble the bundle
-"$lsr" -u "$app" 2>/dev/null || true
+if [[ "$package" != 1 ]]; then "$lsr" -u "$app" 2>/dev/null || true; fi
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cat > "$app/Contents/Info.plist" <<PLIST
@@ -57,14 +63,23 @@ cat > "$app/Contents/Info.plist" <<PLIST
 PLIST
 
 # Compile
-swift build -c release --package-path "$here"
-cp "$(swift build -c release --package-path "$here" --show-bin-path)/$exe" "$app/Contents/MacOS/$exe"
+if [[ "$package" == 1 ]]; then
+  for arch in arm64 x86_64; do
+    swift build -c release --package-path "$here" --arch "$arch"
+    bin_dir=$(swift build -c release --package-path "$here" --arch "$arch" --show-bin-path)
+    cp "$bin_dir/$exe" "$tmp/$arch"
+  done
+  lipo -create "$tmp/arm64" "$tmp/x86_64" -output "$app/Contents/MacOS/$exe"
+else
+  swift build -c release --package-path "$here"
+  cp "$(swift build -c release --package-path "$here" --show-bin-path)/$exe" "$app/Contents/MacOS/$exe"
+fi
 
 # App icon and menu-bar images from Assets/ (Assets/src/make.py makes them).
 # Without Assets/AppIcon.png, the binary renders the plain orb headlessly.
 cp "$here"/Assets/*.png "$app/Contents/Resources/" 2>/dev/null || true
 # The notification sound (UNNotificationSound reads it from Resources).
-cp "$here"/Assets/*.caf "$app/Contents/Resources/" 2>/dev/null || true
+cp "$here/Assets/notify.caf" "$app/Contents/Resources/"
 icon="$here/Assets/AppIcon.png"
 if [ ! -s "$icon" ]; then
   icon="$tmp/orb.png"
@@ -75,10 +90,9 @@ fi
 # Ad-hoc sign (stable id for SMAppService + UserNotifications)
 codesign --force --deep --sign - "$app"
 
-# Register
-touch "$app"
-"$lsr" -f "$app" 2>/dev/null || true
-
 echo "Built: $app"
-echo "Open:  open \"$app\""
-echo "(the menu-bar icon appears top-right; without a login, use Detectar sesión in its menu)"
+if [[ "$package" != 1 ]]; then
+  touch "$app"
+  "$lsr" -f "$app" 2>/dev/null || true
+  echo "Open:  open \"$app\""
+fi

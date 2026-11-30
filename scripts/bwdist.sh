@@ -14,4 +14,6 @@ for target in darwin/arm64 darwin/amd64 linux/arm64 linux/amd64; do
     -ldflags "-s -w -X main.version=$version" -o "$out/bw-$os-$arch" ./cmd/bw
 done
 cd "$out"
-if command -v sha256sum >/dev/null 2>&1; then sha256sum bw-* > SHA256SUMS; else shasum -a 256 bw-* > SHA256SUMS; fi
+set -- bw-*
+if [ -f BubbleBar.zip ]; then set -- "$@" BubbleBar.zip; fi
+if command -v sha256sum >/dev/null 2>&1; then sha256sum "$@" > SHA256SUMS; else shasum -a 256 "$@" > SHA256SUMS; fi

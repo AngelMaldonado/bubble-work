@@ -63,10 +63,9 @@
     { days: 0, label: t('No expiry') },
   ];
 
-  // Which MCP surface a token opens. Lean: the agent finds and reads the work,
-  // and writes through `bw` (which logs in with a full token of its own).
-  // Full: every tool, for assistants that cannot run bw.
+  // Token profiles limit the MCP tools an agent can call. The CLI signs in separately.
   const PROFILES: { value: TokenProfile; label: string }[] = [
+    { value: 'work', label: t('Work: plan, deliver, and request review') },
     { value: 'lean', label: t('Lean: reads, writes with bw') },
     { value: 'full', label: t('Full: every tool') },
   ];
@@ -74,7 +73,7 @@
   // ---- generate ----
   let name = $state('');
   let days = $state(90);
-  let profile = $state<TokenProfile>('lean');
+  let profile = $state<TokenProfile>('work');
   let creating = $state(false);
   let fresh = $state<AgentToken | null>(null);
   let copied = $state('');
@@ -121,6 +120,18 @@
     }
   }
   const mcpUrl = `${location.origin}/mcp`;
+  const skillUrl = `${location.origin}/skill/install.sh`;
+  const skillCommand = `curl -fsSL '${skillUrl.replaceAll("'", "'\\''")}' | bash`;
+  let skillCopied = $state(false);
+  async function copySkillCommand() {
+    try {
+      await navigator.clipboard.writeText(skillCommand);
+      skillCopied = true;
+      setTimeout(() => (skillCopied = false), 1800);
+    } catch {
+      error = t('The browser did not allow copying to the clipboard.');
+    }
+  }
 
   // Always at hand, tokens or not: with a freshly generated one it carries it;
   // without one, a gap and a note saying what to paste.
@@ -200,9 +211,10 @@
   <div class="set-card connect">
     <Icon of="robot" tint size="2.6rem" />
     <div class="grow">
-      <h3>{t('Connect your agent')}</h3>
+      <h3>{t('Connect to the Bubble Work MCP server')}</h3>
+      <p class="help">{t('Use MCP for routine work. No CLI required.')}</p>
       <p class="help">
-        {t('Paste it into your assistant and it sets itself up.')}{fresh?.token ? ' ' + t('It carries the token you just generated.') : ''}
+        <code>{mcpUrl}</code> · {t('Paste the connection prompt into your agent.')}{fresh?.token ? ' ' + t('It carries the token you just generated.') : ''}
       </p>
     </div>
     <!-- Both faces share one cell, so the button keeps its width while one
@@ -228,7 +240,7 @@
         bind:value={name} />
       <span class="expiry"><FilterPick items={EXPIRY.map((x) => ({ value: String(x.days), label: x.label }))} value={String(days)}
         allowEmpty={false} label={t('expiry')} onchange={(v) => (days = Number(v))} /></span>
-      <span class="expiry" title={t('Lean lists a few reads and a capture (the agent writes with bw); full lists every tool, for assistants that cannot run bw.')}><FilterPick items={PROFILES} value={profile}
+      <span class="expiry" title={t('Work covers routine MCP tasks. Full adds specialized tools, including pitch drafting. Lean is for limited MCP access.')}><FilterPick items={PROFILES} value={profile}
         allowEmpty={false} label={t('tools')} onchange={(v) => (profile = v as TokenProfile)} /></span>
       <button class="btn btn-sm preset-filled-primary-500" type="submit" disabled={creating || !name.trim()}>
         {#if creating}<Loading compact label={t('Generating token')} />{:else}{t('Generate')}{/if}
@@ -259,6 +271,26 @@
       </details>
     </div>
   {/if}
+
+  <div class="set-card">
+    <h3>{t('Optional skills and desktop tools')}</h3>
+    <p class="help">{t('Install Operator and Grill Me, with optional Lead and Collect skills. Skills teach the workflow; they do not connect your agent to MCP.')}</p>
+    <p class="help">{t('Install bw if you want a local checkout. The installer also offers BubbleBar on supported Macs. Both are optional.')}</p>
+    <div class="skill-command">
+      <pre class="select-all"><code>{skillCommand}</code></pre>
+      <button class="btn btn-sm preset-tonal-surface" type="button" onclick={copySkillCommand}
+        aria-label={t('Copy skill install command')}>
+        <CopyIcon size={16} aria-hidden="true" />
+        <span aria-live="polite">{skillCopied ? t('✓ copied') : t('Copy')}</span>
+      </button>
+    </div>
+    <div class="set-row mt-3">
+      <a class="btn btn-sm preset-tonal-surface" href="/skill/bubble-work.zip" download="bubble-work.zip">{t('Download Operator ZIP')}</a>
+      <a class="btn btn-sm preset-tonal-surface" href="/skill/bubble-work-grill.zip" download="bubble-work-grill.zip">{t('Download Grill Me ZIP')}</a>
+      <a class="btn btn-sm preset-tonal-surface" href="/skill/bubble-work-lead.zip" download="bubble-work-lead.zip">{t('Download Lead ZIP')}</a>
+      <a class="btn btn-sm preset-tonal-surface" href="/skill/collect.zip" download="collect.zip">{t('Download Collect ZIP')}</a>
+    </div>
+  </div>
 
   <div class="set-card">
     <div class="set-row head">
@@ -316,7 +348,7 @@
               <p class="meta when">
                 <!-- A revoked token stays a week and a job deletes it (tokens.go). -->
                 <span class="pill {st.key}" title={st.key === 'revoked' ? t('Deletes itself a week after being revoked') : undefined}>{st.text}</span>
-                <span class="pill profile" title={tk.profile === 'full' ? t('Lists every tool') : t('Lists a few reads and a capture; the agent writes with bw')}>{tk.profile === 'full' ? t('full') : t('lean')}</span>
+                <span class="pill profile" title={PROFILES.find((p) => p.value === (tk.profile || 'lean'))?.label}>{tk.profile === 'full' ? t('full') : tk.profile === 'work' ? t('work') : t('lean')}</span>
                 <span>{t('created {ago}', { ago: ago(tk.created) })} · {tk.last_used_at ? t('used {ago}', { ago: ago(tk.last_used_at) }) : t('never used')}</span>
               </p>
             </div>
@@ -325,9 +357,7 @@
               <AgentsMdBadge read={tk.release_read} at={tk.release_read_at} {role}
                 want={wantedRelease(tk, releases, role)} />
               {#if health.install === 'old'}
-                <!-- Informative, in grey: the agent updates the CLAUDE.md section
-                     by itself when reading agents_md; this measures its config
-                     header, which only changes when the prompt is pasted again. -->
+                <!-- This measures the connection header, not the live guide. -->
                 <Tooltip openDelay={120} closeDelay={60} positioning={{ placement: 'top' }}>
                   <Tooltip.Trigger>
                     {#snippet element(attributes: Record<string, unknown>)}
@@ -341,8 +371,7 @@
                           <strong>{t('Previous install')}</strong>
                           <span>{t('installed with')} <b class="ver">{short(tk.connect_version)}</b></span>
                           <span>{t('current version')} <b class="ver">{short(releases?.connect)}</b></span>
-                          <span>{t('Its section updates itself when reading agents_md;')}</span>
-                          <span>{t('the header, when the prompt is pasted again.')}</span>
+                          <span>{t('Copy the current connection prompt to refresh this setup.')}</span>
                         </span>
                       </Tooltip.Content>
                     </Tooltip.Positioner>
@@ -373,11 +402,9 @@
                         <Menu.Item value="rename"><Menu.ItemText>{t('Rename')}</Menu.ItemText></Menu.Item>
                       {/if}
                       {#if tk.owner === me.id || isLead}
-                        {#if tk.profile === 'full'}
-                          <Menu.Item value="profile:lean"><Menu.ItemText>{t('Make it lean')}</Menu.ItemText></Menu.Item>
-                        {:else}
-                          <Menu.Item value="profile:full"><Menu.ItemText>{t('Make it full')}</Menu.ItemText></Menu.Item>
-                        {/if}
+                        {#each PROFILES.filter((p) => p.value !== (tk.profile || 'lean')) as p (p.value)}
+                          <Menu.Item value={'profile:' + p.value}><Menu.ItemText>{p.label}</Menu.ItemText></Menu.Item>
+                        {/each}
                         <Menu.Separator />
                       {/if}
                       <Menu.Item value="revoke"><Menu.ItemText><span class="danger">{t('Revoke')}</span></Menu.ItemText></Menu.Item>
@@ -404,6 +431,20 @@
 <Confirm bind:ask={doom} />
 
 <style>
+  .skill-command {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.75rem;
+    min-height: 3.5rem;
+    padding: 0.65rem 0.75rem 0.65rem 1rem;
+    border-radius: 0.75rem;
+    background: var(--hover);
+  }
+  .skill-command pre { margin: 0; padding: 0; overflow-x: auto; background: transparent; }
+  .skill-command code { padding: 0; background: transparent; }
+  .skill-command button { white-space: nowrap; }
+
   /* ---- the copy button's confirmation ---- */
   .copy-btn { position: relative; display: inline-grid; overflow: hidden; isolation: isolate; transition: background-color 0.3s ease, transform 0.15s ease; }
   .copy-btn:active { transform: scale(0.97); }

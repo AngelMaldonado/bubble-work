@@ -7,6 +7,9 @@
 **/.env
 **/.env.*
 dist
+internal/bwdist/dist/bw-*
+internal/bwdist/dist/SHA256SUMS
+!internal/bwdist/dist/BubbleBar.zip
 pb_data
 repos
 v0-reko

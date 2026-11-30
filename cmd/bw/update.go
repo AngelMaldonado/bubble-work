@@ -16,7 +16,7 @@ import (
 // `bw update`: the bw the instance serves, if it is not this one. The instance
 // embeds the bw built with it, so after it updates, bw follows it. The
 // download is checked against the instance's SHA256SUMS before it replaces
-// anything; then the new binary refreshes the skill (`bw install`).
+// anything. Only a legacy installation refreshes its /bubble skill and settings.
 func cmdUpdate(args []string) {
 	cur, err := loadLogins().current()
 	check(err)
@@ -46,9 +46,11 @@ func cmdUpdate(args []string) {
 	}
 	check(writeFile(target, bin, 0o755))
 	fmt.Printf("updated %s from %s\n", target, hostOf(cur.Endpoint))
-	cmd := exec.Command(target, "install")
-	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-	_ = cmd.Run()
+	if _, err := os.Stat(homePath("state", "installed.json")); err == nil {
+		cmd := exec.Command(target, "install")
+		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+		_ = cmd.Run()
+	}
 }
 
 func fetch(url string) ([]byte, error) {

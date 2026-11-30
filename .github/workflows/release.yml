@@ -21,7 +21,19 @@ permissions:
   packages: write
 
 jobs:
+  bubblebar:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/bubblebar-dist.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bubblebar
+          path: internal/bwdist/dist/BubbleBar.zip
+          if-no-files-found: error
+
   release:
+    needs: bubblebar
     # Like `check`: wherever RUNS_ON says, or on GitHub (docs/development.md).
     # A push to main never comes from a fork.
     runs-on: ${{ fromJSON(vars.RUNS_ON || '"ubuntu-latest"') }}
@@ -106,6 +118,12 @@ jobs:
       - name: bundle
         if: steps.version.outputs.next != ''
         run: cd frontend && bun install --frozen-lockfile && bun run build
+
+      - uses: actions/download-artifact@v4
+        if: steps.version.outputs.next != ''
+        with:
+          name: bubblebar
+          path: internal/bwdist/dist
 
       # Binaries for updating WITHOUT docker: Linux for a VPS, macOS arm64 for
       # working locally against real data.

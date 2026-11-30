@@ -9,9 +9,11 @@
   //
   // It is recomputed when a thread or a bubble changes (the PocketBase stream)
   // and every minute, because fury also changes on its own with time: overdue.
+  import { Portal, Tooltip } from '@skeletonlabs/skeleton-svelte';
   import Icon from './Icon.svelte';
   import FuryFlames from './FuryFlames.svelte';
   import { api, type FuryLevel, type FuryPreview, type WatcherNote } from '../lib/api';
+  import { TEAM_FEATURES } from '../lib/features';
   import { furyIcon } from '../lib/icons';
   import { resource } from '../lib/resource.svelte';
   import { t } from '../lib/i18n';
@@ -20,18 +22,18 @@
 
   let open = $state(false);
 
-  // No network: it stays as it was. (The Watcher's wrap-ups are a sheet at
-  // the foot of the sidebar: WrapUpNote.)
-  const fury = resource(async () => ({ r: await api.myFury() }), {
+  // The placeholder follows the same rollout marker as Settings → Features.
+  const upcoming = TEAM_FEATURES.find((f) => f.key === 'fury')?.upcoming;
+  const fury = upcoming ? undefined : resource(() => api.myFury(), {
     watch: ['threads', 'bubbles', 'features', 'fury_rules'],
     debounce: 400,
     every: 60_000,
   });
-  const on = $derived(fury.data?.r.on ?? false);
-  const level = $derived<FuryLevel | null>(fury.data?.r.level ?? null);
-  const items = $derived<FuryPreview['items']>(fury.data?.r.items ?? []);
+  const on = $derived(fury?.data?.on ?? false);
+  const level = $derived<FuryLevel | null>(fury?.data?.level ?? null);
+  const items = $derived<FuryPreview['items']>(fury?.data?.items ?? []);
   // The Watcher's factor over the rules, and why (internal/watcher).
-  const watcher = $derived<WatcherNote | null>(fury.data?.r.watcher ?? null);
+  const watcher = $derived<WatcherNote | null>(fury?.data?.watcher ?? null);
 
   const LIGHT = ['green light', 'yellow light', 'red light', 'flashing red light'];
   const lvl = $derived(level?.level ?? 0);
@@ -42,7 +44,20 @@
   const firstCited = $derived(watcher?.threads[0]);
 </script>
 
-{#if on}
+{#if upcoming}
+  <Tooltip positioning={{ placement: 'top' }} openDelay={120} closeDelay={60}>
+    <Tooltip.Trigger>
+      {#snippet element(attributes: Record<string, unknown>)}
+        <button {...attributes} type="button" class="box upcoming" aria-disabled="true" aria-label={t('AI Fury')}>
+          <Icon of={furyIcon(2)} clay size="44px" />
+        </button>
+      {/snippet}
+    </Tooltip.Trigger>
+    <Portal>
+      <Tooltip.Positioner><Tooltip.Content>{t('Coming soon')}</Tooltip.Content></Tooltip.Positioner>
+    </Portal>
+  </Tooltip>
+{:else if on}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="orb" class:open onmouseenter={() => (open = true)} onmouseleave={() => (open = false)}
     onfocusin={() => (open = true)} onfocusout={(e) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) open = false; }}>
@@ -125,6 +140,7 @@
     width: 56px; height: 56px; border: none; border-radius: 999px;
     background: transparent; cursor: pointer;
   }
+  .box.upcoming { opacity: 0.65; cursor: not-allowed; }
   .head { display: inline-grid; filter: drop-shadow(0 8px 12px rgb(11 18 32 / 0.22)); transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.3, 1); }
   .orb.open .head { transform: scale(1.1) translateY(-2px); }
   /* Unleashed: flames (FuryFlames) around the head, without moving it. */

@@ -607,9 +607,6 @@
     data-cursor={gesture && (gesture.kind === 'pan' || gesture.kind === 'note') ? 'grabbing' : gesture?.kind === 'marquee' ? null : 'grab'}
     data-cursor-lock={gesture?.kind === 'size' ? AXIS_CURSOR[gesture.axis] : null}
     bind:this={canvas}
-    style:--gx="{view.x}px"
-    style:--gy="{view.y}px"
-    style:--gs="{24 * view.z}px"
     onpointerdown={down}
     onpointermove={move}
     onpointerup={up}
@@ -815,9 +812,6 @@
   .space { height: 100%; min-height: 0; display: flex; flex-direction: column; }
   .canvas {
     position: relative; flex: 1; min-height: 0; overflow: hidden;
-    background-color: color-mix(in oklab, var(--surface-solid) 55%, transparent);
-    background-image: radial-gradient(circle, color-mix(in oklab, var(--text) 22%, transparent) 1.1px, transparent 1.4px);
-    background-size: var(--gs) var(--gs); background-position: var(--gx) var(--gy);
     cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none;
   }
   .canvas :is(input, :global(.cm-editor)) { user-select: text; -webkit-user-select: text; }

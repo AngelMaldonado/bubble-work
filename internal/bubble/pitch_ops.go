@@ -1,5 +1,7 @@
 package bubble
 
+import "net/url"
+
 // The pitches, the betting table and the Inbox, declared once for both doors
 // (opdecl.go): each operation below is its REST route and, when it has a
 // name, its MCP tool. There is no tool to bet, pass or delete: betting is a
@@ -52,6 +54,13 @@ type InboxView struct {
 	Tasks []TaskCard `json:"tasks"`
 }
 
+func pitchLink(c Ctx, p Pitch) Pitch {
+	if p.ID != "" && LeadsTeam(c.App, c.Auth, p.Team) {
+		p.URL = c.Base + "/planner?team=" + url.QueryEscape(p.Team) + "&pitch=" + url.QueryEscape(p.ID)
+	}
+	return p
+}
+
 func init() {
 	Declare(Op[pitchListIn, PitchTable]{
 		Name: "pitch_list", Group: "Pitches", Title: "List pitches", Kind: OpReads, Feature: "betting",
@@ -89,7 +98,10 @@ func init() {
 		Name: "pitch_read", Group: "Pitches", Title: "Read pitch", Kind: OpReads, Feature: "betting",
 		Description: "A whole pitch: its document (the five ingredients), its appetite, its status and the Dump ideas it was shaped from.",
 		Routes:      []string{"GET /api/pitches/{pitch}"},
-		Run:         func(c Ctx, in pitchIn) (Pitch, error) { return PitchRead(c.App, c.Auth, in.Pitch) },
+		Run: func(c Ctx, in pitchIn) (Pitch, error) {
+			p, err := PitchRead(c.App, c.Auth, in.Pitch)
+			return pitchLink(c, p), err
+		},
 	})
 
 	Declare(Op[pitchWriteIn, Pitch]{
@@ -110,11 +122,12 @@ func init() {
 					p, err = PitchFromIdea(c.App, c.Auth, in.Idea)
 				}
 				if err != nil || (edit.Title == nil && edit.Body == nil && edit.Appetite == nil && edit.Status == nil && edit.Ideas == nil) {
-					return p, err
+					return pitchLink(c, p), err
 				}
 				id = p.ID
 			}
-			return PitchWrite(c.App, c.Auth, id, edit)
+			p, err := PitchWrite(c.App, c.Auth, id, edit)
+			return pitchLink(c, p), err
 		},
 	})
 

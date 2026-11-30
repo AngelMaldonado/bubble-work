@@ -65,6 +65,15 @@
 
   // Reading a card opens its pitch; a lead of its team may also open it to edit.
   let editing = $state(false);
+  // A handoff link opens the matching card, even when another team is selected.
+  let openedLink = false;
+  $effect(() => {
+    if (openedLink || !loaded) return;
+    openedLink = true;
+    const id = new URLSearchParams(location.search).get('bet');
+    const card = bets.find((b) => b.bubble === id);
+    if (card) void read(card);
+  });
   async function read(b: BetCard, edit = false) {
     const pitch = await api.pitch(b.pitch.id).catch(() => b.pitch);
     editing = edit;

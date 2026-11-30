@@ -384,7 +384,6 @@
       case 'document_list': return project ? t('Listed the documents of {project}', { project }) : t('Listed the documents');
       case 'thread_get': return t('Read a thread');
       case 'thread_history': return t('Read the history of a thread');
-      case 'comment_list': return t('Read comments');
       case 'sequence_next': return t('Looked at the sequence');
       case 'objective_list': return t('Looked at the objectives');
       case 'people_list': return t('Looked at who is who');

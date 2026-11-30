@@ -8,8 +8,9 @@ func init() {
 	Add(ES, map[string]string{
 		// tool agents_md
 		"Guide and way of working": "Guía y forma de trabajar",
-		"Read it at the start of every session: the Bubble Work guide and the department's way of working. It brings the entities, the work cycle, how to write, every tool by category and, at the end, what the global lead maintains, which prevails. The lead gets the planner's; everyone else, the operator's; `role` reads the other one. It is read live: it prevails over what you remember.": "Léela al empezar cada sesión: la guía de Bubble Work y la forma de trabajar del departamento. Trae las entidades, el ciclo de trabajo, cómo se escribe, todas las tools por categoría y, al final, lo que mantiene el lead global, que manda. Al lead le llega la de quien planea; a los demás, la de quien opera; `role` lee la otra. Se lee en vivo: manda sobre lo que recuerdes.",
-		"planner or operators; empty is your role's": "planner u operators; vacío es el de tu rol",
+		"Read the short live guide for this connection and the department's current guidelines. The default role is planner for the global lead and operators for everyone else.": "Lee la guía breve vigente para esta conexión y las reglas actuales del departamento. El rol predeterminado es planner para el lead global y operators para los demás.",
+		"planner or operators; empty is your role's":             "planner u operators; vacío es el de tu rol",
+		"accepted for older clients; all guides are now compact": "se acepta para clientes anteriores; todas las guías ahora son breves",
 		// tool artifact_append
 		"Append to artifact": "Agregar al artefacto",
 		"Appends entries to an open artifact, in order. A grilling accepts `question` (a whole round at once), `answer` (one the person gave in the terminal: record it so there are no gaps) and `note`. Nothing is edited: a question is not rewritten, and a later answer replaces the earlier verdict. A markdown accepts `document` with {filename, markdown, base}; each one is an immutable revision. It returns `watch_command` to wait for answers.": "Agrega entradas a un artefacto abierto, en orden. Un interrogatorio acepta `question` (una ronda completa de una vez), `answer` (una que la persona dio en la terminal: regístrala para que no haya huecos) y `note`. Nada se edita: una pregunta no se reescribe, y una respuesta posterior reemplaza el veredicto anterior. Un markdown acepta `document` con {filename, markdown, base}; cada uno es una revisión inmutable. Devuelve `watch_command` para esperar respuestas.",
@@ -103,13 +104,15 @@ func init() {
 		"required with a path when there is no thread":                          "obligatorio con una ruta cuando no hay hilo",
 		"the checkbox's text, as a guard in case the document changed":          "el texto de la casilla, como protección por si el documento cambió",
 		"a thread's id: alone, its document; with path, one of its other files": "el id de un hilo: solo, su documento; con path, uno de sus otros archivos",
-		// tool comment_create
-		"Comment on a thread": "Comentar",
-		"Comments on a thread: it is pulse, not evidence. A comment is PULSE, never heat: it keeps the thread out of the grave and does NOT wake it. That is why it serves to say what you found, or that you found nothing, without pretending you produced evidence.": "Comenta en un hilo: es pulso, no evidencia. Un comentario es PULSO, nunca calor: mantiene el hilo fuera de la tumba y NO lo despierta. Por eso sirve para decir qué encontraste, o que no encontraste nada, sin fingir que produjiste evidencia.",
-		"the thread's id": "el id del hilo",
-		// tool comment_list
-		"Read comments": "Leer comentarios",
-		"What has been said about a thread, oldest to newest. Read it before answering something that was already answered.": "Lo que se ha dicho sobre un hilo, del más viejo al más nuevo. Léelo antes de contestar algo que ya se contestó.",
+		"the thread's id":         "el id del hilo",
+		"Read team context":       "Leer contexto del equipo",
+		"Find bets in your Inbox": "Buscar apuestas en tu bandeja",
+		"thread id, project#number, or a thread URL from this Bubble instance": "id del hilo, proyecto#número o enlace a un hilo de esta instancia de Bubble",
+		"that thread link belongs to a different Bubble instance":              "ese enlace pertenece a otra instancia de Bubble",
+		"name one team or project":                                             "indica un equipo o proyecto",
+		"more than one team has that name; use its id":                         "más de un equipo tiene ese nombre; usa su id",
+		"Read one team's effective planning features, your role, current cycle or cooldown, and visible cycle-plan counts. Include items only for planning that needs them.": "Lee las funciones de planeación activas, tu rol, el ciclo o descanso actual y los totales visibles del plan de un equipo. Incluye los hilos solo si hacen falta.",
+		"List visible Inbox bets for one team, or open one by module or pitch id to read its pitch, appetite, cycle and owners. Never places or changes a bet.":              "Lista las apuestas visibles de un equipo en tu bandeja o abre una por módulo o pitch para leer su propuesta, apetito, ciclo y responsables. No realiza ni cambia apuestas.",
 		// tool document_delete
 		"Delete document": "Eliminar documento",
 		"Deletes a document: a wiki page or another file in a thread's folder. A thread's OWN document is not deleted this way: it goes when the thread goes.": "Elimina un documento: una página de la wiki u otro archivo de la carpeta de un hilo. El documento PROPIO de un hilo no se elimina así: se va cuando se va el hilo.",
@@ -118,6 +121,7 @@ func init() {
 		"Edit document": "Editar documento",
 		"Changes a document by quoting the text: `edits: [{old, new}]` plus the `base` you read. It is the preferred way to write. On a conflict, re-read and apply again: never retry with the same base.": "Cambia un documento citando el texto: `edits: [{old, new}]` más el `base` que leíste. Es la forma preferida de escribir. Si hay conflicto, relee y vuelve a aplicar: nunca reintentes con la misma base.",
 		"surgical changes: quote old and give new; all replaces every occurrence": "cambios quirúrgicos: cita old y da new; all reemplaza todas las apariciones",
+		"return only the document path and new hash, without the Markdown":        "devuelve solo la ruta del documento y el nuevo hash, sin el Markdown",
 		// tool document_list
 		"List documents": "Listar documentos",
 		"A project's files: `README.md`, `threads/`, `docs/` (the wiki) and `assets/`.": "Los archivos de un proyecto: `README.md`, `threads/`, `docs/` (la wiki) y `assets/`.",
@@ -243,7 +247,7 @@ func init() {
 		"the link's id (repo_list says it)": "el id del enlace (repo_list lo dice)",
 		// tool sequence_next
 		"What's next": "Qué sigue",
-		"What is up now in a team's sequence, and which is your first thread. Each team has ONE execution sequence, set by the team's lead: `now` is the first step with open threads (several = they run in parallel), `then` the next step, and `mine` the first open thread in the sequence that is yours: assigned to you, or unassigned in a module you are accountable for. Finishing a thread moves the sequence forward by itself. A thread in trouble carries `fury` (AI fury): its level and the reasons.": "Qué toca ahora en la secuencia de un equipo, y cuál es el primer hilo tuyo. Cada equipo tiene UNA secuencia de ejecución, puesta por el lead del equipo: `now` es el primer paso con hilos abiertos (varios = van en paralelo), `then` el paso siguiente, y `mine` el primer hilo abierto de la secuencia que es tuyo: asignado a ti, o sin asignar en un módulo del que respondes. Terminar un hilo hace avanzar la secuencia sola. Un hilo en problemas trae `fury` (furia de IA): su nivel y las razones.",
+		"What is up now in a team's sequence, and which is your first thread. Each team has ONE execution sequence, set by the team's lead: `now` is the first step with open threads (several = they run in parallel), `then` the next step, and `mine` the first open thread in the sequence that is yours: assigned to you, or unassigned in a module you are accountable for. Finishing a thread moves the sequence forward by itself. A thread in trouble carries `fury` (AI fury): its level and the reasons. `period` gives the current build cycle or cooldown, when known.": "Qué toca ahora en la secuencia de un equipo, y cuál es el primer hilo tuyo. Cada equipo tiene UNA secuencia de ejecución, puesta por el lead del equipo: `now` es el primer paso con hilos abiertos (varios = van en paralelo), `then` el paso siguiente, y `mine` el primer hilo abierto de la secuencia que es tuyo: asignado a ti, o sin asignar en un módulo del que respondes. Terminar un hilo hace avanzar la secuencia sola. Un hilo en problemas trae `fury` (furia de IA): su nivel y las razones. `period` indica el ciclo de trabajo o el descanso actual, cuando se conoce.",
 		// tool sequence_set
 		"Order the sequence": "Ordenar la secuencia",
 		"Puts a thread (or a module) on a step of its team's sequence. Only a team lead. Each team has its own line. Steps of 10; the same number runs in parallel; 0 takes it out. The sequence is the ORDER, not a dependency: dependencies are relations (`thread_relate`).": "Pone un hilo (o un módulo) en un paso de la secuencia de su equipo. Sólo un lead del equipo. Cada equipo tiene su propia línea. Pasos de 10 en 10; el mismo número va en paralelo; 0 lo saca. La secuencia es el ORDEN, no una dependencia: las dependencias son relaciones (`thread_relate`).",
@@ -301,16 +305,36 @@ func init() {
 		"the relation's id (thread_get says it)":                                  "el id de la relación (thread_get lo dice)",
 		// tool thread_update
 		"Update thread": "Actualizar hilo",
-		"Changes what about a thread is not its document: name, module, assignees, deadline, state, labels and priority. Its own priority (P1…P4) is separate from its module's and only a lead of the project's team sets it; if you are not one, propose it in a comment. What it is for and when it is due belong to the MODULE (`bubble_update`). Its place in the sequence is set by a team lead (`sequence_set`).": "Cambia lo de un hilo que no es su documento: nombre, módulo, asignados, plazo, estado, etiquetas y prioridad. La prioridad propia (P1…P4) va aparte de la de su módulo y sólo la pone un lead del equipo del proyecto; si no lo eres, proponla en un comentario. Para qué es y cuándo vence son del MÓDULO (`bubble_update`). Su lugar en la secuencia lo pone un lead del equipo (`sequence_set`).",
+		"Changes what about a thread is not its document: name, module, assignees, deadline, state, labels and priority. Its own priority (P1…P4) is separate from its module's and only a lead of the project's team sets it. What it is for and when it is due belong to the MODULE (`bubble_update`). Its place in the sequence is set by a team lead (`sequence_set`).": "Cambia lo de un hilo que no es su documento: nombre, módulo, asignados, plazo, estado, etiquetas y prioridad. La prioridad propia (P1…P4) va aparte de la de su módulo y sólo la pone un lead del equipo del proyecto. Para qué es y cuándo vence son del MÓDULO (`bubble_update`). Su lugar en la secuencia lo pone un lead del equipo (`sequence_set`).",
 		"people ids (people_list); whoever cannot see the project JOINS it if you can invite (project or team lead); empty leaves it unassigned": "ids de personas (people_list); quien no ve el proyecto se SUMA a él si puedes invitar (lead del proyecto o del equipo); vacío lo deja sin asignar",
 		"the id of a module in the same project; empty leaves it loose":                                                                          "el id de un módulo del mismo proyecto; vacío lo deja suelto",
 		"a day, 2026-09-15: this piece's own deadline; empty clears it":                                                                          "un día, 2026-09-15: el plazo propio de esta pieza; vacío lo quita",
 		"label names; those that do not exist in the project are created; empty clears them":                                                     "nombres de etiquetas; las que no existen en el proyecto se crean; vacío las quita",
 		"renaming moves its file, and git follows":                                                                                               "renombrar mueve su archivo, y git lo sigue",
 		"P1, P2, P3 or P4: this piece's own priority, separate from its module's; empty clears it. Only a team lead":                             "P1, P2, P3 o P4: la prioridad propia de esta pieza, aparte de la de su módulo; vacío la quita. Sólo un lead del equipo",
-		"the name of a project state (thread_get lists them) or a group: committed, started, review (ask for review), completed (finish it)":     "el nombre de un estado del proyecto (thread_get los dice) o un grupo: committed, started, review (pedir revisión), completed (terminarlo)",
+		"a state name or group: committed, started, review (request review), completed (finish)":                                                 "un nombre o grupo de estado: committed, started, review (pedir revisión), completed (terminar)",
+		"Delivery workflows": "Flujos de entrega",
+		"Open an assignment": "Abrir un encargo",
+		"Open one thread by link or id. Get its owner, state, bounded brief, checklist and document hash together. For the full card or other pages, use the appropriate specialized read.": "Abre un hilo por enlace o id. Devuelve sus responsables, estado, un extracto acotado, la lista de verificación y el hash del documento. Para la ficha completa u otras páginas, usa la lectura indicada.",
+		"Submit work for review": "Enviar trabajo a revisión",
+		"Request review on a started thread. Optionally save exact edits, mark verified delivery checks and attach external evidence. Leave reviewer checks open. On conflict, reopen the thread before retrying. Returns the review link and new hash.": "Pide revisión de un hilo en curso. Puedes guardar ediciones exactas, marcar comprobaciones de entrega verificadas y adjuntar evidencia externa. Deja abiertas las comprobaciones de quien revisa. Si hay conflicto, vuelve a abrir el hilo antes de reintentar. Devuelve el enlace y el nuevo hash.",
+		"thread id, project#number, or local thread URL":                       "id del hilo, proyecto#número o URL del hilo en esta instancia",
+		"first document line, default 1":                                       "primera línea del documento; por defecto, 1",
+		"number of document lines, default 60, maximum 120":                    "cantidad de líneas; por defecto 60, máximo 120",
+		"zero-based checkbox index from work_open":                             "índice de la casilla desde cero, tal como lo devuelve work_open",
+		"the original checkbox text, to guard against ticking the wrong item":  "el texto original de la casilla, para no marcar otra por error",
+		"current document hash from work_open or document_read":                "hash actual del documento, de work_open o document_read",
+		"exact replacements in the main document, applied after the checks":    "reemplazos exactos en el documento principal; se aplican después de marcar las casillas",
+		"only verified delivery checks, never reviewer checks":                 "solo comprobaciones de entrega verificadas, nunca las de quien revisa",
+		"optional external HTTP(S) evidence; do not link the thread to itself": "evidencia externa HTTP(S) opcional; no enlaces el hilo a sí mismo",
+		"start the thread before submitting work for review":                   "inicia el hilo antes de enviar trabajo a revisión",
+		"submit at most 24 edits, 24 checks and 12 evidence links":             "envía hasta 24 ediciones, 24 comprobaciones y 12 enlaces de evidencia",
+		"the project has no review state":                                      "el proyecto no tiene un estado de revisión",
+		"quote the checkbox text before marking it done":                       "cita el texto de la casilla antes de marcarla como hecha",
+		"review evidence needs an HTTP or HTTPS URL":                           "la evidencia para revisión necesita una URL HTTP o HTTPS",
+		"a thread cannot be its own review evidence":                           "un hilo no puede ser su propia evidencia para revisión",
 		// prompt bubble-work
-		"How Bubble Work works: entities, what warms, how to write.": "Cómo funciona Bubble Work: entidades, qué calienta, cómo se escribe.",
+		"The short live Bubble Work guide and department guidelines.": "La guía breve vigente de Bubble Work y las reglas del departamento.",
 		// tool groups (the catalogue in agents_md)
 		"Guide":               "Guía",
 		"Teams":               "Equipos",
@@ -320,7 +344,6 @@ func init() {
 		"Threads":             "Hilos",
 		"Documents":           "Documentos",
 		"Attachments":         "Adjuntos",
-		"Comments":            "Comentarios",
 		"Temporary artifacts": "Artefactos temporales",
 		// pitches and bets
 		"that team works without the betting table: a lead turns it on in Settings → Teams": "ese equipo trabaja sin la mesa de apuestas: un lead la enciende en Ajustes → Equipos",
@@ -395,15 +418,6 @@ func init() {
 		"My space":                                              "Mi espacio",
 		"Pins":                                                  "Pines",
 		"Infrastructure":                                        "Infraestructura",
-		// catalogue text
-		"## Tools by category": "## Tools por categoría",
-		"Names and parameters in English; what they return, in English or JSON.":                                                                      "Nombres y parámetros en inglés; lo que devuelven, en español o JSON.",
-		"**R** only reads · **A** adds without overwriting anything · **S** sets a value (repeating it changes nothing) · **D** deletes or replaces.": "**L** sólo lee · **E** escribe sin pisar nada · **C** cambia un valor (repetirla da lo mismo) · **B** borra o reemplaza.",
-		"what for":            "para qué",
-		"| `%s` | %s | R |\n": "| `%s` | %s | L |\n",
-		"| `%s` | %s | A |\n": "| `%s` | %s | E |\n",
-		"| `%s` | %s | S |\n": "| `%s` | %s | C |\n",
-		"| `%s` | %s | D |\n": "| `%s` | %s | B |\n",
 		// My space descriptions (the palette names are an argument)
 		"color: a palette name (%s) or #rrggbb": "color: un nombre de la paleta (%s) o #rrggbb",
 		"Pins a new note on My space. It needs `title`; without a position it lands to the right of the ones already there. %s.": "Pega una nota nueva en Mi espacio. Necesita `title`; sin posición queda a la derecha de las que ya hay. %s.",
@@ -442,10 +456,8 @@ func init() {
 		"; the rest, with from: %d":                              "; el resto, con from: %d",
 		" — or ask for `lines` if you want another size":         " — o pide `lines` si quieres otro tamaño",
 		// agents_md release
-		"The lead has not written this role's way of working yet. Follow the guide and each project's `README.md`.": "El lead todavía no ha escrito la forma de trabajar de este rol. Sigue la guía y el `README.md` de cada proyecto.",
-		"# The department's way of working (%s)": "# Forma de trabajar del departamento (%s)",
-		"## Your «Bubble Work» section (current: `%s`)\n\nIf your project instructions (`CLAUDE.md`, `AGENTS.md`, `.cursorrules`…) have a «Bubble Work» section that does not mark `bubble-work connect %s`, replace it WHOLE with this one, keeping the project it already had in place of `<SLUG>`. If they have none, do not add it on your own. If your MCP configuration carries the header `%s`, set it to `%s` (it takes effect on reconnecting).\n\n": "## Tu sección «Bubble Work» (vigente: `%s`)\n\nSi tus instrucciones del proyecto (`CLAUDE.md`, `AGENTS.md`, `.cursorrules`…) tienen una sección «Bubble Work» que no marca `bubble-work connect %s`, reemplázala COMPLETA por esta, conservando el proyecto que ya tenía en lugar de `<SLUG>`. Si no tienen ninguna, no la agregues por tu cuenta. Si tu configuración del MCP lleva la cabecera `%s`, ponle `%s` (surte efecto al reconectar).\n\n",
-		"AGENTS.md (%s) · release %s · the department has not written any version yet": "AGENTS.md (%s) · release %s · el departamento todavía no ha escrito ninguna versión",
-		"AGENTS.md (%s) · release %s · version %s · %s · by %s":                        "AGENTS.md (%s) · release %s · versión %s · %s · por %s",
+		"# The department's way of working (%s)":                  "# Forma de trabajar del departamento (%s)",
+		"AGENTS.md (%s) · release %s · shared default guidelines": "AGENTS.md (%s) · release %s · reglas compartidas por defecto",
+		"AGENTS.md (%s) · release %s · version %s · %s · by %s":   "AGENTS.md (%s) · release %s · versión %s · %s · por %s",
 	})
 }

@@ -8,30 +8,19 @@ import (
 // The stock instructions fit in what Claude Code delivers, even filled in with
 // the longest values.
 func TestInstructionsFit(t *testing.T) {
-	if err := validateInstructions(mustPrompt("instructions")); err != nil {
-		t.Fatal(err)
+	release := strings.Repeat("a", 16)
+	builtIn := fillInstructions(mustPrompt("instructions"), "operators", release, ConnectVersion(nil))
+	if n := utf16Len(builtIn); n > InstructionsLimit {
+		t.Fatalf("shipped instructions measure %d", n)
 	}
-	got := Instructions(nil, "operators", strings.Repeat("a", 16))
-	if n := utf16Len(got); n > InstructionsLimit {
-		t.Fatalf("instructions measure %d", n)
-	}
-	for _, want := range []string{"release " + strings.Repeat("a", 16), "(operators)", "bubble-work connect " + ConnectVersion(nil)} {
+	got := Instructions(nil, "operators", release)
+	for _, want := range []string{"release " + strings.Repeat("a", 16), "(operators)", ConnectVersion(nil), "`agents_md`"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("missing %q in:\n%s", want, got)
 		}
 	}
-	if strings.Contains(got, "{{") {
-		t.Fatalf("a placeholder was left unfilled:\n%s", got)
-	}
-}
-
-func TestValidateInstructionsRejectsLong(t *testing.T) {
-	if validateInstructions(strings.Repeat("ñ", InstructionsLimit+1)) == nil {
-		t.Fatal("an edit over 2 048 characters was accepted")
-	}
-	// Counts like the client: an emoji is two UTF-16 units.
-	if validateInstructions(strings.Repeat("🫧", InstructionsLimit/2+1)) == nil {
-		t.Fatal("counted runes instead of UTF-16 units")
+	if strings.Contains(got, "{{") || strings.Contains(got, "CLAUDE.md") {
+		t.Fatalf("startup included an unresolved placeholder or setup instructions:\n%s", got)
 	}
 }
 

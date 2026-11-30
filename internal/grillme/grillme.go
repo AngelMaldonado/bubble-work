@@ -212,6 +212,9 @@ func Register(app core.App, t *tree.Tree) {
 			filter := "owner = {:o}"
 			params := dbx.Params{"o": e.Auth.Id}
 			if team := e.Request.URL.Query().Get("team"); team != "" {
+				if err := chatTeam(e, team); err != nil {
+					return bubble.Fail(e, err)
+				}
 				filter += " && team = {:t}"
 				params["t"] = team
 			}
@@ -222,7 +225,9 @@ func Register(app core.App, t *tree.Tree) {
 			}
 			out := make([]map[string]any, 0, len(rows))
 			for _, s := range rows {
-				out = append(out, sessionView(s))
+				if chatTeam(e, s.GetString("team")) == nil {
+					out = append(out, sessionView(s))
+				}
 			}
 			c, _ := loadConfig(e.App)
 			return e.JSON(http.StatusOK, map[string]any{"sessions": out, "configured": c.Ready()})
@@ -253,8 +258,11 @@ func Register(app core.App, t *tree.Tree) {
 				return answer(e, http.StatusBadRequest, i18n.Errorf("the mode is chat, plan or spec"))
 			}
 			team, err := bubble.ResolveTeam(e.App, e.Auth, body.Team)
-			if err != nil || !bubble.InTeam(e.App, e.Auth, team) {
+			if err != nil {
 				return answer(e, http.StatusBadRequest, i18n.Errorf("you are not part of that team"))
+			}
+			if err := chatTeam(e, team); err != nil {
+				return bubble.Fail(e, err)
 			}
 			if c, _ := loadConfig(e.App); !c.Ready() {
 				return answer(e, http.StatusBadRequest, i18n.Errorf("the AI is not configured: the global lead sets it in Settings → AI"))
@@ -540,13 +548,41 @@ func Register(app core.App, t *tree.Tree) {
 
 		// ---- files and references ---------------------------------------------------
 
-		se.Router.POST("/api/grillme/files", upload).Bind(person)
-		se.Router.PATCH("/api/grillme/files/{id}", transcribe).Bind(person)
-		se.Router.DELETE("/api/grillme/files/{id}", dropFile).Bind(person)
-		se.Router.GET("/api/grillme/refs", r.refs).Bind(person)
+		se.Router.POST("/api/grillme/files", chatOnly(upload)).Bind(person)
+		se.Router.PATCH("/api/grillme/files/{id}", chatOnly(transcribe)).Bind(person)
+		se.Router.DELETE("/api/grillme/files/{id}", chatOnly(dropFile)).Bind(person)
+		se.Router.GET("/api/grillme/refs", chatOnly(r.refs)).Bind(person)
 
 		return se.Next()
 	})
+}
+
+func chatTeam(e *core.RequestEvent, team string) error {
+	return bubble.Act(e.App, e.Auth).On(team).Member().Feature("grillme").Err()
+}
+
+// chatOnly covers routes that do not yet have a session, such as uploading
+// the first message's attachments. They require an enabled team, and honor
+// an explicit scope when present.
+func chatOnly(next func(*core.RequestEvent) error) func(*core.RequestEvent) error {
+	return func(e *core.RequestEvent) error {
+		if team := e.Request.URL.Query().Get("team"); team != "" {
+			if err := chatTeam(e, team); err != nil {
+				return bubble.Fail(e, err)
+			}
+			return next(e)
+		}
+		teams, err := bubble.TeamsOf(e.App, e.Auth)
+		if err != nil {
+			return bubble.Fail(e, err)
+		}
+		for _, team := range teams {
+			if bubble.FeatureOn(e.App, team.ID, "grillme") {
+				return next(e)
+			}
+		}
+		return bubble.Fail(e, bubble.Forbidden(i18n.Errorf("that is switched off for this team")))
+	}
 }
 
 // own is the URL's session, if it is the asker's. Somebody else's is a 404:
@@ -555,6 +591,9 @@ func own(e *core.RequestEvent) (*core.Record, error) {
 	s, err := e.App.FindRecordById("grillme_sessions", e.Request.PathValue("id"))
 	if err != nil || s.GetString("owner") != e.Auth.Id {
 		return nil, answer(e, http.StatusNotFound, i18n.Errorf("it does not exist"))
+	}
+	if err := chatTeam(e, s.GetString("team")); err != nil {
+		return nil, bubble.Fail(e, err)
 	}
 	return s, nil
 }
@@ -910,6 +949,7 @@ func (r *runner) system(auth *core.Record, s *core.Record) string {
 	} {
 		text = strings.ReplaceAll(text, k, v)
 	}
+	text = prompts.WithGrillGuidelines(lang, text)
 	var b Board
 	if s.GetString("mode") != "spec" && s.UnmarshalJSONField("board", &b) == nil && !b.empty() {
 		raw, _ := json.Marshal(b)

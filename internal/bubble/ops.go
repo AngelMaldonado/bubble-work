@@ -98,6 +98,19 @@ func WorkspaceFor(app core.App, auth *core.Record, id string) (*core.Record, str
 	return ws, repo, nil
 }
 
+// ThreadIDBySeq resolves a human-facing thread number in a visible project.
+func ThreadIDBySeq(app core.App, auth *core.Record, project string, seq int) (string, error) {
+	ws, _, err := WorkspaceFor(app, auth, project)
+	if err != nil {
+		return "", err
+	}
+	th, err := app.FindFirstRecordByFilter("threads", "workspace = {:w} && seq = {:n}", dbx.Params{"w": ws.Id, "n": seq})
+	if err != nil {
+		return "", ErrDenied
+	}
+	return th.Id, nil
+}
+
 // ThreadFor loads a thread the caller may see, with its workspace and repository.
 func ThreadFor(app core.App, auth *core.Record, id string) (*core.Record, *core.Record, string, error) {
 	th, err := app.FindRecordById("threads", id)

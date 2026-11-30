@@ -105,6 +105,7 @@ export const roadmapUrl = '/roadmap';
 export const flowUrl = '/flow';
 export const spaceUrl = '/space';
 export const artifactUrl = (id: string) => `/artifact/${id}`;
+export const reportUrl = (id: string) => `/report/${id}`;
 /** A chat with the AI; without an id, a new one. */
 export const chatUrl = (id = '') => (id ? `/chats/${id}` : '/chats');
 export const promptsUrl = (key = '') => (key ? `/prompts/${key}` : '/prompts');

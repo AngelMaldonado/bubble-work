@@ -20,8 +20,10 @@ import (
 
 	"github.com/AngelMaldonado/bubble-work/internal/bubble"
 	"github.com/AngelMaldonado/bubble-work/internal/devices"
+	"github.com/AngelMaldonado/bubble-work/internal/grillme"
 	"github.com/AngelMaldonado/bubble-work/internal/mcpapi"
 	"github.com/AngelMaldonado/bubble-work/internal/report"
+	"github.com/AngelMaldonado/bubble-work/internal/skilldist"
 	"github.com/AngelMaldonado/bubble-work/internal/tree"
 	_ "github.com/AngelMaldonado/bubble-work/migrations"
 )
@@ -62,6 +64,8 @@ func boot(t *testing.T) *server {
 	bubble.Register(app, tr)
 	mcpapi.Register(app, tr)
 	report.Register(app, tr)
+	grillme.Register(app, tr)
+	skilldist.Register(app)
 	// The broker starts only where a test sets BUBBLE_MQTT_ADDR (devices_test.go).
 	devices.Register(app, false)
 

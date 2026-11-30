@@ -24,11 +24,15 @@ var dist embed.FS
 // Targets are the systems bw is built for.
 var Targets = []string{"darwin/arm64", "darwin/amd64", "linux/arm64", "linux/amd64"}
 
-// Register mounts /bw/install, /bw/download/{os}/{arch} and /bw/SHA256SUMS.
+// Register mounts the native downloads, checksums, and legacy bw installer.
 // Before the web app's catch-all, whose /bw/<code> is the login approval page.
 func Register(app core.App) {
 	app.OnServe().BindFunc(func(se *core.ServeEvent) error {
 		se.Router.GET("/bw/install", install)
+		se.Router.GET("/bw/BubbleBar.zip", func(e *core.RequestEvent) error {
+			e.Response.Header().Set("Content-Disposition", "attachment; filename=BubbleBar.zip")
+			return file(e, "BubbleBar.zip", "application/zip")
+		})
 		se.Router.GET("/bw/SHA256SUMS", func(e *core.RequestEvent) error { return file(e, "SHA256SUMS", "text/plain; charset=utf-8") })
 		se.Router.GET("/bw/download/{os}/{arch}", func(e *core.RequestEvent) error {
 			target := e.Request.PathValue("os") + "/" + e.Request.PathValue("arch")
@@ -62,7 +66,27 @@ func file(e *core.RequestEvent, name, mime string) error {
 	return err
 }
 
-// Available says whether this server carries the bw binaries.
+// Files lists the native packages shipped by this instance. Without a
+// checksum manifest the installer cannot verify any of the downloads.
+func Files() []string {
+	if !Available() {
+		return nil
+	}
+	names := []string{}
+	for _, target := range Targets {
+		names = append(names, "bw-"+strings.ReplaceAll(target, "/", "-"))
+	}
+	names = append(names, "BubbleBar.zip")
+	files := []string{}
+	for _, name := range names {
+		if _, err := fs.Stat(dist, "dist/"+name); err == nil {
+			files = append(files, name)
+		}
+	}
+	return files
+}
+
+// Available says whether this server carries the bw checksum manifest.
 func Available() bool {
 	_, err := fs.Stat(dist, "dist/SHA256SUMS")
 	return err == nil

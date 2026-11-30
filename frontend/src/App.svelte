@@ -5,7 +5,7 @@
   import { api, type Board as BoardData, type Features, type Person, type Prefs, type ThreadHeat, type ThreadTemplate, type Version, type Workspace } from './lib/api';
   import { i18n, t } from './lib/i18n';
   import { isEditable } from './lib/keys';
-  import { ruleOf, type Who, promptsUrl, allUrl, artifactUrl, chatUrl, boardUrl, inventoryUrl, parse, plannerUrl, dumpUrl, inboxUrl, roadmapUrl, flowUrl, sequenceUrl, settingsUrl, spaceUrl, threadUrl, wikiUrl } from './lib/routes';
+  import { ruleOf, type Who, promptsUrl, allUrl, artifactUrl, chatUrl, boardUrl, inventoryUrl, parse, plannerUrl, dumpUrl, inboxUrl, reportUrl, roadmapUrl, flowUrl, sequenceUrl, settingsUrl, spaceUrl, threadUrl, wikiUrl } from './lib/routes';
   import SignIn from './components/SignIn.svelte';
   import Confirm, { type Doom } from './components/Confirm.svelte';
   import Board from './components/Board.svelte';
@@ -23,7 +23,6 @@
   import ArtifactOrb from './components/ArtifactOrb.svelte';
   import FuryOrb from './components/FuryOrb.svelte';
   import { lastOpenBubble } from './lib/filters.svelte';
-  import ThreadPins from './components/ThreadPins.svelte';
   import ArtifactView from './components/ArtifactView.svelte';
   import BwLogin from './components/BwLogin.svelte';
   import ReportView from './components/ReportView.svelte';
@@ -39,14 +38,15 @@
   import { teams, ALL_TEAMS } from './lib/teams.svelte';
   import { boardView, LAYOUTS, type Layout } from './lib/boardView.svelte';
   import CycleBadge from './components/CycleBadge.svelte';
-  import BrainPanel, { type BrainTab } from './components/BrainPanel.svelte';
+  import BrainPanel from './components/BrainPanel.svelte';
+  import type { BrainEntry, BrainTab } from './lib/brain';
+  import { createBrain } from './lib/brain.svelte';
   import Inbox from './components/Inbox.svelte';
   import GrillMe from './components/GrillMe.svelte';
   import WrapUpNote from './components/WrapUpNote.svelte';
   import { chatSeed } from './lib/chatSeed.svelte';
   import { resource } from './lib/resource.svelte';
-  import WatcherAvatar from './components/WatcherAvatar.svelte';
-  import DumperAvatar from './components/DumperAvatar.svelte';
+  import Mascot from './components/Mascot.svelte';
   import { pitchJump } from './lib/pitchJump.svelte';
   import { focusBoard } from './lib/focus';
   import { sidebar, type OptionalPlace, type SidebarEntry } from './lib/sidebar.svelte';
@@ -64,14 +64,15 @@
 
   // The address IS the screen. `lib/routes.ts` says what each one looks like;
   // here it is only read, and every navigation goes through `go`.
-  let path = $state(location.pathname);
-  addEventListener('popstate', () => (path = location.pathname));
+  const address = () => location.pathname + location.search;
+  let path = $state(address());
+  addEventListener('popstate', () => (path = address()));
   function go(to: string, replace = false) {
-    if (to === location.pathname) return;
+    if (to === address()) return;
     history[replace ? 'replaceState' : 'pushState']({}, '', to);
     path = to;
   }
-  const route = $derived(parse(path));
+  const route = $derived(parse(path.split('?')[0]));
 
   let ready = $state(false);
   let signedIn = $state(false);
@@ -373,8 +374,8 @@
     },
   };
 
-  function attentionGo(to: string) {
-    rememberAttentionReturn(api.me?.id ?? 'local', path, to);
+  function attentionGo(to: string, fromBrain?: BrainTab) {
+    rememberAttentionReturn(api.me?.id ?? 'local', path, to, fromBrain);
     go(to);
   }
 
@@ -406,7 +407,10 @@
   }
 
   function back() {
-    const to = takeAttentionReturn(api.me?.id ?? 'local', path) || (route.kind === 'thread' ? backTo.take() : '');
+    const origin = takeAttentionReturn(api.me?.id ?? 'local', path);
+    const to = origin?.from || (route.kind === 'thread' ? backTo.take() : '');
+    const tab = origin?.brainTab ?? (route.kind === 'report' ? 'reports' : route.kind === 'artifact' ? 'recent' : null);
+    if (tab) brainTab = tab;
     if (to) {
       go(to);
       return;
@@ -581,8 +585,25 @@
   const isLead = $derived(me?.role === 'lead');
   // A leads-only route (the planner) sends anyone else where the table says
   // (the Dump). Only once their teams are known, or a lead would bounce too.
+  let lastTeamLink = '';
   $effect(() => {
-    if (rule.leadsOnly && me && teams.owner === me.id && teams.list.length && !teams.leadsHere) go(rule.leadsOnly, true);
+    if (!me || teams.owner !== me.id || !teams.list.length) return;
+    const linkKey = `${me.id}:${path}`;
+    if (lastTeamLink !== linkKey) {
+      lastTeamLink = linkKey;
+      const query = new URLSearchParams(path.split('?')[1]);
+      const team = query.get('team');
+      if (team && teams.mine(team) && (route.kind === 'flow' || route.kind === 'planner')) {
+        teams.all = false;
+        teams.current = team;
+        const pitch = query.get('pitch');
+        if (route.kind === 'planner' && pitch && teams.leads(team)) {
+          pitchJump.id = pitch;
+          plannerStart = 'betting';
+        }
+      }
+    }
+    if (rule.leadsOnly && !teams.leadsHere) go(rule.leadsOnly, true);
   });
   // The board's layouts as the HUD button names and draws them.
   const LAYOUT_NAME: Record<Layout, string> = { flotation: t('Buoyancy'), blobs: 'Blobs', '3d': '3D' };
@@ -701,12 +722,19 @@
   // ⌘K keeps what was typed: in the team's Dump (in "All teams", the global
   // lead's goes to the global bucket) or, with /brain, in one's private Brain.
   let brainTab = $state<BrainTab | null>(null);
+  const brain = createBrain(
+    () => signedIn ? me?.id ?? '' : '',
+    () => !!effectiveFeatures(globalFeatures, teams.list).grillme,
+    () => brainTab !== null,
+  );
   let kept = $state('');
   let keptTimer: ReturnType<typeof setTimeout> | undefined;
   async function capture(text: string, where: 'dump' | 'brain') {
     try {
-      if (where === 'brain') await api.brainCapture(text);
-      else await api.sendToDump(text, '', teams.global && teams.viewing ? 'global' : teams.current);
+      if (where === 'brain') {
+        await api.brainCapture(text);
+        void brain.reloadNotes();
+      } else await api.sendToDump(text, '', teams.global && teams.viewing ? 'global' : teams.current);
       kept = where === 'brain' ? t('Kept in your Brain') : t('Dumped');
       clearTimeout(keptTimer);
       keptTimer = setTimeout(() => (kept = ''), 2500);
@@ -759,7 +787,7 @@
       ? [{ id: 'planner', icon: '🗓', title: t('Open the planner'), hint: t('Dump · calendar · sequence'), run: openPlanner }]
       : []),
     { id: 'board', icon: '🫧', title: t('Back to the board'), run: back },
-    { id: 'brain', icon: '🧠', title: t('Your Brain'), hint: t('/brain text keeps it there'), run: () => (brainTab = 'dump') },
+    { id: 'brain', icon: '🧠', title: t('Your Brain'), hint: t('/brain text keeps it there'), run: () => (brainTab = 'recent') },
     { id: 'dump', icon: '🗃', title: t('Open the Dump'), hint: t('what came in, not work yet'), run: () => go(dumpUrl) },
     ...(features.grillme ? [{ id: 'chat', icon: '💬', title: t('New chat'), hint: t('with the AI, about your work'), run: () => go(chatUrl()) }] : []),
     // The same three states the floating control cycles, named so they can be
@@ -850,8 +878,22 @@
     }
   }
 
-  function artifactDeleted(id: string) {
-    if (route.kind==='artifact' && route.id===id) back();
+  function openBrainSpace() {
+    brainTab = null;
+    go(spaceUrl);
+  }
+
+  function openBrainEntry(entry: BrainEntry, tab: BrainTab) {
+    brainTab = null;
+    switch (entry.kind) {
+      case 'artifact': attentionGo(artifactUrl(entry.id), tab); break;
+      case 'report': attentionGo(reportUrl(entry.id), tab); break;
+      case 'session':
+        if (entry.session.team && !features.grillme) void teams.set(entry.session.team);
+        attentionGo(chatUrl(entry.id));
+        break;
+      case 'note': openBrainSpace(); break;
+    }
   }
 
   /** What can be said about an error, in order of usefulness. Never empty. */
@@ -865,6 +907,10 @@
 </script>
 
 <svelte:window onkeydowncapture={hotkeys} />
+
+{#snippet brainButton()}
+  <ArtifactOrb counts={brain.feed.counts} agentLive={brain.agentLive} waiting={brain.waiting} onopen={(tab) => (brainTab = tab)} />
+{/snippet}
 
 
 <!-- These screens put the theme in their HUD; the global one stayed underneath
@@ -1172,9 +1218,8 @@
         {#if current && route.kind !== 'sequence' && route.kind !== 'roadmap' && route.kind !== 'flow' && route.kind !== 'space' && route.kind !== 'inbox'}
           {#if features.code}<Repos workspace={current} canWrite={hereLead} />{/if}
         {/if}
-        <ArtifactOrb docked onopen={(id) => attentionGo(artifactUrl(id))} onmore={(tab) => (brainTab = tab ?? 'dump')} ondeleted={artifactDeleted} />
-        <FuryOrb onopen={openFury} />
-        <ThreadPins left onopen={attentionGo} />
+        {@render brainButton()}
+        {#if features.fury}<FuryOrb onopen={openFury} />{/if}
       </div>
       {/if}
     {/snippet}
@@ -1187,9 +1232,21 @@
   {#if route.kind !== 'chat'}
   <Presence people={presence.around} me={api.me?.id ?? ''}>
     {#snippet ais()}
-      <!-- The AIs at work for what is in view: a lead's teams, or the team. -->
-      <WatcherAvatar teams={teams.viewing ? teams.sharedTeams.map((tm) => tm.id) : [teams.current]} size={34} />
-      <DumperAvatar teams={teams.leadsHere ? teams.ledTeams : teams.viewing ? teams.sharedTeams.map((tm) => tm.id) : [teams.current]} size={34} />
+      {#each ['watcher', 'dumper'] as const as who (who)}
+        <Tooltip positioning={{ placement: 'bottom' }} openDelay={120} closeDelay={60}>
+          <Tooltip.Trigger>
+            {#snippet element(attributes: Record<string, unknown>)}
+              <button {...attributes} type="button" class="sleeping-mascot" aria-disabled="true"
+                aria-label={who === 'watcher' ? t('Watcher') : t('Dumper')}>
+                <Mascot {who} mood="asleep" size={34} />
+              </button>
+            {/snippet}
+          </Tooltip.Trigger>
+          <Portal>
+            <Tooltip.Positioner><Tooltip.Content>{t('Coming soon')}</Tooltip.Content></Tooltip.Positioner>
+          </Portal>
+        </Tooltip>
+      {/each}
     {/snippet}
   </Presence>
   {/if}
@@ -1299,21 +1356,12 @@
        the omnibar, behind `/`. -->
 {/if}
 
-<!-- What is being thought about now, on every screen: an artifact belongs to
-     the department, not to a workspace. Outside the chain of screens on
-     purpose, so none forgets to draw it. -->
-<!-- On the shell's screens it lives in its corner, next to the cube; on those
-     without a corner (planner, thread, artifact, settings) it floats over the
-     theme button. -->
-<!-- The planner and the inbox do not carry it (their corner belongs to the HUD
-     and Grill Me), nor do settings or the screens that are a document
-     —thread, wiki, prompts, artifact—: there one reads or configures, and the
-     brain, the fury and the pins ate the corner. -->
+<!-- The shell renders its own corner dock. Focus screens without a dedicated
+     HUD put Brain and Fury in a floating dock instead. -->
 {#if signedIn && ready && !onShell && !rule.ownPage}
   <div class="attention-dock">
-    <ArtifactOrb docked onopen={(id) => attentionGo(artifactUrl(id))} onmore={(tab) => (brainTab = tab ?? 'dump')} ondeleted={artifactDeleted} />
-    <FuryOrb onopen={openFury} />
-    <ThreadPins thread={route.kind === 'thread' && open ? { id: open.id, name: open.name } : undefined} onopen={attentionGo} />
+    {@render brainButton()}
+    {#if features.fury}<FuryOrb onopen={openFury} />{/if}
   </div>
 {/if}
 
@@ -1458,10 +1506,8 @@
 {/if}
 {#if kept}<div class="kept" role="status">{kept}</div>{/if}
 {#if brainTab && signedIn}
-  <BrainPanel tab={brainTab} onclose={() => (brainTab = null)}
-    onopenartifact={(id) => { brainTab = null; attentionGo(artifactUrl(id)); }}
-    onopenspace={() => { brainTab = null; go(spaceUrl); }}
-    onopenplanner={() => { brainTab = null; openPlanner(); }} />
+  <BrainPanel tab={brainTab} feed={brain.feed} loading={brain.loading} readError={brain.error}
+    onclose={() => (brainTab = null)} onopen={openBrainEntry} onopenspace={openBrainSpace} onnoteschange={brain.reloadNotes} />
 {/if}
 
 <!-- Outside the branches on purpose: ⌘K has to answer on the board, inside a
@@ -1484,8 +1530,9 @@
 <style>
   /* A chat fills the pane: the conversation scrolls inside it, not the pane. */
   .chat-screen { display: flex; height: 100%; min-height: 0; }
+  .sleeping-mascot { display: inline-grid; place-items: center; padding: 0; border: 0; background: none; opacity: 0.75; cursor: not-allowed; }
   .attention-dock { position: fixed; right: 1rem; bottom: 4.1rem; z-index: var(--z-chrome); display: flex; align-items: center; gap: 0.5rem; }
-  .attention-dock :global(.orb.docked .fan) { left: auto; right: 0; padding: 0.35rem 0 0.5rem 3rem; align-items: flex-end; }
+  .attention-dock :global(.brain-orb .fan) { inset-inline-start: auto; inset-inline-end: 0; }
   /* The crash, readable: above everything, with the full trace. */
   .crash {
     position: fixed;

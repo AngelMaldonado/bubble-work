@@ -12,7 +12,7 @@ every view in their sidebar, unless they already chose. In it, a project «Demo 
   - threads started from the templates in every state group: to do,
     committed, in progress, in review, done and cancelled, so the flow log and
     the /flow view have moves to show; priorities, assignees and due dates;
-  - a blocking relation, sequence steps, comments, evidence links, a linked
+  - a blocking relation, sequence steps, evidence links, a linked
     repository (no webhook);
   - ideas in the Dump (one already triaged into a thread), an inventory with
     two groups, and notes in My space.
@@ -196,8 +196,6 @@ def main():
                           "url": "https://github.com/example/checkout-web/pull/42", "title": "PR #42 Order summary sidebar"})
     tool("evidence_add", {"thread": threads["Totals off by one cent with discounts"],
                           "url": "https://github.com/example/checkout-web/commit/9f1c2ab", "title": "9f1c2ab Round once, at the end"})
-    tool("comment_create", {"thread": threads["Order summary sidebar"], "body": "Looks good on mobile; can we keep the totals sticky?"})
-    tool("comment_create", {"thread": threads["Guest checkout"], "body": "Legal wants the email optional. Checking with them this week."})
     th = threads["Address form with autocomplete"]
     doc = rest("GET", f"/api/threads/{th}/document")
     body = doc["content"].replace("## Why\n\n", "## Why\n\nHalf the abandoned carts stop at the address.\n", 1)

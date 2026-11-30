@@ -18,7 +18,7 @@ Team ─ Workspace ─ Bubble ─ Thread ─ document (markdown, in git)
 - **Threads carry a document, not a form.** Plan, progress and evidence live in
   one markdown file. A name is the only required field.
 - **Heat is evidence.** Writing the document, ticking a box, adding a link or
-  completing a thread warms it. Comments, renames and labels do not.
+  completing a thread warms it. Renames and labels do not.
 - **Buoyancy.** Each bubble sits in one of four bands: Hot 🔥, Dormant 😴, Rip 🪦
   or Closed 🏆. Nobody updates a status by hand.
 - **Agents are first-class.** They read and write the same threads over MCP, as
@@ -67,14 +67,14 @@ Coolify, updates and backups are in [docs/self-hosting.md](docs/self-hosting.md)
    Header  Authorization: Bearer <token>
    ```
 
-3. The agent calls `agents_md` to read the guide and your team's way of
-   working.
+3. Before writing, the agent reads the live guidelines with `agents_md`.
 
-A new token is **lean**: the agent finds and reads the work over MCP and
-writes threads with [`bw`](docs/bw.md), which keeps documents out of its
-context (`curl -fsSL https://<your-host>/bw/install | sh`, then
-`bw login <your-host>`). For an assistant that cannot run `bw`, make the token
-**full**.
+A new token is **Work**: agents can plan delivery, write threads, and hand
+work to review over MCP. The optional [skills in Settings → Tokens](docs/mcp.md#install-the-skills-and-native-tools)
+teach delivery, shaping, and decision-making. `/collect` publishes a Report from
+verified local work. Leads who want to draft pitches through MCP can use a
+**Full** token. The installer also
+offers optional [`bw`](docs/bw.md) for local checkouts and BubbleBar on supported Macs.
 
 Tools and conventions: [docs/mcp.md](docs/mcp.md).
 

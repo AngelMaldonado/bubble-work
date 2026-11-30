@@ -35,7 +35,6 @@ func Register(app core.App, t *tree.Tree) {
 	app.OnRecordCreateRequest("threads").BindFunc(relationInSameWorkspace("bubble", "bubbles"))
 	app.OnRecordUpdateRequest("threads").BindFunc(relationInSameWorkspace("bubble", "bubbles"))
 
-	app.OnRecordCreateRequest("comments").BindFunc(stampAuthor("author"))
 	app.OnRecordCreateRequest("thread_links").BindFunc(stampAuthor("added_by"))
 	app.OnRecordCreateRequest("dump_items").BindFunc(stampAuthor("captured_by"))
 
@@ -45,7 +44,7 @@ func Register(app core.App, t *tree.Tree) {
 	registerDocuments(app, t)
 	registerDump(app)
 	registerPitches(app)
-	registerOps(app)
+	registerOps(app, t)
 	registerVoice(app)
 	registerSeen(app)
 	registerEvidence(app)

@@ -336,7 +336,7 @@ func registerDocuments(app core.App, t *tree.Tree) {
 		// curl and the web UI reach the same bytes the MCP prompt does.
 		se.Router.GET("/api/guide", func(e *core.RequestEvent) error {
 			e.Response.Header().Set("Content-Type", "text/markdown; charset=utf-8")
-			_, err := e.Response.Write([]byte(CutGuide(SystemPrompt(e.App, "agents_guide"), nil)))
+			_, err := e.Response.Write([]byte(CutGuide(SystemPrompt(e.App, "agents_reference"), nil)))
 			return err
 		})
 

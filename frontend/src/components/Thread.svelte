@@ -13,7 +13,6 @@
   import { readTreeSelection, saveTreeSelection } from '../lib/treeSelection';
   import ThreadView from './ThreadView.svelte';
   import Confirm, { type Doom } from './Confirm.svelte';
-  import Comments from './Comments.svelte';
   import { resource } from '../lib/resource.svelte';
   import { Dialog, Portal } from '@skeletonlabs/skeleton-svelte';
   import Crumbs from './Crumbs.svelte';
@@ -67,27 +66,6 @@
     thread.bubble ? (bubbles.find((b) => b.id === thread.bubble)?.name ?? '') : '',
   );
   const where = $derived([workspace.name, bubbleName]);
-
-  // The comments. The count is read when the thread opens so it can go on the
-  // verb: making you open the drawer to learn whether there is anything to read
-  // is exactly what a counter avoids.
-  let talking = $state(false);
-  // The counter moves even with the drawer closed: knowing there is something
-  // new to read is half of a counter's value.
-  const talkR = resource(() => api.comments(thread.id).then((c) => c.length).catch(() => 0), {
-    key: () => thread.id,
-    keep: true,
-    initial: 0,
-    watch: [{
-      topic: 'comments',
-      // Another thread is talking; not this one.
-      when: (data) => {
-        const rec = (data as { record?: { thread?: string } } | null)?.record;
-        return !(rec?.thread && rec.thread !== thread.id);
-      },
-    }],
-  });
-  const talk = $derived(talkR.data);
 
   let moving = $state(false);
   let doomed = $state(false);
@@ -412,20 +390,7 @@
     stateId={thread.state ?? ''}
     onstate={(id) => setState(states.find((s) => s.id === id), false)}
     onmove={() => (moving = true)}
-    ondelete={() => (doomed = true)}
-    {talk}
-    ontalk={() => (talking = true)} />
-
-  <!-- Commenting is PULSE, not heat: it keeps the thread out of the grave and
-       does not wake it. So saying something re-fetches the board — the pulse
-       changed — and the document is not touched. -->
-  <Comments
-    bind:open={talking}
-    thread={thread.id}
-    workspace={workspace.id}
-    crumbs={where}
-    title="#{thread.seq} · {thread.name}"
-    onposted={() => { void talkR.reload(); onchanged?.(); }} />
+    ondelete={() => (doomed = true)} />
 
   {#if renamingPage}
     <Dialog open onOpenChange={() => (renamingPage = '')}>

@@ -31,9 +31,6 @@ const (
 	// backfill.
 	EvDocChanged = "doc-changed"
 
-	// Pulse, not progress: it holds 😴 and blocks 🪦, and never wakes anything.
-	EvComment = "comment"
-
 	// The flow log: a thread moved from one state to another. Never warms, and
 	// the evidence view leaves it out of the pulse too, so it cannot change
 	// buoyancy. Metrics (cycle time, review wait, iterations) read it.
@@ -88,10 +85,8 @@ func types_Now() string { return time.Now().UTC().Format("2006-01-02 15:04:05.00
 //
 // A document edit is the common case and is recorded where the write happens; so
 // is a thread being created, because that hook already has the request. These are
-// what is left: a link landing, a comment, and a thread finishing.
-//
-// Links and comments need no request context — the server already stamped who
-// wrote them, so the row itself says who to credit.
+// what is left: a link landing and a thread finishing. The row already says
+// who to credit for a link.
 func registerEvidence(app core.App) {
 	app.OnRecordAfterCreateSuccess("thread_links").BindFunc(func(e *core.RecordEvent) error {
 		th, err := e.App.FindRecordById("threads", e.Record.GetString("thread"))
@@ -99,15 +94,6 @@ func registerEvidence(app core.App) {
 			record(e.App, th.GetString("workspace"), "thread", th.Id,
 				EvLinkAdded, e.Record.GetString("added_by"),
 				map[string]any{"url": e.Record.GetString("url")})
-		}
-		return e.Next()
-	})
-
-	app.OnRecordAfterCreateSuccess("comments").BindFunc(func(e *core.RecordEvent) error {
-		th, err := e.App.FindRecordById("threads", e.Record.GetString("thread"))
-		if err == nil {
-			record(e.App, th.GetString("workspace"), "thread", th.Id,
-				EvComment, e.Record.GetString("author"), nil)
 		}
 		return e.Next()
 	})

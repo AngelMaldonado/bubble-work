@@ -105,7 +105,7 @@ func addDocumentTools(tb *toolbox) {
 	// The three writes to a document are three tools: with a single one that
 	// accepted «exactly one of content, edits or todo», sending two or none
 	// was the most common mistake.
-	write := func(ctx context.Context, thread, project, path string, p bubble.Patch) (*mcp.CallToolResult, any, error) {
+	write := func(ctx context.Context, thread, project, path string, p bubble.Patch, compact bool) (*mcp.CallToolResult, any, error) {
 		c, err := from(ctx)
 		if err != nil {
 			return nil, nil, err
@@ -117,6 +117,9 @@ func addDocumentTools(tb *toolbox) {
 		out, err := bubble.Apply(c.app, c.auth, c.tree, ws, repo, doc, subject, p)
 		if err != nil {
 			return nil, nil, err
+		}
+		if compact {
+			return text(docRevision(out)), nil, nil
 		}
 		// The same shape as `document_read`, with the NEW hash: chaining two
 		// changes is the norm, and re-reading in between would be one request
@@ -130,6 +133,7 @@ func addDocumentTools(tb *toolbox) {
 		Thread  string        `json:"thread,omitempty" jsonschema:"a thread's id: alone, its document; with path, one of its other files"`
 		Base    string        `json:"base" jsonschema:"the hash document_read gave you; required"`
 		Edits   []bubble.Edit `json:"edits" jsonschema:"surgical changes: quote old and give new; all replaces every occurrence"`
+		Compact bool          `json:"compact,omitempty" jsonschema:"return only the document path and new hash, without the Markdown"`
 		Message string        `json:"message,omitempty" jsonschema:"the commit message"`
 	}
 	add(tb, "Documents", adds, "Edit document", &mcp.Tool{
@@ -141,7 +145,7 @@ func addDocumentTools(tb *toolbox) {
 		if len(in.Edits) == 0 {
 			return nil, nil, i18n.Errorf("`edits` is empty: there is nothing to change")
 		}
-		return write(ctx, in.Thread, in.Project, in.Path, bubble.Patch{Base: in.Base, Message: in.Message, Edits: in.Edits})
+		return write(ctx, in.Thread, in.Project, in.Path, bubble.Patch{Base: in.Base, Message: in.Message, Edits: in.Edits}, in.Compact)
 	})
 
 	type replaceArg struct {
@@ -158,7 +162,7 @@ func addDocumentTools(tb *toolbox) {
 			"rewrite; to change a part use `document_edit`, because replacing everything to touch one " +
 			"line destroys paragraphs you did not read.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in replaceArg) (*mcp.CallToolResult, any, error) {
-		return write(ctx, in.Thread, in.Project, in.Path, bubble.Patch{Base: in.Base, Message: in.Message, Content: &in.Content})
+		return write(ctx, in.Thread, in.Project, in.Path, bubble.Patch{Base: in.Base, Message: in.Message, Content: &in.Content}, false)
 	})
 
 	type checkboxArg struct {
@@ -177,7 +181,7 @@ func addDocumentTools(tb *toolbox) {
 			"evidence a thread can give: tick it when the step was really done.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in checkboxArg) (*mcp.CallToolResult, any, error) {
 		return write(ctx, in.Thread, in.Project, in.Path, bubble.Patch{Base: in.Base, Message: in.Message,
-			Todo: &bubble.Todo{Index: in.Index, Text: in.Text, Done: in.Done}})
+			Todo: &bubble.Todo{Index: in.Index, Text: in.Text, Done: in.Done}}, false)
 	})
 
 	type dropArg struct {
@@ -240,6 +244,9 @@ func locate(c *caller, threadID, project, path string) (ws *core.Record, repo, d
 	return w, r, path, path, nil
 }
 
+// docRevision is the shared header prefix for full and compact responses.
+func docRevision(d bubble.Doc) string { return d.Path + " · hash " + d.Hash }
+
 // docText returns a document as what it is: markdown, with a header line in
 // a language.
 //
@@ -271,7 +278,7 @@ func docText(lang string, d bubble.Doc, from, lines int) string {
 	}
 	body, first, last, total := md.Window(d.Content, from, lines)
 
-	head := d.Path + " · hash " + d.Hash
+	head := docRevision(d)
 	if d.Done > 0 {
 		head += i18n.Sprintf(lang, " · %d done", d.Done)
 	}

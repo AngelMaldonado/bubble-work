@@ -8,18 +8,15 @@ import (
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tools/types"
-
-	"github.com/AngelMaldonado/bubble-work/internal/i18n"
 )
 
 // Releases of what an agent reads, and what the server sees each one has.
 //
 // Three versions, all fingerprints of the text in force, so they do not change
-// on restart and do change with any edit in Prompts:
+// on restart and change when the corresponding text changes:
 //
-//   - the RELEASE of `agents_md`: the fingerprint of what it returns for a role
-//     (guide, tools table, markdown, section and department). `mcpapi`
-//     computes it, since it is the one with the tools table;
+//   - the RELEASE of `agents_md`, computed by `mcpapi` from the orientation,
+//     profile guidance and department guidelines for the connection;
 //   - that of the SECTION the connect prompt installs in the agent's
 //     `CLAUDE.md` / `AGENTS.md` (`ConnectVersion`). It is marked in the section
 //     and in the `X-Bubble-Connect` header of its configuration;
@@ -28,8 +25,7 @@ import (
 // Rejected: a number that goes up on save. `promptGen` already exists, but it
 // lives in memory and goes back to zero on every start, and a sequential
 // number would have to be stored apart so as not to repeat. A fingerprint is
-// not stored: it is recomputed. Also rejected: draft and "publish". Saving in
-// Prompts is still publishing, as before; this only makes it visible.
+// not stored: it is recomputed.
 
 // AgentTokenKey is where `agentTokenAuth` leaves the id of the agent token that
 // opened this request; empty if it came in with a browser session.
@@ -91,9 +87,8 @@ func fillInstructions(tpl, role, release, connect string) string {
 // utf16Len counts as the client counts.
 func utf16Len(s string) int { return len(utf16.Encode([]rune(s))) }
 
-// Instructions is the `instructions` text for a role and its release. If an
-// edit went over the limit (validation prevents it on save), it is cut here
-// rather than letting the client cut it blindly.
+// Instructions fills the release metadata. Cap legacy overrides here rather
+// than letting the client truncate the text blindly.
 func Instructions(app core.App, role, release string) string {
 	s := fillInstructions(SystemPrompt(app, "instructions"), role, release, ConnectVersion(app))
 	if utf16Len(s) <= InstructionsLimit {
@@ -104,17 +99,6 @@ func Instructions(app core.App, role, release string) string {
 		r = r[:len(r)-1]
 	}
 	return string(r) + "…"
-}
-
-// validateInstructions refuses an edit that, filled in with the longest
-// possible values, would not fit the limit.
-func validateInstructions(content string) error {
-	long := strings.Repeat("f", 16)
-	n := utf16Len(fillInstructions(content, "operators", long, long))
-	if n > InstructionsLimit {
-		return i18n.Errorf("the instructions measure %d characters once filled in and the limit is %d: Claude Code cuts the rest without warning", n, InstructionsLimit)
-	}
-	return nil
 }
 
 // ---- what is seen of each agent ----

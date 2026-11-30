@@ -1,0 +1,1 @@
+Trabajo permite la entrega habitual por MCP: abre un enlace de hilo con `work_open` y solicita revisión con `submit_review`. Para redactar propuestas se necesita un token Completo y liderar el equipo.

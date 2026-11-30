@@ -29,6 +29,7 @@ import (
 	"github.com/AngelMaldonado/bubble-work/internal/mcpapi"
 	"github.com/AngelMaldonado/bubble-work/internal/release"
 	"github.com/AngelMaldonado/bubble-work/internal/report"
+	"github.com/AngelMaldonado/bubble-work/internal/skilldist"
 	"github.com/AngelMaldonado/bubble-work/internal/tree"
 	"github.com/AngelMaldonado/bubble-work/internal/watcher"
 	"github.com/AngelMaldonado/bubble-work/web"
@@ -131,6 +132,7 @@ func main() {
 
 	// bw, served by the instance (before the SPA: /bw/<code> is its page).
 	bwdist.Register(app)
+	skilldist.Register(app)
 
 	// The SPA, last: a catch-all route must not shadow /api or /mcp, and
 	// registering it after them is what keeps that true. `true` serves index.html

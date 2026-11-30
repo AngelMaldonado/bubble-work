@@ -1,16 +1,6 @@
-# Bubble Work — a guide for agents
+# Bubble Work — agent reference
 
-Bubble Work is where this department plans its work, writes it down and sees what has gone cold. You work here through MCP, on behalf of the person who owns your token: what you write is signed with their name, and you only see what they see.
-
-At the end of this document is the **department's way of working**, written by the lead. If anything there contradicts this guide, the department's wins.
-
-## How to start a session
-
-1. `team_list`: which teams your person belongs to and in what role. Each team is a separate context; if there is more than one, know which one you are working in before you write.
-2. `sequence_next` (with `team`): what is up next in that team's sequence and which is the first thread that is yours.
-3. Before creating anything, look for what already exists: `project_board` and `document_search`. Almost nothing is new; usually there is already a half-done thread with the context of why it was left.
-4. For the thread you are going to work on, read its card (`thread_get`), its document (`document_read`), its history (`thread_history`) and its comments (`comment_list`). Starting without that is how what was finished on Tuesday gets redone.
-5. Read the project's `README.md` before writing: the team's conventions live there, if it has any.
+This is the on-demand reference. Read `agents_md` for the current department guidelines and use **Prompts → MCP tools** for the tool catalog.
 
 ## Entities
 
@@ -34,7 +24,6 @@ At the end of this document is the **department's way of working**, written by t
   ```
   You write them with the person: they know their area. Before inventing one, look at the ones the team already uses (`project_board` and `thread_get` bring each thread's) and reuse the same name; they are compared without `#` and case-insensitively, and `/` makes hierarchies. The first one matters: the board's blobs view groups each thread by its first tag, and each bubble by the one most repeated among its threads. Changing only the tags warms nothing (it is recorded as classification); tags grant no permissions and do not change dates, assignees or priority. The frontmatter is not rendered when the document is read.
 - **Evidence**: an external link attached to a thread (commit, PR, published deliverable). It is the proof that reality changed outside this tool.
-- **Comment**: what is said about a thread. It is pulse, not evidence (see "Heat").
 - **Objective**: what the work is for. It belongs to a TEAM, not a project: bubbles from any of its projects hang from it (never from another team's objective). The team's leads define and read them.
 - **Sequence**: the order of execution, ONE line per team, set by its leads in the planner. Threads with the same number run in parallel. Completing a thread advances it on its own.
 - **Priority**: a bubble's is derived by the server from impact × urgency; a thread's (P1…P4) is set only by a lead of the team and is independent of its bubble's.
@@ -68,7 +57,6 @@ The interface, this text and the tools all say "bubble" (`bubble`). In the JSON 
 | creating a thread | warms: defining work is producing |
 | completing a thread | warms |
 | adding evidence | warms |
-| commenting | **no**: it is pulse; it keeps the thread out of Rip, never wakes it |
 | renaming, moving to another bubble, assigning, prioritizing | **no** |
 | changing state (commit, start, ask for review) | **no**: it stays in the thread's history |
 | writing in `docs/` or the `README.md` | **no**: it is recorded, it does not warm |
@@ -90,16 +78,13 @@ If the department has it switched on, `project_board`, `thread_get` and `sequenc
 ## The work cycle
 
 - **Tell an idea from work, and respect the context.** What nobody has decided to do is an idea and goes to its team's Dump (`dump_capture`); work is what lives in a thread. What belongs to one team stays in that team.
-- **Search before you create.** An existing thread beats a new one. Creating one next to the half-done one is how context gets lost and how the board ends up showing twice the work there is.
 - **Few bubbles and few threads (KISS).** The person expects to see little to maintain. Before opening a bubble, check whether the work fits in one that already exists; before opening a thread, whether it is one more step (a checkbox) of an open one. Split work into threads only when they really are different units: another person, another deliverable, or something that finishes separately.
 - **Writing the document IS the work.** It is not a report written at the end: it is where why this exists lives, what is true when it is done, the next concrete step and the `- [ ]` checkboxes for the steps. Write in it what the work itself needs (the plan, a decision, what is left half-done).
-- **Do not report progress step by step.** At the end of the day your person's checkout collect drafts their Report from git and the session, and they confirm it: a Logbook line per step only repeats it and costs your context.
 - **Tick checkboxes** (`checkbox_toggle`) when a step is really done; it is the smallest evidence a thread can give.
 - **Add evidence** (`evidence_add`) for every commit, PR or deliverable that closes a step.
 <!-- if:code -->
 - **Name the thread in commits, branches and PRs** as `BW-<number>` (the thread's `seq`). If the project has GitHub connected, evidence and review arrive on their own and you do not need `evidence_add` for that.
 <!-- end -->
-- **Use comments** to say what you found, or that you found nothing, without pretending you produced something.
 - **States.** `thread_update` with `state: committed` commits a thread; its first evidence (editing the document, ticking a checkbox, a link) moves it to in progress on its own. A backlog thread only starts on its own with a link: writing its document is planning. If you want someone to review it before it is closed, `state: review`; it is never mandatory. If changes are requested, go back to `started`.
 - **Close only what is finished** (`thread_complete`). If it was left half-done, write that in the document and leave it open: a closed thread that was not finished is worse than a forgotten one.
 - **What the work is for and when it is due** belong to the BUBBLE (`bubble_update`) and are decided by whoever orchestrates. A thread can have its own deadline, assignees, state and labels (`thread_update`), and relations to other threads (`thread_relate`: a dependency is stated this way, not with the sequence).
@@ -130,7 +115,7 @@ Three tools write, each in its own way:
 - `document_replace`: replaces the whole file. For new documents or deliberate rewrites; changing one line this way destroys paragraphs you did not read.
 - `checkbox_toggle`: ticks or unticks a checkbox by its index (0 = the first in the document); `text` protects it if the document changed.
 
-Every write returns the document with its NEW hash: you can chain another change without reading again.
+A successful write returns the new hash. Use `document_edit` with `compact: true` to get the hash and path without the document body.
 
 **Read a slice, not the whole thing.** `document_read` accepts `from` and `lines`, and `document_search` tells you which line what you are looking for is on; with `around` it brings a few lines of context, which are usually enough to quote in a `document_edit`. A long document arrives cut, and the header says how much is missing and how to ask for it.
 

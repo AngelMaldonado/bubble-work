@@ -1,14 +1,22 @@
 # bw
 
-`bw` is Bubble Work's CLI for agents and people. An agent reads a thread in a
-few lines, edits its document as local files and pushes it back, so the
-documents and the tool traffic never enter its context. It ships with the
-`/bubble` skill, which tells agents how to use it.
+Use the [Bubble Work MCP server](mcp.md#connecting) for routine work and
+precise edits, even across several pages. `bw` is the optional CLI: check out
+Markdown files for a broad rewrite, repeated editing passes, a local diff, or
+a merge conflict. It can also handle supported tasks when MCP is unavailable.
+
+The [agent installer](mcp.md#install-the-skills-and-native-tools) offers `bw`
+and, on macOS, BubbleBar. It writes the CLI at `~/.bubble/bin/bw` (`BW_HOME`
+overrides `~/.bubble`) without editing your shell or agent settings.
 
 ```sh
-curl -fsSL https://<instance>/bw/install | sh   # into ~/.bubble/bin, checked against SHA256SUMS
-bw login <instance>                               # approve the code in the browser
+curl -fsSL https://<instance>/skill/install.sh | bash
+"$HOME/.bubble/bin/bw" login <instance>   # approve in the browser
 ```
+
+The separate legacy `/bw/install` still installs the `/bubble` skill and
+configures Claude Code's checkout directory. The combined installer does not
+run that legacy setup.
 
 The instance serves the `bw` built with it (`internal/bwdist`), so `bw update`
 always brings the one that matches the server. `bw` is a client of the MCP
@@ -19,7 +27,11 @@ endpoint: every operation is a server tool, and nothing bypasses a rule.
 | Command | What it does |
 |---|---|
 | `bw login <instance>` | Device flow: bw shows a code, the person approves it at `/bw/<code>` signed in, and bw receives a **full** token named `bw · <host>` (90 days) |
-| `bw fetch [thread]` | The card, the document's outline, the open checkboxes, the comments, the local copy |
+| `bw guide`, `bw open <thread>` | Compact department guide; a thread's brief, checks, state and hash (link, id or `project#number`) |
+| `bw review <thread-id>` | Submit verified work for review: JSON on stdin with `base`, optional exact `edits`, `checks`, and `evidence` |
+| `bw context --team <team>`, `bw bets <team> [bet-id]` | Read the team's planning context and assigned bets; `context --project <slug>` also works |
+| `bw pitch list <team>`, `bw pitch read <id>`, `bw pitch draft <team>` | Compare pitches or create a draft from `title`, `body`, and `appetite` on JSON stdin; never places a bet |
+| `bw fetch [thread]` | The card, the document's outline, the open checkboxes, the local copy |
 | `bw checkout <thread>` | The document and its pages on disk |
 | `bw push [thread]` | Sends what changed; merges what does not overlap (`git merge-file`) and stops with markers on what does |
 | `bw new <project> <name>` | Opens a thread (its creator owns it) and checks it out |
@@ -53,6 +65,8 @@ changes not pushed**. A push never deletes a file on the server.
 
 ## The checkout collect
 
+This draft-and-review workflow is separate from the on-demand [`/collect` skill](mcp.md#install-the-skills-and-native-tools), which publishes directly. They share the same one-Report-per-day slot.
+
 `bw collect now` reads, since the last collect (at most today), only what
 belongs to the repositories you work in: those you ran `bw checkout` in, plus
 `collect_repos` in `config.json`.
@@ -66,7 +80,7 @@ belongs to the repositories you work in: those you ran `bw checkout` in, plus
 
 Secrets are redacted before the AI reads anything. The first AI CLI in `ai`
 (`config.json`, default `claude` then `codex`) that answers drafts the Report
-with the server's prompt (`collect`, editable in Prompts) and shape, with no
+with the server's prompt (`collect`, visible in Prompts) and shape, with no
 tools and no saved session; the draft is submitted (`report_submit`), and bw
 prints the link to answer it. The sources stay on the machine.
 

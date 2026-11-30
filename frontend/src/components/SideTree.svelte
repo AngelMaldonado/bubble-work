@@ -43,6 +43,8 @@
   let {
     nodes,
     selected = '',
+    defaultCollapsed = [],
+    expandAll = false,
     onselect,
     branchActions,
     itemActions,
@@ -50,6 +52,8 @@
     nodes: TreeNode[];
     /** the selected node's id, when the caller knows it (the address) */
     selected?: string;
+    defaultCollapsed?: string[];
+    expandAll?: boolean;
     onselect?: (node: TreeNode) => void;
     /** Rendered at the right of a branch's row — the section's "+" button. */
     branchActions?: Snippet<[TreeNode]>;
@@ -68,13 +72,18 @@
     }),
   );
 
-  // Every branch open unless it was closed BY HAND. Zag's `defaultExpandedValue`
-  // is read once, so branches that appear later — the table of contents, which
-  // only exists after the document renders — would arrive collapsed. Holding the
-  // closed set instead of the open one keeps a growing tree open.
-  let closed = $state<string[]>([]);
+  // Store manual changes rather than a snapshot of the open branches so that
+  // branches that arrive later still follow their default.
+  let overrides = $state<Record<string, boolean>>({});
   const branches = $derived(collectBranches(nodes));
-  const expanded = $derived(branches.filter((id) => !closed.includes(id)));
+  const expanded = $derived(branches.filter((id) => expandAll || (overrides[id] ?? !defaultCollapsed.includes(id))));
+  function setExpanded(next: string[]) {
+    if (expandAll) return;
+    for (const id of branches) {
+      const open = next.includes(id);
+      if (open !== expanded.includes(id)) overrides[id] = open;
+    }
+  }
   function collectBranches(list: TreeNode[]): string[] {
     return list.flatMap((n) => (n.children?.length ? [n.id, ...collectBranches(n.children)] : []));
   }
@@ -140,8 +149,7 @@
   collection={coll}
   selectedValue={selected ? [selected] : undefined}
   expandedValue={expanded}
-  onExpandedChange={(e: { expandedValue: string[] }) =>
-    (closed = branches.filter((id) => !e.expandedValue.includes(id)))}>
+  onExpandedChange={(e: { expandedValue: string[] }) => setExpanded(e.expandedValue)}>
   <TreeView.Tree>
     {#each nodes as node, i (node.id)}
       {@render treeNode({ node, indexPath: [i] })}

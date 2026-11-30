@@ -708,8 +708,8 @@ chk ">>> each field's caps can be asked for" \
   "$(echo "$LIM" | j "['fields']['dump_items.body']")" 2000000
 chk "...each one its own" \
   "$(echo "$LIM" | j "['fields']['workspaces.name']")" 100
-chk "...and a comment's, which is measured in bytes (5 MB)" \
-  "$(echo "$LIM" | j "['fields']['comments.body']")" 5242880
+chk "...and none for comments, which are gone" \
+  "$(echo "$LIM" | python3 -c 'import sys,json;print("comments.body" in json.load(sys.stdin)["fields"])')" False
 chk "...with a session" "$(code "$API/api/limits")" 401
 # What can be UPLOADED, through the same door. Published, not copied in the client:
 # a file dialog that filters by a guessed list ends up greying out something
@@ -2538,8 +2538,8 @@ chk ">>> a bet pitch is not deleted" "$(code -X DELETE "$API/api/pitches/$PTID" 
 PT2=$(mcptext "$C" pitch_write '{"team":"'$TI'","title":"Portal de proveedores","status":"ready"}' | j "['id']")
 chk ">>> passing sends it back to draft: nothing waits in a queue" \
   "$(curl -s -X POST "$API/api/pitches/$PT2/pass" -H "Authorization: $C" | python3 -c 'import sys,json;p=json.load(sys.stdin);print(p["status"], bool(p["passed_at"]))')" "draft True"
-chk ">>> there is no tool to bet" \
-  "$(mcp "$C" "tools/list" "{}" | python3 -c 'import sys,json;print(any("bet" in t["name"] for t in json.load(sys.stdin)["result"]["tools"]))')" False
+chk ">>> there is no tool to bet (bet_lookup only reads)" \
+  "$(mcp "$C" "tools/list" "{}" | python3 -c 'import sys,json;print(any("bet" in t["name"] and t["name"] != "bet_lookup" for t in json.load(sys.stdin)["result"]["tools"]))')" False
 chk ">>> a member does not craft the hand (403)" \
   "$(code -X POST "$API/api/pitches/craft" -H "Authorization: $A" -H "$JS" -d '{"team":"'$TI'"}')" 403
 chk ">>> the lead crafts it: at most 10 drafts, the ones a person wrote kept" \
@@ -3205,7 +3205,7 @@ chk "...with the round of questions as the last call" \
 chk "...and each question's body arrives rendered, so it can carry diagrams" \
   "$(gm "$API/api/grillme/sessions/$GSID" -H "Authorization: $A" | python3 -c 'import sys,json;m=json.load(sys.stdin)["messages"];a=[x for x in m if x["role"]=="assistant"][-1];q=a["data"].get("q_html",{});print(q.get("Q1","").startswith("<p>Infra desbloquea"), "Q2" in q)')" "True False"
 chk "...and the prompt asks it to draw with mermaid" \
-  "$(tail -1 "$AILOG" | python3 -c 'import sys,json;d=json.load(sys.stdin);print("sequenceDiagram" in d["system"], "Muéstralo" in d["system"])')" "True True"
+  "$(tail -1 "$AILOG" | python3 -c 'import sys,json;d=json.load(sys.stdin);print("sequenceDiagram" in d["system"], "Muestra un diagrama cuando ayude" in d["system"])')" "True True"
 
 # ---- a new project, with its README ----
 GN=$(gm -X POST "$API/api/grillme/sessions" -H "Authorization: $A" -d "{\"team\":\"$TI\",\"mode\":\"plan\",\"text\":\"quiero un proyecto nuevo de comandas\"}" | j "['id']")

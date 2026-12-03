@@ -204,7 +204,8 @@ instance must be reachable from GitHub for the webhook to arrive.
 | **Experimental**, per team, labelled | AI fury, Grill Me, the Watcher, the Dumper |
 
 Views have no switch: each person turns on the ones they want in their sidebar
-(**Settings → My user**); Everything, Inbox, Dump and Focus view are always there.
+(**Settings → My user**), the Dump included; Everything, Inbox and Focus view
+are always there.
 For the switched ones, a global lead sets the default in **Settings →
 Features** and a team lead overrides it for the team in **Settings → Teams**. A
 switch that is off hides the screen **and** its MCP tools: an agent is only

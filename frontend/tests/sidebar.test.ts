@@ -1,4 +1,4 @@
-// The opt-in places of the left column: off until the person turns them on,
+// The opt-in places of the left column (the Dump among them): off until the person turns them on,
 // kept in the column's order, and nothing unknown survives a read.
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 
@@ -55,4 +55,15 @@ test('turning places on keeps the column order and saves it', async () => {
   await sidebar.set('inventory', false);
   expect(sidebar.on).toEqual(['planner']);
   expect(writes.at(-1)).toEqual({ sidebar: ['planner'] });
+});
+
+test('the Dump is one of them: off until chosen, first in the column', async () => {
+  sidebar.take('ana', []);
+  expect(sidebar.shows('dump')).toBe(false);
+  await sidebar.set('flow', true);
+  await sidebar.set('dump', true);
+  expect(sidebar.on).toEqual(['dump', 'flow']);
+  expect(writes.at(-1)).toEqual({ sidebar: ['dump', 'flow'] });
+  sidebar.take('ana', ['dump']);
+  expect(sidebar.shows('dump')).toBe(true);
 });

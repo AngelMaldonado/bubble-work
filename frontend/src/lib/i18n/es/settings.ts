@@ -950,7 +950,7 @@ export default {
   'Shall we write it in Bubble?': '¿Lo escribimos en Bubble?',
   'Shall we bubble it?': '¿Lo bubbleamos?',
   Sidebar: 'Barra lateral',
-  'Everything, Inbox, Dump and Focus view are always there. Turn on the other places you want in the column; a hidden one still opens from its link and from search.': 'Todo, Inbox, Dump y la vista de foco siempre están. Enciende los demás lugares que quieras en la columna; uno oculto se sigue abriendo desde su enlace y desde la búsqueda.',
+  'Everything, Inbox and Focus view are always there. Turn on the other places you want in the column; a hidden one still opens from its link and from search.': 'Todo, Inbox y la vista de foco siempre están. Enciende los demás lugares que quieras en la columna; uno oculto se sigue abriendo desde su enlace y desde la búsqueda.',
   // Voice notes and 💡 capture
   'Voice notes': 'Notas de voz',
   'The model that turns WhatsApp voice notes into text, through': 'El modelo que convierte las notas de voz de WhatsApp en texto, por',

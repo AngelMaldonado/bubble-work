@@ -174,6 +174,10 @@
   // (inventory) decide. Which of these show is the person's choice (`sidebar`,
   // Settings → Me).
   const optionalPlaces = $derived<SidebarEntry[]>([
+    // The Dump is everyone's: a lead triages it, a member reads it. It works in
+    // "All teams" too: it shows every shared team's, and what is captured there
+    // goes to the team picked for new items.
+    { id: 'dump', name: t('Dump'), face: '🗃' },
     // The planner is the leads' of the team in view; Cycles, everyone's (it
     // measures the team, never a person).
     ...(teams.leadsHere ? [{ id: 'planner' as const, name: t('Planner'), face: '🗓' }] : []),
@@ -191,6 +195,7 @@
     applyBackdrop(backdrops.of(teams.viewing ? ALL_TEAMS : teams.current));
   });
   const placeUrl: Record<OptionalPlace, string> = {
+    dump: dumpUrl,
     planner: plannerUrl,
     space: spaceUrl,
     sequence: sequenceUrl,
@@ -1068,12 +1073,9 @@
       // projects (`top`). Everything first: the whole board, in the team or
       // in "All teams", each person with their own scope.
       { id: 'all', name: t('Everything'), face: '∗', href: allUrl, top: true },
-      // The Dump works in "All teams" too: it shows every shared team's, and
-      // what is captured there goes to the team picked for new items.
-      // The bets one owns, as cards; then what came in and is not work yet.
+      // The bets one owns, as cards.
       { id: 'inbox', name: t('Inbox'), face: '🃏', href: inboxUrl, top: true },
-      { id: 'dump', name: t('Dump'), face: '🗃', href: dumpUrl, top: true },
-      // The rest are opt-in, per person (Settings → Me): only those they
+      // The rest (the Dump first) are opt-in, per person (Settings → Me): only those they
       // turned on, and only while they exist for them.
       ...optionalPlaces
         .filter((p) => sidebar.shows(p.id))

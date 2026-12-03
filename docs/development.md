@@ -46,9 +46,10 @@ Four verbs; everything else is a sub-verb.
 the working tree there, committed or not, and runs `scripts/check.sh` in a
 container built from `scripts/testenv/Dockerfile`. What git ignores stays
 here, and `.env` always does. `BUBBLE_TEST_HOST=local` runs everything here.
-| `just release` | Publish `wip` (below) |
-| `just release preview` | The next version and its notes; publishes nothing |
-| `just release hotfix start \| ship` | Fix what is released in a separate worktree (below) |
+| `just deploy` | Publish `wip` (below): shows what goes out and asks first |
+| `just deploy yes` | The same without asking (no terminal: agents) |
+| `just deploy plan` | The guards, the next version, its notes and what the deploy would do on GitHub; touches nothing |
+| `just deploy hotfix start \| ship` | Fix what is released in a separate worktree (below) |
 
 Under `just dev` the device broker listens on `:8883` with a CA of its own
 (`pb_data/mqtt/`, covering this machine's LAN addresses). `just dev firmware
@@ -64,7 +65,8 @@ embeds it and serves it at `/bw/install`.
 ```
 scripts/
   build.sh bwdist.sh check.sh dev.sh stop.sh env.sh person.sh test.sh
-  release/   release.sh, version.sh, notes.sh, ci-seen.sh, ci-gh.sh, hotfix.sh
+  release/   deploy.sh → deploy.ts (Bun, @clack/prompts), version.sh, notes.sh,
+             ci-seen.sh, ci-gh.sh, hotfix.sh
   seed/      seed.sh, seed_*.py, simulated.sh
   lab/       fury webhook receiver and lab, webhook and AI proxy fakes
 ```
@@ -158,10 +160,11 @@ git push origin --delete refs/ci/check/<tree-hash>  # forget one
 ## Branches and releases
 
 Work happens on `wip`; pushing it releases nothing. `main` only moves through
-`just release`:
+`just deploy`, a terminal pipeline in five numbered steps (`just deploy plan`
+runs the first two and lists the rest, touching nothing):
 
 ```
-guards ─▶ runner online? ─▶ push wip ─▶ PR wip → main ─▶ checks
+guards ─▶ runner online? ─▶ what goes out, ask ─▶ push wip ─▶ PR wip → main ─▶ checks
    green ─▶ main fast-forwards to wip ─▶ release.yml ─▶ "released vX.Y.Z <url>"
    red   ─▶ failing job and step named; PR stays open; fix on wip, run again
 ```
@@ -170,6 +173,8 @@ guards ─▶ runner online? ─▶ push wip ─▶ PR wip → main ─▶ check
   `origin/wip`, and at least one `feat`, `fix` or `perf` since the last tag.
 - **Runner:** if `RUNS_ON` names the self-hosted runner and it is offline, it
   stops at once (or within a minute, if it goes offline while checks wait).
+- **Ask:** the version, the commit count and the notes, then yes or no.
+  Without a terminal it stops there and names `just deploy yes`.
 - **PR:** title `release vX.Y.Z`, body from the release notes. An open PR is
   reused.
 - **Merge:** a fast-forward push of `main`, not GitHub's merge button, so
@@ -179,9 +184,9 @@ A fix to what is released, while `wip` is mid-work, goes through a hotfix
 worktree:
 
 ```sh
-just release hotfix start   # ../bubble-work-hotfix, clean, on origin/main, own ports and tmux session
+just deploy hotfix start   # ../bubble-work-hotfix, clean, on origin/main, own ports and tmux session
 # commit fix: … there
-just release hotfix ship    # push `hotfix`, open the PR hotfix → main
+just deploy hotfix ship    # push `hotfix`, open the PR hotfix → main
 ```
 
 The merge releases as usual (it must be `fix:` or `perf:` to publish), and

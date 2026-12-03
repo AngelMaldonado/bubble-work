@@ -55,6 +55,12 @@ else
   echo "==> svelte-check (skipped: frontend/node_modules missing — \`just dev install\`)"
 fi
 
+# `just deploy`'s pure parts (scripts/release/checks.ts): no dependencies.
+if command -v bun >/dev/null 2>&1; then
+  echo "==> release script tests"
+  bun test scripts/release || exit 1
+fi
+
 if [[ "$mode" == fast ]]; then
   echo "==> simulated fury gateway"
   PYTHONDONTWRITEBYTECODE=1 python3 scripts/lab/test_fury_receiver.py || exit 1

@@ -1,6 +1,6 @@
 # Publish. Nobody picks a number by hand and nobody writes a changelog twice.
 #
-# On a push to main (`just release` fast-forwards it): check, compute the version
+# On a push to main (`just deploy` fast-forwards it): check, compute the version
 # from Conventional Commits, tag, write the notes from the same commits, and
 # publish the binaries and the image. With nothing releasable (only `docs:` or
 # `chore:`) nothing happens, on purpose.
@@ -56,7 +56,7 @@ jobs:
           cache: true
 
       # The full check, unless THIS tree already passed in CI, which is the
-      # normal case: `just release` fast-forwards main to the PR's tested head.
+      # normal case: `just deploy` fast-forwards main to the PR's tested head.
       - id: seen
         run: scripts/release/ci-seen.sh
       - uses: oven-sh/setup-bun@v2

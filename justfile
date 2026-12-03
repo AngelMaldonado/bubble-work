@@ -24,6 +24,6 @@ reset *args:
 test *args:
     @scripts/remote-test.sh "$@"
 
-# Publish wip: PR to main, wait for green, fast-forward main. Also `preview` and `hotfix start|ship`.
-release *args:
-    @scripts/release/release.sh "$@"
+# Publish wip: show what goes out, ask, PR to main, wait for green, fast-forward main. `yes`: do not ask. `plan`: what it would do, touching nothing. Also `hotfix start|ship`.
+deploy *args:
+    @scripts/release/deploy.sh "$@"

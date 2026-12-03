@@ -57,7 +57,7 @@ start() {
 
   [[ -z "$(git -C "$wt" status --porcelain)" ]] ||
     die "$wt has uncommitted changes; finish or discard them first"
-  landed || die "hotfix has commits that have not reached main: \`just release hotfix ship\`, or discard them by hand"
+  landed || die "hotfix has commits that have not reached main: \`just deploy hotfix ship\`, or discard them by hand"
 
   git -C "$wt" reset --quiet --hard origin/main
 
@@ -86,7 +86,7 @@ start() {
 
 ship() {
   local wt; wt="$(hotfix_wt)"
-  [[ -n "$wt" ]] || die "no hotfix worktree: \`just release hotfix start\`"
+  [[ -n "$wt" ]] || die "no hotfix worktree: \`just deploy hotfix start\`"
   [[ -z "$(git -C "$wt" status --porcelain)" ]] || die "$wt has uncommitted changes"
 
   git fetch --quiet origin main
@@ -117,5 +117,5 @@ ship() {
 case "${1:-}" in
   start) start ;;
   ship)  ship ;;
-  *) echo "usage: just release hotfix start|ship" >&2; exit 2 ;;
+  *) echo "usage: just deploy hotfix start|ship" >&2; exit 2 ;;
 esac

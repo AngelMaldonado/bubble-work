@@ -174,6 +174,8 @@ export default {
   'Handed off {ago}. The work now lives in {n} destination(s) — this record is read-only and expires unless you pin it.': 'Traspasado {ago}. El trabajo vive ahora en {n} destino(s) — este registro es de sólo lectura y caduca salvo que lo fijes.',
   'Round {r}': 'Ronda {r}',
   'waits for {ids}': 'espera a {ids}',
+  'follows from {ids}': 'se sigue de {ids}',
+  '{child} follows from {parent}': '{child} se sigue de {parent}',
   Accepted: 'Aceptada',
   'Your answer': 'Tu respuesta',
   'in the terminal': 'en la terminal',

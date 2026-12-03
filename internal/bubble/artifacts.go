@@ -120,6 +120,30 @@ func questionIDs(entries []Entry) map[string]bool {
 	return ids
 }
 
+// waitingOn lists what question `id` still waits for: the questions it depends
+// on that have no answer in `entries` yet.
+func waitingOn(id string, entries []Entry) []string {
+	var deps []string
+	answered := map[string]bool{}
+	for _, e := range entries {
+		switch e.Type {
+		case "question":
+			if str(e.Data, "id") == id {
+				deps, _ = strs(e.Data, "depends_on")
+			}
+		case "answer":
+			answered[str(e.Data, "question")] = true
+		}
+	}
+	var out []string
+	for _, d := range deps {
+		if !answered[d] {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
 func validateGrill(e Entry, prior []Entry) error {
 	ids := questionIDs(prior)
 	switch e.Type {
@@ -150,6 +174,11 @@ func validateGrill(e Entry, prior []Entry) error {
 		q := str(e.Data, "question")
 		if !ids[q] {
 			return fmt.Errorf("there is no question %q to answer", q)
+		}
+		// A question that depends on another follows from its answer: it
+		// waits until that one is answered (earlier, or before it in the batch).
+		if w := waitingOn(q, prior); len(w) > 0 {
+			return fmt.Errorf("question %s waits for %s: answer that first", q, strings.Join(w, ", "))
 		}
 		switch str(e.Data, "verdict") {
 		case "accepted":

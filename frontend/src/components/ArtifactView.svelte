@@ -11,12 +11,16 @@
   //
   // The agent does NOT draw the tree: each question declares what it depends on,
   // and the edges and colours come from that — answered, on the frontier (can be
-  // answered now), blocked (waits for another). Derived, like heat.
+  // answered now), blocked (waits for another). Derived, like heat. A blocked
+  // question is not answered until its parents are (the server refuses it); a
+  // parent answered in the draft already unlocks it. Between the cards, dotted
+  // arrows say what follows from what.
   //
   // It finds out by itself: every new entry arrives through the stream.
   import { onDestroy, untrack } from 'svelte';
   import Confirm, { type Doom } from './Confirm.svelte';
   import { ApiError, api, type Artifact, type ArtifactQuestion } from '../lib/api';
+  import { acceptAll as acceptAllOf, answersOf, arrowPath, depArrows, keptDrafts, stateOf, waitsFor, type Draft } from '../lib/grill';
   import { live } from '../lib/live.svelte';
   import { ago, when } from '../lib/when';
   import Prose from './Prose.svelte';
@@ -34,12 +38,19 @@
   let stopped = false;
   const canDelete = $derived(!!art && (art.creator === api.me?.id || api.me?.role === 'lead'));
   /** what has not been sent yet */
-  let drafts = $state<Record<string, { verdict: 'accepted' | 'override'; text: string }>>({});
+  let drafts = $state<Record<string, Draft>>({});
   /** answered questions being answered again */
   let reopened = $state<Record<string, boolean>>({});
 
   const isOpen = $derived(art?.status === 'open');
   const questions = $derived(art?.questions ?? []);
+  /** A question's state with the draft: a parent answered here unlocks its children. */
+  const stateHere = (q: ArtifactQuestion) => stateOf(q, questions, drafts);
+  /** Drops the drafts that no longer hold (see `keptDrafts`), only if any. */
+  function prune() {
+    const kept = keptDrafts(questions, drafts, reopened);
+    if (Object.keys(kept).length !== Object.keys(drafts).length) drafts = kept;
+  }
   const rounds = $derived([...new Set(questions.map((q) => q.round))].sort((a, b) => a - b));
   const pending = $derived(Object.keys(drafts).length);
   const unanswered = $derived(questions.filter((q) => q.state !== 'answered'));
@@ -54,6 +65,8 @@
       const next = await api.artifact(target);
       if (!current()) return;
       art = next;
+      // Answered meanwhile (in the terminal, say): those drafts no longer hold.
+      prune();
       failed = '';
     } catch (e) {
       if (current()) {
@@ -139,9 +152,11 @@
   function undo(q: ArtifactQuestion) {
     delete drafts[q.id];
     delete reopened[q.id];
+    // What it had unlocked waits again.
+    prune();
   }
   function acceptAll() {
-    for (const q of unanswered) if (!drafts[q.id]) drafts[q.id] = { verdict: 'accepted', text: '' };
+    drafts = acceptAllOf(questions, drafts);
     sent = false;
   }
 
@@ -149,11 +164,8 @@
     if (!art || !pending || sending || deleting) return;
     const target=art.id, owner=api.me?.id;
     const current = () => !stopped && !deleting && target===id && owner===api.me?.id;
-    const answers = Object.entries(drafts).map(([question, d]) => ({
-      question,
-      verdict: d.verdict,
-      text: d.verdict === 'override' ? d.text.trim() : '',
-    }));
+    // Parents first: the server refuses a child before its parent.
+    const answers = answersOf(questions, drafts);
     const empty = answers.find((a) => a.verdict === 'override' && !a.text);
     if (empty) {
       failed = t('{question}: write your answer, or accept it', { question: empty.question });
@@ -213,7 +225,8 @@
       lines.push(`  ${node(q.id)}["${glyph}${label(q.id)} · ${label(q.title)}"]`);
       const deps = (q.depends_on ?? []).filter((d) => known.has(d));
       if (!deps.length) lines.push(`  root --> ${node(q.id)}`);
-      for (const d of deps) lines.push(`  ${node(d)} --> ${node(q.id)}`);
+      // Dotted, like the arrows between the cards: «follows from».
+      for (const d of deps) lines.push(`  ${node(d)} -.-> ${node(q.id)}`);
       lines.push(`  class ${node(q.id)} ${q.state}`);
     }
     lines.push(
@@ -222,6 +235,40 @@
       '  classDef blocked fill:#1e293b,stroke:#475569,color:#94a3b8',
     );
     return `<pre><code class="language-mermaid">${esc(lines.join('\n'))}</code></pre>`;
+  });
+
+  // ---- the arrows between the cards ----
+  // Measured from the cards (where each one's id sits), drawn in a gutter to
+  // their left; which goes where, in which lane, is `depArrows`.
+  let list = $state<HTMLElement>();
+  let anchors = $state<Record<string, number>>({});
+  const arrowId = $props.id();
+  const LANE = 7;
+  const arrows = $derived(depArrows(questions, anchors));
+  const gutter = $derived(arrows.length ? 16 + Math.max(...arrows.map((a) => a.lane)) * LANE : 0);
+  function measure() {
+    if (!list) return;
+    const top = list.getBoundingClientRect().top;
+    const out: Record<string, number> = {};
+    for (const el of list.querySelectorAll<HTMLElement>('[data-anchor]')) {
+      const r = el.getBoundingClientRect();
+      out[el.dataset.anchor ?? ''] = Math.round(r.top - top + r.height / 2);
+    }
+    if (JSON.stringify(out) !== JSON.stringify(anchors)) anchors = out;
+  }
+  // Cards grow and shrink (a textarea, an answer, the width): measure again.
+  function watchList(el: HTMLElement) {
+    let f = 0;
+    const again = () => { cancelAnimationFrame(f); f = requestAnimationFrame(measure); };
+    const ro = new ResizeObserver(again);
+    ro.observe(el);
+    again();
+    return () => { ro.disconnect(); cancelAnimationFrame(f); };
+  }
+  $effect(() => {
+    void questions;
+    const f = requestAnimationFrame(measure);
+    return () => cancelAnimationFrame(f);
   });
 
   /** Clicking a tree node goes to its card. */
@@ -298,7 +345,30 @@
         {/if}
       </section>
 
-      <section class="questions">
+      <section class="questions" bind:this={list} {@attach watchList} style:--gutter="{gutter}px">
+        {#if arrows.length}
+          <!-- What follows from what: a dotted arrow from a question to each one
+               that depends on it. Orange while the child still waits. -->
+          <svg class="deps" width={gutter} aria-hidden="true">
+            <defs>
+              <!-- A marker takes its colour from where it is defined, not from
+                   the path: one per colour. -->
+              {#each ['done', 'waiting'] as k (k)}
+                <marker id="{arrowId}-{k}" class={k} viewBox="0 0 6 6" refX="5" refY="3" markerWidth="6" markerHeight="6" orient="auto">
+                  <path d="M 0.5 0.5 L 5 3 L 0.5 5.5" />
+                </marker>
+              {/each}
+            </defs>
+            {#each arrows as a (a.from + '>' + a.to)}
+              {@const child = questions.find((x) => x.id === a.to)}
+              {@const waiting = !!child && waitsFor(child, questions, drafts).includes(a.from)}
+              <path class="dep" class:waiting d={arrowPath(a, gutter, LANE)}
+                marker-end="url(#{arrowId}-{waiting ? 'waiting' : 'done'})">
+                <title>{t('{child} follows from {parent}', { child: a.to, parent: a.from })}</title>
+              </path>
+            {/each}
+          </svg>
+        {/if}
         {#if handoff}
           <div class="handed">
             <Icon of="check" tint /> {t('Handed off {ago}. The work now lives in {n} destination(s) — this record is read-only and expires unless you pin it.', { ago: ago(handoff.at ?? ''), n: ((handoff.data.targets as { kind: string }[]) ?? []).length })}
@@ -309,13 +379,16 @@
           <h2>{t('Round {r}', { r })}</h2>
           {#each questions.filter((q) => q.round === r) as q (q.id)}
             {@const d = drafts[q.id]}
-            {@const editing = isOpen && (q.state !== 'answered' || reopened[q.id])}
-            <article id="q-{q.id}" class="card q {q.state}" class:drafted={!!d}>
+            {@const st = stateHere(q)}
+            {@const editing = isOpen && st !== 'blocked' && (q.state !== 'answered' || reopened[q.id])}
+            <article id="q-{q.id}" class="card q {st}" class:drafted={!!d}>
               <header>
-                <span class="qid">{q.id}</span>
+                <span class="qid" data-anchor={q.id}>{q.id}</span>
                 <h3>{q.title}</h3>
-                {#if q.state === 'blocked'}
-                  <span class="wait">{t('waits for {ids}', { ids: (q.depends_on ?? []).join(', ') })}</span>
+                {#if st === 'blocked'}
+                  <span class="wait">{t('waits for {ids}', { ids: waitsFor(q, questions, drafts).join(', ') })}</span>
+                {:else if q.depends_on?.length}
+                  <span class="wait">{t('follows from {ids}', { ids: q.depends_on.join(', ') })}</span>
                 {/if}
               </header>
               <Prose html={q.body_html ?? ''} compact />
@@ -435,6 +508,15 @@
   .sw.blocked { background: #475569; }
   .note { padding: 0.4rem 0.7rem; border-left: 2px solid var(--line); margin: 0.3rem 0; }
   .note :global(.prose) { font-size: 17px; line-height: 1.6; }
+
+  /* The arrows' gutter, left of the cards: as wide as the lanes need. */
+  .questions { position: relative; padding-left: var(--gutter, 0px); }
+  .deps { position: absolute; top: 0; left: 0; height: 100%; overflow: visible; pointer-events: none; }
+  .deps .dep { fill: none; stroke: var(--muted); stroke-width: 1.4; stroke-dasharray: 0.1 4; stroke-linecap: round; opacity: 0.8; }
+  .deps .dep.waiting { stroke: #f97316; }
+  .deps marker path { fill: none; stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
+  .deps marker.done path { stroke: var(--muted); }
+  .deps marker.waiting path { stroke: #f97316; }
 
   .q { padding: 1.3rem 1.5rem; margin-bottom: 1.1rem; border: 1px solid var(--line); border-radius: 14px; scroll-margin-top: 5rem; }
   .q.frontier { border-color: #f97316; }

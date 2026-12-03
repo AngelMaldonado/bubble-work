@@ -81,6 +81,27 @@ func TestValidateGrill(t *testing.T) {
 	}
 }
 
+// A question that depends on another waits for its answer: answered before
+// it, it is refused; once the parent is answered (earlier, or before it in the
+// same batch, which is what `prior` holds by then), it goes in.
+func TestAnswerWaitsForItsDependencies(t *testing.T) {
+	prior := []Entry{q("Q1", 1), q("Q2", 1), q("Q3", 2, "Q1", "Q2")}
+	if err := validateGrill(ans("Q3", "accepted", ""), prior); err == nil || !strings.Contains(err.Error(), "waits for Q1, Q2") {
+		t.Fatalf("Q3 before its parents: want «waits for Q1, Q2», got %v", err)
+	}
+	prior = append(prior, ans("Q1", "accepted", ""))
+	if err := validateGrill(ans("Q3", "accepted", ""), prior); err == nil || !strings.Contains(err.Error(), "waits for Q2") {
+		t.Fatalf("Q3 with Q2 open: want «waits for Q2», got %v", err)
+	}
+	if err := validateGrill(ans("Q2", "override", "b"), prior); err != nil {
+		t.Fatalf("Q2 depends on nothing: %v", err)
+	}
+	prior = append(prior, ans("Q2", "override", "b"))
+	if err := validateGrill(ans("Q3", "accepted", ""), prior); err != nil {
+		t.Fatalf("Q3 once Q1 and Q2 are answered: %v", err)
+	}
+}
+
 func TestExpiresAt(t *testing.T) {
 	touched := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
 	if got := ExpiresAt(touched, false, 30); !got.Equal(touched.AddDate(0, 0, 30)) {

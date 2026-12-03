@@ -458,5 +458,10 @@ func init() {
 		"Dumper · tidy the themes":                                                "Dumper · ordenar los temas",
 		"What the Dumper reads to describe a new Dump item: its title, kind, summary, team, whether it repeats a neighbour and its theme. Carries `{{team}}`; the item, its neighbours, the themes and the teams come as JSON after it.": "Lo que el Dumper lee para describir un elemento nuevo del Dump: su título, tipo, resumen, equipo, si repite a un vecino y su tema. Lleva `{{team}}`; el elemento, sus vecinos, los temas y los equipos llegan como JSON después.",
 		"What the Dumper reads once a day to merge and rename a team's themes. Carries `{{team}}`; the themes and their items' titles come as JSON after it. Themes a person named or pinned are never touched.":                         "Lo que el Dumper lee una vez al día para unir y renombrar los temas de un equipo. Lleva `{{team}}`; los temas y los títulos de sus elementos llegan como JSON después. Los temas que una persona nombró o fijó nunca se tocan.",
+
+		// The role picker in Settings → People (bubble/person_role.go).
+		"a person's role is member, team_lead or lead, not %q": "el rol de una persona es member, team_lead o lead, no %q",
+		"a team lead leads shared teams; %q is a personal one": "un lead de equipo lidera equipos compartidos; %q es uno personal",
+		"a team lead leads at least one team: say which":       "un lead de equipo lidera al menos un equipo: di cuál",
 	})
 }

@@ -40,7 +40,9 @@ What is still to come is in the [roadmap](roadmap.md).
 | **Wiki** | A workspace's `docs/` folder: reference material that outlives any thread. |
 
 People belong to teams as **lead** or **member**. A **global lead** leads every
-shared team and administers people, tokens, prompts and settings.
+shared team and administers people, tokens, prompts and settings. Settings →
+Users shows each person as member, **team lead** (leads at least one shared
+team, by their row in it) or global lead, and sets it.
 
 ## Heat and buoyancy
 

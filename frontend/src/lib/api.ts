@@ -7,6 +7,7 @@
 
 import { i18n, t } from './i18n';
 import { named } from './people';
+import type { DeptRole } from './personRole';
 
 export type Lifecycle = 'hot' | 'dormant' | 'rip' | 'closed';
 
@@ -1636,10 +1637,14 @@ class Api {
     return this.call<PersonAdmin>('/api/people', { method: 'POST', body: JSON.stringify(fields) });
   }
 
-  /** A person's GLOBAL role. Not to be confused with `setRole`, which is their
-   *  membership's in a project. */
-  setGlobalRole(id: string, role: 'lead' | 'member') {
-    return this.update<PersonAdmin>('users', id, { role });
+  /** A person's role in the department: member, team lead of `teams` (shared
+   *  teams, written as their lead rows) or global lead. Global lead only. Not
+   *  to be confused with `setRole`, which is their membership's in a project. */
+  setPersonRole(id: string, role: DeptRole, teams: string[] = []) {
+    return this.call<{ person: string; role: DeptRole; teams: string[] }>(`/api/people/${id}/role`, {
+      method: 'PUT',
+      body: JSON.stringify({ role, teams }),
+    });
   }
 
   deletePerson(id: string) {

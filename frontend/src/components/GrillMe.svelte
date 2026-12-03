@@ -42,6 +42,7 @@
   import { t } from '../lib/i18n';
   import { hueOf } from '../lib/people';
   import { answerLines, boxPriority, byPriority, chosenAnswers, failedCalls, lastSpeaker, openAsk, restoredPicks, speakerHeads, suggestedOf, toolArgs, visible, type Question } from '../lib/grill';
+  import { draftSaver, refused, type DraftSaver } from '../lib/draftSaver';
 
   let { team = '', lead = false, session = '', onsession }: {
     team?: string;
@@ -311,6 +312,7 @@
     else loadList();
   });
   onDestroy(() => {
+    void picksSaver?.flush();
     clearTimeout(timer);
     offMsgs();
     offSessions();
@@ -402,33 +404,47 @@
   // The round of questions awaiting an answer: the last one, if nobody wrote after it.
   const asking = $derived(openAsk(detail?.messages ?? []));
   // Suggested options come pre-picked: answering is changing what you disagree with.
-  // What the person changed stays in THIS browser, per session, until the round
-  // is answered (like the comments): a reload or coming back does not lose it.
-  const PICKS = 'bubble.grill.picks.';
+  // What the person changed is kept on the server, for them and this chat, until
+  // the round is answered: another browser, a reload or coming back does not lose it.
   let picks = $state<Record<string, string>>({});
+  /** what was changed here since the round came on screen: it stays over the kept picks */
+  let changed: Record<string, string> = {};
   let picksFor = '';
+  let picksSaver: DraftSaver<{ round: string; picks: Record<string, string> }> | null = null;
   $effect(() => {
     const ask = asking;
     const sid = detail?.session.id ?? '';
     const key = `${sid}:${ask?.id ?? ''}`;
     if (key === picksFor) return;
     picksFor = key;
-    let stored: { ask?: string; picks?: Record<string, unknown> } | null = null;
-    try { stored = sid ? JSON.parse(localStorage.getItem(PICKS + sid) ?? 'null') : null; } catch { /* no storage */ }
+    // What the previous round had pending still goes, to its chat.
+    void picksSaver?.flush();
+    picksSaver = null;
+    changed = {};
     const qs = (ask ? args(ask).questions ?? [] : []) as Question[];
-    picks = restoredPicks(qs, ask && stored?.ask === ask.id ? stored.picks : null);
-    // The round was answered (or there is none): nothing left to keep.
-    if (sid && !ask) try { localStorage.removeItem(PICKS + sid); } catch { /* no storage */ }
+    picks = restoredPicks(qs);
+    if (!sid || !ask) return;
+    const round = ask.id;
+    picksSaver = draftSaver((v) => api.saveGrillDraft(sid, v), { giveUp: refused });
+    untrack(() => {
+      api.grillDraft(sid).then((kept) => {
+        if (picksFor !== key || kept.round !== round) return;
+        picks = restoredPicks(qs, { ...kept.picks, ...changed });
+      }).catch(() => { /* the suggested ones; what is picked from now on is kept */ });
+    });
   });
   function choose(q: Question, ch: string) {
     picks[q.id] = picks[q.id] === ch ? '' : ch;
-    const sid = detail?.session.id, ask = asking?.id;
-    try { if (sid && ask) localStorage.setItem(PICKS + sid, JSON.stringify({ ask, picks })); } catch { /* lasts as long as the tab */ }
+    changed[q.id] = picks[q.id];
+    const round = asking?.id;
+    if (round) picksSaver?.set({ round, picks: $state.snapshot(picks) });
   }
-  function answer(qs: Question[]) {
+  async function answer(qs: Question[]) {
     const lines = answerLines(qs, picks, t('the suggested one'));
     const extra = composer?.text().trim();
     if (extra) lines.push('', extra);
+    // Answering forgets the kept picks on the server: let a pending save land first.
+    await picksSaver?.flush();
     composer?.submit(lines.join('\n'));
   }
   /** What was chosen in an already answered round (see `chosenAnswers`). */

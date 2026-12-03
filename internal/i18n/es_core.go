@@ -52,6 +52,17 @@ func init() {
 		"end: the artifact is no longer available":      "fin: el artefacto ya no está disponible",
 		"end: the artifact was closed seq=%d\n":         "fin: el artefacto se cerró seq=%d\n",
 		"answered %s — call artifact_read(%q) seq=%d\n": "respondidas %s — llama artifact_read(%q) seq=%d\n",
+		// grill_drafts.go
+		"a draft belongs to one grill artifact or to one Grill Me chat":                      "un borrador es de un artefacto grill o de un chat de Grill Me",
+		"only a grill's questions are answered":                                              "sólo se responden las preguntas de un grill",
+		"a grill artifact's draft holds answers (`drafts`, `reopened`), not a round's picks": "el borrador de un artefacto grill guarda respuestas (`drafts`, `reopened`), no lo elegido en una ronda",
+		"a Grill Me chat's draft holds a round's picks (`round`, `picks`), not answers":      "el borrador de un chat de Grill Me guarda lo elegido en una ronda (`round`, `picks`), no respuestas",
+		"a draft holds at most %d questions":                                                 "un borrador guarda como mucho %d preguntas",
+		"an answer's verdict is accepted or override":                                        "el veredicto de una respuesta es accepted u override",
+		"an answer is over %d characters":                                                    "una respuesta pasa de %d caracteres",
+		"say which round the picks are for (`round`)":                                        "di de qué ronda es lo elegido (`round`)",
+		"that round does not exist":                                                          "esa ronda no existe",
+		"a question's id is 1 to %d characters":                                              "el id de una pregunta tiene de 1 a %d caracteres",
 		// attachments.go
 		"say which attachment: `project`+`path` (assets/…), `idea`+`file`, `space` or `inventory`": "di cuál adjunto: `project`+`path` (assets/…), `idea`+`file`, `space` o `inventory`",
 		"a project attachment lives in assets/ (images, pdf, txt, csv, json)":                      "un adjunto de proyecto vive en assets/ (imágenes, pdf, txt, csv, json)",

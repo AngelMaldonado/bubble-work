@@ -4,7 +4,7 @@ import { expect, test } from 'bun:test';
 import type { GrillBox, GrillMessage, GrillToolCall } from '../src/lib/api';
 import {
   acceptAll, answerLines, answersOf, arrowPath, byPriority, chosenAnswers, depArrows, failedCalls, keptDrafts, lastSpeaker, openAsk,
-  pickedChoice, recommendedChoice, restoredDrafts, restoredPicks, speakerHeads, stateOf, suggestedOf, suggestedPicks, toolArgs, visible, waitsFor, type Draft, type Gated, type Question,
+  mergedDrafts, pickedChoice, recommendedChoice, restoredDrafts, restoredPicks, speakerHeads, stateOf, suggestedOf, suggestedPicks, toolArgs, visible, waitsFor, type Draft, type Gated, type Question,
 } from '../src/lib/grill';
 import { LEVELS, priorityOf } from '../src/lib/priority';
 
@@ -135,7 +135,7 @@ test('the option lit on a card: the draft\'s, else the answer\'s, unless it is a
   expect(pickedChoice(q)).toBe('');
 });
 
-test('unsent answers come back from the browser, only what still makes sense', () => {
+test('unsent answers come back from the server, only what still makes sense', () => {
   const stored = { drafts: { Q1: yes, Q2: { verdict: 'override', text: 'mine' }, Q3: { verdict: 'maybe' }, Q9: yes }, reopened: { Q1: true, Q2: 'x' } };
   expect(restoredDrafts(['Q1', 'Q2', 'Q3'], stored)).toEqual({
     drafts: { Q1: yes, Q2: { verdict: 'override', text: 'mine' } }, reopened: { Q1: true },
@@ -144,6 +144,15 @@ test('unsent answers come back from the browser, only what still makes sense', (
   expect(Object.keys(restoredDrafts(null, stored).drafts)).toEqual(['Q1', 'Q2', 'Q9']);
   expect(restoredDrafts(null, null)).toEqual({ drafts: {}, reopened: {} });
   expect(restoredDrafts(null, 'garbage')).toEqual({ drafts: {}, reopened: {} });
+});
+
+test('the kept draft comes back under what was picked here while it was read', () => {
+  const saved = { drafts: { Q1: yes, Q2: { verdict: 'override' as const, text: 'kept' } }, reopened: { Q1: true } };
+  const here = { drafts: { Q2: { verdict: 'override' as const, text: 'typed now' }, Q3: yes }, reopened: { Q4: true } };
+  expect(mergedDrafts(saved, here)).toEqual({
+    drafts: { Q1: yes, Q2: { verdict: 'override', text: 'typed now' }, Q3: yes }, reopened: { Q1: true, Q4: true },
+  });
+  expect(mergedDrafts(saved, { drafts: {}, reopened: {} })).toEqual(saved);
 });
 
 test('Grill Me: an open round\'s picks are the suggested ones, as the person changed them', () => {

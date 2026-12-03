@@ -199,7 +199,7 @@ export function pickedChoice(
   return (q.choices ?? []).includes(c) ? c : '';
 }
 
-/** A grill's unsent answers as kept in the browser, back: only the drafts of
+/** A grill's unsent answers as kept on the server, back: only the drafts of
  *  questions it still has (what no longer holds is `keptDrafts`'s call). */
 export function restoredDrafts(questionIds: string[] | null, stored: unknown): { drafts: Drafts; reopened: Record<string, boolean> } {
   const s = (stored ?? {}) as { drafts?: Record<string, Partial<Draft>>; reopened?: Record<string, boolean> };
@@ -213,8 +213,15 @@ export function restoredDrafts(questionIds: string[] | null, stored: unknown): {
   return { drafts, reopened };
 }
 
+type Kept = { drafts: Drafts; reopened: Record<string, boolean> };
+/** The draft the server kept, with what was picked here while it was being
+ *  read on top: what is on screen is never lost to it. */
+export function mergedDrafts(saved: Kept, here: Kept): Kept {
+  return { drafts: { ...saved.drafts, ...here.drafts }, reopened: { ...saved.reopened, ...here.reopened } };
+}
+
 /** Grill Me: the picks of an open round, the suggested ones unless the person
- *  changed them (kept in the browser): an option the round has, or '' for one
+ *  changed them (kept on the server): an option the round has, or '' for one
  *  they unpicked. */
 export function restoredPicks(questions: Question[], stored?: Record<string, unknown> | null): Record<string, string> {
   const out = suggestedPicks(questions);

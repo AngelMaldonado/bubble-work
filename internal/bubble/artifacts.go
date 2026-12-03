@@ -416,6 +416,16 @@ func ArtifactAppend(app core.App, auth *core.Record, id string, entries []Entry,
 			written = append(written, e)
 			next++
 		}
+		// An answer given, here or in the terminal, settles its unsent draft.
+		var answered []string
+		for _, e := range written {
+			if e.Type == "answer" {
+				answered = append(answered, str(e.Data, "question"))
+			}
+		}
+		if err := dropAnsweredDrafts(tx, art.Id, answered); err != nil {
+			return err
+		}
 		now := time.Now().UTC()
 		art.Set("touched_at", now)
 		if via == "harness" {
@@ -753,7 +763,8 @@ func ArtifactHandoff(app core.App, auth *core.Record, id string, targets []Targe
 		if err := tx.Save(art); err != nil {
 			return err
 		}
-		return nil
+		// Nothing is answered any more: what was not sent goes.
+		return forgetArtifactDrafts(tx, art.Id)
 	})
 	if err != nil {
 		return ArtifactView{}, err

@@ -166,6 +166,9 @@ Metrics are per team, never per person.
 questions a person answers) or a temporary markdown document an agent
 publishes. They live in their creator's Brain, warm nothing, are not
 committed, and expire after 30 days of inactivity unless pinned.
+What a person picks in a grill, or in a Grill Me round, and has not sent yet
+is kept on the server for them alone until it is sent, so another browser
+finds it; it is not an answer, the agent does not see it, and it warms nothing.
 
 **The Brain** (the brain in the corner) brings together a person's thoughts,
 grills, temporary artifacts, My space notes and recent Reports, newest first.

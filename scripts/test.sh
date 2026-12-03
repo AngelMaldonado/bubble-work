@@ -2343,6 +2343,19 @@ chk ">>> not even the global lead: it is alice's Brain" "$(code "$API/api/artifa
 chk ">>> nobody writes an entry through the records API" \
   "$(pcode artifact_entries "$A" '{"artifact":"'$GID'","seq":99,"type":"answer","author":"'$AID'","via":"app"}')" 403
 
+# What is picked and not sent yet is kept on the server, for its person only,
+# and goes once it is sent. It is not an answer: the agent does not hear of it.
+GDRAFT='{"drafts":{"Q1":{"verdict":"accepted","text":""},"Q2":{"verdict":"override","text":"USD"}}}'
+chk ">>> unsent picks are kept on the server" \
+  "$(code -X PUT "$API/api/artifacts/$GID/draft" -H "Authorization: $A" -H "$JS" -d "$GDRAFT")" 200
+chk "...and come back in another browser" \
+  "$(curl -s "$API/api/artifacts/$GID/draft" -H "Authorization: $A" | j "['drafts']['Q2']['text']")" USD
+chk "...only to their person" "$(code "$API/api/artifacts/$GID/draft" -H "Authorization: $B")" 404
+chk "...not even the global lead" "$(code "$API/api/artifacts/$GID/draft" -H "Authorization: $C")" 404
+chk "...nor through the records API" "$(code "$API/api/collections/grill_drafts/records" -H "Authorization: $A")" 403
+chk "...and they are not answers" \
+  "$(mcptext "$A" artifact_read '{"id":"'$GID'"}' | j "['answered']")" 0
+
 # The real script, in the background, as an agent would run it.
 WOUT=$(mktemp); bash -c "$WC" > "$WOUT" 2>&1 & WPID=$!
 sleep 1.5
@@ -2351,6 +2364,8 @@ chk ">>> while the script waits, the app says the agent is waiting" \
 ANS=$(curl -s -X POST "$API/api/artifacts/$GID/answers" -H "Authorization: $A" -H "$JS" \
   -d '{"answers":[{"question":"Q1","verdict":"accepted"},{"question":"Q2","verdict":"override","text":"USD también"}]}')
 chk ">>> the person answers in the app" "$(echo "$ANS" | j "['answered']")" 2
+chk "...and what was sent is no longer kept as unsent" \
+  "$(curl -s "$API/api/artifacts/$GID/draft" -H "Authorization: $A" | j "['drafts']")" ""
 sleep 2
 chk ">>> the agent's script finds out: ONE line, with what was answered" \
   "$(grep -c '^respondidas Q1,Q2 .*seq=5$' "$WOUT")" 1

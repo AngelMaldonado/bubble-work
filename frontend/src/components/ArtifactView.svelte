@@ -21,8 +21,9 @@
   import Confirm, { type Doom } from './Confirm.svelte';
   import { ApiError, api, type Artifact, type ArtifactQuestion } from '../lib/api';
   import {
-    acceptAll as acceptAllOf, answersOf, arrowPath, depArrows, keptDrafts, pickedChoice, recommendedChoice, restoredDrafts, stateOf, waitsFor, type Draft,
+    acceptAll as acceptAllOf, answersOf, arrowPath, depArrows, keptDrafts, mergedDrafts, pickedChoice, recommendedChoice, restoredDrafts, stateOf, waitsFor, type Draft,
   } from '../lib/grill';
+  import { draftSaver, refused, type DraftSaver } from '../lib/draftSaver';
   import { live } from '../lib/live.svelte';
   import { ago, when } from '../lib/when';
   import Prose from './Prose.svelte';
@@ -43,22 +44,14 @@
   let drafts = $state<Record<string, Draft>>({});
   /** answered questions being answered again */
   let reopened = $state<Record<string, boolean>>({});
-  // What is picked and not sent yet stays in THIS browser, per artifact, until
-  // it is sent: a reload, or leaving and coming back, does not lose it. Nothing
-  // reaches the server (or the agent) before «Send».
-  const ANSWERS = 'bubble.artifact.answers.';
-  /** the artifact whose drafts are in `drafts` (nothing is kept under another) */
+  // What is picked and not sent yet is kept on the server, for this person and
+  // this artifact, until it is sent: another browser, a reload, or leaving and
+  // coming back does not lose it. The agent hears nothing of it before «Send».
+  type Kept = { drafts: Record<string, Draft>; reopened: Record<string, boolean> };
+  /** the artifact whose kept draft was read into `drafts`: nothing is saved
+   *  before it is, or an empty screen would overwrite it */
   let draftsFor = '';
-  function restoreAnswers(artId: string) {
-    try { return restoredDrafts(null, JSON.parse(localStorage.getItem(ANSWERS + artId) ?? 'null')); }
-    catch { return restoredDrafts(null, null); }
-  }
-  function keepAnswers(artId: string, snapshot: { drafts: Record<string, Draft>; reopened: Record<string, boolean> }) {
-    try {
-      if (Object.keys(snapshot.drafts).length || Object.keys(snapshot.reopened).length) localStorage.setItem(ANSWERS + artId, JSON.stringify(snapshot));
-      else localStorage.removeItem(ANSWERS + artId);
-    } catch { /* no storage: the draft lasts as long as the page */ }
-  }
+  let saver: DraftSaver<Kept> | null = null;
 
   const isOpen = $derived(art?.status === 'open');
   const questions = $derived(art?.questions ?? []);
@@ -80,9 +73,22 @@
     const target=id, owner=api.me?.id, turn=++readGeneration;
     const current = () => !stopped && !deleting && turn===readGeneration && target===id && owner===api.me?.id;
     try {
-      const next = await api.artifact(target);
+      // The kept draft is read once per artifact; until it is, it is asked again.
+      const needDraft = draftsFor !== target;
+      const [next, saved] = await Promise.all([
+        api.artifact(target),
+        needDraft ? api.artifactDraft(target).catch(() => null) : null,
+      ]);
       if (!current()) return;
       art = next;
+      if (needDraft && saved) {
+        const kept = restoredDrafts(null, saved);
+        saver?.known(kept);
+        const merged = mergedDrafts(kept, $state.snapshot({ drafts, reopened }));
+        drafts = merged.drafts;
+        reopened = merged.reopened;
+        draftsFor = target;
+      }
       // Answered meanwhile (in the terminal, say): those drafts no longer hold.
       // Handed off, nothing is answered any more.
       if (next.status !== 'open') { drafts = {}; reopened = {}; }
@@ -134,17 +140,22 @@
     doom = null;
     failed = '';
     art = null;
-    const kept = restoreAnswers(id);
-    drafts = kept.drafts;
-    reopened = kept.reopened;
-    draftsFor = id;
+    // What the previous artifact had pending still goes, to that one.
+    void saver?.flush();
+    const target = id;
+    saver = draftSaver((v: Kept) => api.saveArtifactDraft(target, v), { giveUp: refused });
+    drafts = {};
+    reopened = {};
+    draftsFor = '';
     sent = false;
     untrack(() => { void load(); });
   });
-  // Every change to the draft is kept (read deep, so a typed answer counts too).
+  // Every change to the draft is kept (read deep, so a typed answer counts too):
+  // a moment after the last one, and a failed save is tried again while what
+  // is on screen stays as it is.
   $effect(() => {
     const snapshot = $state.snapshot({ drafts, reopened });
-    if (draftsFor === id) keepAnswers(id, snapshot);
+    if (draftsFor === id) saver?.set(snapshot);
   });
   const off1 = live.watch('artifact_entries', nudge);
   const off2 = live.watch('artifacts', nudge);
@@ -152,6 +163,7 @@
   // connection, not a row), so ask again while someone is looking.
   const every = setInterval(load, 20_000);
   onDestroy(() => {
+    void saver?.flush();
     stopped=true; ++readGeneration;
     clearInterval(every);
     clearTimeout(soon);

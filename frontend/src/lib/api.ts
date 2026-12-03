@@ -786,6 +786,16 @@ export interface Artifact {
   entries?: ArtifactEntry[];
   document?: { filename: string; seq: number; markdown?: string; html?: string };
 }
+/** What a person picked in a grill and has not sent yet, kept on the server
+ *  (theirs only). On an artifact: answers and reopened questions; in a Grill Me
+ *  chat: the open round's picks. Saving an empty one forgets it. */
+export interface GrillDraft {
+  round?: string;
+  drafts?: Record<string, { verdict: 'accepted' | 'override'; text: string }>;
+  reopened?: Record<string, boolean>;
+  picks?: Record<string, string>;
+  updated?: string;
+}
 export interface AgentStatus {
   live: boolean;
   last_used_at: string;
@@ -1442,6 +1452,12 @@ class Api {
   grillGet(id: string) {
     return this.call<GrillDetail>(`/api/grillme/sessions/${id}`);
   }
+  grillDraft(id: string) {
+    return this.call<GrillDraft>(`/api/grillme/sessions/${id}/draft`);
+  }
+  saveGrillDraft(id: string, draft: Pick<GrillDraft, 'round' | 'picks'>) {
+    return this.call<GrillDraft>(`/api/grillme/sessions/${id}/draft`, { method: 'PUT', body: JSON.stringify(draft) });
+  }
   grillSend(id: string, msg: GrillOutgoing) {
     return this.call<GrillSession>(`/api/grillme/sessions/${id}/messages`, { method: 'POST', body: JSON.stringify(msg) });
   }
@@ -2064,6 +2080,13 @@ class Api {
       method: 'POST',
       body: JSON.stringify({ answers }),
     });
+  }
+
+  artifactDraft(id: string) {
+    return this.call<GrillDraft>(`/api/artifacts/${id}/draft`);
+  }
+  saveArtifactDraft(id: string, draft: Pick<GrillDraft, 'drafts' | 'reopened'>) {
+    return this.call<GrillDraft>(`/api/artifacts/${id}/draft`, { method: 'PUT', body: JSON.stringify(draft) });
   }
 
   async pinArtifact(id: string, pinned: boolean) {

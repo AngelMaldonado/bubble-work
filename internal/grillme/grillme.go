@@ -774,6 +774,10 @@ func (r *runner) start(s *core.Record, auth *core.Record, base, text string, fil
 		r.free(s.Id)
 		return err
 	}
+	// Writing answers the open round: its unsent picks go.
+	if err := bubble.ForgetSessionDrafts(r.app, s.Id); err != nil {
+		slog.Warn("grill me: could not forget the round's picks", "session", s.Id, "err", err)
+	}
 	s.Set("status", "thinking")
 	s.Set("error", "")
 	if err := r.app.Save(s); err != nil {

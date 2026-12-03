@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
-# The next version, read from the commits.
+# The next version the commits suggest.
 #
 #   scripts/release/version.sh  -> prints the next tag, or NOTHING when there is
 #                                  nothing to release
 #
-# Conventional Commits decide the bump; nobody picks a number by hand:
+# `just deploy` offers it and a person confirms or types another; CI uses it
+# only when a release arrives untagged (a hotfix merged on GitHub).
+#
+# Conventional Commits decide the bump:
 # `BREAKING CHANGE` or `type!:` bumps major, `feat:` minor, `fix:` and `perf:`
 # patch.
 #

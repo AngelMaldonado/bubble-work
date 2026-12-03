@@ -3,8 +3,8 @@
 # routes `hotfix` to hotfix.sh and makes sure the pipeline's dependencies are
 # installed (pinned by bun.lock; a no-op when they already are).
 #
-#   just deploy [yes | plan]        scripts/release/deploy.ts
-#   just deploy hotfix start|ship   scripts/release/hotfix.sh
+#   just deploy [version] | yes <version> | plan [version]   scripts/release/deploy.ts
+#   just deploy hotfix start|ship                            scripts/release/hotfix.sh
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 

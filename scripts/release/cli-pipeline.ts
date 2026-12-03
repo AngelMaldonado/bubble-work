@@ -14,7 +14,7 @@
 // Failing (p.fail) and declining (p.stop) end the run by throwing PipelineExit,
 // which main() turns into the exit code.
 import { styleText } from 'node:util'
-import { cancel, confirm, intro, isCancel, log, outro, spinner } from '@clack/prompts'
+import { cancel, confirm, intro, isCancel, log, outro, spinner, text } from '@clack/prompts'
 import { elapsed } from './checks'
 
 export const dim = (t: string) => styleText('dim', t)
@@ -85,6 +85,14 @@ export function pipeline(title: string, opts: { steps?: number; subtitle?: strin
       const r = await confirm({ message, initialValue: false })
       if (isCancel(r)) stop('Cancelled')
       return r
+    },
+
+    /** A line of text, prefilled with `initial`; `check` says why an answer will not do. */
+    async ask(message: string, initial: string, check: (v: string) => string | undefined, orElse: string): Promise<string> {
+      if (!interactive) fail(`no terminal to ask "${message}" in: run ${orElse}`)
+      const r = await text({ message, initialValue: initial, validate: (v) => check(v ?? '') })
+      if (isCancel(r)) stop('Cancelled')
+      return r.trim()
     },
 
     /**

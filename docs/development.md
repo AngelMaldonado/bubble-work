@@ -46,9 +46,9 @@ Four verbs; everything else is a sub-verb.
 the working tree there, committed or not, and runs `scripts/check.sh` in a
 container built from `scripts/testenv/Dockerfile`. What git ignores stays
 here, and `.env` always does. `BUBBLE_TEST_HOST=local` runs everything here.
-| `just deploy` | Publish `wip` (below): shows what goes out and asks first |
-| `just deploy yes` | The same without asking (no terminal: agents) |
-| `just deploy plan` | The guards, the next version, its notes and what the deploy would do on GitHub; touches nothing |
+| `just deploy [version]` | Publish `wip` (below): asks the version, shows what goes out and asks to go |
+| `just deploy yes <version>` | The same without asking (no terminal: agents) |
+| `just deploy plan [version]` | The guards, the next version, its notes and what the deploy would do on GitHub; touches nothing |
 | `just deploy hotfix start \| ship` | Fix what is released in a separate worktree (below) |
 
 Under `just dev` the device broker listens on `:8883` with a CA of its own
@@ -118,8 +118,10 @@ Heat, buoyancy and anything derived must stay pure functions of rows plus
 - English in code, comments, docs and commit messages. The UI and server
   messages are Spanish until the language work lands.
 - [Conventional Commits](https://www.conventionalcommits.org). The type decides
-  the release: `feat` minor, `fix`/`perf` patch, `!` or `BREAKING CHANGE` major;
-  `docs`, `chore`, `style`, `refactor`, `test` release nothing.
+  whether there is a release and suggests its number: `feat` minor, `fix`/`perf`
+  patch, `!` or `BREAKING CHANGE` major; `docs`, `chore`, `style`, `refactor`,
+  `test` release nothing. `just deploy` asks for the number, prefilled with the
+  suggestion.
 - A schema change is a new file in `migrations/`, never an edit to an old one.
 - `web/dist` is built, never committed.
 
@@ -135,8 +137,9 @@ back to GitHub without a commit.
 - **`check.yml`** runs `scripts/check.sh all` on pull requests to `main`. A
   pull request from a fork is skipped.
 - **`release.yml`** runs on pushes to `main`: it checks the tree (unless
-  already seen), and when the commits since the last tag contain a `feat` or
-  `fix`, it tags the next version, builds the bundle and the binaries
+  already seen), and publishes the version `just deploy` tagged on HEAD; a
+  release that arrives untagged (a hotfix) gets the next version from its
+  commits. It builds the bundle and the binaries
   (`linux/amd64`, `linux/arm64`, `darwin/arm64`, plus `SHA256SUMS`), publishes a
   GitHub release with the generated notes, and pushes the image as `:vX.Y.Z`
   and `:stable` for amd64 and arm64.
@@ -164,8 +167,8 @@ Work happens on `wip`; pushing it releases nothing. `main` only moves through
 runs the first two and lists the rest, touching nothing):
 
 ```
-guards ─▶ runner online? ─▶ what goes out, ask ─▶ push wip ─▶ PR wip → main ─▶ checks
-   green ─▶ main fast-forwards to wip ─▶ release.yml ─▶ "released vX.Y.Z <url>"
+guards ─▶ runner online? ─▶ version, what goes out, ask ─▶ push wip ─▶ PR wip → main ─▶ checks
+   green ─▶ tag the version ─▶ main fast-forwards to wip ─▶ release.yml ─▶ "released vX.Y.Z <url>"
    red   ─▶ failing job and step named; PR stays open; fix on wip, run again
 ```
 
@@ -173,8 +176,13 @@ guards ─▶ runner online? ─▶ what goes out, ask ─▶ push wip ─▶ PR
   `origin/wip`, and at least one `feat`, `fix` or `perf` since the last tag.
 - **Runner:** if `RUNS_ON` names the self-hosted runner and it is offline, it
   stops at once (or within a minute, if it goes offline while checks wait).
-- **Ask:** the version, the commit count and the notes, then yes or no.
-  Without a terminal it stops there and names `just deploy yes`.
+- **Version:** typed by the person, prefilled with what the commits suggest
+  (`version.sh`). It must read X.Y.Z, come after the last tag and be free.
+- **Ask:** the commit count and the notes, then yes or no. Without a terminal
+  it stops and names `just deploy yes <version>`.
+- **Tag:** after green, the deploy tags the version on the tested commit and
+  pushes the tag before `main` moves; `release.yml` publishes that tag instead
+  of counting its own. If `main` cannot move, the tag is taken back.
 - **PR:** title `release vX.Y.Z`, body from the release notes. An open PR is
   reused.
 - **Merge:** a fast-forward push of `main`, not GitHub's merge button, so
@@ -189,5 +197,6 @@ just deploy hotfix start   # ../bubble-work-hotfix, clean, on origin/main, own p
 just deploy hotfix ship    # push `hotfix`, open the PR hotfix → main
 ```
 
-The merge releases as usual (it must be `fix:` or `perf:` to publish), and
-`backmerge.yml` then opens the `main → wip` pull request.
+The merge releases as usual (it must be `fix:` or `perf:` to publish). Nobody
+runs `just deploy` for it, so CI counts its number: the next patch. Then
+`backmerge.yml` opens the `main → wip` pull request.

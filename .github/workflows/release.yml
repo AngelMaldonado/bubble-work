@@ -1,7 +1,8 @@
-# Publish. Nobody picks a number by hand and nobody writes a changelog twice.
+# Publish. Nobody writes a changelog twice.
 #
-# On a push to main (`just deploy` fast-forwards it): check, compute the version
-# from Conventional Commits, tag, write the notes from the same commits, and
+# On a push to main (`just deploy` fast-forwards it): check, take the version
+# `just deploy` tagged on HEAD (or, for a release that arrives untagged, compute
+# it from Conventional Commits and tag), write the notes from the same commits, and
 # publish the binaries and the image. With nothing releasable (only `docs:` or
 # `chore:`) nothing happens, on purpose.
 name: release
@@ -74,7 +75,8 @@ jobs:
       # Tagging and publishing are two steps. Once the tag was pushed and
       # `gh release` died, leaving a tag without a release and a retry with
       # nothing new to count. So: if HEAD carries a tag without a release,
-      # finish THAT one.
+      # finish THAT one. This is also how `just deploy` hands over the version a
+      # person chose: it pushes the tag on HEAD before main moves.
       - id: version
         env:
           GH_TOKEN: ${{ github.token }}

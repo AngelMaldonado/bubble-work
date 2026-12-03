@@ -109,7 +109,8 @@ grepping.
   documents: code and docs speak. A doc never describes an intention as if it
   shipped; plans go in [docs/roadmap.md](docs/roadmap.md).
 - [Conventional Commits](https://www.conventionalcommits.org); the type decides
-  the release (see [docs/development.md](docs/development.md)).
+  whether there is a release and suggests its number; the person deploying
+  confirms the number (see [docs/development.md](docs/development.md)).
 
 ## Git
 

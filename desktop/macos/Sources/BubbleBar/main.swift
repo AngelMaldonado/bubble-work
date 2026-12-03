@@ -430,9 +430,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     private func schedule() {
         timer?.invalidate()
         timerSeconds = Prefs.refreshSeconds
-        timer = Timer.scheduledTimer(withTimeInterval: TimeInterval(timerSeconds), repeats: true) { [weak self] _ in
+        let t = Timer(timeInterval: TimeInterval(timerSeconds), repeats: true) { [weak self] _ in
             self?.refresh()
         }
+        // `.common`: an open menu runs the event-tracking mode, and a timer in
+        // the default mode would not poll (nor move the icon's count) meanwhile.
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
     }
 
     private let timeFmt: DateFormatter = {
@@ -899,7 +903,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
 
     private func updateIcon() {
         guard let button = statusItem.button else { return }
-        let snap = combined
+        // The icon and its count tell about the account the menu shows, so
+        // they follow a switch of account. The others still notify, and the
+        // tooltip says when one is offline.
+        let snap = shown?.snapshot ?? combined
         let state = IconState.from(snap)
         let open = snap.workspaces.flatMap { $0.bubbles }.filter { $0.lifecycle != .closed }
         let rip = open.filter { $0.lifecycle == .rip }.count
@@ -907,17 +914,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         let count = state == .attention ? rip : (state == .producing ? hot : 0)
         button.image = Self.orbImage(state: state, count: count, colorMode: colorIcon)
         button.contentTintColor = nil   // the image carries its own color / template
-        let down = instances.filter { $0.snapshot.error != nil }.count
+        let down = instances.filter { $0 !== shown && $0.snapshot.error != nil }.count
         button.toolTip = Self.tooltip(state: state, rip: rip, hot: hot, error: snap.error)
             + (snap.error == nil && down > 0 ? String(format: L(" · %ld offline"), down) : "")
     }
 
     // MARK: Icon drawing — the brand orb, one variant per state
 
-    /// A 22×18 orb: a sheened sphere coloured by state, with a numbered badge.
-    /// In monochrome mode it degrades to a flat template silhouette.
+    /// An 18-high orb: a sheened sphere coloured by state, with a numbered badge
+    /// that widens the image for two digits. In monochrome mode it degrades to a
+    /// flat template silhouette, the count knocked out of its badge.
     static func orbImage(state: IconState, count: Int, colorMode: Bool) -> NSImage {
-        let size = NSSize(width: 22, height: 18)
+        let badge = count > 0 ? Badge(count, top: 18) : nil
+        let size = NSSize(width: max(22, ceil((badge?.rect.maxX ?? 0) + 1)), height: 18)
         let image = NSImage(size: size, flipped: false) { _ in
             guard let ctx = NSGraphicsContext.current else { return false }
             let orb = NSRect(x: 1, y: 1, width: 16, height: 16)
@@ -948,7 +957,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                                 relativeCenterPosition: NSPoint(x: -0.2, y: 0.2))
                     ctx.restoreGraphicsState()
                 }
-                if count > 0 { drawBadge(count, color: state.badgeColor, in: size) }
+                badge?.draw(color: state.badgeColor, knockout: false)
             } else {
                 // Monochrome template: alpha is the mask, so draw flat shapes.
                 let ink = NSColor.black
@@ -958,7 +967,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                 case .attention:
                     ink.setFill(); orbPath.fill()
                     // detached dot top-right so it reads as "orb + badge"
-                    NSBezierPath(ovalIn: NSRect(x: 15, y: 12, width: 5, height: 5)).fill()
+                    if badge == nil { NSBezierPath(ovalIn: NSRect(x: 15, y: 12, width: 5, height: 5)).fill() }
                 case .calm:
                     let ring = NSBezierPath(ovalIn: orb.insetBy(dx: 1, dy: 1))
                     ring.lineWidth = 2; ink.setStroke(); ring.stroke()
@@ -966,6 +975,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                     let ring = NSBezierPath(ovalIn: orb.insetBy(dx: 1, dy: 1))
                     ring.lineWidth = 1.5; ink.withAlphaComponent(0.55).setStroke(); ring.stroke()
                 }
+                badge?.draw(color: ink, knockout: true)
             }
             return true
         }
@@ -973,20 +983,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         return image
     }
 
-    private static func drawBadge(_ count: Int, color: NSColor, in size: NSSize) {
-        let d: CGFloat = 11
-        let rect = NSRect(x: size.width - d - 0.5, y: size.height - d - 0.5, width: d, height: d)
-        let path = NSBezierPath(ovalIn: rect)
-        color.setFill(); path.fill()
-        NSColor.white.setStroke(); path.lineWidth = 1.5; path.stroke()
-        let text = count > 9 ? "9+" : String(count)
-        let attrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: count > 9 ? 7 : 8, weight: .bold),
-            .foregroundColor: NSColor.white,
-        ]
-        let s = NSAttributedString(string: text, attributes: attrs)
-        let ts = s.size()
-        s.draw(at: NSPoint(x: rect.midX - ts.width / 2, y: rect.midY - ts.height / 2 - 0.5))
+    /// The count on the orb, as a notification badge: a bold pill sized to its
+    /// digits, top-right over the orb, with a clear gap cut around it so it
+    /// reads on any menu bar.
+    struct Badge {
+        let text: String
+        let rect: NSRect
+        private static let font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .bold)
+
+        init(_ count: Int, top: CGFloat) {
+            text = count > 99 ? "99+" : String(count)
+            let w = (text as NSString).size(withAttributes: [.font: Self.font]).width
+            let h: CGFloat = 12
+            rect = NSRect(x: 9, y: top - h, width: max(h, ceil(w) + 6), height: h)
+        }
+
+        /// Knockout: the digits are cut out of the pill (template images, where
+        /// only alpha counts); otherwise they are white on `color`.
+        func draw(color: NSColor, knockout: Bool) {
+            guard let cg = NSGraphicsContext.current?.cgContext else { return }
+            let r = rect.height / 2
+            cg.saveGState()
+            cg.setBlendMode(.clear)
+            NSBezierPath(roundedRect: rect.insetBy(dx: -1.5, dy: -1.5), xRadius: r + 1.5, yRadius: r + 1.5).fill()
+            cg.setBlendMode(.normal)
+            color.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: r, yRadius: r).fill()
+            if knockout { cg.setBlendMode(.destinationOut) }
+            let s = NSAttributedString(string: text, attributes: [
+                .font: Self.font, .foregroundColor: knockout ? NSColor.black : NSColor.white,
+            ])
+            let ts = s.size()
+            s.draw(at: NSPoint(x: rect.midX - ts.width / 2, y: rect.midY - ts.height / 2))
+            cg.restoreGState()
+        }
     }
 
     private static func tooltip(state: IconState, rip: Int, hot: Int, error: String?) -> String {
@@ -1158,6 +1188,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         guard let endpoint = sender.representedObject as? URL else { return }
         UserDefaults.standard.set(endpoint.absoluteString, forKey: "shownEndpoint")
         updateIcon()
+        // What it shows now, not what the last poll saw.
+        if let inst = shown { refreshInstance(inst) }
     }
 
     /// The shown instance's open bubbles by project, each with its open threads.

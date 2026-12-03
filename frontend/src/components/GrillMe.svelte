@@ -390,8 +390,11 @@
       case 'change_list': return t('Looked at what changed');
       case 'team_list': return t('Looked at the teams');
       case 'dump_list': case 'inbox_list': return t('Looked at the Dump');
-      case 'inbox_read': return t('Read an idea');
-      default: return c.function.name;
+      case 'dump_read': case 'inbox_read': return t('Read an idea');
+      case 'pitch_list': return t('Looked at the pitches');
+      case 'pitch_read': return t('Read a pitch');
+      // Never the tool's raw name: it is neither language.
+      default: return t('Looked something up');
     }
   }
 

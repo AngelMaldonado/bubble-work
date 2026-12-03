@@ -20,7 +20,9 @@
   import { onDestroy, untrack } from 'svelte';
   import Confirm, { type Doom } from './Confirm.svelte';
   import { ApiError, api, type Artifact, type ArtifactQuestion } from '../lib/api';
-  import { acceptAll as acceptAllOf, answersOf, arrowPath, depArrows, keptDrafts, stateOf, waitsFor, type Draft } from '../lib/grill';
+  import {
+    acceptAll as acceptAllOf, answersOf, arrowPath, depArrows, keptDrafts, pickedChoice, recommendedChoice, restoredDrafts, stateOf, waitsFor, type Draft,
+  } from '../lib/grill';
   import { live } from '../lib/live.svelte';
   import { ago, when } from '../lib/when';
   import Prose from './Prose.svelte';
@@ -41,6 +43,22 @@
   let drafts = $state<Record<string, Draft>>({});
   /** answered questions being answered again */
   let reopened = $state<Record<string, boolean>>({});
+  // What is picked and not sent yet stays in THIS browser, per artifact, until
+  // it is sent: a reload, or leaving and coming back, does not lose it. Nothing
+  // reaches the server (or the agent) before «Send».
+  const ANSWERS = 'bubble.artifact.answers.';
+  /** the artifact whose drafts are in `drafts` (nothing is kept under another) */
+  let draftsFor = '';
+  function restoreAnswers(artId: string) {
+    try { return restoredDrafts(null, JSON.parse(localStorage.getItem(ANSWERS + artId) ?? 'null')); }
+    catch { return restoredDrafts(null, null); }
+  }
+  function keepAnswers(artId: string, snapshot: { drafts: Record<string, Draft>; reopened: Record<string, boolean> }) {
+    try {
+      if (Object.keys(snapshot.drafts).length || Object.keys(snapshot.reopened).length) localStorage.setItem(ANSWERS + artId, JSON.stringify(snapshot));
+      else localStorage.removeItem(ANSWERS + artId);
+    } catch { /* no storage: the draft lasts as long as the page */ }
+  }
 
   const isOpen = $derived(art?.status === 'open');
   const questions = $derived(art?.questions ?? []);
@@ -66,11 +84,13 @@
       if (!current()) return;
       art = next;
       // Answered meanwhile (in the terminal, say): those drafts no longer hold.
-      prune();
+      // Handed off, nothing is answered any more.
+      if (next.status !== 'open') { drafts = {}; reopened = {}; }
+      else prune();
       failed = '';
     } catch (e) {
       if (current()) {
-        if (e instanceof ApiError && e.status===404) { art=null; failed=t('This artifact is no longer available.'); }
+        if (e instanceof ApiError && e.status===404) { art=null; drafts={}; reopened={}; failed=t('This artifact is no longer available.'); }
         else failed = (e as Error).message || t('could not read');
       }
     }
@@ -114,10 +134,17 @@
     doom = null;
     failed = '';
     art = null;
-    drafts = {};
-    reopened = {};
+    const kept = restoreAnswers(id);
+    drafts = kept.drafts;
+    reopened = kept.reopened;
+    draftsFor = id;
     sent = false;
     untrack(() => { void load(); });
+  });
+  // Every change to the draft is kept (read deep, so a typed answer counts too).
+  $effect(() => {
+    const snapshot = $state.snapshot({ drafts, reopened });
+    if (draftsFor === id) keepAnswers(id, snapshot);
   });
   const off1 = live.watch('artifact_entries', nudge);
   const off2 = live.watch('artifacts', nudge);
@@ -142,9 +169,7 @@
   }
   /** Picking an option answers with it; if it is the recommended one, accepts it. */
   function pick(q: ArtifactQuestion, choice: string) {
-    const rec = q.recommendation.toLowerCase();
-    const tag = choice.match(/^\(([a-z0-9]+)\)/i)?.[1]?.toLowerCase();
-    drafts[q.id] = tag && rec.startsWith(`(${tag})`)
+    drafts[q.id] = choice === recommendedChoice(q.choices, q.recommendation)
       ? { verdict: 'accepted', text: '' }
       : { verdict: 'override', text: choice };
     sent = false;
@@ -393,10 +418,11 @@
               </header>
               <Prose html={q.body_html ?? ''} compact />
               {#if q.choices?.length}
+                {@const picked = pickedChoice(q, d, !!reopened[q.id])}
                 <div class="choices">
                   {#each q.choices as c (c)}
                     <button class="pick choice" disabled={!editing}
-                      class:on={d?.verdict === 'override' && d.text === c}
+                      class:on={picked === c} aria-pressed={picked === c}
                       onclick={() => pick(q, c)}>{c}</button>
                   {/each}
                 </div>

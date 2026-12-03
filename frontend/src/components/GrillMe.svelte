@@ -41,7 +41,7 @@
   import { narrow } from '../lib/viewport.svelte';
   import { t } from '../lib/i18n';
   import { hueOf } from '../lib/people';
-  import { answerLines, boxPriority, byPriority, chosenAnswers, failedCalls, lastSpeaker, openAsk, speakerHeads, suggestedOf, suggestedPicks, toolArgs, visible, type Question } from '../lib/grill';
+  import { answerLines, boxPriority, byPriority, chosenAnswers, failedCalls, lastSpeaker, openAsk, restoredPicks, speakerHeads, suggestedOf, toolArgs, visible, type Question } from '../lib/grill';
 
   let { team = '', lead = false, session = '', onsession }: {
     team?: string;
@@ -402,14 +402,29 @@
   // The round of questions awaiting an answer: the last one, if nobody wrote after it.
   const asking = $derived(openAsk(detail?.messages ?? []));
   // Suggested options come pre-picked: answering is changing what you disagree with.
+  // What the person changed stays in THIS browser, per session, until the round
+  // is answered (like the comments): a reload or coming back does not lose it.
+  const PICKS = 'bubble.grill.picks.';
   let picks = $state<Record<string, string>>({});
   let picksFor = '';
   $effect(() => {
     const ask = asking;
-    if ((ask?.id ?? '') === picksFor) return;
-    picksFor = ask?.id ?? '';
-    picks = suggestedPicks((ask ? args(ask).questions ?? [] : []) as Question[]);
+    const sid = detail?.session.id ?? '';
+    const key = `${sid}:${ask?.id ?? ''}`;
+    if (key === picksFor) return;
+    picksFor = key;
+    let stored: { ask?: string; picks?: Record<string, unknown> } | null = null;
+    try { stored = sid ? JSON.parse(localStorage.getItem(PICKS + sid) ?? 'null') : null; } catch { /* no storage */ }
+    const qs = (ask ? args(ask).questions ?? [] : []) as Question[];
+    picks = restoredPicks(qs, ask && stored?.ask === ask.id ? stored.picks : null);
+    // The round was answered (or there is none): nothing left to keep.
+    if (sid && !ask) try { localStorage.removeItem(PICKS + sid); } catch { /* no storage */ }
   });
+  function choose(q: Question, ch: string) {
+    picks[q.id] = picks[q.id] === ch ? '' : ch;
+    const sid = detail?.session.id, ask = asking?.id;
+    try { if (sid && ask) localStorage.setItem(PICKS + sid, JSON.stringify({ ask, picks })); } catch { /* lasts as long as the tab */ }
+  }
   function answer(qs: Question[]) {
     const lines = answerLines(qs, picks, t('the suggested one'));
     const extra = composer?.text().trim();
@@ -906,7 +921,7 @@
                                   {#each q.choices ?? [] as ch (ch)}
                                     {@const on = isOpen ? picks[q.id] === ch : past[q.id] === ch}
                                     <button class="choice" class:on class:sug={ch === sug} disabled={!isOpen || thinking}
-                                      aria-pressed={on} onclick={() => (picks[q.id] = picks[q.id] === ch ? '' : ch)}>
+                                      aria-pressed={on} onclick={() => choose(q, ch)}>
                                       <span class="radio" aria-hidden="true"></span>
                                       <span class="ch">{ch}</span>
                                       {#if ch === sug}<span class="sug-tag">★ {t('suggested')}</span>{/if}

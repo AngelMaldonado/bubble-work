@@ -186,6 +186,45 @@ export function recommendedChoice(choices: string[] | undefined, recommendation:
   );
 }
 
+/** The option shown as chosen on a card: the draft's, or else (unless it is
+ *  being answered again) the answer's. Accepting is choosing the recommended
+ *  option; an answer of their own lights an option only when it is one. */
+export function pickedChoice(
+  q: { choices?: string[]; recommendation: string; answer?: { verdict: Draft['verdict']; text?: string } },
+  draft?: Draft, reopened = false,
+): string {
+  const v = draft ?? (q.answer && !reopened ? { verdict: q.answer.verdict, text: q.answer.text ?? '' } : undefined);
+  if (!v) return '';
+  const c = v.verdict === 'accepted' ? recommendedChoice(q.choices, q.recommendation) : v.text.trim();
+  return (q.choices ?? []).includes(c) ? c : '';
+}
+
+/** A grill's unsent answers as kept in the browser, back: only the drafts of
+ *  questions it still has (what no longer holds is `keptDrafts`'s call). */
+export function restoredDrafts(questionIds: string[] | null, stored: unknown): { drafts: Drafts; reopened: Record<string, boolean> } {
+  const s = (stored ?? {}) as { drafts?: Record<string, Partial<Draft>>; reopened?: Record<string, boolean> };
+  const known = (id: string) => !questionIds || questionIds.includes(id);
+  const drafts: Drafts = {};
+  for (const [id, d] of Object.entries(s.drafts ?? {})) {
+    if (known(id) && (d?.verdict === 'accepted' || d?.verdict === 'override')) drafts[id] = { verdict: d.verdict, text: String(d.text ?? '') };
+  }
+  const reopened: Record<string, boolean> = {};
+  for (const [id, on] of Object.entries(s.reopened ?? {})) if (on === true && known(id)) reopened[id] = true;
+  return { drafts, reopened };
+}
+
+/** Grill Me: the picks of an open round, the suggested ones unless the person
+ *  changed them (kept in the browser): an option the round has, or '' for one
+ *  they unpicked. */
+export function restoredPicks(questions: Question[], stored?: Record<string, unknown> | null): Record<string, string> {
+  const out = suggestedPicks(questions);
+  for (const q of questions) {
+    const s = stored?.[q.id];
+    if (s === '' || (typeof s === 'string' && (q.choices ?? []).includes(s))) out[q.id] = s;
+  }
+  return out;
+}
+
 /** An arrow from a question to one that depends on it, between the cards:
  *  `y1` on the parent, `y2` on the child, and its lane (0 is the nearest to
  *  the cards). */

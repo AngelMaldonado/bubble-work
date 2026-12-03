@@ -784,9 +784,9 @@
                 onclick={() => remove(th.id)}><BackIcon class="size-3.5" aria-hidden="true" /></button>{/if}
             </span>
           </div>
-          <button class="name" title={t('Open')}
+          <button class="name" class:two={plain} title={th.name}
             aria-describedby={li !== undefined && layers[li].length > 1 ? `parallel-step-${li}` : undefined}
-            onclick={() => onopen?.(th)}>{th.name}</button>
+            onclick={() => onopen?.(th)}><span class="name-text">{th.name}</span></button>
           {#if !plain && (th.project || !isModules)}<span class="where" title={[th.project, !isModules ? th.bubble || t('No module') : ''].filter(Boolean).join(' · ')}>{#if th.workspace && projectColors.get(th.workspace)}<span class="swatch" style:background={projectColors.get(th.workspace)}></span>{/if}<span class="proj">{th.project}</span>{#if !isModules}<span class="sep" aria-hidden="true">·</span><span class="mod">{th.bubble || t('No module')}</span>{/if}</span>{/if}
           <div class="foot">
             {#if plain}
@@ -1052,7 +1052,14 @@
   }
   .tray-row:hover .tray-trash, .tray-trash:focus-visible { opacity: 1; }
   .tray-trash:hover { background: color-mix(in oklab, var(--color-error-500) 14%, transparent); }
+  /* The name ends in «…», whole lines only; the full name is in the title.
+     The clamp is on the inner span: a button ignores `-webkit-line-clamp`,
+     and the card (fixed height) used to shrink it and cut a line in half.
+     One line where the project line shows (two do not fit in the card), two
+     in a plain card, which has the room. */
   .name {
+    flex: none;
+    min-width: 0;
     border: 0;
     background: none;
     padding: 0;
@@ -1062,11 +1069,11 @@
     text-align: left;
     line-height: 1.25;
     cursor: pointer;
-    overflow: hidden;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    -webkit-box-orient: vertical;
+  }
+  .name-text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .name.two .name-text {
+    display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical;
+    white-space: normal; overflow-wrap: anywhere;
   }
   .name:hover { color: var(--accent); }
   .foot { display: flex; align-items: center; gap: 0.4rem; min-height: 1.4rem; margin-top: auto; }

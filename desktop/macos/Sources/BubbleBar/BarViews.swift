@@ -362,8 +362,13 @@ func makeSettingsWindow(_ model: SettingsModel) -> NSWindow {
     tabs.addTabViewItem(tab(L("Settings"), "slider.horizontal.3", SettingsPage(model: model)))
     tabs.addTabViewItem(tab(L("About"), "info.circle", AboutPage()))
     tabs.selectedTabViewItemIndex = 1
+    // The window takes its content controller's title, and a toolbar tab
+    // controller passes on the selected page's, which has none: the window
+    // read "Untitled". It keeps one title, whatever the tab.
+    tabs.canPropagateSelectedChildViewControllerTitle = false
+    tabs.title = L("Settings")
     let w = NSWindow(contentViewController: tabs)
-    w.title = L("BubbleBar Settings")
+    w.title = L("Settings")
     w.styleMask = [.titled, .closable]
     w.toolbarStyle = .preference
     w.isReleasedWhenClosed = false

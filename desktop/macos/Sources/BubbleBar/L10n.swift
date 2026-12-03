@@ -204,7 +204,6 @@ private let spanish: [String: String] = [
     "Accounts": "Cuentas",
     "Settings": "Ajustes",
     "About": "Acerca de",
-    "BubbleBar Settings": "Ajustes de BubbleBar",
 
     // Updater.swift and the update in the menu
     "%@ does not serve BubbleBar.": "%@ no ofrece BubbleBar.",

@@ -99,8 +99,9 @@
   let patch = $state<{ before: string; after: string; diff: string } | null>(null);
   let loadingDiff = $state(false);
 
-  // `editing` stays the truth of who is writing, because it is what the rest of
-  // the app looks at; the mode is the view.
+  // The mode is the one truth: the tabs and the view both read it, so they
+  // cannot disagree. `editing` only mirrors it for the caller, which looks at
+  // whether someone is writing; nothing here reads it back.
   $effect(() => {
     editing = mode === 'write';
   });
@@ -473,10 +474,10 @@
           // reason `onKey` exists in the editor.
           onKey: (key) => slash.key(key, made, untrack(() => draft)),
           onSave: save,
-          onEscape: () => {
-            save();
-            editing = false;
-          },
+          // Escape (and vim's :q, :wq) stops writing: the same as the
+          // «rendered» tab, which saves. Setting `editing` alone left the
+          // tab on «markdown» over the rendered view.
+          onEscape: () => toRead(),
           onBlur: save,
         }),
       )
@@ -546,7 +547,7 @@
         }}>{t('changes')}</button>
     {/if}
   </div>
-  {#if editing && onattach}
+  {#if mode === 'write' && onattach}
     <!-- Attaching lives where you write, because what it produces is a line of
          markdown in the document. Drag and paste do the same; the button is for
          whoever doesn't know they can. -->
@@ -581,7 +582,7 @@
       <button class:on={since === 'last'} onclick={() => (since = 'last')}>{t('last change')}</button>
     </div>
   {/if}
-  {#if editing}
+  {#if mode === 'write'}
     <!-- Only while there is an editor to apply it to. A preference for how to
          type, shown where you chose to type. -->
     <button
@@ -592,7 +593,7 @@
       onclick={() => vimPref.toggle()}>vim</button>
   {/if}
 </div>
-{#if editing && mode === 'write'}<FormatBar {editor} />{/if}
+{#if mode === 'write'}<FormatBar {editor} />{/if}
 </div>
 
 {#if elsewhere}
@@ -620,7 +621,7 @@
       </p>
     {/if}
   </div>
-{:else if editing}
+{:else if mode === 'write'}
   <!-- The menu is a SIBLING of the editor, in a box that positions it: the
        editor's own box clips its overflow (that is what keeps CodeMirror inside
        its rounded corner), and a menu inside it would be cut off the moment the

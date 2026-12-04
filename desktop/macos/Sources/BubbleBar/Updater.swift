@@ -18,6 +18,11 @@ enum AppVersion {
     /// This app's version, stamped into Info.plist by build.sh.
     static let current: String = Bundle.main.object(forInfoDictionaryKey: "BubbleWorkVersion") as? String ?? "dev"
 
+    /// What the menu shows: the release or, for a dev build (no release
+    /// stamped, so it is never offered one), the sources' version and "dev".
+    static let display: String = current != "dev" ? current
+        : (Bundle.main.object(forInfoDictionaryKey: "BubbleBarSourceVersion") as? String).map { "\($0) dev" } ?? "dev"
+
     /// Whether `latest` is a later release than `current`. False at any
     /// doubt: a notice for an update that does not exist teaches people to
     /// ignore the one that does (internal/release.Newer says the same).

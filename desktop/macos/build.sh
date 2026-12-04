@@ -67,6 +67,9 @@ cat > "$app/Contents/Info.plist" <<PLIST
 	<key>BubbleWorkVersion</key><string>$version</string>
 	<key>LSUIElement</key><true/>
 	<key>LSMinimumSystemVersion</key><string>13.0</string>
+	<!-- macOS 15+ asks before an app reaches the local network: an instance on a LAN
+	     address (192.168.x.x) fails as "offline" without it. -->
+	<key>NSLocalNetworkUsageDescription</key><string>BubbleBar talks to Bubble Work instances on your local network.</string>
 </dict>
 </plist>
 PLIST

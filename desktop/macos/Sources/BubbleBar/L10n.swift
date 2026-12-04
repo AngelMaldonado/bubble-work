@@ -183,6 +183,9 @@ private let spanish: [String: String] = [
     "Every 30 seconds": "Cada 30 segundos",
     "Every minute": "Cada minuto",
     "Every 5 minutes": "Cada 5 minutos",
+    "Number on the icon": "Número en el icono",
+    "Bubbles that need a decision": "Burbujas que necesitan una decisión",
+    "Bubbles producing": "Burbujas produciendo",
     "None": "Ninguno",
     "%ld of %ld online": "%ld de %ld conectados",
     "Manage…": "Gestionar…",
@@ -224,4 +227,6 @@ private let spanish: [String: String] = [
     "Close": "Cerrar",
     "Update BubbleBar to %@…": "Actualizar BubbleBar a %@…",
     "Updating BubbleBar to %@…": "Actualizando BubbleBar a %@…",
+    "You have %@": "Tienes %@",
+    "BubbleBar's version": "Versión de BubbleBar",
 ]

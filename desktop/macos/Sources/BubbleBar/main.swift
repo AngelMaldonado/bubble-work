@@ -699,6 +699,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                 guard let self = self, self.instances.contains(where: { $0 === inst }) else { return }
                 let fresh = inst.takeFresh(snap)
                 inst.snapshot = snap
+                #if DEBUG
+                // The dev build's pane (`just dev`, window `desktop`) says what each account answered.
+                Self.say("\(inst.config.base.host ?? "?"): " + (snap.error.map { "error: \($0)" }
+                    ?? "\(snap.workspaces.count) projects, \(snap.workspaces.flatMap { $0.bubbles }.count) bubbles"))
+                #endif
                 self.announce(fresh, from: inst)
                 self.updateIcon()
             }
@@ -911,8 +916,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         let open = snap.workspaces.flatMap { $0.bubbles }.filter { $0.lifecycle != .closed }
         let rip = open.filter { $0.lifecycle == .rip }.count
         let hot = open.filter { $0.lifecycle == .hot }.count
-        let count = state == .attention ? rip : (state == .producing ? hot : 0)
-        button.image = Self.orbImage(state: state, count: count, colorMode: colorIcon)
+        // The number counts what Settings says, in that kind's colour.
+        let counted: IconState = Prefs.badgeCountsHot ? .producing : .attention
+        let count = state == .offline ? 0 : (counted == .producing ? hot : rip)
+        button.image = Self.orbImage(state: state, count: count, badgeColor: counted.badgeColor, colorMode: colorIcon)
         button.contentTintColor = nil   // the image carries its own color / template
         let down = instances.filter { $0 !== shown && $0.snapshot.error != nil }.count
         button.toolTip = Self.tooltip(state: state, rip: rip, hot: hot, error: snap.error)
@@ -924,7 +931,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     /// An 18-high orb: a sheened sphere coloured by state, with a numbered badge
     /// that widens the image for two digits. In monochrome mode it degrades to a
     /// flat template silhouette, the count knocked out of its badge.
-    static func orbImage(state: IconState, count: Int, colorMode: Bool) -> NSImage {
+    static func orbImage(state: IconState, count: Int, badgeColor: NSColor, colorMode: Bool) -> NSImage {
         let badge = count > 0 ? Badge(count, top: 18) : nil
         let size = NSSize(width: max(22, ceil((badge?.rect.maxX ?? 0) + 1)), height: 18)
         let image = NSImage(size: size, flipped: false) { _ in
@@ -957,7 +964,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                                 relativeCenterPosition: NSPoint(x: -0.2, y: 0.2))
                     ctx.restoreGraphicsState()
                 }
-                badge?.draw(color: state.badgeColor, knockout: false)
+                badge?.draw(color: badgeColor, knockout: false)
             } else {
                 // Monochrome template: alpha is the mask, so draw flat shapes.
                 let ink = NSColor.black
@@ -1076,29 +1083,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         return instances.first(where: { $0.config.endpoint.absoluteString == picked }) ?? instances.first
     }
 
+    /// The update the menu offers: the real one or, in a debug build, a preview
+    /// set with `defaults write mx.cuby.bubblebar.dev previewUpdate v9.9.9` to
+    /// see the button (pressing it installs nothing).
+    private var offeredUpdate: String? {
+        if let up = updater.available { return up.version }
+        #if DEBUG
+        return UserDefaults.standard.string(forKey: "previewUpdate")
+        #else
+        return nil
+        #endif
+    }
+
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         menu.minimumWidth = MenuMetrics.width
 
-        // The header: what is going on, and the switch for notifications.
+        // A later BubbleBar, at the very top: above whatever else the menu shows.
+        if let version = offeredUpdate {
+            menu.addItem(viewItem(UpdateBannerView(version: version, current: AppVersion.display,
+                                                   installing: updater.installing) { [weak self, weak menu] in
+                // Close the menu first: the confirmation is a modal alert.
+                menu?.cancelTracking()
+                DispatchQueue.main.async { self?.installUpdate() }
+            }, height: 52))
+        }
+
+        // The header: what is going on, which BubbleBar this is, and the switch
+        // for notifications.
         let snap = combined
         let subtitle = instances.isEmpty ? status
             : snap.error != nil ? L("Offline")
             : Prefs.paused ? String(format: L("Notifications paused · updated %@"), timeFmt.string(from: snap.fetchedAt))
             : String(format: L("Connected · updated %@"), timeFmt.string(from: snap.fetchedAt))
-        menu.addItem(viewItem(HeaderView(title: "Bubble Work", subtitle: subtitle, on: !Prefs.paused) { [weak self] on in
+        menu.addItem(viewItem(HeaderView(title: "Bubble Work", version: AppVersion.display, subtitle: subtitle, on: !Prefs.paused) { [weak self] on in
             Prefs.paused = !on
             self?.updateIcon()
         }, height: 50))
         menu.addItem(.separator())
-
-        // A later BubbleBar, first: whatever else the menu shows.
-        if let up = updater.available {
-            menu.addItem(updater.installing
-                ? disabled(String(format: L("Updating BubbleBar to %@…"), up.version))
-                : action(String(format: L("Update BubbleBar to %@…"), up.version), #selector(installUpdate)))
-            menu.addItem(.separator())
-        }
 
         guard let inst = shown else {
             menu.addItem(action(L("Detect sessions"), #selector(detectLoginFromMenu)))

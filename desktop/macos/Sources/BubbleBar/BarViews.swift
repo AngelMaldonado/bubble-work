@@ -14,12 +14,15 @@ import SwiftUI
 enum Prefs {
     static let d = UserDefaults.standard
     static func register() {
-        d.register(defaults: ["colorIcon": true, "notifyNew": true, "notifyReports": true, "paused": false, "refreshSeconds": 60])
+        d.register(defaults: ["colorIcon": true, "notifyNew": true, "notifyReports": true, "paused": false, "refreshSeconds": 60, "badgeCounts": "rip"])
     }
     static var paused: Bool { get { d.bool(forKey: "paused") } set { d.set(newValue, forKey: "paused") } }
     static var notifyNew: Bool { d.bool(forKey: "notifyNew") }
     static var notifyReports: Bool { d.bool(forKey: "notifyReports") }
     static var refreshSeconds: Int { max(30, d.integer(forKey: "refreshSeconds")) }
+    /// What the number on the icon counts: "rip" (bubbles that need a
+    /// decision) or "hot" (bubbles producing).
+    static var badgeCountsHot: Bool { d.string(forKey: "badgeCounts") == "hot" }
 }
 
 // MARK: - Avatar
@@ -56,6 +59,7 @@ func twoLines(_ top: String, _ bottom: String) -> NSAttributedString {
 
 struct HeaderView: View {
     let title: String
+    let version: String
     let subtitle: String
     @State var on: Bool
     let toggled: (Bool) -> Void
@@ -63,7 +67,13 @@ struct HeaderView: View {
     var body: some View {
         HStack(alignment: .center) {
             VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(.system(size: 14, weight: .semibold))
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(title).font(.system(size: 14, weight: .semibold))
+                    Text(version)
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .help(L("BubbleBar's version"))
+                }
                 Text(subtitle).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer()
@@ -75,6 +85,47 @@ struct HeaderView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 6)
+        .frame(width: MenuMetrics.width)
+    }
+}
+
+// MARK: - A later BubbleBar, at the very top
+
+/// The update offer: the first thing in the menu, a button that cannot be
+/// missed. While it installs it says so and cannot be pressed again.
+struct UpdateBannerView: View {
+    let version: String
+    let current: String
+    let installing: Bool
+    let install: () -> Void
+
+    var body: some View {
+        Button(action: install) {
+            HStack(spacing: 8) {
+                if installing {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: "arrow.down.circle.fill").font(.system(size: 16))
+                }
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(String(format: L(installing ? "Updating BubbleBar to %@…" : "Update BubbleBar to %@…"), version))
+                        .font(.system(size: 13, weight: .semibold))
+                    Text(String(format: L("You have %@"), current))
+                        .font(.system(size: 11)).opacity(0.85)
+                }
+                Spacer()
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity)
+            .background(RoundedRectangle(cornerRadius: 7).fill(Color.accentColor))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(installing)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
         .frame(width: MenuMetrics.width)
     }
 }
@@ -214,6 +265,7 @@ struct SettingsPage: View {
     @AppStorage("notifyReports") private var notifyReports = true
     @AppStorage("paused") private var paused = false
     @AppStorage("refreshSeconds") private var refreshSeconds = 60
+    @AppStorage("badgeCounts") private var badgeCounts = "rip"
     @State private var atLogin = false
 
     private var devices: [(AccountInfo, DeviceInfo)] { model.accounts.flatMap { a in a.devices.map { (a, $0) } } }
@@ -240,6 +292,13 @@ struct SettingsPage: View {
                     Text(L("Every 30 seconds")).tag(30)
                     Text(L("Every minute")).tag(60)
                     Text(L("Every 5 minutes")).tag(300)
+                }
+                .labelsHidden().pickerStyle(.menu).fixedSize()
+            }
+            Row(label: L("Number on the icon")) {
+                Picker("", selection: $badgeCounts) {
+                    Text(L("Bubbles that need a decision")).tag("rip")
+                    Text(L("Bubbles producing")).tag("hot")
                 }
                 .labelsHidden().pickerStyle(.menu).fixedSize()
             }

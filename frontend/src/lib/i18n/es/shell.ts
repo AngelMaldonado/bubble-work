@@ -554,6 +554,9 @@ export default {
   // What waits on your answers (ArtifactOrb, BrainPanel, ArtifactView)
   ' · {n} waiting for your answers': ' · {n} esperan tus respuestas',
   '{n} waiting for your answers': '{n} esperan tus respuestas',
+  'More tabs': 'Más pestañas',
+  'To answer': 'Por contestar',
+  'Answered': 'Contestados',
   'Grills addressed to you': 'Interrogatorios dirigidos a ti',
   '{name} is asking you: {title}': '{name} te pregunta: {title}',
   '{n} more people are asking you': '{n} personas más te preguntan',

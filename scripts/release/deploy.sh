@@ -14,5 +14,5 @@ if [[ "${1:-}" == hotfix ]]; then
 fi
 
 command -v bun >/dev/null 2>&1 || { echo "deploy: bun is not installed" >&2; exit 1; }
-bun install --cwd scripts/release --frozen-lockfile --silent
+bun install --cwd scripts --frozen-lockfile --silent
 exec bun scripts/release/deploy.ts "$@"

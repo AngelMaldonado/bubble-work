@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { checksLine, clip, currentStep, elapsed, failedSteps, runIdOf, sortChecks } from './checks'
+import { checksLine, clip, currentStep, failedSteps, runIdOf, sortChecks } from './checks'
 
 describe('sortChecks', () => {
   test('a cancelled check stops the release like a failed one; a skipped one passes', () => {
@@ -65,10 +65,4 @@ test('currentStep is the running step of the running job', () => {
 test('clip keeps the first lines and counts the rest', () => {
   expect(clip('a\nb\nc\n', 2)).toEqual({ lines: ['a', 'b'], more: 1 })
   expect(clip('a', 5)).toEqual({ lines: ['a'], more: 0 })
-})
-
-test('elapsed', () => {
-  expect(elapsed(450)).toBe('450ms')
-  expect(elapsed(12_300)).toBe('12.3s')
-  expect(elapsed(125_000)).toBe('2m 05s')
 })

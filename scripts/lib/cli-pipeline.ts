@@ -1,7 +1,8 @@
 // Terminal pipelines with Bombshell's @clack/prompts: an intro, numbered steps
 // that report how long each took, ✔/▲/✗ lines, a confirm that refuses to guess
 // without a terminal, and an outro that says what to do next. The same shape
-// as asterion's `just deploy` and taxi's `just release`; used by `just deploy`.
+// as asterion's `just deploy` and taxi's `just release`; used by `just dev` and
+// `just deploy`.
 //
 //   await main(async () => {
 //     const p = pipeline('Release', { steps: 3 })
@@ -14,8 +15,17 @@
 // Failing (p.fail) and declining (p.stop) end the run by throwing PipelineExit,
 // which main() turns into the exit code.
 import { styleText } from 'node:util'
-import { cancel, confirm, intro, isCancel, log, outro, spinner, text } from '@clack/prompts'
-import { elapsed } from './checks'
+import { cancel, confirm, intro, isCancel, log, outro, spinner, taskLog, text } from '@clack/prompts'
+import { elapsed } from './format'
+
+export type Run = { ok: boolean; out: string; err: string }
+
+/** A command's exit and output, both streams captured and trimmed. */
+export async function run(cmd: string[], env?: Record<string, string>): Promise<Run> {
+  const p = Bun.spawn(cmd, { stdout: 'pipe', stderr: 'pipe', env: { ...process.env, ...env } })
+  const [code, out, err] = await Promise.all([p.exited, new Response(p.stdout).text(), new Response(p.stderr).text()])
+  return { ok: code === 0, out: out.trim(), err: err.trim() }
+}
 
 export const dim = (t: string) => styleText('dim', t)
 export const bold = (t: string) => styleText('bold', t)
@@ -93,6 +103,48 @@ export function pipeline(title: string, opts: { steps?: number; subtitle?: strin
       const r = await text({ message, initialValue: initial, validate: (v) => check(v ?? '') })
       if (isCancel(r)) stop('Cancelled')
       return r.trim()
+    },
+
+    /**
+     * Runs a command with its output scrolling in a task log: folded away on
+     * success, kept on failure. Without a terminal nothing scrolls; the output
+     * is printed only if it fails.
+     */
+    async stream(title: string, cmd: string[], o: { success?: string; failure?: string } = {}): Promise<{ ok: boolean; output: string }> {
+      // No duration on its result line: the step that runs it reports one.
+      const t = interactive ? taskLog({ title, retainLog: true }) : undefined
+      if (!t) log.info(title)
+      const proc = Bun.spawn(cmd, { stdout: 'pipe', stderr: 'pipe', env: process.env })
+      let output = ''
+      const pump = async (s: ReadableStream<Uint8Array>) => {
+        const decoder = new TextDecoder()
+        let buffered = ''
+        for await (const chunk of s) {
+          buffered += decoder.decode(chunk, { stream: true })
+          const lines = buffered.split('\n')
+          buffered = lines.pop() ?? ''
+          for (const l of lines) {
+            output += `${l}\n`
+            t?.message(l)
+          }
+        }
+        if (buffered) {
+          output += buffered
+          t?.message(buffered)
+        }
+      }
+      await Promise.all([pump(proc.stdout), pump(proc.stderr)])
+      const ok = (await proc.exited) === 0
+      const end = ok ? (o.success ?? title) : (o.failure ?? `${title} failed`)
+      if (t) {
+        if (ok) t.success(end)
+        else t.error(end)
+      } else if (ok) log.success(end)
+      else {
+        log.message(output.trimEnd(), { symbol: dim('│') })
+        log.error(red(end))
+      }
+      return { ok, output }
     },
 
     /**

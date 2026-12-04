@@ -32,7 +32,7 @@ Four verbs; everything else is a sub-verb.
 
 | Recipe | What it does |
 |---|---|
-| `just dev` | Build and run the dev session |
+| `just dev` | Build and run the dev session: server, UI and, on macOS, BubbleBar Dev (window `desktop`, rebuilt on every change; `BUBBLE_DEV_DESKTOP=0` leaves it out, `just dev desktop` runs only it) |
 | `just dev stop \| seed \| person \| superuser \| migrate` | Manage the local instance (`just dev help` lists them) |
 | `just dev users` | List existing seeded/demo users and the configured dev account, with roles, deleted status and passwords or credential locations (read-only; server not required) |
 | `just reset [dummy] [yes]` | Delete the local data and start over; `dummy` seeds the whole sample |
@@ -41,15 +41,15 @@ Four verbs; everything else is a sub-verb.
 | `just test fast` | Fast checks: tidy, gofmt, vet, Go tests, svelte-check, frontend tests. The pre-commit hook. |
 | `just test live` | Build and run the live suite alone |
 | `just test local [fast\|live]` | The same, on this machine instead of the test host |
+| `just deploy [version]` | Publish `wip` (below): asks the version, shows what goes out and asks to go |
+| `just deploy yes <version>` | The same without asking (no terminal: agents) |
+| `just deploy plan [version]` | The guards, the next version, its notes and what the deploy would do on GitHub; touches nothing |
+| `just deploy hotfix start \| ship` | Fix what is released in a separate worktree (below) |
 
 `just test` runs on the test host (reko-5, or `BUBBLE_TEST_HOST`): it copies
 the working tree there, committed or not, and runs `scripts/check.sh` in a
 container built from `scripts/testenv/Dockerfile`. What git ignores stays
 here, and `.env` always does. `BUBBLE_TEST_HOST=local` runs everything here.
-| `just deploy [version]` | Publish `wip` (below): asks the version, shows what goes out and asks to go |
-| `just deploy yes <version>` | The same without asking (no terminal: agents) |
-| `just deploy plan [version]` | The guards, the next version, its notes and what the deploy would do on GitHub; touches nothing |
-| `just deploy hotfix start \| ship` | Fix what is released in a separate worktree (below) |
 
 Under `just dev` the device broker listens on `:8883` with a CA of its own
 (`pb_data/mqtt/`, covering this machine's LAN addresses). `just dev firmware
@@ -64,8 +64,10 @@ embeds it and serves it at `/bw/install`.
 
 ```
 scripts/
-  build.sh bwdist.sh check.sh dev.sh stop.sh env.sh person.sh test.sh
-  release/   deploy.sh → deploy.ts (Bun, @clack/prompts), version.sh, notes.sh,
+  build.sh bwdist.sh check.sh dev.sh → dev.ts stop.sh env.sh person.sh test.sh
+  lib/       cli-pipeline.ts, format.ts: the terminal pipelines (Bun, @clack/prompts;
+             package.json and bun.lock in scripts/)
+  release/   deploy.sh → deploy.ts, version.ts, version.sh, notes.sh,
              ci-seen.sh, ci-gh.sh, hotfix.sh
   seed/      seed.sh, seed_*.py, simulated.sh
   lab/       fury webhook receiver and lab, webhook and AI proxy fakes

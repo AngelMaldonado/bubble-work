@@ -38,5 +38,5 @@ firmware/sdkconfig.old
 /internal/bwdist/dist/*
 !/internal/bwdist/dist/README.md
 
-# just deploy's pipeline dependencies (scripts/release/package.json)
-scripts/release/node_modules/
+# The terminal pipelines' dependencies (scripts/package.json: just dev, just deploy)
+scripts/node_modules/

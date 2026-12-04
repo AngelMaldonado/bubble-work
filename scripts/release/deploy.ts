@@ -1,5 +1,5 @@
 // `just deploy`: publish what is on wip, as a terminal pipeline (Bombshell's
-// @clack/prompts; see cli-pipeline.ts).
+// @clack/prompts; see scripts/lib/cli-pipeline.ts).
 //
 //   just deploy [version]       ask the version (the commits suggest one), show
 //                               what goes out, ask to go, then: push wip, open
@@ -30,16 +30,11 @@
 // The plan and the deploy share preflight() and whatGoesOut(), so they cannot
 // disagree about whether a deploy would go ahead.
 import { tmpdir } from 'node:os'
-import { amber, bold, cyan, dim, green, main, type Pipeline, pipeline } from './cli-pipeline'
+import { amber, bold, cyan, dim, green, main, type Pipeline, pipeline, run as runCmd } from '../lib/cli-pipeline'
 import { type Check, checksLine, clip, currentStep, failedSteps, type Job, runIdOf, sortChecks } from './checks'
 import { checkVersion, deployArgs } from './version'
 
-type Run = { ok: boolean; out: string; err: string }
-async function run(...cmd: string[]): Promise<Run> {
-  const p = Bun.spawn(cmd, { stdout: 'pipe', stderr: 'pipe' })
-  const [code, out, err] = await Promise.all([p.exited, new Response(p.stdout).text(), new Response(p.stderr).text()])
-  return { ok: code === 0, out: out.trim(), err: err.trim() }
-}
+const run = (...cmd: string[]) => runCmd(cmd)
 const git = (...a: string[]) => run('git', ...a)
 const ok = async (...cmd: string[]) => (await run(...cmd)).ok
 

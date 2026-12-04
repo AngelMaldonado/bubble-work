@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# `just dev desktop`: BubbleBar (desktop/macos) in a debug build that rebuilds
-# and relaunches itself when its sources change, in its own tmux session.
+# BubbleBar (desktop/macos) in a debug build that rebuilds and relaunches itself
+# when its sources change. `just dev` runs it as its session's `desktop` window
+# (BUBBLE_DEV_DESKTOP=0 leaves it out); `just dev desktop` runs only it, in a
+# session of its own.
 #
 # The dev build is a separate app, "BubbleBar Dev" (mx.cuby.bubblebar.dev), in
 # desktop/macos/.build/dev: its own preferences, and it never replaces the one
@@ -35,7 +37,11 @@ build_app() {
   local bin
   bin="$(swift build --package-path "$pkg" --show-bin-path)/BubbleBar" || return 1
   mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-  cat > "$app/Contents/Info.plist" <<'PLIST'
+  # No BubbleWorkVersion: without a release stamped, the dev app is never
+  # offered one. BubbleBarSourceVersion is only what its menu shows ("v1.0.1 dev").
+  local source_version
+  source_version="$(tr -d ' \n' < "$pkg/VERSION")"
+  cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -48,8 +54,12 @@ build_app() {
 	<key>CFBundlePackageType</key><string>APPL</string>
 	<key>CFBundleVersion</key><string>0.0.0</string>
 	<key>CFBundleShortVersionString</key><string>0.0.0-dev</string>
+	<key>BubbleBarSourceVersion</key><string>$source_version</string>
 	<key>LSUIElement</key><true/>
 	<key>LSMinimumSystemVersion</key><string>13.0</string>
+	<!-- macOS 15+ asks before an app reaches the local network: an instance on a LAN
+	     address (192.168.x.x) fails as "offline" without it. -->
+	<key>NSLocalNetworkUsageDescription</key><string>BubbleBar talks to Bubble Work instances on your local network.</string>
 </dict>
 </plist>
 PLIST

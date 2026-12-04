@@ -1,12 +1,5 @@
 // What `just deploy` reads from GitHub, as pure functions: no gh, no terminal.
 
-export function elapsed(ms: number): string {
-  if (ms < 1000) return `${ms}ms`
-  if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`
-  const s = Math.round(ms / 1000)
-  return `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`
-}
-
 /** One row of `gh pr checks --json bucket,name,link`. */
 export type Check = { bucket: string; name: string; link: string }
 

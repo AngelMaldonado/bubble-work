@@ -71,6 +71,7 @@ start() {
       echo "BUBBLE_UI_PORT=5174"
       echo "BUBBLE_TMUX=bubble-hotfix"
       echo "BUBBLE_TEST_PORT=8109"
+      echo "BUBBLE_DEV_DESKTOP=0"   # one BubbleBar Dev: the main worktree's
     } > "$wt/.env"
     chmod 600 "$wt/.env"
   fi

@@ -22,7 +22,9 @@ echo "==> simulated fury gateway"
 PYTHONDONTWRITEBYTECODE=1 python3 scripts/lab/test_fury_receiver.py || exit 1
 
 echo "==> go test"
-go test -race -timeout 30m ./... || exit 1
+# 60m: internal/bubble and apitest each take ~30m under -race (every test boots
+# PocketBase through all the migrations), past go's default of 10m and the old 30m.
+go test -race -timeout 60m ./... || exit 1
 
 echo "==> live"
 # The port, and with it the data directory.

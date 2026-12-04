@@ -30,6 +30,8 @@
   import FocusHeader from './FocusHeader.svelte';
   import Minimap from './Minimap.svelte';
   import { roundSections } from '../lib/minimap';
+  import { artifactRights, askedBy, askedTo } from '../lib/forYou';
+  import AskerFace from './AskerFace.svelte';
 
   let { id, onback }: { id: string; onback: () => void } = $props();
 
@@ -41,7 +43,12 @@
   let doom = $state<Doom>(null);
   let readGeneration = 0;
   let stopped = false;
-  const canDelete = $derived(!!art && (art.creator === api.me?.id || api.me?.role === 'lead'));
+  // A grill addressed to someone: its addressee answers it, only its creator
+  // deletes or pins it.
+  const rights = $derived(art ? artifactRights(art, api.me) : { remove: false, pin: false });
+  const canDelete = $derived(rights.remove);
+  const asker = $derived(art ? askedBy(art, api.me?.id) : null);
+  const askee = $derived(art ? askedTo(art, api.me?.id) : null);
   /** what has not been sent yet */
   let drafts = $state<Record<string, Draft>>({});
   /** answered questions being answered again */
@@ -229,7 +236,7 @@
   }
 
   async function pin() {
-    if (!art || deleting) return;
+    if (!art || deleting || !rights.pin) return;
     const target=art.id, owner=api.me?.id;
     const current = () => !stopped && !deleting && target===id && owner===api.me?.id;
     try {
@@ -330,20 +337,27 @@
 
 <div class="art">
   <FocusHeader backLabel={t('Brain')} backDescription={t('Back to Brain')} {onback} title={art?.title ?? t('Temporary artifacts')}>
+    {#if asker}
+      <span class="asked"><AskerFace person={asker} size={22} /> {t("{name}'s agent is asking you", { name: asker.name || t('Someone') })}</span>
+    {:else if askee}
+      <span class="asked"><AskerFace person={askee} size={22} /> {t('Asked to {name}', { name: askee.name || t('Someone') })}</span>
+    {/if}
     {#snippet actions()}
       {#if art}
         <span class="chip"><Icon of={art.kind === 'markdown' ? 'document' : 'fire'} tint /> {art.kind === 'markdown' ? t('.md document · read only') : t('grill')}</span>
         {#if art.watched}
-          <span class="chip watched"><Icon of="eyes" tint /> {t('your agent is waiting for your answers')}</span>
+          <span class="chip watched"><Icon of="eyes" tint /> {asker ? t('their agent is waiting for your answers') : t('your agent is waiting for your answers')}</span>
         {:else if art.live}
           <span class="chip live"><span class="dot"></span> {t('agent active')}</span>
         {/if}
         {#if !isOpen}<span class="chip"><Icon of="check" tint /> {t('handed off')}</span>{/if}
         {#if art.kind === 'grill'}<span class="chip">{t('{answered}/{total} answered', { answered: art.answered, total: art.total })}</span>{:else if art.document}<span class="chip">{t('revision {seq}', { seq: art.document.seq })}</span>{/if}
-        <button class="chip pin" class:on={art.pinned} onclick={pin} disabled={deleting}
-          title={art.pinned ? t('Let it expire') : t('Pin: do not let it expire')}>
-          <Icon of="pin" tint /> {daysLeft(art)}
-        </button>
+        {#if rights.pin}
+          <button class="chip pin" class:on={art.pinned} onclick={pin} disabled={deleting}
+            title={art.pinned ? t('Let it expire') : t('Pin: do not let it expire')}>
+            <Icon of="pin" tint /> {daysLeft(art)}
+          </button>
+        {:else if daysLeft(art)}<span class="chip"><Icon of="pin" tint /> {daysLeft(art)}</span>{/if}
         {#if canDelete}<button class="chip delete-artifact" onclick={remove} disabled={sending || deleting}>
           {#if deleting}<Loading compact label={t('Deleting artifact')} />{:else}<Icon of="trash" danger /> {t('Delete artifact')}{/if}
         </button>{/if}
@@ -532,6 +546,7 @@
   }
   .chip.live { border-color: tomato; display: inline-flex; align-items: center; gap: 0.4rem; }
   .chip .dot { width: 8px; height: 8px; border-radius: 999px; background: tomato; }
+  .asked { display: inline-flex; flex: none; align-items: center; gap: 0.4rem; color: var(--text); font-size: 0.8rem; font-weight: 600; }
   .chip.watched { border-color: #22c55e; color: #4ade80; }
   .pin { cursor: pointer; }
   .pin.on { border-color: var(--accent); color: var(--accent); }

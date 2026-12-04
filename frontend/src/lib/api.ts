@@ -8,6 +8,7 @@
 import { i18n, t } from './i18n';
 import { named } from './people';
 import type { DeptRole } from './personRole';
+import { forYouList } from './forYou';
 
 export type Lifecycle = 'hot' | 'dormant' | 'rip' | 'closed';
 
@@ -785,6 +786,34 @@ export interface Artifact {
   questions?: ArtifactQuestion[];
   entries?: ArtifactEntry[];
   document?: { filename: string; seq: number; markdown?: string; html?: string };
+  /** present only on a grill addressed to someone: who answers it */
+  for?: ArtifactPerson;
+  /** present only on a grill addressed to someone: who asked (its creator) */
+  from?: ArtifactPerson;
+}
+/** Someone named on an artifact. `avatar` is the file name in their user
+ *  record (`avatarUrl({ id, avatar })`); `avatar_url` is the server's full URL. */
+export interface ArtifactPerson {
+  id: string;
+  name: string;
+  avatar?: string;
+  avatar_url?: string;
+}
+/** Something waiting on the signed-in person's answers (`GET /api/for-you`):
+ *  an open grill that is theirs to answer (`from` is whoever addressed it to
+ *  them, else null), or one of their Grill Me chats with an open round. */
+export interface ForYouItem {
+  kind: 'grill' | 'grillme';
+  /** the artifact's id (`grill`) or the chat's (`grillme`) */
+  id: string;
+  title: string;
+  url: string;
+  from: ArtifactPerson | null;
+  unanswered: number;
+  total: number;
+  /** an agent is blocked waiting right now */
+  watched: boolean;
+  at: string;
 }
 /** What a person picked in a grill and has not sent yet, kept on the server
  *  (theirs only). On an artifact: answers and reopened questions; in a Grill Me
@@ -2066,6 +2095,12 @@ class Api {
 
   async artifact(id: string) {
     return this.call<Artifact>(`/api/artifacts/${id}`);
+  }
+
+  /** What waits on my answers, newest first. Whatever the server sends is
+   *  narrowed to what the web reads (`forYouList`). */
+  async forYou() {
+    return forYouList(await this.call<unknown>('/api/for-you'));
   }
 
   deleteArtifact(id: string) {

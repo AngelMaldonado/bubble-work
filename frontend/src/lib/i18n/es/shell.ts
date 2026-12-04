@@ -551,6 +551,18 @@ export default {
   'See {n} more artifacts in your Brain': 'Ver {n} artefactos más en tu Cerebro',
   'Open your Brain': 'Abrir tu Cerebro',
   'Your Brain · dumps, grills and notes': 'Tu Cerebro · volcados, interrogatorios y notas',
+  // What waits on your answers (ArtifactOrb, BrainPanel, ArtifactView)
+  ' · {n} waiting for your answers': ' · {n} esperan tus respuestas',
+  '{n} waiting for your answers': '{n} esperan tus respuestas',
+  'Grills addressed to you': 'Interrogatorios dirigidos a ti',
+  '{name} is asking you: {title}': '{name} te pregunta: {title}',
+  '{n} more people are asking you': '{n} personas más te preguntan',
+  'Someone': 'Alguien',
+  'from {name}': 'de {name}',
+  'asked to {name}': 'preguntado a {name}',
+  "{name}'s agent is asking you": 'El agente de {name} te pregunta',
+  'Asked to {name}': 'Preguntado a {name}',
+  'their agent is waiting for your answers': 'su agente espera tus respuestas',
   // The demo bubble: the Dump's use cases
   'The Dump': 'El Dump',
   'Use case': 'Caso de uso',

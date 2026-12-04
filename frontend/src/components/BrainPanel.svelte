@@ -3,18 +3,22 @@
   // changes who can read it.
   import { Dialog, Portal } from '@skeletonlabs/skeleton-svelte';
   import Icon from './Icon.svelte';
-  import { api, type PersonalNote } from '../lib/api';
+  import AskerFace from './AskerFace.svelte';
+  import { api, type ForYouItem, type PersonalNote } from '../lib/api';
   import type { BrainEntry, BrainFeed, BrainTab } from '../lib/brain';
+  import { activeEntries, askedBy, askedTo, entryKey } from '../lib/forYou';
   import { t } from '../lib/i18n';
   import { teams } from '../lib/teams.svelte';
   import { ago } from '../lib/when';
 
   let {
-    tab = 'recent', feed, loading, readError,
+    tab = 'recent', feed, forYou = [], loading, readError,
     onclose, onopen, onopenspace, onnoteschange,
   }: {
     tab?: BrainTab;
     feed: BrainFeed;
+    /** what waits on my answers: those entries glow */
+    forYou?: ForYouItem[];
     loading: boolean;
     readError: string;
     onclose: () => void;
@@ -63,6 +67,8 @@
   ]);
   const entries = $derived(tab === 'recent' ? feed.entries : feed.entries.filter((e) => e.section === tab));
   const capture = $derived(tab === 'recent' || tab === 'thoughts');
+  const active = $derived(activeEntries(feed.entries, forYou));
+  const me = $derived(api.me?.id);
 </script>
 
 <Dialog open onOpenChange={(e: { open: boolean }) => { if (!e.open) onclose(); }}>
@@ -81,6 +87,8 @@
           {#each tabs as it (it.k)}
             <button type="button" aria-pressed={tab === it.k} class:on={tab === it.k} onclick={() => (tab = it.k)}>
               {it.label}{#if it.k !== 'recent'}<span class="n">{feed.counts[it.k]}</span>{/if}
+              {#if it.k === 'grills' && active.size}<span class="n hot" title={t('{n} waiting for your answers', { n: active.size })}
+                aria-label={t('{n} waiting for your answers', { n: active.size })}>{active.size}</span>{/if}
             </button>
           {/each}
         </div>
@@ -109,7 +117,8 @@
 
           <ul class="list" aria-busy={loading}>
             {#each entries as entry (`${entry.kind}:${entry.id}`)}
-              <li class="item">
+              {@const waits = active.get(entryKey(entry))}
+              <li class="item" class:active={!!waits}>
                 {#if entry.kind === 'thought'}
                   {@const n = entry.note}
                   <div class="text">
@@ -128,16 +137,20 @@
                   <button type="button" class="open" onclick={() => onopen(entry, tab)}>
                     {#if entry.kind === 'artifact'}
                       {@const a = entry.artifact}
-                      <Icon of={entry.section === 'artifacts' ? 'document' : a.status === 'open' ? 'question' : 'check'} tint size="1.2rem" />
+                      {@const asker = askedBy(a, me)}
+                      {@const askee = askedTo(a, me)}
+                      {#if asker}<AskerFace person={asker} size={28} />
+                      {:else}<Icon of={entry.section === 'artifacts' ? 'document' : a.status === 'open' ? 'question' : 'check'} tint size="1.2rem" />{/if}
                       <span class="text"><b>{a.title}</b><span class="when">
                         {#if entry.section === 'artifacts'}{a.document?.filename || t('.md document')}
-                        {:else}{t('Grill')} · {a.answered}/{a.total}{#if a.status === 'open' && a.waiting} · {t('{n} to answer', { n: a.waiting })}{/if}{/if}
+                        {:else}{t('Grill')}{#if asker} · {t('from {name}', { name: asker.name || t('Someone') })}{:else if askee} · {t('asked to {name}', { name: askee.name || t('Someone') })}{/if}
+                          · {a.answered}/{a.total}{#if a.status === 'open' && a.waiting} · {t('{n} to answer', { n: a.waiting })}{/if}{/if}
                         · {ago(entry.at)}
                       </span></span>
                     {:else if entry.kind === 'session'}
                       <Icon of="chat" tint size="1.2rem" />
                       <span class="text"><b>{entry.session.title || t('Grill Me session')}</b>
-                        <span class="when">Grill Me · {ago(entry.at)}</span></span>
+                        <span class="when">Grill Me{#if waits?.unanswered} · {t('{n} to answer', { n: waits.unanswered })}{/if} · {ago(entry.at)}</span></span>
                     {:else if entry.kind === 'report'}
                       {@const r = entry.report}
                       <Icon of="document" tint size="1.2rem" />
@@ -197,6 +210,18 @@
   .acts { display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap; }
   .open { display: flex; align-items: center; gap: 0.6rem; width: 100%; padding: 0; border: 0; background: none; color: inherit; text-align: left; }
   .item:has(.open:hover) { border-color: color-mix(in oklab, var(--accent) 45%, var(--line)); }
+  /* Waiting on my answers: the same accent halo as the Brain in the HUD. */
+  .item.active { border-color: color-mix(in oklab, var(--accent) 60%, var(--line));
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 16%, transparent), 0 0 18px color-mix(in oklab, var(--accent) 32%, transparent);
+    animation: brain-item-call 2.4s ease-in-out infinite alternate; }
+  @keyframes brain-item-call {
+    from { box-shadow: 0 0 0 2px color-mix(in oklab, var(--accent) 10%, transparent), 0 0 8px color-mix(in oklab, var(--accent) 18%, transparent); }
+    to { box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 20%, transparent), 0 0 20px color-mix(in oklab, var(--accent) 38%, transparent); }
+  }
+  .n.hot { background: var(--accent); color: var(--color-primary-contrast-500);
+    box-shadow: 0 0 8px color-mix(in oklab, var(--accent) 60%, transparent); }
+  .tabs button.on .n.hot { background: var(--color-primary-contrast-500); color: var(--accent); }
+  @media (prefers-reduced-motion: reduce) { .item.active { animation: none; } }
   .icon-btn { display: grid; place-items: center; width: 1.8rem; height: 1.8rem; padding: 0; border: 0; border-radius: 999px; background: transparent; }
   .icon-btn:hover { background: color-mix(in oklab, var(--color-error-500) 12%, transparent); }
   .swatch { width: 0.9rem; height: 0.9rem; flex: 0 0 auto; border: 1px solid var(--line); border-radius: 4px; }

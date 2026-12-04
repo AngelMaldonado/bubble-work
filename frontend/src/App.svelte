@@ -43,6 +43,7 @@
   import BrainPanel from './components/BrainPanel.svelte';
   import type { BrainEntry, BrainTab } from './lib/brain';
   import { createBrain } from './lib/brain.svelte';
+  import { createForYou } from './lib/forYou.svelte';
   import Inbox from './components/Inbox.svelte';
   import GrillMe from './components/GrillMe.svelte';
   import WrapUpNote from './components/WrapUpNote.svelte';
@@ -735,6 +736,8 @@
     () => !!effectiveFeatures(globalFeatures, teams.list).grillme,
     () => brainTab !== null,
   );
+  // What waits on my answers: the Brain glows and askers' faces float by it.
+  const forYou = createForYou(() => signedIn ? me?.id ?? '' : '');
   let kept = $state('');
   let keptTimer: ReturnType<typeof setTimeout> | undefined;
   async function capture(text: string, where: 'dump' | 'brain') {
@@ -917,7 +920,9 @@
 <svelte:window onkeydowncapture={hotkeys} />
 
 {#snippet brainButton()}
-  <ArtifactOrb counts={brain.feed.counts} agentLive={brain.agentLive} waiting={brain.waiting} onopen={(tab) => (brainTab = tab)} />
+  <ArtifactOrb counts={brain.feed.counts} agentLive={brain.agentLive} waiting={brain.waiting}
+    calling={forYou.items.length} askers={forYou.askers}
+    onopen={(tab) => (brainTab = tab)} onask={(id) => attentionGo(artifactUrl(id))} />
 {/snippet}
 
 
@@ -1511,7 +1516,7 @@
 {/if}
 {#if kept}<div class="kept" role="status">{kept}</div>{/if}
 {#if brainTab && signedIn}
-  <BrainPanel tab={brainTab} feed={brain.feed} loading={brain.loading} readError={brain.error}
+  <BrainPanel tab={brainTab} feed={brain.feed} forYou={forYou.items} loading={brain.loading} readError={brain.error}
     onclose={() => (brainTab = null)} onopen={openBrainEntry} onopenspace={openBrainSpace} onnoteschange={brain.reloadNotes} />
 {/if}
 

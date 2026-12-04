@@ -91,7 +91,7 @@ fi
 # Without Assets/AppIcon.png, the binary renders the plain orb headlessly.
 cp "$here"/Assets/*.png "$app/Contents/Resources/" 2>/dev/null || true
 # The notification sound (UNNotificationSound reads it from Resources).
-cp "$here/Assets/notify.caf" "$app/Contents/Resources/"
+cp "$here"/Assets/*.caf "$app/Contents/Resources/"   # notify.caf (classic) and notify-<sound>.caf
 icon="$here/Assets/AppIcon.png"
 if [ ! -s "$icon" ]; then
   icon="$tmp/orb.png"

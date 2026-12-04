@@ -505,7 +505,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
 
         let center = UNUserNotificationCenter.current()
         center.delegate = self
-        _ = Self.sound // places it in ~/Library/Sounds before the first notification
+        _ = Self.installedSounds // places them in ~/Library/Sounds before the first notification
         if !Self.autoUpdate { center.requestAuthorization(options: [.alert, .sound]) { _, _ in } }
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -700,13 +700,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         guard d.string(forKey: "announcedUpdate") != up.version else { return }
         d.set(up.version, forKey: "announcedUpdate")
         guard !Prefs.paused else { return }
+        notifyUpdate(version: up.version, host: up.host, id: "update-\(up.version)")
+    }
+
+    private func notifyUpdate(version: String, host: String, id: String) {
         let content = UNMutableNotificationContent()
-        content.title = String(format: L("BubbleBar %@ is available"), up.version)
-        content.body = String(format: L("%@ runs it. Click to update; BubbleBar restarts."), up.host)
-        content.sound = Self.sound
+        content.title = String(format: L("BubbleBar %@ is available"), version)
+        content.body = String(format: L("%@ runs it. Click to update; BubbleBar restarts."), host)
+        let notice: NoticeKind = .update
+        content.sound = Self.sound(notice)
         content.userInfo = ["action": "update"]
-        if let attachment = Self.orbAttachment() { content.attachments = [attachment] }
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "update-\(up.version)", content: content, trigger: nil))
+        deliver(content, kind: notice, id: id)
     }
 
     @objc private func installUpdate() {
@@ -812,10 +816,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         }
         content.body = body
         if instances.count > 1 { content.subtitle = inst.config.host }
-        content.sound = Self.sound
+        let notice: NoticeKind = item.fromName == nil ? .grillOwn : .grillFrom
+        content.sound = Self.sound(notice)
         content.userInfo = ["url": item.url.isEmpty ? inst.config.base.absoluteString : item.url]
-        if let attachment = Self.orbAttachment() { content.attachments = [attachment] }
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "foryou-\(item.kind)-\(item.id)", content: content, trigger: nil))
+        deliver(content, kind: notice, id: "foryou-\(item.kind)-\(item.id)")
     }
 
     /// The menu's rows for what waits on the person: one each, up to five,
@@ -849,10 +853,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         if instances.count > 1 { content.subtitle = inst.config.host }
         let open = r.open.count
         content.body = (open == 0 ? L("Ready to publish") : String(format: L("%ld question(s), %ld required"), open, r.missingRequired.count)) + expiryText(r)
-        content.sound = Self.sound
+        let notice: NoticeKind = .report
+        content.sound = Self.sound(notice)
         content.userInfo = ["url": "\(inst.config.base.absoluteString)/report/\(r.id)"]
-        if let attachment = Self.orbAttachment() { content.attachments = [attachment] }
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "report-\(r.id)", content: content, trigger: nil))
+        deliver(content, kind: notice, id: "report-\(r.id)")
     }
 
     /// The menu's entry for a waiting Report: answer here, or in the web.
@@ -1002,11 +1006,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         content.title = kind == .bubble ? L("🫧 New bubble") : L("🧵 New thread")
         content.subtitle = workspace
         content.body = name
-        content.sound = Self.sound
+        let notice: NoticeKind = kind == .bubble ? .bubble : .thread
+        content.sound = Self.sound(notice)
         content.userInfo = ["url": url]
-        if let attachment = Self.orbAttachment() { content.attachments = [attachment] }
-        let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
-        UNUserNotificationCenter.current().add(request)
+        deliver(content, kind: notice, id: UUID().uuidString)
     }
 
     // MARK: Icon
@@ -1165,10 +1168,63 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         }
     }
 
+    /// Every notification goes out here: as BubbleBar's banner (Banner.swift,
+    /// the default style), with the kind's sound played by BubbleBar, or as
+    /// macOS's own. The macOS one is still sent, silent, when
+    /// BubbleBar's alert style there is None: it lands in Notification Center
+    /// without a second banner.
+    private func deliver(_ content: UNMutableNotificationContent, kind: NoticeKind, id: String) {
+        if let attachment = Self.attachment(kind) { content.attachments = [attachment] }
+        guard Prefs.bannerStyle else {
+            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
+            return
+        }
+        let info = content.userInfo
+        banners.show(Banner(kind: kind, title: content.title, subtitle: content.subtitle, body: content.body,
+                            image: Self.noticeImage(kind))) { [weak self] in self?.handleNotice(info) }
+        playSound(Prefs.sound(kind))
+        content.sound = nil
+        UNUserNotificationCenter.current().getNotificationSettings { s in
+            guard s.alertStyle == .none else { return }
+            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
+        }
+    }
+
+    private let banners = BannerCenter()
+
+    /// What clicking a notification does, macOS's or BubbleBar's: update, or
+    /// open its page.
+    private func handleNotice(_ info: [AnyHashable: Any]) {
+        if info["action"] as? String == "update" {
+            installUpdate()
+        } else if let s = info["url"] as? String, let url = URL(string: s) {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
     /// The orb on the right of a notification. A still PNG: macOS does not
     /// animate a GIF there (it showed one frame, and another on hover).
     private static func orbAttachment() -> UNNotificationAttachment? {
-        let image = NSImage(named: "bubble") ?? brandOrb(diameter: 128)
+        attachment(NSImage(named: "bubble") ?? brandOrb(diameter: 128))
+    }
+
+    /// A kind of notification's image, as chosen in Settings: its own (the orb
+    /// while the bundle has none), the orb, or none.
+    private static func attachment(_ kind: NoticeKind) -> UNNotificationAttachment? {
+        noticeImage(kind).flatMap { attachment($0) }
+    }
+
+    /// The image itself: for the attachment, or BubbleBar's own banner.
+    static func noticeImage(_ kind: NoticeKind) -> NSImage? {
+        let orb = NSImage(named: "bubble") ?? brandOrb(diameter: 128)
+        switch Prefs.image(kind) {
+        case "none": return nil
+        case "classic": return orb
+        default: return NSImage(named: kind.imageName) ?? orb
+        }
+    }
+
+    private static func attachment(_ image: NSImage) -> UNNotificationAttachment? {
         guard let tiff = image.tiffRepresentation,
               let rep = NSBitmapImageRep(data: tiff),
               let png = rep.representation(using: .png, properties: [:]) else { return nil }
@@ -1446,30 +1502,58 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     /// play a custom sound from an app that is not installed in Applications
     /// (the dev build runs from .build/), but it always looks in
     /// ~/Library/Sounds: the sound is placed there as BubbleBar.caf at launch.
-    static let sound: UNNotificationSound = {
-        UNNotificationSound(named: UNNotificationSoundName(installSound() ?? "BubbleBar.caf"))
-    }()
+    /// A kind of notification's sound, as chosen in Settings (NoticeSound):
+    /// nil for "none".
+    static func sound(_ kind: NoticeKind) -> UNNotificationSound? {
+        let id = Prefs.sound(kind)
+        switch id {
+        case "none": return nil
+        case "system": return .default
+        default: return installedSounds[id].map { UNNotificationSound(named: UNNotificationSoundName($0)) } ?? .default
+        }
+    }
 
-    /// Places the sound in ~/Library/Sounds under a name taken from its content
-    /// (BubbleBar-<hash>.caf): macOS caches notification sounds by name, so a
-    /// new sound needs a new name. Older BubbleBar sounds there are removed.
-    private static func installSound() -> String? {
-        guard let src = Bundle.main.url(forResource: "notify", withExtension: "caf"),
-              let data = try? Data(contentsOf: src) else { return nil }
-        let hash = SHA256.hash(data: data).prefix(4).map { String(format: "%02x", $0) }.joined()
-        let name = "BubbleBar-\(hash).caf"
+    /// Every BubbleBar sound placed in ~/Library/Sounds, by id, under a name
+    /// taken from its content (BubbleBar-<id>-<hash>.caf): macOS caches
+    /// notification sounds by name, so a new sound needs a new name. Older
+    /// BubbleBar sounds there are removed.
+    static let installedSounds: [String: String] = {
         let fm = FileManager.default
         let dir = fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Sounds")
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        var names: [String: String] = [:]
+        for (id, _) in NoticeSound.all {
+            guard let src = NoticeSound.file(id), let data = try? Data(contentsOf: src) else { continue }
+            let hash = SHA256.hash(data: data).prefix(4).map { String(format: "%02x", $0) }.joined()
+            let name = "BubbleBar-\(id)-\(hash).caf"
+            let dst = dir.appendingPathComponent(name)
+            if !fm.fileExists(atPath: dst.path) {
+                do { try fm.copyItem(at: src, to: dst) } catch { NSLog("BubbleBar: could not place a sound: %@", "\(error)"); continue }
+            }
+            names[id] = name
+        }
+        let keep = Set(names.values)
         for old in (try? fm.contentsOfDirectory(atPath: dir.path)) ?? []
-        where old.hasPrefix("BubbleBar") && old.hasSuffix(".caf") && old != name {
+        where old.hasPrefix("BubbleBar") && old.hasSuffix(".caf") && !keep.contains(old) {
             try? fm.removeItem(at: dir.appendingPathComponent(old))
         }
-        let dst = dir.appendingPathComponent(name)
-        if !fm.fileExists(atPath: dst.path) {
-            do { try fm.copyItem(at: src, to: dst) } catch { NSLog("BubbleBar: could not place the sound: %@", "\(error)"); return nil }
+        return names
+    }()
+
+    /// Plays a sound as Settings previews it: BubbleBar's from the bundle.
+    private var preview: NSSound?
+    func playSound(_ id: String) {
+        preview?.stop()
+        switch id {
+        case "none": preview = nil
+        case "system":
+            // macOS's notification sound is not a file an app can play: its alert sound stands in.
+            preview = nil
+            NSSound.beep()
+        default:
+            preview = NoticeSound.file(id).flatMap { NSSound(contentsOf: $0, byReference: true) }
+            preview?.play()
         }
-        return name
     }
 
     /// The Notifications pane of System Settings, at BubbleBar when it can.
@@ -1536,18 +1620,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         refocusSettings()
     }
 
-    /// A notification now, to see that they arrive.
-    private func testNotification() {
-        let content = UNMutableNotificationContent()
-        content.title = L("BubbleBar test")
-        content.body = L("Notifications reach you. A waiting Report will look like this.")
-        content.sound = Self.sound
-        if let attachment = Self.orbAttachment() { content.attachments = [attachment] }
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "test-\(UUID().uuidString)", content: content, trigger: nil)) { [weak self] err in
-            DispatchQueue.main.async {
-                // The banner may take the focus for a moment: keep Settings in front.
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self?.refocusSettings() }
-                if err != nil { self?.runHealth() } // not allowed: the health check says how
+    /// A notification of one kind now, with sample data, through the same
+    /// code as the real one: to see how it arrives. Nothing is marked seen.
+    private func testNotification(_ kind: NoticeKind) {
+        let inst = shown ?? instances.first
+        let base = inst?.config.base.absoluteString ?? ""
+        let test = "test-\(UUID().uuidString)"
+        switch kind {
+        case .bubble:
+            notifyNew(.bubble, name: L("Sample: onboarding for new teams"), workspace: inst?.config.host ?? "Bubble Work", url: base)
+        case .thread:
+            notifyNew(.thread, name: "#42 " + L("Sample: the welcome email"), workspace: inst?.config.host ?? "Bubble Work", url: base)
+        case .report:
+            let expires = Date().addingTimeInterval(2 * 3600)
+            let f = DateFormatter()
+            f.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS'Z'"
+            f.timeZone = TimeZone(identifier: "UTC")
+            let day = DateFormatter()
+            day.dateFormat = "yyyy-MM-dd"
+            if let inst = inst, let r = WaitingReport(["id": test, "day": day.string(from: Date()), "status": "waiting",
+                                                        "expires_at": f.string(from: expires), "missing_required": ["q1"],
+                                                        "questions": [["id": "q1", "required": true], ["id": "q2"]]]) {
+                notifyReport(r, from: inst)
+            }
+        case .grillFrom, .grillOwn:
+            var d: [String: Any] = ["kind": "grill", "id": test, "title": L("Sample: the mascot for Burbujas"),
+                                    "url": base, "unanswered": 3, "total": 5, "watched": true]
+            if kind == .grillFrom { d["from"] = ["name": "Ana"] }
+            if let inst = inst, let item = ForYouItem(d) { notifyForYou(item, from: inst) }
+        case .update:
+            notifyUpdate(version: "v9.9.9", host: inst?.config.host ?? "bubble.example", id: test)
+        }
+        // The banner may take the focus for a moment: keep Settings in front.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.refocusSettings() }
+        UNUserNotificationCenter.current().getNotificationSettings { [weak self] s in
+            // Not allowed: the health check says how.
+            if s.authorizationStatus != .authorized && s.authorizationStatus != .provisional {
+                DispatchQueue.main.async { self?.runHealth() }
             }
         }
     }
@@ -1591,7 +1700,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                              String(format: L("Install it from your instance:\n    curl -fsSL %@/bw/install | sh\n\nThen:\n    bw login %@\n    bw doctor\n\nWith bw, your agents write threads without spending context (/bubble)."), base, base))
         }
         settings.runHealth = { [weak self] in self?.runHealth() }
-        settings.testNotification = { [weak self] in self?.testNotification() }
+        settings.testNotification = { [weak self] kind in self?.testNotification(kind) }
+        settings.playSound = { [weak self] id in self?.playSound(id) }
+        settings.openNotificationSettings = { Self.openNotificationSettings() }
         settings.tryQuestions = { [weak self] in self?.tryQuestions() }
         if settingsWindow == nil { settingsWindow = makeSettingsWindow(settings) }
         NSApp.activate(ignoringOtherApps: true)
@@ -1711,12 +1822,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                 didReceive response: UNNotificationResponse,
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
-        if response.notification.request.content.userInfo["action"] as? String == "update" {
-            DispatchQueue.main.async { self.installUpdate() }
-        } else if let s = response.notification.request.content.userInfo["url"] as? String,
-           let url = URL(string: s) {
-            NSWorkspace.shared.open(url)
-        }
+        let info = response.notification.request.content.userInfo
+        DispatchQueue.main.async { self.handleNotice(info) }
         completionHandler()
     }
 }

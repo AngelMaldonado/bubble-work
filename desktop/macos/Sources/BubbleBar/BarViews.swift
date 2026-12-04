@@ -14,13 +14,33 @@ import SwiftUI
 enum Prefs {
     static let d = UserDefaults.standard
     static func register() {
-        d.register(defaults: ["colorIcon": true, "notifyNew": true, "notifyReports": true, "notifyGrills": true, "paused": false, "refreshSeconds": 60, "badgeCounts": "rip"])
+        d.register(defaults: ["colorIcon": true, "notifyNew": true, "notifyReports": true, "notifyGrills": true, "paused": false, "refreshSeconds": 60, "badgeCounts": "rip", "noticeStyle": "banner"])
+        // Once: BubbleBar's own banners became the default, also for whoever
+        // had macOS notifications; from then on, their choice stands.
+        if !d.bool(forKey: "noticeStyleMigrated") {
+            d.set("banner", forKey: "noticeStyle")
+            d.set(true, forKey: "noticeStyleMigrated")
+        }
+        // A sound chosen before it was renamed or removed: back to the kind's own.
+        for k in NoticeKind.allCases {
+            let key = "sound.\(k.rawValue)"
+            if let id = d.string(forKey: key), !NoticeSound.all.contains(where: { $0.id == id }) { d.removeObject(forKey: key) }
+        }
     }
     static var paused: Bool { get { d.bool(forKey: "paused") } set { d.set(newValue, forKey: "paused") } }
     static var notifyNew: Bool { d.bool(forKey: "notifyNew") }
     static var notifyReports: Bool { d.bool(forKey: "notifyReports") }
     static var notifyGrills: Bool { d.bool(forKey: "notifyGrills") }
     static var refreshSeconds: Int { max(30, d.integer(forKey: "refreshSeconds")) }
+    /// A kind of notification's sound (a NoticeSound id) and image: "own",
+    /// "classic" (the orb) or "none".
+    static func sound(_ k: NoticeKind) -> String {
+        guard let id = d.string(forKey: "sound.\(k.rawValue)"), NoticeSound.all.contains(where: { $0.id == id }) else { return k.defaultSound }
+        return id
+    }
+    static func image(_ k: NoticeKind) -> String { d.string(forKey: "image.\(k.rawValue)") ?? "own" }
+    /// "banner" (BubbleBar's own, the default) or "system" (macOS notifications).
+    static var bannerStyle: Bool { d.string(forKey: "noticeStyle") == "banner" }
     /// What the number on the icon counts: "rip" (bubbles that need a
     /// decision) or "hot" (bubbles producing).
     static var badgeCountsHot: Bool { d.string(forKey: "badgeCounts") == "hot" }
@@ -86,7 +106,7 @@ struct HeaderView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 6)
-        .frame(width: MenuMetrics.width)
+        .frame(minWidth: MenuMetrics.width, maxWidth: .infinity)
     }
 }
 
@@ -127,7 +147,7 @@ struct UpdateBannerView: View {
         .disabled(installing)
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
-        .frame(width: MenuMetrics.width)
+        .frame(minWidth: MenuMetrics.width, maxWidth: .infinity)
     }
 }
 
@@ -143,10 +163,67 @@ func viewItem<V: View>(_ view: V, height: CGFloat) -> NSMenuItem {
     let item = NSMenuItem()
     let host = NSHostingView(rootView: view)
     host.frame = NSRect(x: 0, y: 0, width: MenuMetrics.width, height: height)
+    // As wide as the menu, which native items can make wider than the minimum.
+    host.autoresizingMask = [.width]
     item.view = host
     return item
 }
 
+/// Each kind of notification BubbleBar sends, with its own sound and image
+/// (Assets/notify-*.caf and notify-*.png), both chosen in Settings.
+enum NoticeKind: String, CaseIterable {
+    case bubble, thread, report, grillFrom, grillOwn, update
+    var title: String {
+        switch self {
+        case .bubble: return L("New bubble")
+        case .thread: return L("New thread")
+        case .report: return L("Report waiting for answers")
+        case .grillFrom: return L("Someone grilling you")
+        case .grillOwn: return L("A grill waiting for your answers")
+        case .update: return L("BubbleBar update")
+        }
+    }
+    /// Its own sound (a NoticeSound id).
+    var defaultSound: String {
+        switch self {
+        case .bubble: return "classic"
+        case .thread: return "step"
+        case .report: return "note"
+        case .grillFrom: return "call"
+        case .grillOwn: return "ask"
+        case .update: return "rise"
+        }
+    }
+    /// Its own image, in the app's Resources.
+    var imageName: String {
+        switch self {
+        case .bubble: return "notify-bubble"
+        case .thread: return "notify-thread"
+        case .report: return "notify-report"
+        case .grillFrom: return "notify-grill-from"
+        case .grillOwn: return "notify-grill"
+        case .update: return "notify-update"
+        }
+    }
+}
+
+/// The sounds a notification can make: BubbleBar's (Assets/notify-<id>.caf,
+/// "classic" is notify.caf; the rest are motifs in its voice, sounds.py),
+/// macOS's default, or none.
+enum NoticeSound {
+    static let all: [(id: String, label: String)] = [
+        ("classic", L("Classic")), ("step", L("Step")), ("note", L("Note")), ("call", L("Call")),
+        ("ask", L("Question")), ("rise", L("Rise")), ("drop", L("Drop")),
+        ("system", L("macOS default")), ("none", L("None")),
+    ]
+    /// The bundled file of a BubbleBar sound; nil for "system" and "none".
+    static func file(_ id: String) -> URL? {
+        id == "classic" ? Bundle.main.url(forResource: "notify", withExtension: "caf")
+            : Bundle.main.url(forResource: "notify-\(id)", withExtension: "caf")
+    }
+}
+
+// MARK: - Settings window
 // MARK: - Settings window
 
 /// What Settings shows of each followed instance.
@@ -175,7 +252,9 @@ final class SettingsModel: ObservableObject {
     @Published var health: [HealthLine] = []
     @Published var checking = false
     var runHealth: () -> Void = {}
-    var testNotification: () -> Void = {}
+    var testNotification: (NoticeKind) -> Void = { _ in }
+    var playSound: (String) -> Void = { _ in }
+    var openNotificationSettings: () -> Void = {}
     var tryQuestions: () -> Void = {}
 }
 
@@ -278,7 +357,6 @@ struct SettingsPage: View {
                 HStack {
                     Check(title: L("Notifications on"), on: Binding(get: { !paused }, set: { paused = !$0 }))
                     Spacer()
-                    if !paused { Button(L("Send a test")) { model.testNotification() } }
                     Button(L("Try the questions")) { model.tryQuestions() }
                 }
                 Check(title: L("New bubbles and threads"), on: $notifyNew).disabled(paused)
@@ -408,6 +486,96 @@ struct AboutPage: View {
     }
 }
 
+/// Notifications: each kind with its sound and image, a ▶ to hear the sound
+/// and a test to see the whole notification.
+struct NotificationsPage: View {
+    @ObservedObject var model: SettingsModel
+    @AppStorage("paused") private var paused = false
+    @AppStorage("noticeStyle") private var style = "banner"
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(L("Style") + ":")
+                Picker("", selection: $style) {
+                    Text(L("BubbleBar banners")).tag("banner")
+                    Text(L("macOS notifications")).tag("system")
+                }
+                .labelsHidden().pickerStyle(.menu).fixedSize()
+            }
+            if style == "banner" {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(L("BubbleBar draws the banner itself, at the top right: the big image and its logo small, which macOS notifications cannot do without a paid Apple developer account. Focus does not silence it and it is not kept in Notification Center, unless BubbleBar's alert style in System Settings is None: then macOS keeps it there, without a second banner."))
+                        .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Button(L("Open macOS notification settings…")) { model.openNotificationSettings() }
+                        .buttonStyle(.link).font(.system(size: 11))
+                }
+            }
+            Divider()
+            HStack {
+                Text(L("Each kind of notification with its sound and image.")).foregroundStyle(.secondary)
+                Spacer()
+                Button(L("Send all as a test")) { NoticeKind.allCases.forEach(model.testNotification) }.disabled(paused)
+            }
+            Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 10) {
+                GridRow {
+                    Text("")
+                    Text(L("Sound")).font(.system(size: 11)).foregroundStyle(.secondary)
+                    Text("")
+                    Text(L("Image")).font(.system(size: 11)).foregroundStyle(.secondary)
+                    Text("")
+                }
+                ForEach(NoticeKind.allCases, id: \.self) { kind in
+                    NoticeRow(kind: kind, model: model, paused: paused)
+                }
+            }
+            if paused {
+                Text(L("Notifications are paused: turn them on in Settings to send a test."))
+                    .font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+        }
+        .padding(30)
+        .frame(width: Page.width)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+private struct NoticeRow: View {
+    let kind: NoticeKind
+    @ObservedObject var model: SettingsModel
+    let paused: Bool
+    @AppStorage private var sound: String
+    @AppStorage private var image: String
+
+    init(kind: NoticeKind, model: SettingsModel, paused: Bool) {
+        self.kind = kind
+        self.model = model
+        self.paused = paused
+        _sound = AppStorage(wrappedValue: kind.defaultSound, "sound.\(kind.rawValue)")
+        _image = AppStorage(wrappedValue: "own", "image.\(kind.rawValue)")
+    }
+
+    var body: some View {
+        GridRow(alignment: .center) {
+            Text(kind.title + ":").gridColumnAlignment(.trailing)
+            Picker("", selection: $sound) {
+                ForEach(NoticeSound.all, id: \.id) { s in Text(s.label).tag(s.id) }
+            }
+            .labelsHidden().pickerStyle(.menu).frame(width: 140)
+            .onChange(of: sound) { model.playSound($0) }
+            Button { model.playSound(sound) } label: { Image(systemName: "play.fill") }
+                .buttonStyle(.borderless).help(L("Play the sound")).disabled(sound == "none")
+            Picker("", selection: $image) {
+                Text(L("Its own")).tag("own")
+                Text(L("Classic orb")).tag("classic")
+                Text(L("None")).tag("none")
+            }
+            .labelsHidden().pickerStyle(.menu).frame(width: 120)
+            Button(L("Test")) { model.testNotification(kind) }.disabled(paused)
+        }
+    }
+}
+
 /// The window: toolbar tabs with icons, as a Mac app's settings.
 func makeSettingsWindow(_ model: SettingsModel) -> NSWindow {
     let tabs = NSTabViewController()
@@ -422,6 +590,7 @@ func makeSettingsWindow(_ model: SettingsModel) -> NSWindow {
     }
     tabs.addTabViewItem(tab(L("Accounts"), "person.crop.circle", AccountsPage(model: model)))
     tabs.addTabViewItem(tab(L("Settings"), "slider.horizontal.3", SettingsPage(model: model)))
+    tabs.addTabViewItem(tab(L("Notifications"), "bell.badge", NotificationsPage(model: model)))
     tabs.addTabViewItem(tab(L("About"), "info.circle", AboutPage()))
     tabs.selectedTabViewItemIndex = 1
     // The window takes its content controller's title, and a toolbar tab

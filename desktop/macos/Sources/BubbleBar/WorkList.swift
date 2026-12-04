@@ -29,12 +29,16 @@ final class WorkListView: NSView {
         let content = CGFloat(rows.count) * Self.rowHeight + 8
         let height = min(maxHeight, content)
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: height))
+        // As wide as the menu, which native items can make wider than `width`.
+        autoresizingMask = [.width]
 
         // The rows, top to bottom, in a flipped document view.
         let doc = FlippedView(frame: NSRect(x: 0, y: 0, width: width, height: content))
+        doc.autoresizingMask = [.width]
         var y: CGFloat = 4
         for row in rows {
             let v = RowView(row: row, frame: NSRect(x: 0, y: y, width: width, height: Self.rowHeight), open: open)
+            v.autoresizingMask = [.width]
             doc.addSubview(v)
             rowViews.append(v)
             y += Self.rowHeight
@@ -118,6 +122,7 @@ final class RowView: NSView {
         }
         label.frame = NSRect(x: indent, y: (frame.height - 17) / 2 - (row.kind == .project ? -3 : 0),
                              width: frame.width - indent - 12, height: 17)
+        label.autoresizingMask = [.width]
         addSubview(label)
         redraw()
     }

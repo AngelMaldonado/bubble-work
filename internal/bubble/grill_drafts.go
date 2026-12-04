@@ -72,8 +72,9 @@ type grillDraftIn struct {
 }
 
 // grillDraftOn is the grill a draft is about, if the person may keep one
-// there: a grill artifact of their own Brain, or a Grill Me chat of their own
-// in a team that has it switched on. Anything else is invisible (404).
+// there: a grill artifact of their own Brain (theirs, or addressed to them),
+// or a Grill Me chat of their own in a team that has it switched on.
+// Anything else is invisible (404).
 func grillDraftOn(app core.App, auth *core.Record, artifact, session string) (*core.Record, error) {
 	if err := Act(app, auth).Err(); err != nil {
 		return nil, err
@@ -82,7 +83,7 @@ func grillDraftOn(app core.App, auth *core.Record, artifact, session string) (*c
 		return nil, Invalid(i18n.Errorf("a draft belongs to one grill artifact or to one Grill Me chat"))
 	}
 	if artifact != "" {
-		art, err := artifactFor(app, auth, artifact)
+		art, err := artifactSeen(app, auth, artifact)
 		if err != nil {
 			return nil, err
 		}

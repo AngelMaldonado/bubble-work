@@ -2,6 +2,8 @@
 
 Share the artifact URL. Find the facts you can verify and ask the person to decide only questions whose prerequisites are settled. Use the person's language.
 
+If you opened it with `for`, another person answers it: it is in their Brain and they answer in the app. Ask, wait and read as below; only they answer, so do not record answers for them.
+
 **Ask.** Send the ready questions in one `artifact_append`, with one `question` entry per decision:
 
 ```json

@@ -18,13 +18,16 @@ func addArtifactTools(tb *toolbox) {
 		Idea      string `json:"idea,omitempty" jsonschema:"a Dump idea it is about, instead of topic (its text becomes the title)"`
 		InboxItem string `json:"inbox_item,omitempty" jsonschema:"old name of idea"`
 		Team      string `json:"team,omitempty" jsonschema:"ignored: an artifact lives in your Brain, not in a team"`
+		For       string `json:"for,omitempty" jsonschema:"grill only: the person who answers it, if not the one you act for (id, email or name; people_list)"`
 	}
 	add(tb, "Temporary artifacts", adds, "Create artifact", &mcp.Tool{
 		Name: "artifact_create",
 		Description: "Opens a temporary artifact: `grill` to grill with structured questions, " +
 			"`markdown` to publish a `.md` the person reads in Bubble. It lives in the person's Brain: " +
 			"private, and it puts nothing in the Dump. It warms nothing. It returns its id, the url you " +
-			"give the person and the full protocol for that kind: follow it.",
+			"give the person and the full protocol for that kind: follow it. A grill can be addressed to " +
+			"another person with `for`: it appears in their Brain, they answer it in the app, and you wait " +
+			"for their answers as usual.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in createArtArg) (*mcp.CallToolResult, any, error) {
 		c, err := from(ctx)
 		if err != nil {
@@ -34,7 +37,7 @@ func addArtifactTools(tb *toolbox) {
 		if idea == "" {
 			idea = in.InboxItem
 		}
-		art, err := bubble.ArtifactStart(c.app, c.auth, in.Kind, idea, in.Topic)
+		art, err := bubble.ArtifactStart(c.app, c.auth, in.Kind, idea, in.Topic, in.For)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -131,14 +134,11 @@ func addArtifactTools(tb *toolbox) {
 		if err != nil {
 			return nil, nil, err
 		}
-		if _, err := bubble.ArtifactRead(c.app, c.auth, in.ID, 0); err != nil {
-			return nil, nil, err
-		}
 		secs := in.Timeout
 		if secs < 1 || secs > 45 {
 			secs = 45
 		}
-		got, err := bubble.WaitAnswers(ctx, c.app, in.ID, in.Since, time.Duration(secs)*time.Second)
+		got, err := bubble.ArtifactWait(ctx, c.app, c.auth, in.ID, in.Since, time.Duration(secs)*time.Second)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -181,8 +181,9 @@ func addArtifactManageTools(tb *toolbox) {
 	type artListArg struct{}
 	add(tb, "Temporary artifacts", reads, "My artifacts", &mcp.Tool{
 		Name: "artifact_list",
-		Description: "Your artifacts (grillings and ephemeral markdown), open ones first, with their " +
-			"status and when they expire. To pick up in another session one you left open.",
+		Description: "Your artifacts (grillings and ephemeral markdown), and the grillings addressed to you " +
+			"(`from` says who opened them), open ones first, with their status and when they expire. To pick " +
+			"up in another session one you left open.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ artListArg) (*mcp.CallToolResult, any, error) {
 		c, err := from(ctx)
 		if err != nil {
@@ -195,8 +196,12 @@ func addArtifactManageTools(tb *toolbox) {
 		out := make([]map[string]any, 0, len(list))
 		for _, v := range list {
 			l := bubble.WithLinks(c.app, v, c.base)
-			out = append(out, map[string]any{"id": l.ID, "kind": l.Kind, "title": l.Title, "status": l.Status,
-				"pinned": l.Pinned, "expires_at": l.ExpiresAt, "url": l.URL})
+			row := map[string]any{"id": l.ID, "kind": l.Kind, "title": l.Title, "status": l.Status,
+				"pinned": l.Pinned, "expires_at": l.ExpiresAt, "url": l.URL}
+			if l.For != nil {
+				row["for"], row["from"] = l.For, l.From
+			}
+			out = append(out, row)
 		}
 		return jsonOut(out), nil, nil
 	})

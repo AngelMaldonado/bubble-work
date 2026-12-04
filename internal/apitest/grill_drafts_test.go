@@ -22,7 +22,7 @@ func TestGrillDraftRoutes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	art, err := bubble.ArtifactStart(s.app, person, "grill", "", "Billing")
+	art, err := bubble.ArtifactStart(s.app, person, "grill", "", "Billing", "")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -17,7 +17,7 @@ description: Stress-test a plan, pitch, task spec, or decision in Bubble Work. U
 
 ## Run a private grill over MCP
 
-1. Use the intended Bubble MCP connection and read `agents_md` if you haven't read the live department rules. Call `artifact_create` with `kind: "grill"` and a short `topic`; give the person the returned URL. This private artifact is independent of the optional in-app Grill Me chat switch.
+1. Use the intended Bubble MCP connection and read `agents_md` if you haven't read the live department rules. Call `artifact_create` with `kind: "grill"` and a short `topic`; give the person the returned URL. This private artifact is independent of the optional in-app Grill Me chat switch. To grill someone else, add `for` (their id, email or name): they answer in the app and you wait as usual.
 2. Follow the live protocol returned by `artifact_create` for question entries, `artifact_append`, waiting for answers, and keeping the record complete. If no artifact tools are available, offer to continue in chat; don't switch accounts or instances.
 3. Once the summary is confirmed, ask separately where anything should be recorded. Look for existing work first. Only after the agreed durable writes are saved, call `artifact_handoff`. If the person only wanted a discussion, don't make work just to close the grill.
 

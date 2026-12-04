@@ -24,7 +24,7 @@ func TestTokenProfiles(t *testing.T) {
 	_, full := issue("full")
 	lean2ID, lean2 := issue("lean")
 	sorted := func(tok string) []string { n := s.tools(tok); slices.Sort(n); return n }
-	want := []string{"agents_md", "document_read", "document_search", "dump_capture", "project_board",
+	want := []string{"agents_md", "document_read", "document_search", "dump_capture", "for_you", "project_board",
 		"project_list", "sequence_next", "thread_get"}
 
 	t.Run("an explicit Lean token lists only the lean set", func(t *testing.T) {

@@ -170,6 +170,20 @@ What a person picks in a grill, or in a Grill Me round, and has not sent yet
 is kept on the server for them alone until it is sent, so another browser
 finds it; it is not an answer, the agent does not see it, and it warms nothing.
 
+A grill can be **addressed to another person** (`artifact_create` with `for`:
+their id, email or name). It is then in their Brain too: they read it, answer
+it in the app and keep their own unsent picks, while the creator's agent waits
+for their answers as usual. Only the creator asks, hands off, pins or deletes
+it; nobody else sees it, a global lead included, and the records API shows it
+to its creator only.
+
+**For you** (`GET /api/for-you`, the `for_you` tool, open to every token) is
+what waits on a person now, newest first: the open grills they answer (theirs,
+or addressed to them, with who it is `from`) that still have unanswered
+questions, and their Grill Me chats whose last round of questions they have
+not answered. It is read from the rows each time, never stored, and warms
+nothing.
+
 **The Brain** (the brain in the corner) brings together a person's thoughts,
 grills, temporary artifacts, My space notes and recent Reports, newest first.
 The dock counts grills, temporary artifacts and notes. Agents use

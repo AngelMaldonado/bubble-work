@@ -16,7 +16,7 @@ import (
 // from Q1.
 func (w world) grill(t *testing.T) *core.Record {
 	t.Helper()
-	art, err := bubble.ArtifactStart(w.app, w.person, "grill", "", "Billing per client")
+	art, err := bubble.ArtifactStart(w.app, w.person, "grill", "", "Billing per client", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +172,7 @@ func TestGrillDraftGuard(t *testing.T) {
 		}
 	}
 
-	md, err := bubble.ArtifactStart(w.app, w.person, "markdown", "", "Notes")
+	md, err := bubble.ArtifactStart(w.app, w.person, "markdown", "", "Notes", "")
 	if err != nil {
 		t.Fatal(err)
 	}

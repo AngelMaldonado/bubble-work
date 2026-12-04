@@ -263,18 +263,38 @@ const agentLive = 5 * time.Minute
 
 var errHandedOff = errors.New("this artifact was handed off; it is read-only now")
 
-func canTouchArtifact(app core.App, auth, art *core.Record) bool {
-	if !isPersonAuth(auth) {
-		return false
-	}
-	// An artifact lives in its creator's Brain: nobody else sees it, not even
-	// a global lead.
-	return art.GetString("creator") == auth.Id
+// An artifact lives in its creator's Brain. A grill may be addressed to
+// another person (`addressee`): it is in their Brain too, to read and answer.
+// Nobody else sees it, not even a global lead.
+
+func canTouchArtifact(auth, art *core.Record) bool {
+	return isPersonAuth(auth) && art.GetString("creator") == auth.Id
 }
 
+func canSeeArtifact(auth, art *core.Record) bool {
+	return canTouchArtifact(auth, art) ||
+		(isPersonAuth(auth) && art.GetString("addressee") != "" && art.GetString("addressee") == auth.Id)
+}
+
+var errOnlyCreator = Forbidden(i18n.Errorf("only whoever opened this grill does that; you answer it"))
+
+// artifactFor is an artifact its creator acts on (asks, hands off, pins,
+// deletes). The person it is addressed to sees it but may not: 403.
 func artifactFor(app core.App, auth *core.Record, id string) (*core.Record, error) {
+	art, err := artifactSeen(app, auth, id)
+	if err != nil {
+		return nil, err
+	}
+	if !canTouchArtifact(auth, art) {
+		return nil, errOnlyCreator
+	}
+	return art, nil
+}
+
+// artifactSeen is an artifact its creator or its addressee reads and answers.
+func artifactSeen(app core.App, auth *core.Record, id string) (*core.Record, error) {
 	art, err := app.FindRecordById("artifacts", id)
-	if err != nil || !canTouchArtifact(app, auth, art) {
+	if err != nil || !canSeeArtifact(auth, art) {
 		return nil, ErrDenied
 	}
 	return art, nil
@@ -311,12 +331,28 @@ func loadEntries(app core.App, artID string) ([]Entry, error) {
 // ArtifactStart opens an artifact in the person's Brain about `topic`, or about
 // a Dump idea they can see (its text becomes the title). It hangs from
 // nothing: thinking something through does not put anything in the Dump.
-func ArtifactStart(app core.App, auth *core.Record, kindName, idea, topic string) (*core.Record, error) {
+// `forWho`, for a grill only, addresses it to another person (an id, an
+// email or a name): they answer it in the app, and it is in their Brain too.
+func ArtifactStart(app core.App, auth *core.Record, kindName, idea, topic, forWho string) (*core.Record, error) {
 	if !isPersonAuth(auth) {
 		return nil, ErrNotAPerson
 	}
 	if _, ok := kinds[kindName]; !ok {
 		return nil, fmt.Errorf("no artifact kind %q (there are: grill, markdown)", kindName)
+	}
+	addressee := ""
+	if strings.TrimSpace(forWho) != "" {
+		if kindName != "grill" {
+			return nil, Invalid(i18n.Errorf("only a grill is addressed to someone (`for`)"))
+		}
+		u, err := ResolvePerson(app, auth, forWho)
+		if err != nil {
+			return nil, err
+		}
+		if u.Id == auth.Id {
+			return nil, Invalid(i18n.Errorf("a grill for yourself takes no `for`: leave it empty"))
+		}
+		addressee = u.Id
 	}
 	title := strings.TrimSpace(topic)
 	if title == "" && idea != "" {
@@ -341,6 +377,7 @@ func ArtifactStart(app core.App, auth *core.Record, kindName, idea, topic string
 	art.Set("kind", kindName)
 	art.Set("title", title)
 	art.Set("creator", auth.Id)
+	art.Set("addressee", addressee)
 	art.Set("status", "open")
 	art.Set("touched_at", now)
 	art.Set("agent_at", now)
@@ -354,8 +391,20 @@ func ArtifactStart(app core.App, auth *core.Record, kindName, idea, topic string
 // ArtifactAppend adds entries in order. `via` is "harness" for an agent and
 // "app" for the web; an answer the person gave in the terminal is written by the
 // agent with via=harness, so the record has no holes.
+//
+// The person a grill is addressed to only answers it: asking and noting are
+// its creator's.
 func ArtifactAppend(app core.App, auth *core.Record, id string, entries []Entry, via string) ([]Entry, error) {
-	art, err := artifactFor(app, auth, id)
+	// Who may append these entries: the creator anything, the addressee answers.
+	reach := func(tx core.App) (*core.Record, error) {
+		for _, e := range entries {
+			if strings.TrimSpace(e.Type) != "answer" {
+				return artifactFor(tx, auth, id)
+			}
+		}
+		return artifactSeen(tx, auth, id)
+	}
+	art, err := reach(app)
 	if err != nil {
 		return nil, err
 	}
@@ -373,7 +422,7 @@ func ArtifactAppend(app core.App, auth *core.Record, id string, entries []Entry,
 	err = app.RunInTransaction(func(tx core.App) error {
 		// Recheck under the write transaction: a handoff may have committed
 		// while this publisher was waiting for the transaction lock.
-		art, err = artifactFor(tx, auth, id)
+		art, err = reach(tx)
 		if err != nil {
 			return err
 		}
@@ -459,6 +508,59 @@ type ArtifactView struct {
 	Waiting      int               `json:"waiting"`
 	Entries      []Entry           `json:"entries,omitempty"`
 	Document     *ArtifactDocument `json:"document,omitempty"`
+	// A grill addressed to another person: whom it is for, and who opened
+	// it. Both only when it has an addressee.
+	For  *PersonFace `json:"for,omitempty"`
+	From *PersonFace `json:"from,omitempty"`
+	// The caller answers it and did not open it (it was addressed to them).
+	answerer bool
+}
+
+// PersonFace is a person as a screen draws them: id, name and avatar. The
+// avatar is the file's name on their users record ("" without one), and
+// avatar_url where it is served from ("" without one).
+type PersonFace struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Avatar    string `json:"avatar"`
+	AvatarURL string `json:"avatar_url"`
+	// the avatar's path on this server, before the caller's base is known
+	path string
+}
+
+// faceOf is a person's face; nil when there is no such person.
+func faceOf(app core.App, id string) *PersonFace {
+	if id == "" {
+		return nil
+	}
+	u, err := app.FindRecordById("users", id)
+	if err != nil {
+		return nil
+	}
+	f := &PersonFace{ID: u.Id, Name: personName(u), Avatar: u.GetString("avatar")}
+	if f.Avatar != "" {
+		f.path = "/api/files/" + u.BaseFilesPath() + "/" + f.Avatar
+	}
+	return f
+}
+
+// at is the face with its avatar's absolute URL, as `base` reaches this server.
+func (f *PersonFace) at(base string) *PersonFace {
+	if f == nil {
+		return nil
+	}
+	out := *f
+	if f.path != "" {
+		out.AvatarURL = strings.TrimRight(base, "/") + f.path
+	}
+	return &out
+}
+
+// withFaces completes the view's faces with the caller's base: both doors
+// call it, as they know where the caller reached the server.
+func withFaces(v ArtifactView, base string) ArtifactView {
+	v.For, v.From = v.For.at(base), v.From.at(base)
+	return v
 }
 
 // BaseURL is where this server is reached, as the caller reached it: the agent
@@ -485,11 +587,15 @@ func BaseURL(app core.App, r *http.Request) string {
 // WithLinks adds what only the agent's door carries: the link to give the
 // person, and the command that waits for their answers. `since` is the last
 // seq the agent has seen, so the command does not wake it for old answers.
+//
+// The command is its creator's agent's: the person a grill is addressed to
+// answers it, and nothing waits on their side.
 func WithLinks(app core.App, v ArtifactView, base string) ArtifactView {
 	base = strings.TrimRight(base, "/")
+	v = withFaces(v, base)
 	v.URL = base + "/artifact/" + v.ID
 	art, err := app.FindRecordById("artifacts", v.ID)
-	if err != nil || art.GetString("watch_key") == "" || v.Status != "open" || v.Kind != "grill" {
+	if err != nil || art.GetString("watch_key") == "" || v.Status != "open" || v.Kind != "grill" || v.answerer {
 		return v
 	}
 	since := 0
@@ -537,9 +643,20 @@ type Answered struct {
 	Closed    bool     `json:"closed,omitempty"`
 }
 
+// ArtifactWait is WaitAnswers for the artifact's creator: their agent is the
+// one waiting. Whom a grill is addressed to answers; they wait on nothing.
+func ArtifactWait(ctx context.Context, app core.App, auth *core.Record, id string, since int, max time.Duration) (Answered, error) {
+	if _, err := artifactFor(app, auth, id); err != nil {
+		return Answered{}, err
+	}
+	return WaitAnswers(ctx, app, id, since, max)
+}
+
 // WaitAnswers blocks until the person answers in the app (one «Send» is one
-// batch), the artifact closes, `max` passes, or ctx ends. Answers recorded by
-// an agent from the terminal do not count: that agent already knows them.
+// batch), the artifact closes, `max` passes, or ctx ends. Answers the
+// creator's agent recorded from the terminal do not count: that agent already
+// knows them. Those of the person a grill is addressed to always do, however
+// they came.
 func WaitAnswers(ctx context.Context, app core.App, id string, since int, max time.Duration) (Answered, error) {
 	waiters.Store(id, time.Now())
 	defer waiters.Store(id, time.Now())
@@ -562,7 +679,7 @@ func WaitAnswers(ctx context.Context, app core.App, id string, since int, max ti
 				continue
 			}
 			out.Seq = e.Seq
-			if e.Type == "answer" && e.Via == "app" {
+			if e.Type == "answer" && (e.Via == "app" || e.Author != art.GetString("creator")) {
 				if q := str(e.Data, "question"); !seen[q] {
 					seen[q] = true
 					out.Questions = append(out.Questions, q)
@@ -632,6 +749,16 @@ func viewOf(app core.App, art *core.Record, entries []Entry, withEntries bool) A
 		v.Questions = qs
 		v.Entries = entries
 	}
+	if a := art.GetString("addressee"); a != "" {
+		v.For, v.From = faceOf(app, a), faceOf(app, v.Creator)
+	}
+	return v
+}
+
+// viewFor is viewOf as `auth` sees it: whether they answer it, not opened it.
+func viewFor(app core.App, auth, art *core.Record, entries []Entry, withEntries bool) ArtifactView {
+	v := viewOf(app, art, entries, withEntries)
+	v.answerer = !canTouchArtifact(auth, art)
 	return v
 }
 
@@ -639,7 +766,7 @@ func viewOf(app core.App, art *core.Record, entries []Entry, withEntries bool) A
 // only entries after that seq, for an agent catching up between rounds; the
 // questions are always derived from the whole record.
 func ArtifactRead(app core.App, auth *core.Record, id string, since int) (ArtifactView, error) {
-	art, err := artifactFor(app, auth, id)
+	art, err := artifactSeen(app, auth, id)
 	if err != nil {
 		return ArtifactView{}, err
 	}
@@ -647,7 +774,7 @@ func ArtifactRead(app core.App, auth *core.Record, id string, since int) (Artifa
 	if err != nil {
 		return ArtifactView{}, err
 	}
-	v := viewOf(app, art, entries, true)
+	v := viewFor(app, auth, art, entries, true)
 	if since > 0 {
 		var tail []Entry
 		for _, e := range entries {
@@ -851,6 +978,10 @@ func registerArtifacts(app core.App) {
 			if err != nil {
 				return e.InternalServerError(err.Error(), err)
 			}
+			base := BaseURL(e.App, e.Request)
+			for i := range list {
+				list[i] = withFaces(list[i], base)
+			}
 			return e.JSON(http.StatusOK, map[string]any{
 				"agent": agentStatus(e.App, e.Auth), "artifacts": list,
 			})
@@ -892,7 +1023,7 @@ func registerArtifacts(app core.App) {
 			if err != nil {
 				return Fail(e, err)
 			}
-			return e.JSON(http.StatusOK, withHTML(v))
+			return e.JSON(http.StatusOK, withFaces(withHTML(v), BaseURL(e.App, e.Request)))
 		}).Bind(apis.RequireAuth())
 
 		se.Router.DELETE("/api/artifacts/{id}", func(e *core.RequestEvent) error {
@@ -927,7 +1058,7 @@ func registerArtifacts(app core.App) {
 			if err != nil {
 				return Fail(e, err)
 			}
-			return e.JSON(http.StatusOK, withHTML(v))
+			return e.JSON(http.StatusOK, withFaces(withHTML(v), BaseURL(e.App, e.Request)))
 		}).Bind(apis.RequireAuth())
 
 		se.Router.POST("/api/artifacts/{id}/pin", func(e *core.RequestEvent) error {
@@ -944,7 +1075,7 @@ func registerArtifacts(app core.App) {
 			if err != nil {
 				return Fail(e, err)
 			}
-			return e.JSON(http.StatusOK, withHTML(v))
+			return e.JSON(http.StatusOK, withFaces(withHTML(v), BaseURL(e.App, e.Request)))
 		}).Bind(apis.RequireAuth())
 		return se.Next()
 	})

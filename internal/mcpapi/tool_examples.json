@@ -52,6 +52,7 @@
   "artifact_wait": {"arguments":{"id":"artifactmoon001","since":1,"timeout":20},"result":{"answered":["Q1"],"seq":2,"next":"artifact_read to read the answers; then, the next round"}},
   "artifact_read": {"arguments":{"id":"artifactmoon002","since":2},"result":{"id":"artifactmoon002","kind":"markdown","document":{"filename":"helmet-policy.md","markdown":"## Loan policy\n\nOne loaner, one spare.","seq":3}}},
   "artifact_handoff": {"arguments":{"id":"artifactmoon001","targets":[{"kind":"thread","id":"threadmoon00002"}]},"result":{"id":"artifactmoon001","status":"handed_off"}},
+  "for_you": {"arguments":{},"result":[{"kind":"grill","id":"artifactmoon002","title":"Who keeps the telescope keys?","url":"https://bubble.example/artifact/artifactmoon002","from":{"id":"personsol000001","name":"Sol Ardent","avatar":"","avatar_url":""},"unanswered":2,"total":3,"watched":true,"at":"2026-11-02T10:00:00Z"},{"kind":"grillme","id":"chatmoon0000001","title":"Plan the reading night","url":"https://bubble.example/chats/chatmoon0000001","from":null,"unanswered":2,"total":2,"watched":false,"at":"2026-11-01T18:30:00Z"}]},
   "artifact_list": {"arguments":{},"result":[{"id":"artifactmoon001","kind":"grill","title":"Should the library lend one or two space helmets?","status":"open","pinned":false}]},
   "artifact_pin": {"arguments":{"id":"artifactmoon001","pinned":true},"result":{"id":"artifactmoon001","pinned":true}},
   "artifact_delete": {"arguments":{"id":"artifactmoon002"},"result":{"id":"artifactmoon002","deleted":true}},

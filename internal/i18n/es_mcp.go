@@ -26,7 +26,7 @@ func init() {
 		"where the work went: [{kind: thread|bubble, id}]": "a dónde fue el trabajo: [{kind: thread|bubble, id}]",
 		// tool artifact_list
 		"My artifacts": "Mis artefactos",
-		"Your artifacts (grillings and ephemeral markdown), open ones first, with their status and when they expire. To pick up in another session one you left open.": "Tus artefactos (interrogatorios y markdown efímeros), los abiertos primero, con su estado y cuándo caducan. Para retomar en otra sesión uno que dejaste abierto.",
+		"Your artifacts (grillings and ephemeral markdown), and the grillings addressed to you (`from` says who opened them), open ones first, with their status and when they expire. To pick up in another session one you left open.": "Tus artefactos (interrogatorios y markdown efímeros), y los interrogatorios dirigidos a ti (`from` dice quién los abrió), los abiertos primero, con su estado y cuándo caducan. Para retomar en otra sesión uno que dejaste abierto.",
 		"the department's; only the global lead": "los del departamento; sólo el lead global",
 		// tool artifact_pin
 		"Pin artifact": "Fijar artefacto",
@@ -394,7 +394,11 @@ func init() {
 		"the whole document, in markdown: Problem, Appetite, Solution, Rabbit holes, No-gos": "el documento entero, en markdown: Problema, Apetito, Solución, Madrigueras, Fuera de alcance",
 		"when creating: the team (id or name); empty = your default team":                    "al crear: el equipo (id o nombre); vacío = tu equipo por defecto",
 		// the Dump and the Brain
-		"Opens a temporary artifact: `grill` to grill with structured questions, `markdown` to publish a `.md` the person reads in Bubble. It lives in the person's Brain: private, and it puts nothing in the Dump. It warms nothing. It returns its id, the url you give the person and the full protocol for that kind: follow it.": "Abre un artefacto temporal: `grill` para interrogar con preguntas estructuradas, `markdown` para publicar un `.md` que la persona lee en Bubble. Vive en el Cerebro de la persona: privado, y no pone nada en el Dump. No calienta nada. Devuelve su id, la url que le das a la persona y el protocolo completo de ese tipo: síguelo.",
+		"Opens a temporary artifact: `grill` to grill with structured questions, `markdown` to publish a `.md` the person reads in Bubble. It lives in the person's Brain: private, and it puts nothing in the Dump. It warms nothing. It returns its id, the url you give the person and the full protocol for that kind: follow it. A grill can be addressed to another person with `for`: it appears in their Brain, they answer it in the app, and you wait for their answers as usual.": "Abre un artefacto temporal: `grill` para interrogar con preguntas estructuradas, `markdown` para publicar un `.md` que la persona lee en Bubble. Vive en el Cerebro de la persona: privado, y no pone nada en el Dump. No calienta nada. Devuelve su id, la url que le das a la persona y el protocolo completo de ese tipo: síguelo. Un interrogatorio se puede dirigir a otra persona con `for`: aparece en su Cerebro, ella contesta en la app, y tú esperas sus respuestas como siempre.",
+		"grill only: the person who answers it, if not the one you act for (id, email or name; people_list)": "sólo grill: la persona que lo contesta, si no es por la que actúas (id, email o nombre; people_list)",
+		// tool for_you
+		"For you": "Para ti",
+		"What waits on the person now, newest first: each open grill they answer (theirs, or one someone's agent addressed to them, with `from`) that still has unanswered questions, and each of their Grill Me chats with a round of questions waiting. `watched` says an agent is waiting for those answers right now. It only reads, and warms nothing.": "Lo que espera a la persona ahora, lo más reciente primero: cada interrogatorio abierto que ella contesta (suyo, o uno que el agente de alguien le dirigió, con `from`) que aún tiene preguntas sin contestar, y cada uno de sus chats de Grill Me con una ronda de preguntas esperando. `watched` dice que un agente está esperando esas respuestas ahora mismo. Sólo lee, y no calienta nada.",
 		"what it is about": "de qué trata",
 		"a Dump idea it is about, instead of topic (its text becomes the title)": "una idea del Dump de la que trata, en vez de topic (su texto se vuelve el título)",
 		"old name of idea": "nombre viejo de idea",

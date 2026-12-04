@@ -52,6 +52,12 @@ func init() {
 		"end: the artifact is no longer available":      "fin: el artefacto ya no está disponible",
 		"end: the artifact was closed seq=%d\n":         "fin: el artefacto se cerró seq=%d\n",
 		"answered %s — call artifact_read(%q) seq=%d\n": "respondidas %s — llama artifact_read(%q) seq=%d\n",
+		// artifacts.go: a grill addressed to someone
+		"only whoever opened this grill does that; you answer it":                                        "eso sólo lo hace quien abrió este interrogatorio; tú lo contestas",
+		"only a grill is addressed to someone (`for`)":                                                   "sólo un interrogatorio se dirige a alguien (`for`)",
+		"a grill for yourself takes no `for`: leave it empty":                                            "un interrogatorio para ti no lleva `for`: déjalo vacío",
+		"%d people are called %q: say which with their id or email (people_list)":                        "%d personas se llaman %q: di cuál con su id o su email (people_list)",
+		"there is nobody called %q among the people you see: give their id, email or name (people_list)": "no hay nadie llamado %q entre las personas que ves: da su id, email o nombre (people_list)",
 		// grill_drafts.go
 		"a draft belongs to one grill artifact or to one Grill Me chat":                      "un borrador es de un artefacto grill o de un chat de Grill Me",
 		"only a grill's questions are answered":                                              "sólo se responden las preguntas de un grill",

@@ -388,7 +388,7 @@
             {/if}
             {#if st.key !== 'revoked'}
               <Menu onSelect={(e: { value: string }) => act(tk, e.value)}>
-                <Menu.Trigger class="more" aria-label={t('actions of {name}', { name: tk.name })}>⋯</Menu.Trigger>
+                <Menu.Trigger class="token-actions" aria-label={t('actions of {name}', { name: tk.name })}>⋯</Menu.Trigger>
                 <Portal>
                   <Menu.Positioner>
                     <Menu.Content>
@@ -529,14 +529,15 @@
   .pill.soon { background: color-mix(in oklab, var(--color-warning-500) 20%, transparent); color: var(--text); }
   .pill.expired,
   .pill.revoked { background: color-mix(in oklab, var(--color-error-500) 14%, transparent); }
-  :global(.more) {
+  /* On a component (Menu.Trigger), so global: a name no other screen uses. */
+  :global(.token-actions) {
     flex: none;
     width: 28px;
     height: 28px;
     border-radius: 7px;
     color: var(--muted);
   }
-  :global(.more:hover) { background: var(--hover); color: var(--text); }
+  :global(.token-actions:hover) { background: var(--hover); color: var(--text); }
   .danger { color: var(--color-error-500); }
   .expiry { width: 10rem; flex: none; }
   .copy-prompt { flex: none; }

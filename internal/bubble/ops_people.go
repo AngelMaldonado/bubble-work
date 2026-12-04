@@ -19,8 +19,12 @@ import (
 type Person struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
+	// Role is the department role: lead (a global lead) or member.
 	Role string `json:"role"`
-	Me   bool   `json:"me,omitempty"`
+	// Leads names the shared teams this person leads, among those the caller
+	// sees: a member who leads one is a team lead there (PersonRoleOf).
+	Leads []string `json:"leads,omitempty"`
+	Me    bool     `json:"me,omitempty"`
 }
 
 func personName(u *core.Record) string {
@@ -59,6 +63,15 @@ func People(app core.App, auth *core.Record, project, team string) ([]Person, er
 	if err != nil {
 		return nil, err
 	}
+	// The teams the caller sees, by id: whom someone leads is told only there.
+	seen, err := TeamsOf(app, auth)
+	if err != nil {
+		return nil, err
+	}
+	teamName := map[string]string{}
+	for _, t := range seen {
+		teamName[t.ID] = t.Name
+	}
 	out := make([]Person, 0, len(rows))
 	for _, u := range rows {
 		if wsID != "" && !canSee(app, u, wsID) {
@@ -67,7 +80,14 @@ func People(app core.App, auth *core.Record, project, team string) ([]Person, er
 		if teamID != "" && !InTeam(app, u, teamID) {
 			continue
 		}
-		out = append(out, Person{ID: u.Id, Name: personName(u), Role: u.GetString("role"), Me: u.Id == auth.Id})
+		var leads []string
+		for t := range sharedLeadRows(app, u.Id) {
+			if name, ok := teamName[t]; ok {
+				leads = append(leads, name)
+			}
+		}
+		sort.Strings(leads)
+		out = append(out, Person{ID: u.Id, Name: personName(u), Role: u.GetString("role"), Leads: leads, Me: u.Id == auth.Id})
 	}
 	return out, nil
 }

@@ -47,10 +47,12 @@ func addPeopleTools(tb *toolbox) {
 	}
 	add(tb, "People and changes", reads, "People", &mcp.Tool{
 		Name: "people_list",
-		Description: "The active people: id, name and role, and which one is you (`me`). With `project`, only " +
-			"those who already SEE that project; with `team`, those in that team. Assigning someone who " +
-			"does not see the project ADDS them to it (only if you can invite): do it only if the person asks. " +
-			"Managing people, roles and tokens is done by hand in the app.",
+		Description: "The active people, read only: id, name, role (`lead` is a global lead, otherwise " +
+			"`member`), `leads` (the teams you see that they lead: a team lead there) and which one is you " +
+			"(`me`). With `project`, only those who already SEE that project; with `team`, those in that " +
+			"team. Assigning someone who does not see the project ADDS them to it (only if you can invite): " +
+			"do it only if the person asks. No tool changes people, roles, teams or tokens: that is done " +
+			"by hand in the app.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in peopleArg) (*mcp.CallToolResult, any, error) {
 		c, err := from(ctx)
 		if err != nil {

@@ -132,3 +132,42 @@ func TestSetPersonRole(t *testing.T) {
 		t.Errorf("role changes moved the heat inputs: before %v, after %v", heat, after)
 	}
 }
+
+// The people listing (people_list over MCP, read only) says who leads which
+// team, so an agent can tell a team lead from a member; and only among the
+// teams the caller sees, so it never names a team they do not.
+func TestPeopleSaysWhoLeadsATeam(t *testing.T) {
+	w := newWorld(t)
+	ana := w.person
+	otro, err := bubble.CreateTeam(w.app, ana, "Otro", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bea := w.user(t, "bea@example.com", "Bea")
+	if err := bubble.SetTeamMember(w.app, ana, otro.Id, bea.Id, "lead"); err != nil {
+		t.Fatal(err)
+	}
+	leadsOf := func(viewer *core.Record, id string) []string {
+		t.Helper()
+		people, err := bubble.People(w.app, viewer, "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range people {
+			if p.ID == id {
+				return p.Leads
+			}
+		}
+		t.Fatalf("%s is not in the listing", id)
+		return nil
+	}
+
+	if got := leadsOf(ana, bea.Id); !slices.Equal(got, []string{"Otro"}) {
+		t.Errorf("Bea leads Otro, as Ana sees it: %v", got)
+	}
+	// Carl is in no team with Otro: Bea's leadership there is not his to see.
+	carl := w.user(t, "carl@example.com", "Carl")
+	if got := leadsOf(carl, bea.Id); len(got) != 0 {
+		t.Errorf("Carl does not see Otro, so it is not named to him: %v", got)
+	}
+}

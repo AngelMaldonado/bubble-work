@@ -66,6 +66,15 @@ private let spanish: [String: String] = [
     "It was written to your threads.": "Se escribió en tus hilos.",
     "Could not publish": "No se pudo publicar",
 
+    // main.swift: waiting for you (grills, Grill Me)
+    "%ld question(s) waiting": "%ld pregunta(s) esperando",
+    "🔥 %@ is grilling you": "🔥 %@ te está haciendo grill",
+    "%@'s agent is waiting": "El agente de %@ está esperando",
+    "🔥 A grill waits for your answers": "🔥 Un grill espera tus respuestas",
+    "Your agent is waiting": "Tu agente está esperando",
+    "…and %ld more": "…y %ld más",
+    " · %ld grill(s) waiting": " · %ld grill(s) esperando",
+
     // main.swift: notifications and the icon's tooltip
     "🫧 New bubble": "🫧 Nueva burbuja",
     "🧵 New thread": "🧵 Nuevo hilo",
@@ -177,7 +186,8 @@ private let spanish: [String: String] = [
     "Reports waiting for answers": "Reportes que esperan respuesta",
     "At checkout, your Report waits for your answers before publishing on its own.":
         "Al hacer checkout, tu Reporte espera tus respuestas antes de publicarse solo.",
-    "Open BubbleBar at login": "Abrir BubbleBar al iniciar sesión",
+    "Grills waiting for your answers": "Grills que esperan tus respuestas",
+    "Open BubbleBar at login":"Abrir BubbleBar al iniciar sesión",
     "Color icon": "Icono a color",
     "Refresh": "Actualizar",
     "Every 30 seconds": "Cada 30 segundos",

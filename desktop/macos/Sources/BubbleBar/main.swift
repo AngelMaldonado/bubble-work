@@ -150,6 +150,44 @@ struct WaitingReport {
     }
 }
 
+/// Something waiting on the person's answers (`for_you`): a grill addressed
+/// to them or their own, or a Grill Me round.
+struct ForYouItem {
+    let kind: String
+    let id: String
+    let title: String
+    let url: String
+    /// Who addressed it (their agent did), when it is someone else's.
+    let fromName: String?
+    let fromAvatarURL: String?
+    let unanswered: Int
+    let total: Int
+    /// An agent is blocked waiting for these answers right now.
+    let watched: Bool
+    let at: Date?
+
+    /// What a notification is sent once for.
+    var key: String { "\(kind):\(id)" }
+
+    init?(_ d: [String: Any]) {
+        guard let kind = d["kind"] as? String, let id = d["id"] as? String, !id.isEmpty else { return nil }
+        self.kind = kind
+        self.id = id
+        title = d["title"] as? String ?? ""
+        url = d["url"] as? String ?? ""
+        let from = d["from"] as? [String: Any]
+        fromName = (from?["name"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        fromAvatarURL = from?["avatar_url"] as? String
+        unanswered = d["unanswered"] as? Int ?? 0
+        total = d["total"] as? Int ?? 0
+        watched = d["watched"] as? Bool ?? false
+        let iso = ISO8601DateFormatter()
+        let frac = ISO8601DateFormatter()
+        frac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        at = (d["at"] as? String).flatMap { iso.date(from: $0) ?? frac.date(from: $0) }
+    }
+}
+
 // MARK: - MCP client
 
 struct MCPError: LocalizedError {
@@ -257,6 +295,17 @@ final class BubbleClient {
         call("report_get", [:]) { r in
             guard case .success(let any) = r, let d = any as? [String: Any] else { completion(nil); return }
             completion(WaitingReport(d))
+        }
+    }
+
+    // MARK: Waiting for you
+
+    /// What waits on the person's answers, newest first (`for_you`); nil when
+    /// the call fails, as on a server older than the tool.
+    func forYou(_ completion: @escaping ([ForYouItem]?) -> Void) {
+        call("for_you", [:]) { r in
+            guard case .success(let any) = r, let list = any as? [[String: Any]] else { completion(nil); return }
+            completion(list.compactMap(ForYouItem.init))
         }
     }
 
@@ -728,6 +777,62 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                 }
             }
         }
+        inst.client.forYou { [weak self] items in
+            DispatchQueue.main.async {
+                guard let self = self, self.instances.contains(where: { $0 === inst }) else { return }
+                inst.forYou = items ?? []
+                // Only a real answer moves what was notified: a failed poll is
+                // not "nothing waits", or the next one would notify it all again.
+                // Seen even while paused, as Reports.
+                if let items = items {
+                    let fresh = inst.takeNewForYou(items)
+                    if !Prefs.paused, Prefs.notifyGrills { fresh.forEach { self.notifyForYou($0, from: inst) } }
+                }
+                self.updateIcon()
+            }
+        }
+    }
+
+    // MARK: Waiting for you
+
+    private func questionsText(_ n: Int) -> String {
+        String(format: L("%ld question(s) waiting"), n)
+    }
+
+    /// Once per item while it waits: a grill or a Grill Me round needs answers.
+    private func notifyForYou(_ item: ForYouItem, from inst: Instance) {
+        let content = UNMutableNotificationContent()
+        var body = [item.title, questionsText(item.unanswered)].filter { !$0.isEmpty }.joined(separator: "\n")
+        if let name = item.fromName {
+            content.title = String(format: L("🔥 %@ is grilling you"), name)
+            if item.watched { body += " · " + String(format: L("%@'s agent is waiting"), name) }
+        } else {
+            content.title = L("🔥 A grill waits for your answers")
+            if item.watched { body += " · " + L("Your agent is waiting") }
+        }
+        content.body = body
+        if instances.count > 1 { content.subtitle = inst.config.host }
+        content.sound = Self.sound
+        content.userInfo = ["url": item.url.isEmpty ? inst.config.base.absoluteString : item.url]
+        if let attachment = Self.orbAttachment() { content.attachments = [attachment] }
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "foryou-\(item.kind)-\(item.id)", content: content, trigger: nil))
+    }
+
+    /// The menu's rows for what waits on the person: one each, up to five,
+    /// then one that opens the Brain.
+    private func forYouItems(_ inst: Instance) -> [NSMenuItem] {
+        let cap = 5
+        var rows: [NSMenuItem] = inst.forYou.prefix(cap).map { item in
+            let title = item.title.count > 48 ? String(item.title.prefix(47)) + "…" : item.title
+            let who = item.fromName.map { "\($0): " } ?? ""
+            return link("🔥 \(who)\(title) · " + String(format: L("%ld question(s)"), item.unanswered),
+                        item.url.isEmpty ? inst.config.base.absoluteString : item.url)
+        }
+        if inst.forYou.count > cap {
+            rows.append(link(String(format: L("…and %ld more"), inst.forYou.count - cap),
+                             inst.config.base.appendingPathComponent("space").absoluteString))
+        }
+        return rows
     }
 
     // MARK: Reports
@@ -924,6 +1029,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         let down = instances.filter { $0 !== shown && $0.snapshot.error != nil }.count
         button.toolTip = Self.tooltip(state: state, rip: rip, hot: hot, error: snap.error)
             + (snap.error == nil && down > 0 ? String(format: L(" · %ld offline"), down) : "")
+            + ((shown?.forYou.count ?? 0) > 0 ? String(format: L(" · %ld grill(s) waiting"), shown?.forYou.count ?? 0) : "")
     }
 
     // MARK: Icon drawing — the brand orb, one variant per state
@@ -1133,6 +1239,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         // switches between the instances followed.
         menu.addItem(accountItem(inst))
         if let rep = inst.report, rep.waiting { menu.addItem(reportItem(rep, inst: inst)) }
+        forYouItems(inst).forEach(menu.addItem)
         menu.addItem(.separator())
 
         // The work, in a list with a maximum height: it scrolls instead of

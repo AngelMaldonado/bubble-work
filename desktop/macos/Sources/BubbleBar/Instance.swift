@@ -10,6 +10,9 @@ final class Instance {
     var snapshot = Snapshot(error: L("Loading…"))
     /// The person's newest Report, when the token reads it.
     var report: WaitingReport?
+    /// What waits on the person's answers (grills, Grill Me rounds); empty on
+    /// a server without `for_you`.
+    var forYou: [ForYouItem] = []
     /// The person's devices, when the token lists them.
     var devices: [DeviceInfo] = []
     /// The person's name, from the instance (people_list), when it has one.
@@ -26,6 +29,18 @@ final class Instance {
         if d.string(forKey: reportKey) == id { return false }
         d.set(id, forKey: reportKey)
         return true
+    }
+
+    private var forYouKey: String { "foryou:\(config.endpoint.absoluteString)" }
+
+    /// The items not notified yet; all of them are remembered: notify once
+    /// per item while it waits, across restarts. What no longer waits is
+    /// forgotten, so a later round of questions on it notifies again.
+    func takeNewForYou(_ items: [ForYouItem]) -> [ForYouItem] {
+        let d = UserDefaults.standard
+        let seen = Set(d.stringArray(forKey: forYouKey) ?? [])
+        d.set(items.map { $0.key }, forKey: forYouKey)
+        return items.filter { !seen.contains($0.key) }
     }
 
     // Known bubble/thread ids, to spot new ones between polls. Persisted per
@@ -71,6 +86,7 @@ final class Instance {
     /// On logout: its history goes with it.
     func forget() {
         UserDefaults.standard.removeObject(forKey: reportKey)
+        UserDefaults.standard.removeObject(forKey: forYouKey)
         UserDefaults.standard.removeObject(forKey: bubblesKey)
         UserDefaults.standard.removeObject(forKey: threadsKey)
     }

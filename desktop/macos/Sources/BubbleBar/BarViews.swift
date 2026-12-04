@@ -14,11 +14,12 @@ import SwiftUI
 enum Prefs {
     static let d = UserDefaults.standard
     static func register() {
-        d.register(defaults: ["colorIcon": true, "notifyNew": true, "notifyReports": true, "paused": false, "refreshSeconds": 60, "badgeCounts": "rip"])
+        d.register(defaults: ["colorIcon": true, "notifyNew": true, "notifyReports": true, "notifyGrills": true, "paused": false, "refreshSeconds": 60, "badgeCounts": "rip"])
     }
     static var paused: Bool { get { d.bool(forKey: "paused") } set { d.set(newValue, forKey: "paused") } }
     static var notifyNew: Bool { d.bool(forKey: "notifyNew") }
     static var notifyReports: Bool { d.bool(forKey: "notifyReports") }
+    static var notifyGrills: Bool { d.bool(forKey: "notifyGrills") }
     static var refreshSeconds: Int { max(30, d.integer(forKey: "refreshSeconds")) }
     /// What the number on the icon counts: "rip" (bubbles that need a
     /// decision) or "hot" (bubbles producing).
@@ -263,6 +264,7 @@ struct SettingsPage: View {
     @AppStorage("colorIcon") private var colorIcon = true
     @AppStorage("notifyNew") private var notifyNew = true
     @AppStorage("notifyReports") private var notifyReports = true
+    @AppStorage("notifyGrills") private var notifyGrills = true
     @AppStorage("paused") private var paused = false
     @AppStorage("refreshSeconds") private var refreshSeconds = 60
     @AppStorage("badgeCounts") private var badgeCounts = "rip"
@@ -283,6 +285,7 @@ struct SettingsPage: View {
                 Check(title: L("Reports waiting for answers"),
                       note: L("At checkout, your Report waits for your answers before publishing on its own."), on: $notifyReports)
                     .disabled(paused)
+                Check(title: L("Grills waiting for your answers"), on: $notifyGrills).disabled(paused)
                 Check(title: L("Open BubbleBar at login"), on: $atLogin)
                     .onChange(of: atLogin) { model.loginItem($0) }
                 Check(title: L("Color icon"), on: $colorIcon)

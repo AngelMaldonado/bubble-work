@@ -449,6 +449,7 @@ export default {
   'Nothing finished yet.': 'Todavía no hay nada terminado.',
   'Loading finished': 'Cargando terminados',
   'navigate the board': 'navegar el board',
+  'navigate the grill': 'navegar el grill',
 
   // Inventory, PersonalSpace, PersonTile
   'Delete the group “{name}”?': '¿Borrar el grupo «{name}»?',

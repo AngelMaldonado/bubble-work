@@ -263,13 +263,20 @@ export function depArrows(questions: Gated[], anchors: Record<string, number>): 
 
 /** An arrow's path in a gutter whose right edge (`edge`) touches the cards:
  *  out of the parent to the left, along its lane, and back into the child,
- *  with rounded corners. Lanes are `step` apart. */
-export function arrowPath(a: Arrow, edge: number, step = 7): string {
-  const x = edge - 9 - a.lane * step;
-  const s = a.y2 >= a.y1 ? 1 : -1;
-  const r = Math.min(4, Math.abs(a.y2 - a.y1) / 2);
-  return `M ${edge - 1} ${a.y1} H ${x + r} Q ${x} ${a.y1} ${x} ${a.y1 + s * r} ` +
-    `V ${a.y2 - s * r} Q ${x} ${a.y2} ${x + r} ${a.y2} H ${edge - 3}`;
+ *  with rounded corners. Lanes are `step` apart; lane 0 runs `inset` left of
+ *  the edge. */
+export function arrowPath(a: Arrow, edge: number, step = 7, inset = 9, gap = 0): string {
+  // Out a little below the parent's id, in a little above the child's: a
+  // question that is both (a child of one, a parent of another) keeps its two
+  // arrows apart instead of merging them into one line.
+  const y1 = a.y1 + gap;
+  const y2 = a.y2 - gap;
+  const x = edge - inset - a.lane * step;
+  const s = y2 >= y1 ? 1 : -1;
+  // The corner grows with the inset: a bigger arrow, a rounder bend.
+  const r = Math.min(Math.round(inset * 0.45), Math.abs(y2 - y1) / 2);
+  return `M ${edge - 1} ${y1} H ${x + r} Q ${x} ${y1} ${x} ${y1 + s * r} ` +
+    `V ${y2 - s * r} Q ${x} ${y2} ${x + r} ${y2} H ${edge - 3}`;
 }
 
 /** A box's priority: impact × urgency, the same table as the server's (lib/priority). */

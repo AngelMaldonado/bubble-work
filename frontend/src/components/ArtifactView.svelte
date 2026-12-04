@@ -28,6 +28,8 @@
   import { ago, when } from '../lib/when';
   import Prose from './Prose.svelte';
   import FocusHeader from './FocusHeader.svelte';
+  import Minimap from './Minimap.svelte';
+  import { roundSections } from '../lib/minimap';
 
   let { id, onback }: { id: string; onback: () => void } = $props();
 
@@ -63,6 +65,8 @@
     if (Object.keys(kept).length !== Object.keys(drafts).length) drafts = kept;
   }
   const rounds = $derived([...new Set(questions.map((q) => q.round))].sort((a, b) => a - b));
+  // The minimap: the rounds, each question a dash in its state's colour.
+  const mapSections = $derived(roundSections(questions, stateHere));
   const pending = $derived(Object.keys(drafts).length);
   const unanswered = $derived(questions.filter((q) => q.state !== 'answered'));
   const handoff = $derived(art?.entries?.find((e) => e.type === 'handoff'));
@@ -280,9 +284,15 @@
   let list = $state<HTMLElement>();
   let anchors = $state<Record<string, number>>({});
   const arrowId = $props.id();
-  const LANE = 7;
+  const LANE = 12;
   const arrows = $derived(depArrows(questions, anchors));
-  const gutter = $derived(arrows.length ? 16 + Math.max(...arrows.map((a) => a.lane)) * LANE : 0);
+  const gutter = $derived(arrows.length ? 26 + Math.max(...arrows.map((a) => a.lane)) * LANE : 0);
+  /** What scrolls the page (the app's pane), for the minimap's scroll-spy. */
+  const scroller = $derived.by(() => {
+    let e = list?.parentElement ?? null;
+    while (e && !/(auto|scroll)/.test(getComputedStyle(e).overflowY)) e = e.parentElement;
+    return e;
+  });
   function measure() {
     if (!list) return;
     const top = list.getBoundingClientRect().top;
@@ -382,6 +392,7 @@
         {/if}
       </section>
 
+      {#if mapSections.length}<Minimap sections={mapSections} {scroller} label={t('navigate the grill')} />{/if}
       <section class="questions" bind:this={list} {@attach watchList} style:--gutter="{gutter}px">
         {#if arrows.length}
           <!-- What follows from what: a dotted arrow from a question to each one
@@ -391,7 +402,7 @@
               <!-- A marker takes its colour from where it is defined, not from
                    the path: one per colour. -->
               {#each ['done', 'waiting'] as k (k)}
-                <marker id="{arrowId}-{k}" class={k} viewBox="0 0 6 6" refX="5" refY="3" markerWidth="6" markerHeight="6" orient="auto">
+                <marker id="{arrowId}-{k}" class={k} viewBox="0 0 6 6" refX="5" refY="3" markerWidth="5" markerHeight="5" orient="auto">
                   <path d="M 0.5 0.5 L 5 3 L 0.5 5.5" />
                 </marker>
               {/each}
@@ -399,7 +410,7 @@
             {#each arrows as a (a.from + '>' + a.to)}
               {@const child = questions.find((x) => x.id === a.to)}
               {@const waiting = !!child && waitsFor(child, questions, drafts).includes(a.from)}
-              <path class="dep" class:waiting d={arrowPath(a, gutter, LANE)}
+              <path class="dep" class:waiting d={arrowPath(a, gutter, LANE, 15, 7)}
                 marker-end="url(#{arrowId}-{waiting ? 'waiting' : 'done'})">
                 <title>{t('{child} follows from {parent}', { child: a.to, parent: a.from })}</title>
               </path>
@@ -413,7 +424,7 @@
         {/if}
 
         {#each rounds as r (r)}
-          <h2>{t('Round {r}', { r })}</h2>
+          <h2 id="round-{r}" class="round">{t('Round {r}', { r })}</h2>
           {#each questions.filter((q) => q.round === r) as q (q.id)}
             {@const d = drafts[q.id]}
             {@const st = stateHere(q)}
@@ -550,12 +561,13 @@
   /* The arrows' gutter, left of the cards: as wide as the lanes need. */
   .questions { position: relative; padding-left: var(--gutter, 0px); }
   .deps { position: absolute; top: 0; left: 0; height: 100%; overflow: visible; pointer-events: none; }
-  .deps .dep { fill: none; stroke: var(--muted); stroke-width: 1.4; stroke-dasharray: 0.1 4; stroke-linecap: round; opacity: 0.8; }
+  .deps .dep { fill: none; stroke: var(--muted); stroke-width: 2.6; stroke-dasharray: 0.1 6.5; stroke-linecap: round; opacity: 0.9; }
   .deps .dep.waiting { stroke: #f97316; }
-  .deps marker path { fill: none; stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
+  .deps marker path { fill: none; stroke-width: 1; stroke-linecap: round; stroke-linejoin: round; }
   .deps marker.done path { stroke: var(--muted); }
   .deps marker.waiting path { stroke: #f97316; }
 
+  .round { scroll-margin-top: 5rem; }
   .q { padding: 1.3rem 1.5rem; margin-bottom: 1.1rem; border: 1px solid var(--line); border-radius: 14px; scroll-margin-top: 5rem; }
   .q.frontier { border-color: #f97316; }
   .q.answered { opacity: 0.85; }

@@ -20,7 +20,8 @@
   import BubbleBoard, { type BoardBubble } from './BubbleBoard.svelte';
   import BubbleDrawer from './BubbleDrawer.svelte';
   import Confirm, { type Doom } from './Confirm.svelte';
-  import Minimap, { type MapItem } from './Minimap.svelte';
+  import Minimap from './Minimap.svelte';
+  import { bandSections } from '../lib/minimap';
   import Crumbs from './Crumbs.svelte';
   import { ago, cycleLeft } from '../lib/when';
   import { lastOpenBubble } from '../lib/filters.svelte';
@@ -201,7 +202,7 @@
 
   const visibleOrbs = $derived((level === 'bubbles' ? orbs : threadOrbs).filter((n) => showClosed || n.life !== 'closed'));
   // The minimap reads what Buoyancy draws. In Blobs you navigate with the camera.
-  const mapItems = $derived<MapItem[]>(visibleOrbs.map((b) => ({ id: b.id, name: b.name, life: b.life })));
+  const mapSections = $derived(bandSections(visibleOrbs.map((b) => ({ id: b.id, name: b.name, life: b.life }))));
 
   let open = $state<BubbleHeat | null>(null);
 
@@ -375,7 +376,7 @@
 </script>
 
 
-{#if layout === 'flotation'}<Minimap items={mapItems} {scroller} />{/if}
+{#if layout === 'flotation'}<Minimap sections={mapSections} {scroller} />{/if}
 
 {#if error}
   <p class="card glass m-6 p-4 text-sm text-error-500">{error}</p>

@@ -187,3 +187,10 @@ test('an arrow leaves the parent, runs down its lane and enters the child', () =
   // Upwards when the child sits above (a later question in a lower round).
   expect(arrowPath({ from: 'Q2', to: 'Q1', y1: 110, y2: 10, lane: 0 }, 30)).toContain('V 14');
 });
+
+test('with a gap, an arrow leaves below the parent and enters above the child', () => {
+  const out = arrowPath({ from: 'Q1', to: 'Q2', y1: 100, y2: 200, lane: 0 }, 30, 12, 15, 7);
+  const into = arrowPath({ from: 'Q0', to: 'Q1', y1: 0, y2: 100, lane: 1 }, 30, 12, 15, 7);
+  expect(out.startsWith('M 29 107 ')).toBe(true);
+  expect(into.endsWith('Q 3 93 10 93 H 27')).toBe(true);
+});

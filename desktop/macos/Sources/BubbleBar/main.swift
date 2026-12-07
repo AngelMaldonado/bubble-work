@@ -33,6 +33,16 @@ enum Lifecycle: String {
         case .unknown: return "•"
         }
     }
+    /// Its 3D image in Assets (the web's band icons, tint), for the menu's rows.
+    var image: String? {
+        switch self {
+        case .hot: return "i3d-fire"
+        case .rip: return "i3d-tombstone"
+        case .dormant: return "i3d-dormant"
+        case .closed: return "i3d-trophy"
+        case .unknown: return nil
+        }
+    }
     // Sort order inside a workspace: live work first, graves next, then asleep.
     var rank: Int {
         switch self {
@@ -48,6 +58,8 @@ struct Bubble {
     let id: String
     let name: String
     let lifecycle: Lifecycle
+    /// The freshest thing that happened to it (the board's `at`).
+    var at: Date? = nil
 }
 
 struct WorkThread {
@@ -56,12 +68,16 @@ struct WorkThread {
     let seq: Int?
     let bubbleId: String?
     let lifecycle: Lifecycle
+    /// The freshest thing that happened to it (the board's `at`).
+    var at: Date? = nil
 }
 
 struct WorkspaceBoard {
     let id: String
     let name: String
     let slug: String
+    /// Its team's id (project_list), empty on an older server.
+    let team: String
     let bubbles: [Bubble]
     let threads: [WorkThread]
 }
@@ -201,10 +217,27 @@ final class BubbleClient {
     init(_ config: BubbleConfig) { self.config = config }
 
     /// Call one MCP tool and hand back the already-double-parsed JSON payload.
-    private func call(_ tool: String,
-                      _ arguments: [String: Any],
-                      timeout: TimeInterval = 20,
-                      _ completion: @escaping (Result<Any, Error>) -> Void) {
+    func call(_ tool: String,
+              _ arguments: [String: Any],
+              timeout: TimeInterval = 20,
+              _ completion: @escaping (Result<Any, Error>) -> Void) {
+        callText(tool, arguments, timeout: timeout) { r in
+            switch r {
+            case .failure(let e): completion(.failure(e))
+            case .success(let inner):
+                guard let parsed = try? JSONSerialization.jsonObject(with: Data(inner.utf8))
+                else { completion(.failure(MCPError(String(format: L("unexpected payload from %@"), tool)))); return }
+                completion(.success(parsed))
+            }
+        }
+    }
+
+    /// Call one MCP tool and hand back the text it answers; a tool's own error
+    /// (isError) is a failure with its message.
+    func callText(_ tool: String,
+                  _ arguments: [String: Any],
+                  timeout: TimeInterval = 20,
+                  _ completion: @escaping (Result<String, Error>) -> Void) {
         var req = URLRequest(url: config.endpoint)
         req.httpMethod = "POST"
         req.timeoutInterval = timeout
@@ -233,13 +266,13 @@ final class BubbleClient {
                let msg = rpcErr["message"] as? String {
                 completion(.failure(MCPError(msg))); return
             }
-            // result.content[0].text is itself a JSON string → parse again.
+            // result.content[0].text: JSON for most tools (call parses it).
             guard let result = obj["result"] as? [String: Any],
                   let content = result["content"] as? [[String: Any]],
-                  let inner = content.first?["text"] as? String,
-                  let parsed = try? JSONSerialization.jsonObject(with: Data(inner.utf8))
+                  let inner = content.first?["text"] as? String
             else { completion(.failure(MCPError(String(format: L("unexpected payload from %@"), tool)))); return }
-            completion(.success(parsed))
+            if result["isError"] as? Bool == true { completion(.failure(MCPError(inner))); return }
+            completion(.success(inner))
         }.resume()
     }
 
@@ -347,11 +380,11 @@ final class BubbleClient {
                     completion(Snapshot(workspaces: [], fetchedAt: Date(), error: L("unexpected project_list")))
                     return
                 }
-                let metas: [(id: String, name: String, slug: String)] = list.compactMap {
+                let metas: [(id: String, name: String, slug: String, team: String)] = list.compactMap {
                     guard let id = $0["id"] as? String,
                           let name = $0["name"] as? String,
                           let slug = $0["slug"] as? String else { return nil }
-                    return (id, name, slug)
+                    return (id, name, slug, ($0["team"] as? [String: Any])?["id"] as? String ?? "")
                 }
                 let group = DispatchGroup()
                 var boards: [String: WorkspaceBoard] = [:]
@@ -382,20 +415,22 @@ final class BubbleClient {
     }
 
     private static func parseBoard(_ dict: [String: Any],
-                                   meta: (id: String, name: String, slug: String)) -> WorkspaceBoard {
+                                   meta: (id: String, name: String, slug: String, team: String)) -> WorkspaceBoard {
         func life(_ item: [String: Any]) -> Lifecycle {
             Lifecycle((item["heat"] as? [String: Any])?["lifecycle"] as? String ?? "")
         }
+        let iso = ISO8601DateFormatter()
+        func when(_ v: Any?) -> Date? { (v as? String).flatMap { iso.date(from: $0) } }
         let bubbles: [Bubble] = (dict["bubbles"] as? [[String: Any]] ?? []).compactMap {
             guard let id = $0["id"] as? String, let name = $0["name"] as? String else { return nil }
-            return Bubble(id: id, name: name, lifecycle: life($0))
+            return Bubble(id: id, name: name, lifecycle: life($0), at: when($0["at"]))
         }
         let threads: [WorkThread] = (dict["threads"] as? [[String: Any]] ?? []).compactMap {
             guard let id = $0["id"] as? String, let name = $0["name"] as? String else { return nil }
             return WorkThread(id: id, name: name, seq: $0["seq"] as? Int,
-                              bubbleId: $0["bubble"] as? String, lifecycle: life($0))
+                              bubbleId: $0["bubble"] as? String, lifecycle: life($0), at: when($0["at"]))
         }
-        return WorkspaceBoard(id: meta.id, name: meta.name, slug: meta.slug,
+        return WorkspaceBoard(id: meta.id, name: meta.name, slug: meta.slug, team: meta.team,
                               bubbles: bubbles, threads: threads)
     }
 }
@@ -512,6 +547,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         let menu = NSMenu()
         menu.delegate = self
         statusItem.menu = menu
+        #if DEBUG
+        // The dev build's menu on demand, where a screenshot can see it (the
+        // icon may sit hidden behind the notch):
+        // a distributed notification `mx.cuby.bubblebar.dev.menu` (scripts/desktop.sh menu).
+        DistributedNotificationCenter.default().addObserver(forName: .init("mx.cuby.bubblebar.dev.menu"), object: nil, queue: .main) { [weak self] _ in
+            self?.popMenu()
+        }
+        #endif
 
         NSApp.mainMenu = Self.editMenu()
         if let icon = NSImage(named: "AppIcon") { NSApp.applicationIconImage = icon }
@@ -529,6 +572,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         saved.forEach { add($0, save: false) }
         fromBw.forEach { add($0) }
         schedule()
+        watchCollect()
         checkUpdates()
         // Settings change the icon and the interval: follow them.
         NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
@@ -667,6 +711,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
 
     /// Throttled inside the updater (every few hours); `force` for a new instance.
     private func checkUpdates(force: Bool = false) {
+        updater.checkBW(force: force) {}
         updater.check(instances.map { $0.config.base }, force: force) { [weak self] in
             guard let self = self, let up = self.updater.available else {
                 if Self.autoUpdate { Self.say("update: none offered") }
@@ -713,19 +758,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         deliver(content, kind: notice, id: id)
     }
 
+    /// The menu's update button: BubbleBar and bw together, or bw alone
+    /// when only bw's instance serves another one. bw goes first, so a
+    /// failed app update still leaves bw current.
     @objc private func installUpdate() {
-        guard let up = updater.available, !updater.installing else { return }
+        #if DEBUG
+        if updater.available == nil, previewStep == nil, let v = offeredUpdate { previewInstall(v); return }
+        #endif
+        let bwFrom = updater.bwFrom
+        guard updater.available != nil || bwFrom != nil, !updater.installing, !updatingBW else { return }
         NSApp.activate(ignoringOtherApps: true)
         let ask = NSAlert()
         ask.icon = NSImage(named: "AppIcon")
-        ask.messageText = String(format: L("Update BubbleBar to %@?"), up.version)
-        ask.informativeText = String(format: L("It downloads from %@, checks it against the instance's checksums and its signature, and restarts BubbleBar."), up.host)
+        if let up = updater.available {
+            ask.messageText = String(format: bwFrom == nil ? L("Update BubbleBar to %@?") : L("Update BubbleBar to %@ and bw?"), up.version)
+            ask.informativeText = String(format: L("It downloads from %@, checks it against the instance's checksums and its signature, and restarts BubbleBar."), up.host)
+                + (bwFrom.map { "\n\n" + String(format: L("bw comes from %@, the instance it is logged into, checked against its checksums."), $0) } ?? "")
+        } else if let from = bwFrom {
+            ask.messageText = L("Update bw?")
+            ask.informativeText = String(format: L("%@, the instance bw is logged into, serves another bw. It downloads it and checks it against the instance's checksums (bw update)."), from)
+        }
         ask.addButton(withTitle: L("Update"))
         ask.addButton(withTitle: L("Later"))
         guard ask.runModal() == .alertFirstButtonReturn else { return }
-        updater.install(up) { [weak self] err in
-            guard let err = err else { Updater.relaunch(); return }
-            self?.updateFailed(err, up)
+
+        let app = { [weak self] in
+            guard let self = self, let up = self.updater.available else { return }
+            self.updater.install(up) { [weak self] err in
+                guard let err = err else { Updater.relaunch(); return }
+                self?.updateFailed(err, up)
+            }
+        }
+        guard bwFrom != nil else { app(); return }
+        updatingBW = true
+        updater.updateBW { [weak self] err in
+            guard let self = self else { return }
+            self.updatingBW = false
+            if let err = err {
+                NSApp.activate(ignoringOtherApps: true)
+                LoginPrompt.tell(L("bw could not update"), err)
+            } else {
+                self.settings.collectError = ""
+            }
+            if self.updater.available != nil { app() } else { self.refresh() }
         }
     }
 
@@ -752,6 +827,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                 guard let self = self, self.instances.contains(where: { $0 === inst }) else { return }
                 let fresh = inst.takeFresh(snap)
                 inst.snapshot = snap
+                if Prefs.listTodos { self.readTodos(inst) }
                 #if DEBUG
                 // The dev build's pane (`just dev`, window `desktop`) says what each account answered.
                 Self.say("\(inst.config.base.host ?? "?"): " + (snap.error.map { "error: \($0)" }
@@ -781,6 +857,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                 }
             }
         }
+        inst.client.checkout { [weak self] c in
+            DispatchQueue.main.async {
+                guard let self = self, self.instances.contains(where: { $0 === inst }) else { return }
+                inst.checkout = c
+                #if DEBUG
+                Self.say("\(inst.config.base.host ?? "?"): checkout " + (c.map { "\($0.time.isEmpty ? "none" : $0.time) next \($0.nextAt.map { "\($0)" } ?? "-") due \($0.due)" } ?? "unavailable"))
+                #endif
+                self.warnCheckout(inst)
+                if self.settingsWindow?.isVisible == true { self.syncSettings() }
+            }
+        }
+        inst.client.teams { [weak self] teams in
+            DispatchQueue.main.async {
+                guard let self = self, let teams = teams, self.instances.contains(where: { $0 === inst }) else { return }
+                inst.teams = teams
+                self.checkCycles(inst)
+                self.readWork(inst)
+            }
+        }
         inst.client.forYou { [weak self] items in
             DispatchQueue.main.async {
                 guard let self = self, self.instances.contains(where: { $0 === inst }) else { return }
@@ -794,6 +889,105 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                 }
                 self.updateIcon()
             }
+        }
+    }
+
+    // MARK: Cycles
+
+    /// Teams in their last days or their cooldown, now: the person's own (not
+    /// the ones a global lead only oversees), or, for the menu with a team
+    /// picked, that one whatever its moment.
+    private func cycleMoments(_ inst: Instance, menu: Bool = false) -> [(TeamCycle, CycleMoment)] {
+        let now = Date()
+        if menu, let t = inst.shownTeam {
+            return CycleMoment(t, now: now).map { [(t, $0)] } ?? []
+        }
+        return inst.teams.filter { !$0.implicit }.compactMap { t in
+            guard let m = CycleMoment(t, now: now), m.phase != .building else { return nil }
+            return (t, m)
+        }
+    }
+
+    /// Once per team and cycle each: its last days begin; Super Cut closed it
+    /// (asked a few minutes into the cooldown, once the cut has run). Seen
+    /// even while paused, as Reports.
+    private func checkCycles(_ inst: Instance) {
+        for (t, m) in cycleMoments(inst) {
+            switch m.phase {
+            case .ending:
+                if inst.takeCycleNotice("ending:\(t.id):\(m.number)"), !Prefs.paused, Prefs.notifyCycles {
+                    notifyCycleEnding(team: t.name, cycle: m.number, daysLeft: m.daysLeft, from: inst)
+                }
+            case .cooldown:
+                let key = "cut:\(t.id):\(m.number)"
+                guard m.elapsed >= 10 * 60, !inst.cycleNoticed(key) else { continue }
+                // A failed call is asked again on the next refresh.
+                inst.client.cycleCut(team: t.id, cycle: m.number) { [weak self] cut in
+                    DispatchQueue.main.async {
+                        guard let self = self, let cut = cut, self.instances.contains(where: { $0 === inst }),
+                              inst.takeCycleNotice(key), !Prefs.paused, Prefs.notifyCycles else { return }
+                        self.notifyCycleCut(team: t.name, cycle: m.number, cut, from: inst)
+                    }
+                }
+            case .building:
+                break
+            }
+        }
+    }
+
+    private func notifyCycleEnding(team: String, cycle: Int, daysLeft: Int, from inst: Instance) {
+        let content = UNMutableNotificationContent()
+        content.title = String(format: L("⏳ %@ · cycle %ld ends in %@"), team, cycle, days(daysLeft))
+        content.body = L("Bets still open at its end are closed by Super Cut.")
+        if instances.count > 1 { content.subtitle = inst.config.host }
+        let notice: NoticeKind = .cycleEnding
+        content.sound = Self.sound(notice)
+        content.userInfo = ["url": inst.config.base.appendingPathComponent("flow").absoluteString]
+        deliver(content, kind: notice, id: "cycle-ending-\(team)-\(cycle)-\(UUID().uuidString)")
+    }
+
+    private func notifyCycleCut(team: String, cycle: Int, _ cut: CycleCut, from inst: Instance) {
+        let content = UNMutableNotificationContent()
+        content.title = String(format: L("❄️ %@ · cycle %ld ended"), team, cycle)
+        content.body = cut.line
+        if instances.count > 1 { content.subtitle = inst.config.host }
+        let notice: NoticeKind = .cycleCut
+        content.sound = Self.sound(notice)
+        content.userInfo = ["url": inst.config.base.appendingPathComponent("flow").absoluteString]
+        deliver(content, kind: notice, id: "cycle-cut-\(team)-\(cycle)-\(UUID().uuidString)")
+    }
+
+    /// The person's own work in the cycle of each team whose tile the menu
+    /// shows.
+    private func readWork(_ inst: Instance) {
+        for (t, _) in cycleMoments(inst, menu: true) {
+            inst.client.cycleSummary(team: t.id) { work in
+                DispatchQueue.main.async { if let work = work { inst.work[t.id] = work } }
+            }
+        }
+    }
+
+    /// The menu's cards: the person's work in the cycle of the team picked,
+    /// whatever its moment; with all of them, of each own team about to end
+    /// or in its cooldown.
+    private func cycleItems(_ inst: Instance) -> [NSMenuItem] {
+        let base = inst.config.base
+        // Where each card leads: the bets one owns, every bubble, the
+        // sequence of threads, the Brain with the grills.
+        let pages: [WorkCard.Kind: String] = [.bets: "inbox", .bubbles: "everything", .threads: "sequence", .grills: "space"]
+        let go: (URL) -> Void = { [weak self] url in
+            self?.statusItem.menu?.cancelTracking()
+            NSWorkspace.shared.open(url)
+        }
+        return cycleMoments(inst, menu: true).compactMap { t, m in
+            guard let found = m.cards(t, work: inst.work[t.id]) else { return nil }
+            let model = WorkCardsModel(title: found.title, cards: found.cards.map { c in
+                var c = c
+                if c.kind == .grills { c.waiting = inst.forYou.count }
+                return c
+            })
+            return viewItem(CycleRowView(model: model, openCard: { go(base.appendingPathComponent(pages[$0] ?? "")) }),
+                            height: 140)
         }
     }
 
@@ -822,23 +1016,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         deliver(content, kind: notice, id: "foryou-\(item.kind)-\(item.id)")
     }
 
-    /// The menu's rows for what waits on the person: one each, up to five,
-    /// then one that opens the Brain.
-    private func forYouItems(_ inst: Instance) -> [NSMenuItem] {
-        let cap = 5
-        var rows: [NSMenuItem] = inst.forYou.prefix(cap).map { item in
-            let title = item.title.count > 48 ? String(item.title.prefix(47)) + "…" : item.title
-            let who = item.fromName.map { "\($0): " } ?? ""
-            return link("🔥 \(who)\(title) · " + String(format: L("%ld question(s)"), item.unanswered),
-                        item.url.isEmpty ? inst.config.base.absoluteString : item.url)
-        }
-        if inst.forYou.count > cap {
-            rows.append(link(String(format: L("…and %ld more"), inst.forYou.count - cap),
-                             inst.config.base.appendingPathComponent("space").absoluteString))
-        }
-        return rows
-    }
-
     // MARK: Reports
 
     private func expiryText(_ r: WaitingReport) -> String {
@@ -855,121 +1032,193 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         content.body = (open == 0 ? L("Ready to publish") : String(format: L("%ld question(s), %ld required"), open, r.missingRequired.count)) + expiryText(r)
         let notice: NoticeKind = .report
         content.sound = Self.sound(notice)
-        content.userInfo = ["url": "\(inst.config.base.absoluteString)/report/\(r.id)"]
+        // A click answers it in the wizard; the web when it no longer waits.
+        content.userInfo = ["url": "\(inst.config.base.absoluteString)/report/\(r.id)", "action": "report",
+                            "endpoint": inst.config.endpoint.absoluteString, "report": r.id]
         deliver(content, kind: notice, id: "report-\(r.id)")
     }
 
-    /// The menu's entry for a waiting Report: answer here, or in the web.
+    /// The menu's tile for a waiting Report: a click, on its button or
+    /// anywhere on it, answers it in the wizard.
     private func reportItem(_ r: WaitingReport, inst: Instance) -> NSMenuItem {
         let open = r.open.count
-        let title = String(format: L("📝 Report for %@: "), r.day) + (open == 0 ? L("ready to publish") : String(format: L("%ld question(s)"), open)) + expiryText(r)
-        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-        let sub = NSMenu()
-        if !r.summary.isEmpty { sub.addItem(disabled(String(r.summary.prefix(90)) + (r.summary.count > 90 ? "…" : ""))) }
-        let here = action(open == 0 ? L("Publish…") : L("Answer here…"), #selector(answerReport(_:)))
-        here.representedObject = inst.config.endpoint
-        sub.addItem(here)
-        sub.addItem(link(L("Open on the web"), "\(inst.config.base.absoluteString)/report/\(r.id)"))
-        item.submenu = sub
+        let bottom = (open == 0 ? L("Ready to publish") : String(format: L("%ld question(s)"), open)) + expiryText(r)
+        let tile = TileView(image: NSImage(named: open == 0 ? "i3d-check" : "i3d-question"),
+                            top: String(format: L("Your Report for %@"), r.day), bottom: bottom,
+                            button: .init(title: open == 0 ? L("Publish") : L("Answer")) { [weak self] in
+                                self?.openWizard(r, inst: inst)
+                            },
+                            open: { [weak self] in self?.openWizard(r, inst: inst) })
+        tile.toolTip = r.summary.isEmpty ? nil : r.summary
+        let item = NSMenuItem()
+        item.view = tile
         return item
     }
 
-    /// Asks each open question in a native dialog (its choices as buttons,
-    /// the recommended one marked), then offers to publish.
-    @objc private func answerReport(_ sender: NSMenuItem) {
+    // MARK: Checkout
+
+    /// Ten minutes before the checkout, once per checkout, when this Mac
+    /// collects at it: there is time to say "not today".
+    private func warnCheckout(_ inst: Instance) {
+        guard MacFacts.collectAuto, let c = inst.checkout, let at = c.nextAt else { return }
+        let left = at.timeIntervalSinceNow
+        guard left > 0, left <= 10 * 60, inst.takeCheckoutWarning(at), !Prefs.paused, Prefs.notifyReports else { return }
+        let content = UNMutableNotificationContent()
+        content.title = String(format: L("🕕 Your Report is collected at %@"), timeFmt.string(from: at))
+        if instances.count > 1 { content.subtitle = inst.config.host }
+        content.body = L("bw drafts it from this Mac's day. Not today? Say so in the menu.")
+        let notice: NoticeKind = .report
+        content.sound = Self.sound(notice)
+        content.userInfo = ["url": "\(inst.config.base.absoluteString)/settings/me"]
+        deliver(content, kind: notice, id: "checkout-\(Int(at.timeIntervalSince1970))")
+    }
+
+    /// The menu's checkout tile: the alarm clock, when the next collect is (or
+    /// that one runs, the clock ringing), and a submenu to collect now, skip
+    /// today, and turn collecting here on or off.
+    private func checkoutItem(_ inst: Instance) -> NSMenuItem? {
+        let auto = MacFacts.collectAuto
+        let running = runningCollect
+        guard let c = inst.checkout, !c.time.isEmpty || auto || running != nil else { return nil }
+        let item = NSMenuItem(title: L("Checkout"), action: nil, keyEquivalent: "")
+        let (top, bottom) = CheckoutTile.lines(c, auto: auto, running: running)
+        item.view = TileView(image: CheckoutTile.image(size: 28, ringing: running != nil, at: Date().timeIntervalSinceReferenceDate),
+                             top: top, bottom: bottom, chevron: true)
+        let sub = NSMenu()
+        let now = action(running != nil ? L("Collecting…") : L("Collect now"), #selector(collectNow(_:)))
+        now.isEnabled = running == nil && BW.installed
+        sub.addItem(now)
+        if !c.time.isEmpty {
+            let skip = check(L("Not today"), #selector(toggleNotToday(_:)), on: c.notToday)
+            skip.representedObject = inst.config.endpoint
+            sub.addItem(skip)
+        }
+        sub.addItem(.separator())
+        let here = check(L("Collect at checkout on this Mac"), #selector(toggleCollectAuto(_:)), on: auto)
+        here.isEnabled = BW.installed
+        sub.addItem(here)
+        sub.addItem(link(L("My checkout on the web"), "\(inst.config.base.absoluteString)/settings/me"))
+        item.submenu = sub
+        checkoutMenuItem = item
+        return item
+    }
+
+    /// The tile's image and lines, as they stand now.
+    private func paintCheckout(_ item: NSMenuItem, _ c: CheckoutInfo, running: RunningCollect?) {
+        let now = Date()
+        let (top, bottom) = CheckoutTile.lines(c, auto: MacFacts.collectAuto, running: running, now: now)
+        (item.view as? TileView)?.update(image: CheckoutTile.image(size: 28, ringing: running != nil, at: now.timeIntervalSinceReferenceDate),
+                                         top: top, bottom: bottom)
+    }
+
+    /// The collect under way on this Mac: the one BubbleBar started, or the
+    /// one bw says runs (launchd, the terminal).
+    private var runningCollect: RunningCollect? {
+        if let r = RunningCollect.read() { return r }
+        if let at = collectStarted { return RunningCollect(day: "", started: at) }
+        return nil
+    }
+
+    /// Every 2 s: whether a collect runs. While one does, the tile rings
+    /// (20 frames a second, also while the menu is open); when it ends, the
+    /// instance is read again, so its Report shows.
+    private func watchCollect() {
+        let t = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
+            guard let self = self else { return }
+            let running = self.runningCollect != nil
+            if running && self.ringTimer == nil {
+                let ring = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in self?.ringFrame() }
+                RunLoop.main.add(ring, forMode: .common)
+                self.ringTimer = ring
+            } else if !running, let ring = self.ringTimer {
+                ring.invalidate()
+                self.ringTimer = nil
+                self.ringFrame()
+                self.refresh()
+            }
+        }
+        RunLoop.main.add(t, forMode: .common)
+    }
+
+    private func ringFrame() {
+        guard let item = checkoutMenuItem, item.menu != nil, let c = shown?.checkout else { return }
+        paintCheckout(item, c, running: runningCollect)
+    }
+
+    /// `bw collect now`, in the background: a collect takes minutes. Its
+    /// Report comes back as any other, waiting for answers.
+    @objc private func collectNow(_ sender: NSMenuItem) {
+        guard runningCollect == nil else { return }
+        collectStarted = Date()
+        BW.run(["collect", "now"], timeout: 20 * 60) { [weak self] status, out in
+            guard let self = self else { return }
+            self.collectStarted = nil
+            if status != 0 {
+                NSApp.activate(ignoringOtherApps: true)
+                LoginPrompt.tell(L("The collect failed"), String(out.split(separator: "\n").suffix(8).joined(separator: "\n")))
+            }
+            self.refresh()
+        }
+    }
+
+    @objc private func toggleNotToday(_ sender: NSMenuItem) {
         guard let endpoint = sender.representedObject as? URL,
-              let inst = instances.first(where: { $0.config.endpoint == endpoint }),
-              let rep = inst.report, rep.waiting else { return }
-        NSApp.activate(ignoringOtherApps: true)
-        ask(rep.open, in: rep, inst: inst)
-    }
-
-    /// One question as a native dialog: its choices as buttons (the
-    /// recommended one marked and the default), Other… for their own words,
-    /// and Later. The same dialog for a real Report and for Settings' test.
-    private func questionDialog(_ q: WaitingReport.Question) -> Answer? {
-        let alert = NSAlert()
-        alert.messageText = q.text
-        var info = q.required ? L("Required.") : L("Optional: if you don't answer, the recommended choice is taken.")
-        if !q.why.isEmpty { info += "\n\n" + q.why }
-        for c in q.choices where !c.effect.isEmpty { info += "\n• \(c.label): \(c.effect)" }
-        alert.informativeText = info
-        for c in q.choices { alert.addButton(withTitle: c.id == q.recommendation ? String(format: L("%@ (recommended)"), c.label) : c.label) }
-        alert.addButton(withTitle: L("Other…"))
-        alert.addButton(withTitle: L("Later"))
-        // The recommended choice is the default button: blue, and what Return
-        // picks. NSAlert makes the first one default; move that to it.
-        if let rec = q.choices.firstIndex(where: { $0.id == q.recommendation }), rec > 0 {
-            alert.buttons[0].keyEquivalent = ""
-            alert.buttons[rec].keyEquivalent = "\r"
+              let inst = instances.first(where: { $0.config.endpoint == endpoint }), let c = inst.checkout else { return }
+        inst.client.setNotToday(!c.notToday) { [weak self] ok in
+            DispatchQueue.main.async { if ok { self?.refresh() } }
         }
-        let picked = alert.runModal().rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
-        if picked >= 0 && picked < q.choices.count { return .choice(q.choices[picked].id) }
-        if picked == q.choices.count { return ownWords(q).map { .own($0) } ?? questionDialog(q) } // back to the choices
-        return nil // later
     }
 
-    /// Their own words for a question: the question's items keep their
-    /// draft, with these words on their Logbook line. nil goes back.
-    private func ownWords(_ q: WaitingReport.Question) -> String? {
-        let alert = NSAlert()
-        alert.messageText = q.text
-        alert.informativeText = L("In your own words. The question's items keep their draft, with your words on their Logbook line.")
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 300, height: 64))
-        field.placeholderString = L("In your own words…")
-        field.cell?.wraps = true
-        field.cell?.isScrollable = false
-        alert.accessoryView = field
-        alert.addButton(withTitle: L("Save"))
-        alert.addButton(withTitle: L("Back"))
-        alert.window.initialFirstResponder = field
-        guard alert.runModal() == .alertFirstButtonReturn else { return nil }
-        let text = field.stringValue.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        return text.isEmpty ? nil : String(text.prefix(500))
+    @objc private func toggleCollectAuto(_ sender: NSMenuItem) { setCollectAuto(!MacFacts.collectAuto) }
+
+    /// Installs or removes bw's agent that collects at the checkout.
+    private func setCollectAuto(_ on: Bool) {
+        guard !settings.collectBusy else { return }
+        settings.collectBusy = true
+        settings.collectError = ""
+        BW.run(on ? ["collect", "schedule", "auto"] : ["collect", "unschedule"]) { [weak self] status, out in
+            guard let self = self else { return }
+            self.settings.collectBusy = false
+            self.settings.collectAuto = MacFacts.collectAuto
+            if status != 0 {
+                // A bw from before the checkout knows only a fixed time.
+                let old = out.contains("the time is HH:MM") && !out.contains("auto")
+                if old { self.updater.checkBW(force: true) {} }
+                self.settings.collectError = old ? L("This bw is older than the checkout. Update it (Update bw at the top of the menu, or bw update), then try again.")
+                    : out.isEmpty ? String(format: L("bw ended with %ld"), Int(status))
+                    // The shell's own noise about the terminal is not bw's answer.
+                    : String(out.split(separator: "\n").filter { !$0.contains("tcgets") && !$0.contains("tty pgrp") }.joined(separator: "\n").suffix(300))
+                if self.settingsWindow?.isVisible != true {
+                    NSApp.activate(ignoringOtherApps: true)
+                    LoginPrompt.tell(L("bw could not change the collect"), self.settings.collectError)
+                }
+            }
+            self.refresh()
+        }
     }
 
-    /// Whether to publish the Report of a day now.
-    private func publishDialog(_ day: String) -> Bool {
-        let alert = NSAlert()
-        alert.messageText = String(format: L("Publish your Report for %@?"), day)
-        alert.informativeText = L("Each item is written to its thread (its logbook, its checkboxes, its state). Optional questions left unanswered take their recommendation.")
-        alert.addButton(withTitle: L("Publish"))
-        alert.addButton(withTitle: L("Later"))
-        return alert.runModal() == .alertFirstButtonReturn
-    }
-
-    private func ask(_ queue: [WaitingReport.Question], in rep: WaitingReport, inst: Instance) {
-        guard let q = queue.first else { offerPublish(rep, inst: inst); return }
-        guard let picked = questionDialog(q) else { return } // later
-        inst.client.answer(rep.id, question: q.id, picked) { [weak self] result in
-            DispatchQueue.main.async {
-                guard let self = self else { return }
-                switch result {
-                case .success(let now):
-                    if let now = now { inst.report = now }
-                    self.ask(Array(queue.dropFirst()), in: now ?? rep, inst: inst)
-                case .failure(let e):
-                    LoginPrompt.tell(L("Could not answer"), e.localizedDescription)
+    /// The Report's questions in the wizard, answered and published through
+    /// the instance.
+    private func openWizard(_ rep: WaitingReport, inst: Instance) {
+        let model = WizardModel(rep)
+        model.send = { q, a, done in
+            inst.client.answer(rep.id, question: q.id, a) { r in
+                switch r {
+                case .success(let now): onMain { if let now = now { inst.report = now } }; done(now, nil)
+                case .failure(let e): done(nil, e.localizedDescription)
                 }
             }
         }
-    }
-
-    private func offerPublish(_ rep: WaitingReport, inst: Instance) {
-        guard rep.missingRequired.isEmpty else { return }
-        guard publishDialog(rep.day) else { return }
-        inst.client.publish(rep.id) { [weak self] result in
-            DispatchQueue.main.async {
-                switch result {
-                case .success(let now):
-                    inst.report = now
-                    LoginPrompt.tell(L("Report published"), L("It was written to your threads."))
-                case .failure(let e):
-                    LoginPrompt.tell(L("Could not publish"), e.localizedDescription)
+        model.publishNow = { [weak self] done in
+            inst.client.publish(rep.id) { r in
+                switch r {
+                case .success(let now): onMain { inst.report = now; self?.updateIcon() }; done(nil)
+                case .failure(let e): done(e.localizedDescription)
                 }
-                self?.updateIcon()
             }
         }
+        model.close = { [weak self] in self?.refresh() }
+        WizardWindow.show(model)
     }
 
     /// Every instance's workspaces as one snapshot, for the icon. Offline only
@@ -1019,15 +1268,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         // The icon and its count tell about the account the menu shows, so
         // they follow a switch of account. The others still notify, and the
         // tooltip says when one is offline.
-        let snap = shown?.snapshot ?? combined
+        let snap = shown?.view ?? combined
         let state = IconState.from(snap)
         let open = snap.workspaces.flatMap { $0.bubbles }.filter { $0.lifecycle != .closed }
         let rip = open.filter { $0.lifecycle == .rip }.count
         let hot = open.filter { $0.lifecycle == .hot }.count
-        // The number counts what Settings says, in that kind's colour.
-        let counted: IconState = Prefs.badgeCountsHot ? .producing : .attention
-        let count = state == .offline ? 0 : (counted == .producing ? hot : rip)
-        button.image = Self.orbImage(state: state, count: count, badgeColor: counted.badgeColor, colorMode: colorIcon)
+        // The number counts what the menu lists ("Currently doing" in
+        // Settings), in that rule's colour.
+        let doing = Doing.current
+        let items = doing.items(snap)
+        let listed = Prefs.listTodos ? (shown?.openTodos ?? 0) : items.threads.count + items.bubbles.count
+        let count = state == .offline ? 0 : listed
+        button.image = Self.orbImage(state: state, count: count, badgeColor: doing.badgeColor, colorMode: colorIcon)
         button.contentTintColor = nil   // the image carries its own color / template
         let down = instances.filter { $0 !== shown && $0.snapshot.error != nil }.count
         button.toolTip = Self.tooltip(state: state, rip: rip, hot: hot, error: snap.error)
@@ -1197,6 +1449,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     private func handleNotice(_ info: [AnyHashable: Any]) {
         if info["action"] as? String == "update" {
             installUpdate()
+        } else if info["action"] as? String == "report", let e = info["endpoint"] as? String,
+                  let inst = instances.first(where: { $0.config.endpoint.absoluteString == e }) {
+            // Read it again: the notification may be older than an answer
+            // given on the web. Still waiting: the wizard; else its page.
+            let page = (info["url"] as? String).flatMap(URL.init(string:))
+            inst.client.report { [weak self] rep in
+                onMain {
+                    if let rep = rep { inst.report = rep }
+                    if let rep = rep, rep.waiting, rep.id == info["report"] as? String {
+                        self?.openWizard(rep, inst: inst)
+                    } else if let page = page {
+                        NSWorkspace.shared.open(page)
+                    }
+                }
+            }
         } else if let s = info["url"] as? String, let url = URL(string: s) {
             NSWorkspace.shared.open(url)
         }
@@ -1257,31 +1524,113 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         #endif
     }
 
+    /// The update banner as it stands; nil when there is nothing to offer.
+    private func updateBanner() -> NSMenuItem? {
+        var version = offeredUpdate, bwFrom = updater.bwFrom
+        var installing = updater.installing || updatingBW
+        #if DEBUG
+        switch previewStep {
+        case .bw: version = nil; bwFrom = bwFrom ?? previewHost; installing = true
+        case .app: bwFrom = nil; installing = true
+        case .done: return nil
+        case .none: break
+        }
+        #endif
+        guard version != nil || bwFrom != nil else { return nil }
+        return viewItem(UpdateBannerView(version: version, current: AppVersion.display, bwFrom: bwFrom,
+                                         installing: installing) { [weak self] in
+            // Close the menu first: the confirmation is a modal alert.
+            self?.statusItem.menu?.cancelTracking()
+            DispatchQueue.main.async { self?.installUpdate() }
+        }, height: 58)
+    }
+
+    /// Puts the banner as it stands in place of the one shown, while the
+    /// menu is open.
+    private func refreshBanner() {
+        guard let old = bannerItem, let menu = old.menu else { return }
+        let i = menu.index(of: old)
+        guard i >= 0 else { return }
+        menu.removeItem(at: i)
+        if let fresh = updateBanner() {
+            menu.insertItem(fresh, at: i)
+            bannerItem = fresh
+        }
+    }
+
+    #if DEBUG
+    /// Opens the menu where a screenshot sees it (the dev hook and the update
+    /// preview). Returns when the menu closes.
+    private func popMenu() {
+        guard let menu = statusItem.menu, let screen = NSScreen.main else { return }
+        menu.popUp(positioning: nil, at: NSPoint(x: screen.frame.maxX - 420, y: screen.frame.maxY - 40), in: nil)
+    }
+
+    /// The update preview's steps (dev build): what a person sees, with
+    /// nothing installed.
+    private enum PreviewStep { case bw, app, done }
+    private var previewStep: PreviewStep?
+    private var previewHost: String { updater.bwFrom ?? shown?.config.host ?? "bubble.example" }
+
+    /// The update as a person lives it: the same question, the banner while
+    /// bw and then BubbleBar download (the menu reopens to show it), and the
+    /// restart: the icon leaves and comes back, with no banner.
+    private func previewInstall(_ version: String) {
+        NSApp.activate(ignoringOtherApps: true)
+        let ask = NSAlert()
+        ask.icon = NSImage(named: "AppIcon")
+        ask.messageText = String(format: L("Update BubbleBar to %@ and bw?"), version)
+        ask.informativeText = String(format: L("It downloads from %@, checks it against the instance's checksums and its signature, and restarts BubbleBar."), previewHost)
+            + "\n\n" + String(format: L("bw comes from %@, the instance it is logged into, checked against its checksums."), previewHost)
+            + "\n\nPreview: nothing is installed."
+        ask.addButton(withTitle: L("Update"))
+        ask.addButton(withTitle: L("Later"))
+        guard ask.runModal() == .alertFirstButtonReturn else { return }
+
+        // Timers in common modes: they fire while the menu is open.
+        func after(_ seconds: TimeInterval, _ block: @escaping () -> Void) {
+            RunLoop.main.add(Timer(timeInterval: seconds, repeats: false) { _ in block() }, forMode: .common)
+        }
+        previewStep = .bw
+        after(0.3) { [weak self] in self?.popMenu() }
+        after(2.8) { [weak self] in self?.previewStep = .app; self?.refreshBanner() }
+        after(5.8) { [weak self] in
+            guard let self = self else { return }
+            // The restart: the menu closes, the icon leaves and comes back.
+            self.statusItem.menu?.cancelTracking()
+            self.previewStep = .done
+            self.statusItem.isVisible = false
+            after(1.5) { [weak self] in self?.statusItem.isVisible = true }
+        }
+    }
+    #endif
+
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         menu.minimumWidth = MenuMetrics.width
 
-        // A later BubbleBar, at the very top: above whatever else the menu shows.
-        if let version = offeredUpdate {
-            menu.addItem(viewItem(UpdateBannerView(version: version, current: AppVersion.display,
-                                                   installing: updater.installing) { [weak self, weak menu] in
-                // Close the menu first: the confirmation is a modal alert.
-                menu?.cancelTracking()
-                DispatchQueue.main.async { self?.installUpdate() }
-            }, height: 52))
+        // A later BubbleBar or bw, at the very top: above whatever else the menu shows.
+        if let banner = updateBanner() {
+            menu.addItem(banner)
+            bannerItem = banner
         }
 
-        // The header: what is going on, which BubbleBar this is, and the switch
-        // for notifications.
+        // The header: which BubbleBar this is, and a light for how it is
+        // going; what the light means, on hover. Pausing is in Settings.
         let snap = combined
+        let led: HeaderView.Light = instances.isEmpty ? .off : snap.error != nil ? .offline : Prefs.paused ? .paused : .connected
         let subtitle = instances.isEmpty ? status
             : snap.error != nil ? L("Offline")
             : Prefs.paused ? String(format: L("Notifications paused · updated %@"), timeFmt.string(from: snap.fetchedAt))
             : String(format: L("Connected · updated %@"), timeFmt.string(from: snap.fetchedAt))
-        menu.addItem(viewItem(HeaderView(title: "Bubble Work", version: AppVersion.display, subtitle: subtitle, on: !Prefs.paused) { [weak self] on in
-            Prefs.paused = !on
-            self?.updateIcon()
-        }, height: 50))
+        // Its buttons close the menu first, as its items did.
+        let run: (@escaping (AppDelegate) -> Void) -> () -> Void = { act in { [weak self, weak menu] in
+            menu?.cancelTracking()
+            DispatchQueue.main.async { if let self = self { act(self) } }
+        } }
+        menu.addItem(viewItem(HeaderView(title: "Bubble Work", version: AppVersion.display, light: led, status: subtitle,
+                                         settings: run { $0.openSettings() }, refresh: run { $0.refresh() },
+                                         quit: run { $0.quit() }), height: 40))
         menu.addItem(.separator())
 
         guard let inst = shown else {
@@ -1294,8 +1643,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         // The account, as Tailscale shows it: avatar, who, where; its menu
         // switches between the instances followed.
         menu.addItem(accountItem(inst))
+        if inst.teams.count > 1 { menu.addItem(teamItem(inst)) }
+        cycleItems(inst).forEach(menu.addItem)
         if let rep = inst.report, rep.waiting { menu.addItem(reportItem(rep, inst: inst)) }
-        forYouItems(inst).forEach(menu.addItem)
+        if let co = checkoutItem(inst) { menu.addItem(co) }
         menu.addItem(.separator())
 
         // The work, in a list with a maximum height: it scrolls instead of
@@ -1304,49 +1655,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             menu.addItem(disabled(err))
         } else {
             // The work, in a list with a maximum height: it scrolls instead of
-            // making the menu as tall as the screen.
-            let list = WorkListView(rows: workRows(inst), width: MenuMetrics.width, maxHeight: MenuMetrics.listMax) { url in
-                NSWorkspace.shared.open(url)
-            }
+            // making the menu as tall as the screen. Above it, its mode.
+            let mode = NSMenuItem()
+            mode.view = modeView(inst)
+            menu.addItem(mode)
             let item = NSMenuItem()
-            item.view = list
+            item.view = listView(inst)
             menu.addItem(item)
+            modeItem = mode
+            listItem = item
         }
-        menu.addItem(.separator())
-
-        // Devices, with their state.
-        let dev = NSMenuItem(title: inst.devices.isEmpty ? L("Collectors") : String(format: L("Collectors (%ld/%ld online)"), inst.devices.filter { $0.online }.count, inst.devices.count),
-                             action: nil, keyEquivalent: "")
-        let devMenu = NSMenu()
-        if inst.devices.isEmpty { devMenu.addItem(disabled(L("No collectors"))) }
-        for d in inst.devices {
-            let item = NSMenuItem(title: "", action: nil, keyEquivalent: "")
-            item.attributedTitle = twoLines(d.name, d.detail)
-            item.image = dot(d.online)
-            item.isEnabled = false
-            devMenu.addItem(item)
-        }
-        devMenu.addItem(.separator())
-        devMenu.addItem(link(L("Manage on the web…"), "\(inst.config.base.absoluteString)/settings/devices"))
-        dev.submenu = devMenu
-        menu.addItem(dev)
         footer(menu)
     }
 
+    /// Settings, refresh and quit are the header's buttons; their shortcuts
+    /// stay, on hidden items.
     private func footer(_ menu: NSMenu) {
-        menu.addItem(.separator())
-        menu.addItem(action(L("Settings…"), #selector(openSettings), key: ","))
-        menu.addItem(action(L("Refresh now"), #selector(refresh), key: "r"))
-        menu.addItem(.separator())
-        menu.addItem(action(L("Quit"), #selector(quit), key: "q"))
+        for (title, sel, key) in [(L("Settings…"), #selector(openSettings), ","), (L("Refresh now"), #selector(refresh), "r"),
+                                  (L("Quit"), #selector(quit), "q")] {
+            let item = action(title, sel, key: key)
+            item.isHidden = true
+            item.allowsKeyEquivalentWhenHidden = true
+            menu.addItem(item)
+        }
+        roomy(menu)
     }
 
     /// The account row and its submenu: every followed instance (a check on
     /// the one shown), the web's settings, log out, add.
     private func accountItem(_ inst: Instance) -> NSMenuItem {
-        let item = NSMenuItem(title: "", action: nil, keyEquivalent: "")
-        item.attributedTitle = twoLines(inst.who, inst.config.host)
-        item.image = avatar(inst.who, size: 30)
+        let item = NSMenuItem(title: inst.who, action: nil, keyEquivalent: "")
+        item.view = TileView(image: avatar(inst.who, size: 30), top: inst.who, bottom: inst.config.host, chevron: true)
         let sub = NSMenu()
         for other in instances {
             let row = action("", #selector(showInstance(_:)))
@@ -1369,6 +1708,64 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         return item
     }
 
+    /// The team, as the account above it: which one the menu shows (its
+    /// projects, its cycle, the icon's count), switched in its submenu.
+    private func teamItem(_ inst: Instance) -> NSMenuItem {
+        let (name, detail) = inst.shownTeam.map { ($0.name, teamDetail($0)) }
+            ?? (L("All teams"), String(format: L("%ld teams"), inst.teams.count))
+        let item = NSMenuItem(title: name, action: nil, keyEquivalent: "")
+        item.view = TileView(image: teamAvatar(inst.shownTeam?.name ?? "", size: 30), top: name, bottom: detail, chevron: true)
+        let sub = NSMenu()
+        let all = action("", #selector(showTeam(_:)))
+        all.attributedTitle = twoLines(L("All teams"), String(format: L("%ld teams"), inst.teams.count))
+        all.image = teamAvatar("", size: 28)
+        all.state = inst.shownTeam == nil ? .on : .off
+        all.representedObject = [inst.config.endpoint.absoluteString, ""]
+        sub.addItem(all)
+        sub.addItem(.separator())
+        // Own teams first; the ones a global lead only oversees after them.
+        let own = inst.teams.filter { !$0.implicit }, overseen = inst.teams.filter { $0.implicit }
+        for (i, group) in [own, overseen].enumerated() where !group.isEmpty {
+            if i == 1 {
+                if !own.isEmpty { sub.addItem(.separator()) }
+                sub.addItem(disabled(L("Overseen as a global lead")))
+            }
+            for t in group {
+                let row = action("", #selector(showTeam(_:)))
+                row.attributedTitle = twoLines(t.name, teamDetail(t))
+                row.image = teamAvatar(t.name, size: 28)
+                row.state = inst.shownTeam?.id == t.id ? .on : .off
+                row.representedObject = [inst.config.endpoint.absoluteString, t.id]
+                sub.addItem(row)
+            }
+        }
+        sub.addItem(.separator())
+        sub.addItem(link(L("Teams settings…"), "\(inst.config.base.absoluteString)/settings/teams"))
+        item.submenu = sub
+        return item
+    }
+
+    /// "Lead · 4 people · cycle 2, 3 days left".
+    private func teamDetail(_ t: TeamCycle) -> String {
+        var parts = [t.role == "lead" ? L("Lead") : L("Member")]
+        if !t.personal { parts.append(t.members == 1 ? L("1 person") : String(format: L("%ld people"), t.members)) }
+        if let m = CycleMoment(t) {
+            parts.append(m.phase == .cooldown ? String(format: L("cooldown, %@ left"), days(m.daysLeft))
+                         : String(format: L("cycle %ld, %@ left"), m.number, days(m.daysLeft)))
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    @objc private func showTeam(_ sender: NSMenuItem) {
+        guard let pick = sender.representedObject as? [String], pick.count == 2,
+              let inst = instances.first(where: { $0.config.endpoint.absoluteString == pick[0] }) else { return }
+        inst.shownTeam = inst.teams.first { $0.id == pick[1] }
+        inst.todosRead = false
+        updateIcon()
+        readWork(inst)
+        if Prefs.listTodos { readTodos(inst) }
+    }
+
     @objc private func showInstance(_ sender: NSMenuItem) {
         guard let endpoint = sender.representedObject as? URL else { return }
         UserDefaults.standard.set(endpoint.absoluteString, forKey: "shownEndpoint")
@@ -1377,35 +1774,185 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         if let inst = shown { refreshInstance(inst) }
     }
 
-    /// The shown instance's open bubbles by project, each with its open threads.
-    private func workRows(_ inst: Instance) -> [WorkRow] {
-        let base = inst.config.base.absoluteString
-        var rows: [WorkRow] = []
-        for ws in inst.snapshot.workspaces {
-            rows.append(WorkRow(kind: .project, title: ws.name, url: nil))
-            let open = ws.bubbles.filter { $0.lifecycle != .closed }.sorted { $0.lifecycle.rank < $1.lifecycle.rank }
-            if open.isEmpty { rows.append(WorkRow(kind: .note, title: L("No open bubbles"), url: nil)) }
-            for b in open {
-                rows.append(WorkRow(kind: .bubble, title: "\(b.lifecycle.glyph)  \(b.name)", url: URL(string: "\(base)/w/\(ws.slug)")))
-                let threads = ws.threads.filter { $0.bubbleId == b.id && $0.lifecycle != .closed }.sorted { ($0.seq ?? 0) < ($1.seq ?? 0) }
-                for t in threads {
-                    let seq = t.seq.map { "#\($0) " } ?? ""
-                    rows.append(WorkRow(kind: .thread, title: "\(seq)\(t.name)", url: URL(string: "\(base)/w/\(ws.slug)/t/\(t.seq ?? 0)")))
+    // MARK: The list and its TODOs
+
+    /// The menu's list and its mode switch, while the menu is open: rebuilt
+    /// in place when a tick or a read changes them.
+    private weak var listItem: NSMenuItem?
+    private weak var modeItem: NSMenuItem?
+    /// When a `bw collect now` started from the menu began; nil when none runs.
+    private var collectStarted: Date?
+    private weak var checkoutMenuItem: NSMenuItem?
+    private var ringTimer: Timer?
+    /// `bw update` from the menu's update button is running.
+    private var updatingBW = false
+    private weak var bannerItem: NSMenuItem?
+
+    private func modeView(_ inst: Instance) -> NSView {
+        let open: Int? = inst.todosRead ? inst.openTodos : nil
+        let doing = Doing.current.items(inst.view)
+        return viewItem(ListModeView(todos: Prefs.listTodos, threads: doing.threads.count, bubbles: doing.bubbles.count,
+                                     open: open) { [weak self] todos in
+            Prefs.listTodos = todos
+            guard let self = self, let inst = self.shown else { return }
+            if todos { self.readTodos(inst) }
+            self.rebuildList()
+            self.updateIcon()
+        }, height: 52).view!
+    }
+
+    private func listView(_ inst: Instance) -> WorkListView {
+        WorkListView(rows: Prefs.listTodos ? todoRows(inst) : workRows(inst),
+                     width: MenuMetrics.width, maxHeight: MenuMetrics.listMax) { url in
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    /// The list again, where it was scrolled to.
+    private func rebuildList() {
+        guard let inst = shown else { return }
+        if let item = listItem {
+            let offset = (item.view as? WorkListView)?.offset ?? 0
+            let list = listView(inst)
+            item.view = list
+            list.offset = offset
+        }
+        modeItem?.view = modeView(inst)
+    }
+
+    /// The checkboxes of the threads "Currently doing" picks, in its order.
+    private func readTodos(_ inst: Instance) {
+        let ids = Doing.current.items(inst.view).threads.map { $0.1.id }
+        inst.client.todos(Array(ids.prefix(100))) { [weak self] threads in
+            onMain {
+                guard let self = self, let threads = threads, self.instances.contains(where: { $0 === inst }) else { return }
+                // A tick on its way keeps what it shows until it lands.
+                inst.todos = threads.map { t in
+                    guard inst.ticking.contains(t.id), let old = inst.todos.first(where: { $0.id == t.id }) else { return t }
+                    return old
+                }
+                inst.todosRead = true
+                if inst === self.shown {
+                    if Prefs.listTodos { self.rebuildList() }
+                    self.updateIcon()
                 }
             }
         }
-        if rows.isEmpty { rows.append(WorkRow(kind: .note, title: L("No projects"), url: nil)) }
+        if inst.canTick == nil {
+            inst.client.ticks { can in onMain {
+                inst.canTick = can
+                #if DEBUG
+                Self.say("\(inst.config.host): can tick \(can)")
+                #endif
+            } }
+        }
+    }
+
+    /// TODO mode: per thread its open checkboxes under their headings, then
+    /// the ones ticked here lately, crossed. A thread with neither is left out.
+    private func todoRows(_ inst: Instance) -> [WorkRow] {
+        guard inst.todosRead else { return [WorkRow(kind: .note, title: L("Loading…"), url: nil)] }
+        let base = inst.config.base.absoluteString
+        let life = Dictionary(inst.view.workspaces.flatMap { $0.threads }.map { ($0.id, $0.lifecycle) }, uniquingKeysWith: { a, _ in a })
+        let many = Set(inst.todos.map { $0.slug }).count > 1
+        let ticked = inst.ticked
+        let canTick = inst.canTick ?? false
+        var rows: [WorkRow] = []
+        for th in inst.todos {
+            let open = th.items.filter { !$0.done }
+            let crossed = th.items.filter { $0.done && ticked[th.key($0)] != nil }
+            guard !open.isEmpty || !crossed.isEmpty else { continue }
+            let url = URL(string: "\(base)/w/\(th.slug)/t/\(th.seq)")
+            var row = WorkRow(kind: .todoThread, title: "#\(th.seq) \(th.name)" + (many ? "  ·  \(th.workspaceName)" : ""),
+                              url: url, trailing: open.isEmpty ? L("all done") : String(format: L("%ld left"), open.count))
+            row.image = life[th.id]?.image
+            rows.append(row)
+            var heading = ""
+            for item in open {
+                if !item.heading.isEmpty && item.heading != heading {
+                    rows.append(WorkRow(kind: .heading, title: item.heading, url: nil))
+                }
+                heading = item.heading
+                rows.append(todoRow(inst, th, item, url, canTick))
+            }
+            for item in crossed { rows.append(todoRow(inst, th, item, url, canTick)) }
+        }
+        if rows.isEmpty { rows.append(WorkRow(kind: .note, title: L("No open TODOs in what you are doing"), url: nil)) }
         return rows
     }
 
-    /// A small coloured dot: online or not.
-    private func dot(_ on: Bool) -> NSImage {
-        let img = NSImage(size: NSSize(width: 10, height: 10))
-        img.lockFocus()
-        (on ? NSColor.systemGreen : NSColor.tertiaryLabelColor).setFill()
-        NSBezierPath(ovalIn: NSRect(x: 1, y: 1, width: 8, height: 8)).fill()
-        img.unlockFocus()
-        return img
+    private func todoRow(_ inst: Instance, _ th: TodoThread, _ item: TodoItem, _ url: URL?, _ canTick: Bool) -> WorkRow {
+        WorkRow(kind: .todo, title: item.text, url: url, level: item.level, done: item.done,
+                tick: canTick ? { [weak self] in onMain { self?.tick(inst, thread: th.id, index: item.index) } } : nil)
+    }
+
+    /// Ticks or unticks one: at once in the list, then in its document. If
+    /// the document changed meanwhile, it goes back and the list is read
+    /// again. One tick at a time per thread.
+    private func tick(_ inst: Instance, thread id: String, index: Int) {
+        guard !inst.ticking.contains(id), let ti = inst.todos.firstIndex(where: { $0.id == id }),
+              let ii = inst.todos[ti].items.firstIndex(where: { $0.index == index }) else { return }
+        let item = inst.todos[ti].items[ii]
+        let to = !item.done
+        let key = inst.todos[ti].key(item)
+        inst.todos[ti].items[ii].done = to
+        // A tick done sounds at once, before the instance answers.
+        if to, Prefs.tickSound { Self.playDone() }
+        inst.remember(tick: key, to)
+        inst.ticking.insert(id)
+        rebuildList()
+        updateIcon()
+        inst.client.tick(thread: id, base: inst.todos[ti].hash, index: index, text: item.text, done: to) { [weak self] r in
+            onMain {
+                #if DEBUG
+                Self.say("tick \(id)#\(index) → \(to): \(r)")
+                #endif
+                inst.ticking.remove(id)
+                guard let self = self else { return }
+                switch r {
+                case .success(let hash):
+                    if !hash.isEmpty, let i = inst.todos.firstIndex(where: { $0.id == id }) { inst.todos[i].hash = hash }
+                case .failure:
+                    if let i = inst.todos.firstIndex(where: { $0.id == id }),
+                       let j = inst.todos[i].items.firstIndex(where: { $0.index == index }) {
+                        inst.todos[i].items[j].done = !to
+                    }
+                    inst.remember(tick: key, !to)
+                    NSSound.beep()
+                    self.readTodos(inst)
+                }
+                self.rebuildList()
+                self.updateIcon()
+            }
+        }
+    }
+
+    /// What the person is currently doing, as Settings says ("Currently
+    /// doing"): one list, threads then bubbles or the other way round, the
+    /// freshest first; each says its project.
+    private func workRows(_ inst: Instance) -> [WorkRow] {
+        let base = inst.config.base.absoluteString
+        let items = Doing.current.items(inst.view)
+        let many = Set(inst.view.workspaces.map { $0.id }).count > 1
+        func place(_ ws: WorkspaceBoard) -> String { many ? "  ·  \(ws.name)" : "" }
+        let threads: [WorkRow] = items.threads.map { ws, t in
+            let seq = t.seq.map { "#\($0) " } ?? ""
+            var row = WorkRow(kind: .item, title: "\(seq)\(t.name)\(place(ws))",
+                              url: URL(string: "\(base)/w/\(ws.slug)/t/\(t.seq ?? 0)"))
+            row.image = t.lifecycle.image
+            return row
+        }
+        let bubbles: [WorkRow] = items.bubbles.map { ws, b in
+            var row = WorkRow(kind: .item, title: b.name + place(ws), url: URL(string: "\(base)/w/\(ws.slug)"))
+            row.image = b.lifecycle.image
+            return row
+        }
+        func section(_ title: String, _ rows: [WorkRow]) -> [WorkRow] {
+            [WorkRow(kind: .project, title: "\(title) · \(rows.count)", url: nil)]
+                + (rows.isEmpty ? [WorkRow(kind: .note, title: L("Nothing here"), url: nil)] : rows)
+        }
+        let t = section(L("Threads"), threads), b = section(L("Bubbles"), bubbles)
+        return Prefs.bubblesFirst ? b + t : t + b
     }
 
     // MARK: Health check
@@ -1485,10 +2032,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             group.leave()
         }
 
-        let at = MacFacts.collectAt
-        add(HealthLine(ok: at != nil, title: at.map { String(format: L("The checkout collect runs at %@"), $0) } ?? L("The checkout collect is not scheduled"),
-                       detail: at == nil ? L("bw collect schedule 18:30") : "",
-                       fix: at == nil ? L("How…") : "", run: at == nil ? { [weak self] in self?.settings.howCollect() } : nil))
+        let at = MacFacts.collectAt, auto = MacFacts.collectAuto
+        add(HealthLine(ok: at != nil || auto,
+                       title: auto ? L("The collect follows the checkout") : at.map { String(format: L("The checkout collect runs at %@"), $0) } ?? L("The checkout collect is not scheduled"),
+                       detail: at == nil && !auto ? L("bw collect schedule auto") : "",
+                       fix: at == nil && !auto ? L("How…") : "", run: at == nil && !auto ? { [weak self] in self?.settings.howCollect() } : nil))
 
         group.notify(queue: .main) { [weak self] in
             self?.settings.health = lines.sorted { !$0.ok && $1.ok }
@@ -1542,6 +2090,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
 
     /// Plays a sound as Settings previews it: BubbleBar's from the bundle.
     private var preview: NSSound?
+    /// The TODO tick's sound (notify-done.caf), a little softer than a notice.
+    private static let doneSound: NSSound? = NoticeSound.file("done").flatMap { NSSound(contentsOf: $0, byReference: true) }
+    static func playDone() {
+        guard let s = doneSound else { return }
+        s.stop()
+        s.volume = 0.7
+        s.play()
+    }
+
     func playSound(_ id: String) {
         preview?.stop()
         switch id {
@@ -1601,23 +2158,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             ],
         ]
         guard let rep = WaitingReport(sample) else { return }
-        NSApp.activate(ignoringOtherApps: true)
-        var picked: [String] = []
-        for q in rep.questions {
-            guard let a = questionDialog(q) else {
-                LoginPrompt.tell(L("Test: answered later"), L("A real Report would keep waiting. Nothing was sent."))
-                refocusSettings()
-                return
-            }
-            switch a {
-            case .choice(let id): picked.append("\(q.text) → \(q.choices.first { $0.id == id }?.label ?? id)")
-            case .own(let text): picked.append("\(q.text) → “\(text)”")
-            }
-        }
-        let published = publishDialog(rep.day)
-        LoginPrompt.tell(published ? L("Test: published") : L("Test: not published yet"),
-                         picked.joined(separator: "\n") + "\n\n" + L("This was a test: nothing was sent."))
-        refocusSettings()
+        // The same wizard as a real Report, sending nothing.
+        let model = WizardModel(rep, test: true)
+        model.close = { [weak self] in self?.refocusSettings() }
+        WizardWindow.show(model)
     }
 
     /// A notification of one kind now, with sample data, through the same
@@ -1648,6 +2192,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                                     "url": base, "unanswered": 3, "total": 5, "watched": true]
             if kind == .grillFrom { d["from"] = ["name": "Ana"] }
             if let inst = inst, let item = ForYouItem(d) { notifyForYou(item, from: inst) }
+        case .cycleEnding:
+            if let inst = inst { notifyCycleEnding(team: L("Sample team"), cycle: 4, daysLeft: 3, from: inst) }
+        case .cycleCut:
+            if let inst = inst { notifyCycleCut(team: L("Sample team"), cycle: 4, CycleCut(finished: 4, cut: 5), from: inst) }
         case .update:
             notifyUpdate(version: "v9.9.9", host: inst?.config.host ?? "bubble.example", id: test)
         }
@@ -1672,6 +2220,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
                         online: inst.snapshot.error == nil, devices: inst.devices,
                         webSettings: inst.config.base.appendingPathComponent("settings/me"))
         }
+        settings.checkout = shown?.checkout
+        if !settings.collectBusy { settings.collectAuto = MacFacts.collectAuto }
     }
 
     @objc private func openSettings() {
@@ -1691,7 +2241,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         settings.howCollect = { [weak self] in
             defer { self?.refocusSettings() }
             LoginPrompt.tell(L("The checkout collect"),
-                             L("Every day, at your checkout time, bw reads what happened on this Mac (git, your AI sessions, the terminal) and an AI drafts your Report.\n\nIn the terminal:\n    bw collect schedule 18:30\n\nTo try it without sending anything:\n    bw collect now --dry"))
+                             L("At the checkout time your instance holds, bw reads what happened on this Mac (git, your AI sessions, the terminal) and an AI drafts your Report. A Mac asleep then collects on waking.\n\nTurn on \"Collect my Report at checkout\" here, or in the terminal:\n    bw collect schedule auto\n\nTo try it without sending anything:\n    bw collect now --dry"))
         }
         settings.howCLI = { [weak self] in
             defer { self?.refocusSettings() }
@@ -1699,6 +2249,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             LoginPrompt.tell(L("bw in the terminal"),
                              String(format: L("Install it from your instance:\n    curl -fsSL %@/bw/install | sh\n\nThen:\n    bw login %@\n    bw doctor\n\nWith bw, your agents write threads without spending context (/bubble)."), base, base))
         }
+        settings.setCollectAuto = { [weak self] on in self?.setCollectAuto(on) }
         settings.runHealth = { [weak self] in self?.runHealth() }
         settings.testNotification = { [weak self] kind in self?.testNotification(kind) }
         settings.playSound = { [weak self] id in self?.playSound(id) }
@@ -1744,8 +2295,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
             sub.addItem(.separator())
             for t in threads {
                 let seqPart = t.seq.map { "#\($0) " } ?? ""
-                sub.addItem(link("\(t.lifecycle.glyph) \(seqPart)\(t.name)",
-                                 "\(base.absoluteString)/w/\(ws.slug)/t/\(t.id)"))
+                let item = link("\(seqPart)\(t.name)", "\(base.absoluteString)/w/\(ws.slug)/t/\(t.id)")
+                if let name = t.lifecycle.image, let img = NSImage(named: name)?.copy() as? NSImage {
+                    img.size = NSSize(width: 16, height: 16)
+                    item.image = img
+                }
+                sub.addItem(item)
             }
         }
         return sub
@@ -1844,8 +2399,16 @@ if CommandLine.arguments.count >= 3, CommandLine.arguments[1] == "--export-icon"
     exit(0)
 }
 
+/// Runs `block` on the main thread in the run loop's common modes, so it runs
+/// while the menu is open too: DispatchQueue.main waits for the menu to close.
+func onMain(_ block: @escaping () -> Void) {
+    CFRunLoopPerformBlock(CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue, block)
+    CFRunLoopWakeUp(CFRunLoopGetMain())
+}
+
 let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate
 app.setActivationPolicy(.accessory)
 app.run()
+

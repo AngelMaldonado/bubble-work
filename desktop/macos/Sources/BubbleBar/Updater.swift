@@ -9,6 +9,10 @@
 // `codesign --verify` before it replaces anything, and then BubbleBar restarts.
 //
 // Only versions compare (vX.Y.Z): anything else is never offered anything.
+//
+// bw is kept along: `bw update` replaces ~/.bubble/bin/bw whenever it differs
+// from what bw's own instance serves (its SHA-256 in that SHA256SUMS), so the
+// check here is the same comparison, and the menu's button runs `bw update`.
 
 import AppKit
 import CryptoKit
@@ -72,6 +76,10 @@ enum UpdateError: LocalizedError {
 final class Updater {
     /// The newest BubbleBar a followed instance serves, later than this one.
     private(set) var available: AvailableUpdate?
+    /// The instance bw is logged into, when it serves a bw other than the
+    /// installed one: `bw update` would replace it.
+    private(set) var bwFrom: String?
+    private var bwChecked: Date?
     private(set) var installing = false
     private var checking = false
     private var lastCheck: Date?
@@ -105,6 +113,56 @@ final class Updater {
                 done()
             }
         }
+    }
+
+    /// Whether bw's instance serves another bw than ~/.bubble/bin/bw. Throttled
+    /// as the app's check unless `force`; also in a dev build.
+    func checkBW(force: Bool = false, done: @escaping () -> Void) {
+        if !force, let last = bwChecked, Date().timeIntervalSince(last) < Self.interval { return }
+        bwChecked = Date()
+        DispatchQueue.global(qos: .utility).async {
+            let from = Self.bwStale()
+            DispatchQueue.main.async {
+                self.bwFrom = from
+                done()
+            }
+        }
+    }
+
+    /// `bw update`; `done` on the main thread with its error, if any.
+    func updateBW(done: @escaping (String?) -> Void) {
+        BW.run(["update"], timeout: 180) { [weak self] status, out in
+            if status == 0 { self?.bwFrom = nil }
+            done(status == 0 ? nil : (out.isEmpty ? String(format: L("bw ended with %ld"), Int(status)) : String(out.suffix(300))))
+        }
+    }
+
+    private static func bwStale() -> String? {
+        let fm = FileManager.default
+        let bin = fm.homeDirectoryForCurrentUser.appendingPathComponent(".bubble/bin/bw")
+        let logins = fm.homeDirectoryForCurrentUser.appendingPathComponent(".bubble/login.json")
+        guard fm.isExecutableFile(atPath: bin.path),
+              let data = try? Data(contentsOf: logins),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let endpoint = (root["default"] as? String) ?? ((root["logins"] as? [[String: Any]])?.first?["endpoint"] as? String),
+              let url = URL(string: endpoint), let host = url.host,
+              let base = URL(string: "\(url.scheme ?? "https")://\(host)\(url.port.map { ":\($0)" } ?? "")"),
+              let sums = try? get(base.appendingPathComponent("bw/SHA256SUMS"), timeout: 15),
+              let mine = try? Data(contentsOf: bin)
+        else { return nil }
+        #if arch(arm64)
+        let name = "bw-darwin-arm64"
+        #else
+        let name = "bw-darwin-amd64"
+        #endif
+        var want: String?
+        for line in String(decoding: sums, as: UTF8.self).split(separator: "\n") {
+            let f = line.split(whereSeparator: { $0 == " " || $0 == "\t" })
+            if f.count == 2, f[1] == name { want = String(f[0]).lowercased() }
+        }
+        guard let want = want else { return nil }
+        let got = SHA256.hash(data: mine).map { String(format: "%02x", $0) }.joined()
+        return got == want ? nil : base.host.map { h in h + (base.port.map { ":\($0)" } ?? "") }
     }
 
     /// Download, verify and put the new BubbleBar where this one is. `done`

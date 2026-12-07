@@ -14,4 +14,6 @@ Style, before each prompt:
 - `notify-report`: A soft cream paper sheet with a few rounded lines and a small yellow pencil, the brand orb resting on its top corner like a seal: your daily report waits.
 - `notify-grill-from`: A soft warm-orange speech bubble with a big rounded question mark on it, a small friendly flame at its base, and a small round faceless person bust behind it, the brand orb small at the side: someone is asking you.
 - `notify-grill`: The brand bubble orb with a soft violet speech bubble holding a rounded question mark floating at its top-right and a small friendly flame below: a grill waits for your answers.
+- `notify-cycle-ending`: The brand bubble orb beside a soft rounded hourglass in deep charcoal and warm amber, the last of its sand falling, a soft dark vignette ring hugging the hourglass: a cycle is about to end.
+- `notify-cycle-cut`: The brand bubble orb resting on a soft pale ice-blue snowflake cushion, with a soft rounded pair of scissors in cool silver beside it and two small casino chips (one orange, one slate) stacked in front: the cycle was cut and the cooldown begins.
 - `notify-update`: The brand bubble orb inside a soft rounded circular refresh arrow in mint green, with a tiny four-point sparkle: an update is ready.

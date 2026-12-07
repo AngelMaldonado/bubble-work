@@ -1,6 +1,6 @@
 """BubbleBar's notification sounds, synthesised so they can be remade.
 
-    python3 -I desktop/macos/Assets/src/sounds.py desktop/macos/Assets
+    python3 -I desktop/macos/Assets/src/sounds.py desktop/macos/Assets [name ...]
 
 The family follows notify.caf, the "classic" sound: soft, almost pure sine
 notes in C major around middle C, a gentle attack and a quick clean decay, no
@@ -71,6 +71,12 @@ SOUNDS = {
     "rise": [("C4", 0.0, 0.8), ("G4", 0.07, 0.8), ("C5", 0.14, 0.85), ("E5", 0.21, 0.9)],
     # An alternative: the classic turned over, the octave falling to the fifth.
     "drop": [("C5", 0.0, 0.9), ("C4+G4", 0.16, 1.0)],
+    # A cycle is about to end: a clock's two ticks, then the fifth below — time running down.
+    "tick": [("G4", 0.0, 0.75), ("G4", 0.11, 0.7), ("C4+G4", 0.24, 1.0)],
+    # A cycle was cut and the cooldown is in: down the chord to an open fifth, settling.
+    "chill": [("G4+C5", 0.0, 0.9), ("E4", 0.14, 0.8), ("C4+G3", 0.28, 1.0)],
+    # A TODO ticked in the menu (not a notification): a quick bright step up, done.
+    "done": [("E5", 0.0, 0.8), ("G5+C6", 0.07, 0.9)],
 }
 
 
@@ -94,7 +100,10 @@ def write_caf(left, right, path):
 
 if __name__ == "__main__":
     out = sys.argv[1] if len(sys.argv) > 1 else "."
+    only = sys.argv[2:]
     for name, steps in SOUNDS.items():
+        if only and name not in only:
+            continue
         length = max(start for _, start, _ in steps) + 0.4
         write_caf(*motif(steps, length), os.path.join(out, f"notify-{name}.caf"))
         print(f"notify-{name}.caf  {length:.2f}s")

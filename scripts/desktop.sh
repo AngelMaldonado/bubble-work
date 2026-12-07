@@ -29,6 +29,7 @@ usage() {
 usage: just dev desktop              build, run and rebuild on change, in tmux
        just dev desktop build        build the dev app once
        just dev desktop stop         stop the session (and the app)
+       just dev desktop menu         open the dev app's menu where a screenshot sees it
 USAGE
 }
 
@@ -108,6 +109,9 @@ case "${1:-}" in
   "") ;;
   watch) watch; exit ;;
   build) build_app && echo "built: $app"; exit ;;
+  menu)
+    osascript -l JavaScript -e 'ObjC.import("Foundation"); $.NSDistributedNotificationCenter.defaultCenter.postNotificationNameObjectUserInfoDeliverImmediately("mx.cuby.bubblebar.dev.menu", $(), $(), true)' >/dev/null
+    exit ;;
   stop)
     if tmux kill-session -t "$session" 2>/dev/null; then echo "stopped $session"; else echo "$session is not running"; fi
     exit 0 ;;

@@ -43,8 +43,9 @@ and nothing bypasses a rule.
 | `bw new <project> <name>` | Opens a thread (its creator owns it) and checks it out |
 | `bw state [thread] <state>` | Moves it, by state name or group |
 | `bw status`, `bw doctor` | What is checked out and unpushed; whether bw can work here |
-| `bw collect now [--dry]` | The checkout collect: drafts today's [Report](concepts.md) from this machine and submits it (`--dry` prints the draft instead) |
-| `bw collect schedule HH:MM`, `unschedule`, `status` | Runs it every day at that time (a launchd agent or a systemd user timer) |
+| `bw collect now [--dry] [--day YYYY-MM-DD]` | The checkout collect: drafts today's [Report](concepts.md) (or a past day's) from this machine and submits it (`--dry` prints the draft instead) |
+| `bw collect schedule auto`, `HH:MM`, `unschedule`, `status` | Runs it by itself: `auto` when the instance says your checkout has come, or every day at a fixed time here (a launchd agent or a systemd user timer) |
+| `bw collect due` | Collects each day the instance says this machine owes (what `auto` runs every five minutes) |
 | `bw hook zsh\|bash` | The shell snippet that records each command with its directory, for the collect (`eval "$(bw hook zsh)"` in your rc) |
 | `bw install`, `bw update`, `bw uninstall` | The skill, the binary, everything bw put on the machine |
 
@@ -89,6 +90,21 @@ Secrets are redacted before the AI reads anything. The first AI CLI in `ai`
 with the server's prompt (`collect`, visible in Prompts) and shape, with no
 tools and no saved session; the draft is submitted (`report_submit`), and bw
 prints the link to answer it. The sources stay on the machine.
+
+**By itself, at the checkout.** The checkout time lives on the instance: a
+team's (Settings → Teams, with its working days and holidays) or your own (your
+profile), read in your time zone. A machine collects by itself only once you
+opt in there: `bw collect schedule auto` (or BubbleBar's "Collect my Report at
+checkout"). Then every five minutes, and at login, `bw collect due` asks the
+instance (`checkout_get`) which days this machine owes: the last working day,
+if it was missed (a machine asleep at its checkout collects it the next
+morning, under that day), and today once its checkout has come. Weekends,
+holidays and days you said "not today" are skipped; a day already in that
+day's Report from this machine is not collected again; days before you opted
+in are left alone. Each day is tried once (`state/collect.json`, `tried`);
+`bw collect now --day` tries again by hand. A past day is read whole, from its
+start (or its last collect) to its end, and still gets the whole wait for
+answers.
 
 Outside `~/.bubble`, `bw install` adds only a symlink to the skill in each
 agent's skills folder (`~/.claude/skills`, `~/.codex/skills`, `~/.agents/skills`,

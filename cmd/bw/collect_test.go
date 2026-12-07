@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -15,7 +16,7 @@ func TestShellSourceIsScoped(t *testing.T) {
 	log := fmt.Sprintf("%d\t/work/repo\tgo test ./...\n%d\t/work/repo/sub\tgit commit -m x\n%d\t/other/place\tssh prod\n%d\t/work/repo\told command\n%d\t/work/repo\texport TOKEN=abc123\n",
 		now.Unix(), now.Unix(), now.Unix(), now.Add(-48*time.Hour).Unix(), now.Unix())
 	check(writeFile(homePath("state", "history.log"), []byte(log), 0o600))
-	got := shellSource([]string{"/work/repo"}, now.Add(-time.Hour))
+	got := shellSource([]string{"/work/repo"}, now.Add(-time.Hour), now.Add(time.Minute))
 	joined := strings.Join(got, "\n")
 	if len(got) != 3 || !strings.Contains(joined, "repo/ $ go test") || !strings.Contains(joined, "repo/sub $ git commit") {
 		t.Errorf("got %v", got)
@@ -38,7 +39,7 @@ func TestSessionsAreScoped(t *testing.T) {
 			`{"type":"assistant","timestamp":"`+ts+`","message":{"content":[{"type":"text","text":"done, password=hunter2"}]}}`+"\n"+
 			`{"type":"user","timestamp":"`+old+`","message":{"content":"yesterday"}}`+"\n"+
 			`{"type":"user","isSidechain":true,"timestamp":"`+ts+`","message":{"content":"a subagent"}}`+"\n"), 0o600))
-	got := strings.Join(claudeSessions(repo, now.Add(-time.Hour)), "\n")
+	got := strings.Join(claudeSessions(repo, now.Add(-time.Hour), now.Add(time.Minute)), "\n")
 	if !strings.Contains(got, "user: fix the login") || !strings.Contains(got, "[redacted]") || strings.Contains(got, "hunter2") ||
 		strings.Contains(got, "yesterday") || strings.Contains(got, "subagent") {
 		t.Errorf("claude: %s", got)
@@ -51,7 +52,7 @@ func TestSessionsAreScoped(t *testing.T) {
 	check(writeFile(filepath.Join(cdir, "out.jsonl"), []byte(
 		`{"type":"session_meta","payload":{"cwd":"/elsewhere"}}`+"\n"+
 			`{"type":"response_item","timestamp":"`+ts+`","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"other work"}]}}`+"\n"), 0o600))
-	cg := strings.Join(codexSessions(repo, now.Add(-time.Hour)), "\n")
+	cg := strings.Join(codexSessions(repo, now.Add(-time.Hour), now.Add(time.Minute)), "\n")
 	if !strings.Contains(cg, "user: add the tests") || strings.Contains(cg, "system stuff") || strings.Contains(cg, "other work") {
 		t.Errorf("codex: %s", cg)
 	}
@@ -68,6 +69,16 @@ func TestScheduleFiles(t *testing.T) {
 	if !strings.Contains(svc, "ExecStart=/h/.bubble/bin/bw collect now") || !strings.Contains(tim, "OnCalendar=*-*-* 07:05:00") {
 		t.Errorf("units:\n%s\n%s", svc, tim)
 	}
+	auto := plistFor("/h/.bubble/bin/bw", "/h/.bubble/logs/collect.log", "/usr/bin:/bin", -1, 0)
+	for _, want := range []string{"<string>collect</string><string>due</string>", "<key>StartInterval</key><integer>300</integer>", "<key>RunAtLoad</key><true/>"} {
+		if !strings.Contains(auto, want) || strings.Contains(auto, "StartCalendarInterval") {
+			t.Errorf("auto plist lacks %s:\n%s", want, auto)
+		}
+	}
+	asvc, atim := unitsFor("/h/.bubble/bin/bw", "/usr/bin", -1, 0)
+	if !strings.Contains(asvc, "ExecStart=/h/.bubble/bin/bw collect due") || !strings.Contains(atim, "OnUnitActiveSec=5min") || strings.Contains(atim, "OnCalendar") {
+		t.Errorf("auto units:\n%s\n%s", asvc, atim)
+	}
 	for _, bad := range []string{"24:00", "7", "18:60", "x"} {
 		if hhmm.MatchString(bad) {
 			t.Errorf("%q accepted", bad)
@@ -82,5 +93,45 @@ func TestRepos(t *testing.T) {
 	s := &CollectState{Repos: []string{repo, "/does/not/exist"}}
 	if got := s.repos(Config{CollectRepos: []string{repo}}); len(got) != 1 {
 		t.Errorf("repos %v", got)
+	}
+}
+
+// A collect reads today since the last one, or a past day whole; a day to
+// come is refused.
+func TestCollectWindow(t *testing.T) {
+	loc := time.FixedZone("x", -6*3600)
+	at := func(s string) time.Time { v, _ := time.ParseInLocation("2006-01-02 15:04", s, loc); return v }
+	now := at("2026-12-04 09:00")
+	since, until, today, err := collectWindow(at("2026-12-03 18:30"), now, "2026-12-03")
+	if err != nil || today || !since.Equal(at("2026-12-03 18:30")) || !until.Equal(at("2026-12-04 00:00")) {
+		t.Errorf("yesterday after its own collect: %v %v %v %v", since, until, today, err)
+	}
+	since, until, _, _ = collectWindow(at("2026-12-01 18:30"), now, "2026-12-03")
+	if !since.Equal(at("2026-12-03 00:00")) || !until.Equal(at("2026-12-04 00:00")) {
+		t.Errorf("a missed day, whole: %v %v", since, until)
+	}
+	since, until, today, _ = collectWindow(at("2026-12-04 00:00"), now, "2026-12-04")
+	if !today || !since.Equal(at("2026-12-04 00:00")) || !until.Equal(now) {
+		t.Errorf("today: %v %v %v", since, until, today)
+	}
+	if _, _, _, err := collectWindow(time.Time{}, now, "2026-12-05"); err == nil {
+		t.Error("tomorrow was collected")
+	}
+}
+
+// owed is what `collect due` would collect, and what status shows: never a
+// day before auto was turned on, never one already tried here.
+func TestOwed(t *testing.T) {
+	ep := "https://bubble.example/mcp"
+	st := CollectState{
+		AutoSince: time.Date(2026, 12, 4, 15, 0, 0, 0, time.Local),
+		Tried:     map[string][]string{ep: {"2026-12-05"}, "https://other.example/mcp": {"2026-12-07"}},
+	}
+	got := st.owed(ep, []string{"2026-12-03", "2026-12-04", "2026-12-05", "2026-12-07"})
+	if want := []string{"2026-12-04", "2026-12-07"}; !slices.Equal(got, want) {
+		t.Fatalf("owed = %v, want %v", got, want)
+	}
+	if got := (CollectState{}).owed(ep, []string{"2026-12-03"}); !slices.Equal(got, []string{"2026-12-03"}) {
+		t.Fatalf("without auto_since, owed = %v", got)
 	}
 }

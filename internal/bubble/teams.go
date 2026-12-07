@@ -1,6 +1,7 @@
 package bubble
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"sort"
@@ -45,6 +46,13 @@ type TeamView struct {
 	CycleStart    string `json:"cycle_start,omitempty"`
 	// Minutes its people's Reports wait for answers.
 	ReportExpiry int `json:"report_expiry_minutes"`
+	// Days before its cycle's end that it is about to end (supercut.go).
+	EndingDays int `json:"ending_days"`
+	// Its people's checkout (checkout.go): the time ("" none), the working
+	// days (ISO weekdays) and the holidays.
+	CheckoutTime string   `json:"checkout_time"`
+	CheckoutDays []int    `json:"checkout_days"`
+	Holidays     []string `json:"holidays"`
 }
 
 // TeamMember is a row of a team. `global` says they are a global lead: lead of
@@ -154,6 +162,15 @@ func TeamsOf(app core.App, auth *core.Record) ([]TeamView, error) {
 		v.CycleWeeks = t.GetInt("cycle_weeks")
 		v.CooldownWeeks = t.GetInt("cooldown_weeks")
 		v.ReportExpiry = TeamReportExpiry(t)
+		v.EndingDays = TeamEndingDays(t)
+		v.CheckoutTime, v.CheckoutDays, v.Holidays = t.GetString("checkout_time"), isoDays(t.GetString("checkout_days")), []string{}
+		if len(v.CheckoutDays) == 0 {
+			v.CheckoutDays = DefaultCheckoutDays
+		}
+		_ = json.Unmarshal([]byte(t.GetString("holidays")), &v.Holidays)
+		if v.Holidays == nil {
+			v.Holidays = []string{}
+		}
 		if d := t.GetDateTime("cycle_start"); !d.IsZero() {
 			v.CycleStart = d.Time().Format("2006-01-02")
 		}

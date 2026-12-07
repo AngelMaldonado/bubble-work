@@ -9,9 +9,14 @@ import (
 // collector passes it to the AI CLI, e.g. `claude -p --json-schema`). Kept
 // strict: an answer that does not fit is refused, not guessed at.
 const draftSchema = `{
-  "type": "object", "additionalProperties": false, "required": ["summary", "items", "questions"],
+  "type": "object", "additionalProperties": false, "required": ["summary", "projects", "items", "questions"],
   "properties": {
     "summary": {"type": "string", "description": "two or three sentences, addressed to the person as you: the day in this scope"},
+    "projects": {"type": "array", "maxItems": 20, "description": "one per project the items touch", "items": {
+      "type": "object", "additionalProperties": false, "required": ["project", "tldr"],
+      "properties": {
+        "project": {"type": "string", "description": "the project's slug, as in the lists"},
+        "tldr": {"type": "string", "description": "the gist of the day in that project: one or two sentences, addressed to the person as you"}}}},
     "items": {"type": "array", "maxItems": 40, "items": {
       "type": "object", "additionalProperties": false,
       "required": ["id", "title", "kind", "what", "destination", "proposed", "sources", "confidence"],

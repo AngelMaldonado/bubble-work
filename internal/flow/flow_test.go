@@ -127,3 +127,19 @@ func TestBetting(t *testing.T) {
 		t.Errorf("cycle 3: %+v", c)
 	}
 }
+
+// What was open when a period ended: committed, started or in review then,
+// whatever happened after; a baseline counts from before everything.
+func TestActiveAt(t *testing.T) {
+	moves := []Move{
+		{"a", day(1), "", Started, false},
+		{"a", day(5), Started, Completed, false}, // done before the end
+		{"b", day(2), "", Committed, false},
+		{"b", day(9), Committed, Completed, false}, // done only after the end
+		{"c", day(6), "", Started, true},           // baseline: before the end
+		{"d", day(3), "", Backlog, false},          // never active
+	}
+	if got := ActiveAt(moves, day(7)); !slices.Equal(got, []string{"b", "c"}) {
+		t.Errorf("active at the end: %v", got)
+	}
+}

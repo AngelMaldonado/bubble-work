@@ -1,6 +1,6 @@
 {
   "agents_md": {"arguments":{},"format":"text","result":"AGENTS.md (operators) · release 0123456789abcdef · shared default guidelines\n\n# Bubble Work"},
-  "team_list": {"arguments":{},"result":{"teams":[{"id":"teammoon0000001","name":"Moon Library","personal":false}],"default":"teammoon0000001"}},
+  "team_list": {"arguments":{},"result":{"teams":[{"id":"teammoon0000001","name":"Moon Library","personal":false,"role":"member","implicit":false,"members":[{"id":"personsol000001","name":"Sol Ardent","role":"lead"}],"cycle_start":"2026-11-02","cycle_weeks":6,"cooldown_weeks":2,"ending_days":3}],"default":"teammoon0000001"}},
   "team_context": {"arguments":{"project":"moon-library","items":true},"result":{"team":{"id":"teammoon0000001","name":"Moon Library"},"role":"member","features":{"betting":true},"planned_open":2,"planned_finished":1,"interruptions":0}},
   "people_list": {"arguments":{"project":"moon-library"},"result":[{"id":"personluna00001","name":"Luna Vespertine","role":"member","me":true}]},
   "change_list": {"arguments":{"project":"moon-library","limit":3},"result":[{"kind":"document-changed","warms":true,"thread":"threadmoon00001","name":"Calibrate the Moon-O-Matic"}]},
@@ -82,5 +82,10 @@
   "report_answer": {"arguments":{"report":"reportmoon00002","question":"Q1","text":"The gloves were size M."},"result":{"id":"reportmoon00002","own_answers":{"Q1":"The gloves were size M."}}},
   "report_publish": {"arguments":{"report":"reportmoon00001"},"result":{"id":"reportmoon00001","status":"published","published_at":"2027-01-15 18:00:00.000Z"}},
   "report_list": {"arguments":{"days":7},"result":[{"id":"reportmoon00001","day":"2027-01-15","status":"published","summary":"Verified checkout with gloves."}]},
-  "device_list": {"arguments":{},"result":[{"id":"devicemoon00001","name":"Librarian's checkout button","online":true}]}
+  "device_list": {"arguments":{},"result":[{"id":"devicemoon00001","name":"Librarian's checkout button","online":true}]},
+  "cycle_cut": {"arguments":{"team":"Moon Library","cycle":1},"result":{"team":"teammoon0000001","cycle":1,"bubbles":[{"id":"bubblemoon00003","name":"Telescope night","workspace":"wsmoon000000001","workspace_name":"Reading Room"}],"stats":{"bets":{"done":2,"open":1},"bubbles":{"done":4,"open":3},"threads":{"done":17,"open":5},"grills":{"done":3,"open":1}}}},
+  "todo_list": {"arguments":{"threads":["threadmoon00014"]},"result":{"threads":[{"id":"threadmoon00014","seq":14,"name":"Catalogue the star charts","workspace":"wsmoon000000001","workspace_slug":"reading-room","workspace_name":"Reading Room","hash":"4f1c2a9e0b7d3c55","items":[{"index":0,"text":"List the charts in the east cabinet","done":true,"level":0,"heading":"Plan"},{"index":1,"text":"Photograph the torn ones","done":false,"level":0,"heading":"Plan"},{"index":2,"text":"Ask Sol about the 1890 atlas","done":false,"level":1,"heading":"Plan"}]}]}},
+  "cycle_summary": {"arguments":{"team":"Moon Library"},"result":{"team":"teammoon0000001","cycle":2,"start":"2026-12-28T00:00:00Z","until":"2027-01-20T15:00:00Z","bets":{"worked":1,"done":0},"bubbles":{"worked":3,"done":1},"threads":{"worked":12,"done":7},"grills":{"worked":2,"done":2}}},
+  "checkout_get": {"arguments":{"host":"laptop","tz":"America/Mexico_City"},"result":{"time":"18:30","from":"team","team_time":"18:30","tz":"America/Mexico_City","tz_set":true,"days":[1,2,3,4,5],"today":"2026-12-04","not_today":false,"next_at":"2026-12-05T00:30:00Z","due":["2026-12-03"]}},
+  "checkout_set": {"arguments":{"not_today":true},"result":{"time":"18:30","from":"team","team_time":"18:30","tz":"America/Mexico_City","tz_set":true,"days":[1,2,3,4,5],"today":"2026-12-04","not_today":true,"next_at":"2026-12-08T00:30:00Z","due":[]}}
 }

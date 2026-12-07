@@ -1792,7 +1792,8 @@ chk "...and the token keeps the requested lean profile" "$(echo "$NEWTOK" | j "[
 chk "...so it lists only the lean tools" \
   "$(curl -s -X POST "$API/mcp" -H "Authorization: Bearer $TOK" -H "$JS" -H 'Accept: application/json, text/event-stream' \
      -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | sed -nE 's/^data: (.*)$/\1/p' | tail -1 \
-     | python3 -c 'import sys,json;print(len(json.load(sys.stdin)["result"]["tools"]))')" 9
+     | python3 -c 'import sys,json;print(",".join(sorted(t["name"] for t in json.load(sys.stdin)["result"]["tools"])))')" \
+  "agents_md,checkout_get,checkout_set,cycle_cut,cycle_summary,document_read,document_search,dump_capture,for_you,project_board,project_list,sequence_next,team_list,thread_get,todo_list"
 
 # Releases: what each agent has (this token is lean: it reads the short
 # guide, whose release is `operators_lean`). `initialize` brings `instructions` with the

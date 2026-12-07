@@ -33,6 +33,22 @@ type Draft struct {
 	Summary   string     `json:"summary"`
 	Items     []Item     `json:"items"`
 	Questions []Question `json:"questions"`
+	// A TL;DR per project the items touch.
+	Projects []TLDR `json:"projects,omitempty"`
+}
+
+// TLDR is the gist of a day's work in one project, as the draft writes it.
+type TLDR struct {
+	Project string `json:"project"`
+	Text    string `json:"tldr"`
+}
+
+// Project is one project of a Report as its page groups it: its TL;DR, if
+// the draft wrote one.
+type Project struct {
+	Slug string `json:"slug"`
+	Name string `json:"name"`
+	TLDR string `json:"tldr,omitempty"`
 }
 
 // Item is one thing that changed.
@@ -138,6 +154,12 @@ type View struct {
 	// required questions still unanswered
 	Missing []string `json:"missing_required"`
 	Mine    bool     `json:"mine"`
+	// The projects the reader sees that the Report touches, and the project
+	// (slug) of each thread and bubble its items and choices name; for a
+	// scoped /collect Report, its project. The page groups items by these.
+	Projects []Project         `json:"projects"`
+	Homes    map[string]string `json:"homes"`
+	Scope    string            `json:"scope,omitempty"`
 }
 
 var repoTree *tree.Tree
@@ -163,6 +185,7 @@ type stored struct {
 	own       map[string]string
 	parts     []Part
 	outcome   []Outcome
+	tldrs     []TLDR
 }
 
 func decode(rec *core.Record) *stored {
@@ -176,6 +199,7 @@ func decode(rec *core.Record) *stored {
 	}
 	_ = json.Unmarshal([]byte(rec.GetString("parts")), &s.parts)
 	_ = json.Unmarshal([]byte(rec.GetString("outcome")), &s.outcome)
+	_ = json.Unmarshal([]byte(rec.GetString("tldrs")), &s.tldrs)
 	if s.answers == nil {
 		s.answers = map[string]string{}
 	}
@@ -189,6 +213,7 @@ func (s *stored) save(app core.App) error {
 	s.rec.Set("own_answers", s.own)
 	s.rec.Set("parts", s.parts)
 	s.rec.Set("outcome", s.outcome)
+	s.rec.Set("tldrs", s.tldrs)
 	if s.rec.GetString("status") != "published" {
 		status := "ready"
 		if len(s.missing()) > 0 {
@@ -228,7 +253,74 @@ func (s *stored) view(app core.App, auth *core.Record) View {
 	if u, err := app.FindRecordById("users", v.Person); err == nil {
 		v.PersonName = bubble.PersonName(u)
 	}
+	s.place(app, auth, &v)
 	return v
+}
+
+// place says where the Report's work sits: the project of each thread and
+// bubble its items and choices name, and each project's TL;DR, as far as the
+// reader sees them. Derived on every read, never stored.
+func (s *stored) place(app core.App, auth *core.Record, v *View) {
+	v.Homes, v.Projects = map[string]string{}, []Project{}
+	names := map[string]string{}
+	var order []string
+	project := func(ref string) string {
+		if ref == "" {
+			return ""
+		}
+		ws, _, err := bubble.WorkspaceFor(app, auth, ref)
+		if err != nil {
+			return ""
+		}
+		slug := ws.GetString("slug")
+		if _, ok := names[slug]; !ok {
+			names[slug] = ws.GetString("name")
+			order = append(order, slug)
+		}
+		return slug
+	}
+	thread := func(id string) {
+		if id == "" || v.Homes[id] != "" {
+			return
+		}
+		if th, err := app.FindRecordById("threads", id); err == nil {
+			if slug := project(th.GetString("workspace")); slug != "" {
+				v.Homes[id] = slug
+			}
+		}
+	}
+	if len(s.parts) == 1 {
+		v.Scope = project(s.parts[0].Project)
+	}
+	for _, it := range s.items {
+		thread(it.Thread)
+		if b := it.NewThreadBubble; b != "" && v.Homes[b] == "" {
+			if rec, err := app.FindRecordById("bubbles", b); err == nil {
+				if slug := project(rec.GetString("workspace")); slug != "" {
+					v.Homes[b] = slug
+				}
+			}
+		}
+		project(it.Project)
+	}
+	for _, q := range s.questions {
+		for _, c := range q.Choices {
+			for _, p := range c.Patch {
+				if p.Thread != nil {
+					thread(*p.Thread)
+				}
+			}
+		}
+	}
+	tldr := map[string]string{}
+	for _, t := range s.tldrs {
+		if slug := project(t.Project); slug != "" {
+			tldr[slug] = t.Text
+		}
+	}
+	for _, slug := range order {
+		v.Projects = append(v.Projects, Project{Slug: slug, Name: names[slug], TLDR: tldr[slug]})
+	}
 }
 
 func findDay(app core.App, person, day string) (*core.Record, error) {
@@ -309,6 +401,23 @@ func (s *stored) merge(d Draft, p Part, summary string) {
 			}
 		}
 		s.questions = append(s.questions, q)
+	}
+	// A project two machines both wrote about keeps both TL;DRs, joined.
+	for _, t := range d.Projects {
+		t.Project, t.Text = strings.TrimSpace(t.Project), strings.TrimSpace(t.Text)
+		if t.Project == "" || t.Text == "" {
+			continue
+		}
+		found := false
+		for i := range s.tldrs {
+			if s.tldrs[i].Project == t.Project {
+				s.tldrs[i].Text += " " + t.Text
+				found = true
+			}
+		}
+		if !found {
+			s.tldrs = append(s.tldrs, t)
+		}
 	}
 	s.parts = append(s.parts, p)
 	joined := strings.TrimSpace(s.rec.GetString("summary"))

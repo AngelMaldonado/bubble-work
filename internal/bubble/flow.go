@@ -47,6 +47,13 @@ type CycleSettings struct {
 	Start    *string `json:"cycle_start"`
 	// How long its people's Reports wait for answers (report_expiry.go).
 	ReportExpiry *int `json:"report_expiry_minutes"`
+	// How many days before the end the cycle is about to end (supercut.go).
+	EndingDays *int `json:"ending_days"`
+	// Its people's checkout: the time, the working days (ISO weekdays) and
+	// the holidays (checkout.go).
+	CheckoutTime *string   `json:"checkout_time"`
+	CheckoutDays *[]int    `json:"checkout_days"`
+	Holidays     *[]string `json:"holidays"`
 }
 
 func applyCycleSettings(t *core.Record, in CycleSettings) error {
@@ -67,6 +74,15 @@ func applyCycleSettings(t *core.Record, in CycleSettings) error {
 			return i18n.Errorf("a Report waits %d to %d minutes", MinReportExpiry, MaxReportExpiry)
 		}
 		t.Set("report_expiry_minutes", *in.ReportExpiry)
+	}
+	if in.EndingDays != nil {
+		if *in.EndingDays < MinEndingDays || *in.EndingDays > MaxEndingDays {
+			return i18n.Errorf("a cycle is about to end %d to %d days before its end", MinEndingDays, MaxEndingDays)
+		}
+		t.Set("ending_days", *in.EndingDays)
+	}
+	if err := validTeamCheckout(t, in); err != nil {
+		return err
 	}
 	if in.Start != nil {
 		d := strings.TrimSpace(*in.Start)

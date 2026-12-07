@@ -46,6 +46,7 @@ func Register(app core.App, t *tree.Tree) {
 	registerPitches(app)
 	registerOps(app, t)
 	registerVoice(app)
+	registerSuperCut(app)
 	registerSeen(app)
 	registerEvidence(app)
 	registerLanguage(app)

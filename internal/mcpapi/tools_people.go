@@ -15,7 +15,8 @@ func addTeamTools(tb *toolbox) {
 		Description: "The teams you see and your role in each (lead or member), with who is in them. A " +
 			"team is a CONTEXT: its projects, objectives, sequence, calendar, Dump and WhatsApp channel " +
 			"are its own and do not mix with another's. A personal team is seen only by whoever is in it. " +
-			"`default` is where whatever names no team goes. Creating teams and changing who is in them is " +
+			"`default` is where whatever names no team goes. Each carries its cycle: the first one's start, " +
+			"its length and its cooldown in weeks, and how many days before its end it is about to end. Creating teams and changing who is in them is " +
 			"done by hand in the app.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ none) (*mcp.CallToolResult, any, error) {
 		c, err := from(ctx)
@@ -33,7 +34,8 @@ func addTeamTools(tb *toolbox) {
 				members = append(members, map[string]string{"id": m.User, "name": m.Name, "role": m.Role})
 			}
 			out = append(out, map[string]any{"id": t.ID, "name": t.Name, "personal": t.Personal,
-				"role": t.Role, "members": members})
+				"role": t.Role, "implicit": t.Implicit, "members": members, "cycle_start": t.CycleStart, "cycle_weeks": t.CycleWeeks,
+				"cooldown_weeks": t.CooldownWeeks, "ending_days": t.EndingDays})
 		}
 		return jsonOut(map[string]any{"teams": out, "default": bubble.DefaultTeam(c.app, c.auth)}), nil, nil
 	})

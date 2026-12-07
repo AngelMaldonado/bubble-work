@@ -18,7 +18,8 @@ func addProjectTools(tb *toolbox) {
 	add(tb, "Projects", reads, "List projects", &mcp.Tool{
 		Name: "project_list",
 		Description: "Lists the projects you can see, with their id, slug, name and team (the " +
-			"context: id, name and whether it is personal).",
+			"context: id, name and whether it is personal), and its mascot when it has one (an image " +
+			"path per band: hot, dormant, rip, closed).",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ none) (*mcp.CallToolResult, any, error) {
 		c, err := from(ctx)
 		if err != nil {
@@ -33,10 +34,14 @@ func addProjectTools(tb *toolbox) {
 			if _, _, err := bubble.WorkspaceFor(c.app, c.auth, w.Id); err != nil {
 				continue
 			}
-			out = append(out, map[string]any{
+			row := map[string]any{
 				"id": w.Id, "slug": w.GetString("slug"), "name": w.GetString("name"),
 				"team": bubble.TeamRefOf(c.app, w.GetString("team")),
-			})
+			}
+			if m := bubble.MascotURLs(c.app, w); m != nil {
+				row["mascot"] = m
+			}
+			out = append(out, row)
 		}
 		return jsonOut(out), nil, nil
 	})

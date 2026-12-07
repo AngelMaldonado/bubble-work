@@ -8,7 +8,7 @@ import (
 	"github.com/AngelMaldonado/bubble-work/internal/bubble"
 )
 
-// addRepoTools registers linking and unlinking repositories.
+// addRepoTools registers linking repositories.
 func addRepoTools(tb *toolbox) {
 	type repoLinkArg struct {
 		Project string `json:"project" jsonschema:"the project's id or slug"`
@@ -35,21 +35,5 @@ func addRepoTools(tb *toolbox) {
 		}
 		return jsonOut(out), nil, nil
 	})
-
-	type repoArg struct {
-		Repo string `json:"repo" jsonschema:"the link's id (repo_list says it)"`
-	}
-	add(tb, "Projects", destroys, "Unlink repository", &mcp.Tool{
-		Name:        "repo_unlink",
-		Description: "Removes a repository linked to a project (the repository itself is not touched). Only a project lead or the global lead.",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in repoArg) (*mcp.CallToolResult, any, error) {
-		c, err := from(ctx)
-		if err != nil {
-			return nil, nil, err
-		}
-		if err := bubble.RepoUnlink(c.app, c.auth, in.Repo); err != nil {
-			return nil, nil, err
-		}
-		return jsonOut(map[string]any{"repo": in.Repo, "deleted": true}), nil, nil
-	})
+	// repo_unlink is a declared operation (internal/bubble/ops_repos.go).
 }

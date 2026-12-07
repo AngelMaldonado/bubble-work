@@ -35,7 +35,7 @@ model is mounted on top of it, and the web app is embedded in the binary.
 | `internal/dumper` | The Dumper: labels each Dump item through the model, finds repeats by embedding (vectors in `dump_vectors`, searched in memory) and tidies `dump_themes` daily |
 | `internal/watcher` | The Watcher: on a schedule, gathers each team's window of work and wraps it up through the model (`watch_runs`, `watch_reports`) |
 | `internal/aiedit` | Edit with AI: the model's proposal for a Markdown text or a selected passage of it (`POST /api/ai/edit`). It never writes: the person applies it through the screen's own save |
-| `internal/llm` | The one model client: the instance's OpenAI-compatible proxy (Settings → AI), a forced-tool `Call` for structured answers, and a `Fake` for tests |
+| `internal/llm` | The one model client: the instance's OpenAI-compatible proxy (Settings → AI), a forced-tool `Call` for structured answers, transcription, images (project mascots), and a `Fake` for tests |
 | `internal/channels` | Dump channels compiled into the binary (WhatsApp; build with `-tags nowhatsapp` to leave it out) |
 | `internal/boot`, `internal/release` | Launch, health check, rollback; download and SHA256 check of a release |
 | `migrations/` | Versioned PocketBase migrations: the schema and every API rule |
@@ -75,7 +75,9 @@ repos/<workspace-slug>/  one git repository per workspace
   README.md                the workspace's front page and conventions
   threads/                 one .md per thread, plus an optional folder beside it
   docs/                    the wiki, nested freely
+    <repo>/                  a linked GitHub repository's docs/, synced; while one syncs, all of docs/ is read-only
   assets/                  images, flat
+    github/<repo>/           the images of a synced repository's docs/, mirrored
 bin/                     (deployed only) binaries managed by `boot`
 ```
 
@@ -92,6 +94,12 @@ because a commit without its row, or a row without its file, means nothing.
 3. The file is written and committed, and an event is appended. Events under
    `threads/` warm the thread; events under `docs/` and `README.md` do not.
 4. Realtime subscribers (open tabs) receive the change.
+
+A folder synced from GitHub (`internal/bubble/wiki_github.go`) is refused to
+every write, rename and delete in `internal/bubble`, whichever door it came
+through. The sync itself writes through `tree.Batch`: the whole change in one
+commit, then one `doc-changed` event on the workspace. It runs in the
+background after the push webhook answers; a failure is retried by a cron.
 
 ## Boot and updates
 

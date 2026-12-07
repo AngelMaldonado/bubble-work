@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
+  import LoaderIcon from '@lucide/svelte/icons/loader-circle';
   import { onDestroy } from 'svelte';
   import { bandFace } from '../lib/bands';
   import type { Lifecycle } from '../lib/api';
@@ -52,6 +53,11 @@
     team?: string;
     /** from a team that is not yours: you were invited to THIS project */
     shared?: boolean;
+    /** its mascot in the mood of its band (an image URL), when it has one:
+     *  shown instead of the band's icon */
+    mascot?: string;
+    /** its mascot is being drawn: a spinner where its band or mascot goes */
+    drawing?: boolean;
   };
 
   /** A chat with the AI, as the column lists it. */
@@ -95,6 +101,7 @@
     onsearch,
     onrename,
     ondelete,
+    onavatar,
     /** create one and say which it is, so it can be named straight away */
     oncreate,
     teamList = [],
@@ -143,10 +150,12 @@
     onfocus?: () => void;
     /** open the omnibar (search and commands) */
     onsearch?: () => void;
-    onrename?: (id: string, name: string) => void;
+    onrename?: (id: string, name: string) => void | Promise<void>;
     ondelete?: (id: string) => void;
+    /** open the project's mascot ("Avatar…" in its menu) */
+    onavatar?: (id: string) => void;
     /** `team` arrives when chosen in "New project in…" (see `createIn`) */
-    oncreate?: (team?: string) => Promise<string | void> | string | void;
+    oncreate?: (team?: string) => void;
     /** the viewer's teams; with more than one the picker appears */
     teamList?: ShellTeam[];
     /** the team being worked in */
@@ -288,15 +297,18 @@
   }
   function commitRename() {
     // An empty name is not a rename, it is a deletion nobody asked for.
-    if (editing && draft.trim()) onrename?.(editing, draft.trim());
+    const id = editing;
+    const named = !!id && !!draft.trim();
     editing = null;
+    if (!id || !named) return;
+    onrename?.(id, draft.trim());
   }
   // Asking which team a new project goes to ("All teams" is a view, not a
   // destination).
   let picking = $state(false);
-  async function create(team?: string) {
-    const id = await oncreate?.(team);
-    if (typeof id === 'string' && id) startRename(id, '');
+  // The app opens its wizard (a name, then a mascot).
+  function create(team?: string) {
+    oncreate?.(team);
   }
 </script>
 
@@ -645,7 +657,9 @@
                   <Tooltip positioning={{ placement: 'right' }} openDelay={120} closeDelay={60}>
                     <Tooltip.Trigger>
                       {#snippet element(attributes: Record<string, unknown>)}
-                        <span {...attributes} class="project-buoyancy" title=""><Icon of={bandFace(p.life ?? 'dormant')} size="26px" tint /></span>
+                        <span {...attributes} class="project-buoyancy" title="">
+                          {#if p.drawing}<span class="project-drawing" role="status" aria-label={t('Drawing its mascot…')}><LoaderIcon class="size-5" /></span>{:else if p.mascot}<img class="project-mascot" src={p.mascot} alt="" />{:else}<Icon of={bandFace(p.life ?? 'dormant')} size="26px" tint />{/if}
+                        </span>
                       {/snippet}
                     </Tooltip.Trigger>
                     <Portal>
@@ -657,9 +671,10 @@
                   <Navigation.TriggerText>{p.name}</Navigation.TriggerText>
                 </Navigation.Trigger>
                 <span id={`project-production-${p.id}`} class="sr-only">{t('Last production: {when}', { when: production(p.warmAt) })}</span>
-                {#if !shutByWidth && (onrename || ondelete)}
+                {#if !shutByWidth && (onrename || ondelete || onavatar)}
                   <Menu onSelect={(e: { value: string }) => {
                     if (e.value === 'rename') startRename(p.id, p.name);
+                    if (e.value === 'avatar') onavatar?.(p.id);
                     if (e.value === 'delete') ondelete?.(p.id);
                     if (e.value.startsWith('move:')) onmove?.(p.id, e.value.slice(5));
                   }}>
@@ -673,6 +688,7 @@
                       <Menu.Positioner>
                         <Menu.Content>
                           {#if onrename}<Menu.Item value="rename"><Menu.ItemText>{t('Rename')}</Menu.ItemText></Menu.Item>{/if}
+                          {#if onavatar}<Menu.Item value="avatar"><Menu.ItemText>{t('Avatar…')}</Menu.ItemText></Menu.Item>{/if}
                           {#if onmove && !p.shared}
                             {#each teamList.filter((tm) => tm.id !== p.team) as tm (tm.id)}
                               <Menu.Item value={`move:${tm.id}`}><Menu.ItemText>{t('Move to {team}', { team: `${tm.personal ? '🔒 ' : ''}${tm.name}` })}</Menu.ItemText></Menu.Item>
@@ -964,6 +980,13 @@
   }
 
   .project-buoyancy { display: inline-grid; place-items: center; flex: none; width: 28px; height: 28px; }
+  /* A project's own mascot, in its band's mood, where the band icon goes. */
+  .project-mascot { width: 26px; height: 26px; object-fit: contain; border-radius: 8px; }
+  /* Its mascot is being drawn: a spinner where its state shows. */
+  .project-drawing { display: inline-grid; place-items: center; width: 26px; height: 26px; color: var(--muted); }
+  .project-drawing :global(svg) { animation: project-spin 0.9s linear infinite; }
+  @keyframes project-spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .project-drawing :global(svg) { animation: none; } }
   .menu-row { border: none; background: transparent; text-align: left; cursor: pointer; }
   /* The menu is portalled to <body>: it is styled by its class. */
   :global(.shell-menu) { min-width: 13rem; }

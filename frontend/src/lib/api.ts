@@ -9,6 +9,8 @@ import { i18n, t } from './i18n';
 import { named } from './people';
 import type { DeptRole } from './personRole';
 import { forYouList } from './forYou';
+import { mascotFromRow, type MascotIteration, type MascotJobRow, type MascotRow, type MascotSet } from './mascot';
+import type { GitHubRepo } from './githubRepos';
 
 export type Lifecycle = 'hot' | 'dormant' | 'rip' | 'closed';
 
@@ -270,7 +272,22 @@ export type BoardLink = { from: string; to: string; kind: 'dependency' | 'relate
  *  opens it. */
 export type BoardWorkspace = { id: string; slug: string; name: string; team?: string; team_name?: string };
 
-export type Workspace = { id: string; name: string; slug: string; team?: string };
+export type Workspace = {
+  id: string; name: string; slug: string; team?: string;
+  /** the chosen mascot's iteration (`project_avatars`), if any */
+  avatar?: string;
+  /** that mascot's pictures, from the expanded relation */
+  mascot?: MascotSet;
+};
+
+/** A workspace record with its mascot expanded, as the column reads it. */
+type WorkspaceRow = Workspace & { expand?: { avatar?: MascotRow } };
+const withMascot = ({ expand, ...w }: WorkspaceRow): Workspace => ({ ...w, mascot: mascotFromRow(expand?.avatar) });
+
+/** A project's mascot iterations, newest first; `can_edit`: may draw and
+ *  choose (who may rename it); `images`: the instance has an image model;
+ *  `drawing`: a job is under way in the project. */
+export type MascotList = { iterations: MascotIteration[]; chosen: string; can_edit: boolean; images: boolean; drawing: boolean };
 
 /** A team's thread template: a named starting document. */
 export type ThreadTemplate = { id: string; name: string; body: string; is_default: boolean; position: number };
@@ -608,7 +625,24 @@ export type Member = {
  *  warms nothing; it is the first thing somebody looks for at three a.m. */
 /** A code repository linked to the workspace. `name` may be empty: then the
  *  URL says it, which is how a repository is called out loud. */
-export type Repo = { id: string; workspace: string; url: string; name?: string; hooked?: boolean };
+export type Repo = {
+  id: string;
+  workspace: string;
+  url: string;
+  name?: string;
+  hooked?: boolean;
+  /** connected with the project's GitHub token: the webhook's id on GitHub */
+  gh_hook?: number;
+  /** the folder under docs/ its docs/ is synced into (read-only while connected) */
+  wiki_dir?: string;
+  wiki_pending?: boolean;
+  wiki_error?: string;
+  wiki_synced?: string;
+};
+
+/** A project's GitHub connection. The token never comes back: only its last
+ *  four characters, to a lead. */
+export type GitHubConn = { connected: boolean; login?: string; key_hint?: string };
 
 export type InvGroup = {
   id: string;
@@ -648,6 +682,13 @@ export type Doc = {
   /** the same text rendered by the SERVER, so every surface shows one thing */
   html: string;
   done: number;
+  /** a wiki page synced from GitHub: `owner/repo`; read-only here */
+  source?: string;
+  /** the file on GitHub, where it is changed */
+  source_url?: string;
+  /** the repositories the project's wiki is synced from: while there is one,
+   *  every page under docs/ is read-only here and changed with a commit there */
+  wiki_from?: string[];
 };
 
 /** How much was written to a file within a window. Added and removed kept
@@ -1013,10 +1054,11 @@ class Api {
   }
 
   async workspaces() {
-    const out = await this.call<{ items: Workspace[] }>(
-      '/api/collections/workspaces/records?perPage=200&sort=name',
+    // The chosen mascot comes expanded: the column draws it with no second request.
+    const out = await this.call<{ items: WorkspaceRow[] }>(
+      '/api/collections/workspaces/records?perPage=200&sort=name&expand=avatar',
     );
-    return out.items;
+    return out.items.map(withMascot);
   }
 
   createWorkspace(name: string, slug: string, team = '') {
@@ -1150,11 +1192,41 @@ class Api {
     });
   }
 
-  renameWorkspace(id: string, name: string) {
-    return this.call<Workspace>(`/api/collections/workspaces/records/${id}`, {
+  async renameWorkspace(id: string, name: string) {
+    const out = await this.call<WorkspaceRow>(`/api/collections/workspaces/records/${id}?expand=avatar`, {
       method: 'PATCH',
       body: JSON.stringify({ name }),
     });
+    return withMascot(out);
+  }
+
+  // ---- a project's mascot (drawn by the instance's image model) ----
+
+  avatars(workspace: string) {
+    return this.call<MascotList>(`/api/workspaces/${workspace}/avatars`);
+  }
+  /** Starts drawing an iteration: from the project's name, or an edit of
+   *  `from`. Answers at once with the iteration and its job ("draw"); the
+   *  drawing takes 20–60 s in the background. While the project has a job
+   *  under way, answers that one's iteration and starts nothing. */
+  avatarCreate(workspace: string, body: { prompt?: string; from?: string }) {
+    return this.call<MascotIteration>(`/api/workspaces/${workspace}/avatars`, { method: 'POST', body: JSON.stringify(body) });
+  }
+  /** Starts drawing an iteration's missing band variants, in parallel in the
+   *  background; answers at once (its job "variants"). */
+  avatarVariants(avatar: string) {
+    return this.call<MascotIteration>(`/api/avatars/${avatar}/variants`, { method: 'POST' });
+  }
+  /** The mascot iterations with a job (live or stale: `drawingProjects`
+   *  tells), across the projects the person sees. */
+  async avatarJobs() {
+    const q = new URLSearchParams({ perPage: '200', filter: "job != ''", fields: 'id,workspace,job,job_started', skipTotal: '1' });
+    const out = await this.call<{ items: MascotJobRow[] }>(`/api/collections/project_avatars/records?${q}`);
+    return out.items;
+  }
+  /** Chooses the project's mascot ('' goes back to the band icons). */
+  avatarChoose(workspace: string, avatar: string) {
+    return this.call<MascotList>(`/api/workspaces/${workspace}/avatar`, { method: 'POST', body: JSON.stringify({ avatar }) });
   }
 
   // The slug is NOT renamed with it. It is the workspace's address on disk —
@@ -1536,12 +1608,17 @@ class Api {
     return this.call<{ markdown: string; message: string }>('/api/ai/edit', { method: 'POST', body: JSON.stringify(body) });
   }
   /** Global lead only. An empty key keeps the saved one. */
-  saveAiConfig(body: { base_url?: string; api_key?: string; model?: string; transcribe_model?: string; clear?: boolean }) {
+  saveAiConfig(body: { base_url?: string; api_key?: string; model?: string; transcribe_model?: string; image_model?: string; clear?: boolean }) {
     return this.call<AiConfig>('/api/ai/config', { method: 'POST', body: JSON.stringify(body) });
   }
   /** Lists the proxy's models: with what was typed, or with what is saved. */
   testAi(body: { base_url?: string; api_key?: string } = {}) {
     return this.call<{ models: string[]; ms: number; base_url?: string }>('/api/ai/test', { method: 'POST', body: JSON.stringify(body) });
+  }
+  /** Draws one small, low-quality image with the saved proxy and `model` (or
+   *  the saved image model). */
+  testImage(model = '') {
+    return this.call<{ ok: boolean; model: string; ms: number }>('/api/ai/test-image', { method: 'POST', body: JSON.stringify({ model }) });
   }
   grillSessions(team = '') {
     return this.call<{ sessions: GrillSession[]; configured: boolean }>(
@@ -1867,8 +1944,36 @@ class Api {
     return this.call<unknown>(`/api/repos/${id}/hook`, { method: 'DELETE' });
   }
 
-  removeRepo(id: string) {
-    return this.remove('workspace_repos', id);
+  /** Unlink a repository (`repo_unlink`). `purge`: its wiki folder
+   *  (docs/<dir>/) goes too; otherwise its pages stay as ordinary ones. */
+  removeRepo(id: string, purge = false) {
+    return this.call<{ repo: string; deleted: boolean; purged?: string; removed?: number }>(
+      `/api/repos/${id}${purge ? '?purge=true' : ''}`, { method: 'DELETE' });
+  }
+
+  // ---- the project's GitHub token -----------------------------------------
+  //
+  // A lead pastes it once; it never comes back. With it the box lists the
+  // repositories it sees, and linking one registers its webhook on GitHub and
+  // syncs its docs/ into the wiki.
+
+  githubConn(workspace: string) {
+    return this.call<GitHubConn>(`/api/workspaces/${workspace}/github`);
+  }
+  /** An empty token keeps the one there is; `clear` removes it. */
+  setGithubToken(workspace: string, body: { token?: string; clear?: boolean }) {
+    return this.call<GitHubConn>(`/api/workspaces/${workspace}/github`, { method: 'POST', body: JSON.stringify(body) });
+  }
+  githubRepos(workspace: string) {
+    return this.call<GitHubRepo[]>(`/api/workspaces/${workspace}/github/repos`);
+  }
+  /** Link `owner/repo` with the token: the webhook on GitHub, then its docs/. */
+  linkGithubRepo(workspace: string, repo: string) {
+    return this.call<Repo>(`/api/workspaces/${workspace}/github/repos`, { method: 'POST', body: JSON.stringify({ repo }) });
+  }
+  /** Connect a repository already linked, with the token instead of by hand. */
+  connectRepoGithub(id: string) {
+    return this.call<Repo>(`/api/repos/${id}/github`, { method: 'POST' });
   }
 
   /** My role HERE. The global lead writes everywhere; everybody else, only
@@ -2299,7 +2404,9 @@ class Api {
 /** The instance's AI (Settings → AI). The key never travels: `key_hint`. */
 export type AiConfig = { configured: boolean; model: string; base_url?: string; key_hint?: string; updated?: string;
   /** the model behind /audio/transcriptions, for voice notes (global lead) */
-  transcribe_model?: string; transcribes?: boolean };
+  transcribe_model?: string; transcribes?: boolean;
+  /** the model behind /images/*, for project mascots (global lead) */
+  image_model?: string; images?: boolean };
 
 export type GrillMode = 'chat' | 'plan' | 'spec';
 export type GrillSession = {

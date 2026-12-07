@@ -32,12 +32,13 @@ What is still to come is in the [roadmap](roadmap.md).
 |---|---|
 | **Team** | A context of work: its workspaces, objectives, sequence, calendar, Dump and channel. A **personal team** is private to one person, even from a global lead. |
 | **Workspace** | The boundary of a body of work (a project) inside one team. It is one git repository of markdown. The UI calls it *proyecto*. |
+| **Mascot** | A project's character, drawn by the instance's image model (Settings → AI) in the app's soft 3D look: first from the project's name, then by edits asked in words, each one an iteration kept with the project. A chosen one has four variants, one per band (hot, dormant, rip, closed), and the sidebar shows the one of the project's band instead of the band icon. Drawn and chosen by whoever may rename the project (step 2 of creating one, or "Avatar…" in its menu). Each drawing runs on the server in the background, one per project at a time: closing the modal does not stop it, and the sidebar shows a spinner on the project meanwhile. It is decoration: it warms nothing. |
 | **Bubble** | A durable grouping of related threads: the unit of *attention*. It has an outcome, owners (people: its creator unless others are named), impact, urgency and a due date, and it can be closed. The UI calls it *módulo*. |
 | **Thread** | One executable unit of work, from hours to a few days, with one markdown document. Its assignees carry it: its creator unless others are named. |
 | **Heat** | Evidence that reality changed, counted inside the heat window. |
 | **Heat window** | The rolling window (`cycle_hours` in the tuning, a week by default) that heat is measured against. Always "the last N days up to now", never a calendar interval. Set in Settings → Buoyancy. |
 | **Evidence** | A link on a thread to something outside the tool: a commit, a PR, a published deliverable. |
-| **Wiki** | A workspace's `docs/` folder: reference material that outlives any thread. |
+| **Wiki** | A workspace's `docs/` folder: reference material that outlives any thread. A linked GitHub repository's own `docs/` can be synced into it; while one is, the whole wiki is read-only here and changed with commits there (see Integrations). |
 
 People belong to teams as **lead** or **member**. A **global lead** leads every
 shared team and administers people, tokens, prompts and settings. Settings →
@@ -210,8 +211,48 @@ its own:
 | deployment failed | a failed deployment on the workspace (a flow metric) |
 
 Every provider speaks the same small set of facts (`internal/bubble/forge.go`),
-so another forge only needs an adapter. Nothing is written back to GitHub. The
-instance must be reachable from GitHub for the webhook to arrive.
+so another forge only needs an adapter. The instance must be reachable from
+GitHub for the webhook to arrive.
+
+### GitHub with a token
+
+A project lead can instead paste a GitHub token for the project (**Connect
+GitHub** in the code box). It is stored on the server, never sent back (the box
+shows whose it is and its last four characters), and it never passes through
+MCP. It needs to read the repositories' contents and manage their webhooks.
+With it:
+
+- **Add from GitHub** lists the repositories the token sees (filter box).
+  Picking one links it and registers its webhook on GitHub through the API:
+  the same events and a generated secret, so nothing is pasted by hand. ⚡ on a
+  github.com repository linked earlier does the same.
+- **Its `docs/` becomes part of the wiki**, as `docs/<repository name>/`
+  (`docs/<owner>-<name>/` when that folder is taken by another linked
+  repository or by pages written here). Markdown and `.excalidraw` files come
+  over, nested as they are; images under `docs/` come over into
+  `assets/github/<repository name>/`, and the pages' relative image links
+  (and `/docs/…` ones) find them there. The pages themselves are not
+  rewritten. It is pulled when
+  linked and again on every push to the default branch: one commit in the
+  project's tree, authored by GitHub, and one wiki event, which warms nothing.
+  A sync that fails is retried every few minutes with a growing wait.
+- **While a repository syncs, the whole wiki is read-only here**, through
+  the app and through agents alike: no page under `docs/` is written,
+  created, renamed or deleted, whether it came from GitHub or not. The wiki is
+  changed with commits to the repository. Synced pages say where they come
+  from. The project's `README.md` and threads' documents are not the wiki and
+  stay editable.
+- **Disconnecting or unlinking** deletes the webhook on GitHub and stops
+  the sync; the pages stay, as ordinary pages, and once no repository syncs
+  the wiki is editable again. Unlinking can also delete the repository's
+  wiki folder (`docs/<repository name>/`), when asked (`purge`): one commit
+  and one wiki event, which warms nothing. Forgetting the
+  token keeps the webhooks reporting and pauses the sync until a token is set
+  again.
+
+The only thing Bubble Work writes to GitHub is its own webhook in the
+repository's settings (created on connecting, deleted on disconnecting or
+unlinking). It never writes code, files, issues or comments.
 
 ## Feature tiers
 

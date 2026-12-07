@@ -124,6 +124,11 @@ func authorOf(actor string) (name, email string) {
 	if actor == "" {
 		return "bubble", "bubble@localhost"
 	}
+	// "Name <email>", as git writes it: an author who is not a person here
+	// (a sync from GitHub).
+	if name, rest, ok := strings.Cut(actor, " <"); ok && strings.HasSuffix(rest, ">") {
+		return strings.TrimSpace(name), strings.TrimSuffix(rest, ">")
+	}
 	if strings.Contains(actor, "@") {
 		return actor, actor
 	}

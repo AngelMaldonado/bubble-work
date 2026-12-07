@@ -233,7 +233,7 @@ func init() {
 		"its address: letters, digits and hyphens. If you omit it, it comes from the name": "su dirección: letras, dígitos y guiones. Si lo omites sale del nombre",
 		// tool project_list
 		"List projects": "Listar proyectos",
-		"Lists the projects you can see, with their id, slug, name and team (the context: id, name and whether it is personal).": "Lista los proyectos que puedes ver, con su id, su slug, su nombre y su equipo (el contexto: id, nombre y si es personal).",
+		"Lists the projects you can see, with their id, slug, name and team (the context: id, name and whether it is personal), and its mascot when it has one (an image path per band: hot, dormant, rip, closed).": "Lista los proyectos que puedes ver, con su id, su slug, su nombre y su equipo (el contexto: id, nombre y si es personal), y su mascota cuando la tiene (la ruta de una imagen por banda: hot, dormant, rip, closed).",
 		// tool repo_link
 		"Link repository": "Enlazar repositorio",
 		"Links a code repository to a project. Only a project lead or the global lead. A wrong URL sends people to the wrong code without anything failing: confirm it with the person.": "Enlaza un repositorio de código a un proyecto. Sólo un lead del proyecto o el lead global. Una URL equivocada manda a la gente al código equivocado sin que nada falle: confírmala con la persona.",
@@ -243,7 +243,8 @@ func init() {
 		"Where the project's CODE lives: the GitHub repositories linked to it. It is not the project's markdown tree (that is `document_list`). Each one carries its `id`; linking or removing one is `repo_link` / `repo_unlink`, for a lead.": "Dónde vive el CÓDIGO del proyecto: los repositorios de GitHub enlazados a él. No es el árbol de markdown del proyecto (eso es `document_list`). Cada uno trae su `id`; enlazar o quitar uno es `repo_link` / `repo_unlink`, de un lead.",
 		// tool repo_unlink
 		"Unlink repository": "Quitar repositorio",
-		"Removes a repository linked to a project (the repository itself is not touched). Only a project lead or the global lead.": "Quita un repositorio enlazado a un proyecto (el repositorio no se toca). Sólo un lead del proyecto o el lead global.",
+		"Removes a repository linked to a project (the repository itself is not touched). One synced with the project's GitHub token loses its webhook on GitHub, and its wiki pages stay as ordinary ones unless `purge` deletes them too. Only a project lead or the global lead.": "Quita un repositorio enlazado a un proyecto (el repositorio no se toca). Uno sincronizado con el token de GitHub del proyecto pierde su webhook en GitHub, y sus páginas de la wiki se quedan como páginas normales salvo que `purge` las borre también. Sólo un lead del proyecto o el lead global.",
+		"also delete the wiki folder its docs/ was synced into (docs/<folder>/). Off by default: the pages stay, as ordinary ones. Ask the person first.":                                                                                                                            "borrar también la carpeta de la wiki a la que se sincronizaba su docs/ (docs/<carpeta>/). Apagado por defecto: las páginas se quedan, como páginas normales. Pregúntale antes a la persona.",
 		"the link's id (repo_list says it)": "el id del enlace (repo_list lo dice)",
 		// tool sequence_next
 		"What's next": "Qué sigue",

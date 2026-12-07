@@ -34,6 +34,7 @@ Four verbs; everything else is a sub-verb.
 |---|---|
 | `just dev` | Build and run the dev session: server, UI and, on macOS, BubbleBar Dev (window `desktop`, rebuilt on every change; `BUBBLE_DEV_DESKTOP=0` leaves it out, `just dev desktop` runs only it) |
 | `just dev stop \| seed \| person \| superuser \| migrate` | Manage the local instance (`just dev help` lists them) |
+| `just dev tunnel [stop]` | A public https URL for the dev UI (Cloudflare quick tunnel, window `tunnel`). Open the app there to link a repository with the GitHub token: GitHub refuses webhooks to localhost. The URL changes on every start; link the repository again after one. |
 | `just dev users` | List existing seeded/demo users and the configured dev account, with roles, deleted status and passwords or credential locations (read-only; server not required) |
 | `just reset [dummy] [yes]` | Delete the local data and start over; `dummy` seeds the whole sample |
 | `just dev build \| bundle \| install \| clean \| hooks \| fury` | Build, toolchain, hooks, the fury lab |

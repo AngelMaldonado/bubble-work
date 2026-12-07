@@ -15,6 +15,7 @@ usage: just dev                      build and run everything in tmux
        just dev superuser upsert <email> <password>
        just dev migrate up | down 1 | history-sync
        just dev desktop [build|stop]  only BubbleBar Dev (just dev runs it too)
+       just dev tunnel [stop]        a public https URL for the UI (GitHub webhooks)
        just dev firmware [build|stop] firmware/ built on ESP Build, rebuilt on change
        just dev build | bundle | install | clean
        just dev fury listen [port] | lab up|relay|test|state|logs|status|stop
@@ -33,6 +34,7 @@ case "${1:-}" in
     exec "$BUBBLE_BIN" "$cmd" "$@" --dir "$BUBBLE_DATA"
     ;;
   desktop) shift; exec scripts/desktop.sh "$@" ;;
+  tunnel) shift; exec scripts/tunnel.sh "$@" ;;
   firmware) shift; exec scripts/firmware.sh "$@" ;;
   build) exec scripts/build.sh ;;
   bundle) cd frontend && exec bun run build ;;

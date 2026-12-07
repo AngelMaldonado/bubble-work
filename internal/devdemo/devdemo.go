@@ -306,7 +306,7 @@ func (k *kit) aiOn() error {
 		return nil
 	}
 	c, row := llm.LoadConfig(k.app)
-	k.prevAI = map[string]string{"base_url": c.BaseURL, "api_key": c.Key, "model": c.Model, "transcribe_model": c.TranscribeModel}
+	k.prevAI = map[string]string{"base_url": c.BaseURL, "api_key": c.Key, "model": c.Model, "transcribe_model": c.TranscribeModel, "image_model": c.ImageModel}
 	if row == nil {
 		col, err := k.app.FindCollectionByNameOrId("ai_config")
 		if err != nil {
@@ -318,6 +318,8 @@ func (k *kit) aiOn() error {
 	row.Set("api_key", fakeKey)
 	row.Set("model", "demo-model")
 	row.Set("transcribe_model", "demo-whisper")
+	// The demo AI draws nothing: no mascots while it is on.
+	row.Set("image_model", "")
 	return k.app.Save(row)
 }
 
@@ -340,7 +342,7 @@ func (k *kit) ai(e *core.RequestEvent) error {
 		_, row := llm.LoadConfig(e.App)
 		prev := k.prevAI
 		if prev == nil {
-			prev = map[string]string{"base_url": "", "api_key": "", "model": "", "transcribe_model": ""}
+			prev = map[string]string{"base_url": "", "api_key": "", "model": "", "transcribe_model": "", "image_model": ""}
 		}
 		for f, v := range prev {
 			row.Set(f, v)

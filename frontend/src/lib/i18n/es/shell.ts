@@ -498,6 +498,11 @@ export default {
   'It leaves the tree and the repository. What was written stays in the git history, which is where it is recovered from if needed.':
     'Sale del árbol y del repositorio. Lo escrito sigue en la historia de git, que es de donde se recupera si hacía falta.',
   'Rename the page': 'Renombrar la página',
+  'Read-only here: change it on GitHub': 'Sólo lectura aquí: se cambia en GitHub',
+  'From GitHub · {repo}': 'Desde GitHub · {repo}',
+  'This wiki is changed with commits to {repos}': 'Esta wiki se cambia con commits a {repos}',
+  'Read-only · the wiki comes from GitHub': 'Sólo lectura · la wiki viene de GitHub',
+  'The wiki comes from GitHub: a new page is a commit there': 'La wiki viene de GitHub: una página nueva es un commit allá',
   'Delete the page': 'Borrar la página',
   path: 'ruta',
   '{n} pages': '{n} páginas',

@@ -49,6 +49,8 @@
   import Inbox from './components/Inbox.svelte';
   import GrillMe from './components/GrillMe.svelte';
   import WrapUpNote from './components/WrapUpNote.svelte';
+  import ProjectMascot from './components/ProjectMascot.svelte';
+  import { drawingProjects, mascotFor, thumb, type MascotSet } from './lib/mascot';
   import { chatSeed } from './lib/chatSeed.svelte';
   import { resource } from './lib/resource.svelte';
   import Mascot from './components/Mascot.svelte';
@@ -445,25 +447,26 @@
   // Founding one takes a name AND a slug: the slug is its address on disk — the
   // git repository's directory — so it is derived once here and never follows a
   // rename. A name changes on a Tuesday; a repository must not move with it.
-  async function createWorkspace(team?: string) {
+  // Creating one is a wizard (ProjectMascot with `create`): its name, then its
+  // mascot. `creating` holds the team it is born in until then.
+  let creating = $state<{ team: string } | null>(null);
+  function createWorkspace(team?: string) {
     // In "All teams" the creator names the team ("New project in …"); the
     // current one from the preferences is hidden and is not guessed.
     if (!team && teams.viewing) {
       error = t('Choose which team the project is born in.');
       return;
     }
-    const name = t('New project');
+    creating = { team: team || teams.current };
+  }
+  async function foundWorkspace(name: string, team: string): Promise<Workspace> {
     const slug = 'ws-' + Math.random().toString(36).slice(2, 8);
-    try {
-      const made = await api.createWorkspace(name, slug, team || teams.current);
-      workspaces = [...workspaces, made];
-      // Go to it. Which workspace is on screen is the address's answer now, so
-      // a new one is somewhere you navigate rather than a variable you set.
-      go(boardUrl(made.slug));
-      return made.id; // the column names it in place
-    } catch (e) {
-      error = (e as Error).message;
-    }
+    const made = await api.createWorkspace(name, slug, team);
+    workspaces = [...workspaces, made];
+    // Go to it. Which workspace is on screen is the address's answer now, so
+    // a new one is somewhere you navigate rather than a variable you set.
+    go(boardUrl(made.slug));
+    return made;
   }
 
   /** Move a project to another team: the server requires a global lead who
@@ -486,6 +489,35 @@
       error = (e as Error).message;
     }
   }
+
+  // A project's mascot, from "Avatar…" in its menu (the wizard that creates a
+  // project has it as its second step).
+  let mascotOf = $state<{ ws: Workspace } | null>(null);
+  function openMascot(id: string) {
+    const ws = workspaces.find((w) => w.id === id);
+    if (ws) mascotOf = { ws };
+  }
+  function mascotChosen(set: MascotSet | undefined, id: string) {
+    workspaces = workspaces.map((w) => (w.id === id ? { ...w, avatar: set?.id ?? '', mascot: set } : w));
+  }
+
+  // Which projects are drawing their mascot, for the spinner in the sidebar:
+  // the iterations with a job, re-read on the realtime stream and, while one
+  // runs, every 15 s (a job also ends by going stale, with no event).
+  const mascotJobs = resource(
+    () => (signedIn ? api.avatarJobs() : Promise.resolve([])),
+    { key: () => signedIn, watch: ['project_avatars'], debounce: 500, keep: true, initial: [], onload: () => (jobsNow = Date.now()) },
+  );
+  let jobsNow = $state(Date.now());
+  const drawingIds = $derived(drawingProjects(mascotJobs.data ?? [], jobsNow));
+  $effect(() => {
+    if (!drawingIds.size) return;
+    const id = setInterval(() => {
+      jobsNow = Date.now();
+      mascotJobs.reload();
+    }, 15_000);
+    return () => clearInterval(id);
+  });
 
   // Deleting a workspace takes its rows with it — threads, bubbles, evidence —
   // because the relations cascade. The markdown survives on disk, in its repo,
@@ -953,7 +985,7 @@
   <WorkspaceSwitcher
     workspaces={workspaces.map((w) => ({ id: w.id, slug: w.slug, name: w.name }))}
     current={isAll ? '' : (current?.slug ?? '')}
-    enabled={!omni && !naming && !crew && !doomed}
+    enabled={!omni && !naming && !crew && !doomed && !mascotOf && !creating}
     onpick={(url) => go(url)} />
 {/if}
 
@@ -1080,7 +1112,7 @@
   <SignIn onDone={boot} />
 {:else}
   <Shell
-    items={sorted.map((w) => ({ id: w.id, name: w.name, hint: w.slug, hot: burning[w.id] ?? 0, life: projectBuoyancy[w.id]?.life ?? 'dormant', warmAt: projectBuoyancy[w.id]?.at ?? '', team: w.team, shared: teams.shared(w) }))}
+    items={sorted.map((w) => ({ id: w.id, name: w.name, hint: w.slug, hot: burning[w.id] ?? 0, life: projectBuoyancy[w.id]?.life ?? 'dormant', warmAt: projectBuoyancy[w.id]?.at ?? '', team: w.team, shared: teams.shared(w), mascot: thumb(mascotFor(w.mascot, projectBuoyancy[w.id]?.life ?? 'dormant'), '64x64'), drawing: drawingIds.has(w.id) }))}
     pins={[
       // The places that are not a project, in their own group above the
       // projects (`top`). Everything first: the whole board, in the team or
@@ -1148,6 +1180,7 @@
     }}
     onrename={renameWorkspace}
     ondelete={deleteWorkspace}
+    onavatar={(id) => openMascot(id)}
     oncreate={createWorkspace}
     teamList={teams.list}
     team={teams.current}
@@ -1498,6 +1531,17 @@
       </Dialog.Positioner>
     </Portal>
   </Dialog>
+{/if}
+
+{#if mascotOf}
+  {@const ws = mascotOf.ws}
+  <ProjectMascot workspace={workspaces.find((w) => w.id === ws.id) ?? ws}
+    onclose={() => (mascotOf = null)} onchosen={mascotChosen} />
+{/if}
+{#if creating}
+  {@const team = creating.team}
+  <ProjectMascot create={(name) => foundWorkspace(name, team)}
+    onclose={() => (creating = null)} onchosen={mascotChosen} />
 {/if}
 
 {#if doomed}

@@ -97,7 +97,7 @@
           // Everyone reads it: it is why something is furious. The global lead edits it.
           { id: 'fury', label: t('Fury'), face: '😡', upcoming: true },
           // The instance's AI, the one Grill Me uses: one key for everyone.
-          ...(isLead ? [{ id: 'ai', label: t('AI'), face: '🧠', upcoming: true }] : []),
+          ...(isLead ? [{ id: 'ai', label: t('AI'), face: '🧠' }] : []),
           // The AI that wraps up each stretch of work: the global lead's.
           ...(isLead ? [{ id: 'watcher', label: t('Watcher'), face: 'watcher-working', upcoming: true }] : []),
           ...(isLead ? [{ id: 'dumper', label: t('Dumper'), face: 'dumper-working', upcoming: true }] : []),

@@ -78,8 +78,17 @@ struct WorkspaceBoard {
     let slug: String
     /// Its team's id (project_list), empty on an older server.
     let team: String
+    /// Its mascot, an image path per band ("hot" → /api/files/…); empty
+    /// while it has none.
+    var mascot: [String: String] = [:]
     let bubbles: [Bubble]
     let threads: [WorkThread]
+
+    /// The project's band: its hottest bubble's, as the web's sidebar says it.
+    var band: Lifecycle {
+        let lives = Set(bubbles.map(\.lifecycle))
+        return [.hot, .dormant, .rip, .closed].first(where: lives.contains) ?? .dormant
+    }
 }
 
 struct Snapshot {
@@ -386,6 +395,10 @@ final class BubbleClient {
                           let slug = $0["slug"] as? String else { return nil }
                     return (id, name, slug, ($0["team"] as? [String: Any])?["id"] as? String ?? "")
                 }
+                var mascots: [String: [String: String]] = [:]
+                for p in list {
+                    if let id = p["id"] as? String, let m = p["mascot"] as? [String: String] { mascots[id] = m }
+                }
                 let group = DispatchGroup()
                 var boards: [String: WorkspaceBoard] = [:]
                 var firstError: String?
@@ -398,7 +411,9 @@ final class BubbleClient {
                         switch r {
                         case .success(let b):
                             if let dict = b as? [String: Any] {
-                                boards[meta.id] = Self.parseBoard(dict, meta: meta)
+                                var board = Self.parseBoard(dict, meta: meta)
+                                board.mascot = mascots[meta.id] ?? [:]
+                                boards[meta.id] = board
                             }
                         case .failure(let e):
                             firstError = firstError ?? e.localizedDescription
@@ -1241,16 +1256,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         let base = inst.config.base.absoluteString
         // With more than one instance, say which one.
         let place = { (ws: WorkspaceBoard) in self.instances.count > 1 ? "\(ws.name) · \(inst.config.host)" : ws.name }
+        // The project's mascot, in the mood of its band, when it has one.
+        let mascot = { (ws: WorkspaceBoard) in
+            ws.mascot[ws.band.rawValue].flatMap { URL(string: base + $0) }
+        }
         for (ws, b) in fresh.bubbles {
-            notifyNew(.bubble, name: b.name, workspace: place(ws), url: "\(base)/w/\(ws.slug)")
+            notifyNew(.bubble, name: b.name, workspace: place(ws), url: "\(base)/w/\(ws.slug)", image: mascot(ws))
         }
         for (ws, t) in fresh.threads {
             let seq = t.seq.map { "#\($0) " } ?? ""
-            notifyNew(.thread, name: "\(seq)\(t.name)", workspace: place(ws), url: "\(base)/w/\(ws.slug)/t/\(t.id)")
+            notifyNew(.thread, name: "\(seq)\(t.name)", workspace: place(ws), url: "\(base)/w/\(ws.slug)/t/\(t.id)",
+                      image: mascot(ws))
         }
     }
 
-    private func notifyNew(_ kind: NewKind, name: String, workspace: String, url: String) {
+    private func notifyNew(_ kind: NewKind, name: String, workspace: String, url: String, image: URL? = nil) {
         let content = UNMutableNotificationContent()
         content.title = kind == .bubble ? L("🫧 New bubble") : L("🧵 New thread")
         content.subtitle = workspace
@@ -1258,7 +1278,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         let notice: NoticeKind = kind == .bubble ? .bubble : .thread
         content.sound = Self.sound(notice)
         content.userInfo = ["url": url]
-        deliver(content, kind: notice, id: UUID().uuidString)
+        let id = UUID().uuidString
+        guard let image = image, Prefs.image(notice) != "none" else {
+            deliver(content, kind: notice, id: id)
+            return
+        }
+        Self.mascotImage(image) { [weak self] img in self?.deliver(content, kind: notice, id: id, image: img) }
+    }
+
+    /// A project's mascot, fetched once per address (its files are readable
+    /// without a session); nil when it does not load, and the kind's image
+    /// is used.
+    private static var mascots: [URL: NSImage] = [:]
+    private static func mascotImage(_ url: URL, _ done: @escaping (NSImage?) -> Void) {
+        if let img = mascots[url] { done(img); return }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 8
+        URLSession.shared.dataTask(with: req) { data, res, _ in
+            let ok = (res as? HTTPURLResponse).map { $0.statusCode == 200 } ?? false
+            let img = ok ? data.flatMap(NSImage.init(data:)) : nil
+            DispatchQueue.main.async {
+                if let img = img { mascots[url] = img }
+                done(img)
+            }
+        }.resume()
     }
 
     // MARK: Icon
@@ -1425,15 +1468,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     /// macOS's own. The macOS one is still sent, silent, when
     /// BubbleBar's alert style there is None: it lands in Notification Center
     /// without a second banner.
-    private func deliver(_ content: UNMutableNotificationContent, kind: NoticeKind, id: String) {
-        if let attachment = Self.attachment(kind) { content.attachments = [attachment] }
+    /// `image` stands in for the kind's own (a project's mascot).
+    private func deliver(_ content: UNMutableNotificationContent, kind: NoticeKind, id: String, image: NSImage? = nil) {
+        let picture = image ?? Self.noticeImage(kind)
+        if let attachment = picture.flatMap({ Self.attachment($0) }) { content.attachments = [attachment] }
         guard Prefs.bannerStyle else {
             UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
             return
         }
         let info = content.userInfo
         banners.show(Banner(kind: kind, title: content.title, subtitle: content.subtitle, body: content.body,
-                            image: Self.noticeImage(kind))) { [weak self] in self?.handleNotice(info) }
+                            image: picture)) { [weak self] in self?.handleNotice(info) }
         playSound(Prefs.sound(kind))
         content.sound = nil
         UNUserNotificationCenter.current().getNotificationSettings { s in
@@ -1477,10 +1522,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
 
     /// A kind of notification's image, as chosen in Settings: its own (the orb
     /// while the bundle has none), the orb, or none.
-    private static func attachment(_ kind: NoticeKind) -> UNNotificationAttachment? {
-        noticeImage(kind).flatMap { attachment($0) }
-    }
-
     /// The image itself: for the attachment, or BubbleBar's own banner.
     static func noticeImage(_ kind: NoticeKind) -> NSImage? {
         let orb = NSImage(named: "bubble") ?? brandOrb(diameter: 128)

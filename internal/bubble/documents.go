@@ -399,6 +399,9 @@ func registerDocuments(app core.App, t *tree.Tree) {
 				return e.BadRequestError(
 					"a thread's own document goes when the thread does", err)
 			}
+			if err := refuseSynced(e.App, ws.Id, doc); err != nil {
+				return Fail(e, err)
+			}
 			if err := t.Remove(repo, doc, actorLabel(e.Auth), "delete: "+doc); err != nil {
 				return e.BadRequestError(err.Error(), err)
 			}
@@ -680,6 +683,12 @@ func RenameDoc(app core.App, auth *core.Record, t *tree.Tree, ws *core.Record, r
 	}
 	if to == tree.Readme || toArea != area {
 		return "", i18n.Errorf("%q is not a place for this file", to)
+	}
+	// Out of a folder synced from GitHub, or into one: both are writes there.
+	for _, p := range []string{from, to} {
+		if err := refuseSynced(app, ws.Id, p); err != nil {
+			return "", err
+		}
 	}
 	if to == from {
 		return to, nil

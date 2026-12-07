@@ -163,6 +163,7 @@ await main(async () => {
     [
       ...lines,
       ...(desktop ? [`desktop    BubbleBar Dev in the menu bar, rebuilt on every change`] : []),
+      `tunnel     just dev tunnel   ${dim('a public https URL, for what must reach it from outside (GitHub webhooks)')}`,
       `session    ${TMUX}   ${dim('detach Ctrl-b d · stop just dev stop')}`,
     ],
     green('Bubble Work is running'),

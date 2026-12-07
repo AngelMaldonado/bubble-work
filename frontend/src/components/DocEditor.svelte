@@ -53,7 +53,11 @@
     onmode,
     aiWhat = '',
     aiDock = 'inline',
+    readonly = false,
   }: {
+    /** Read only: no markdown view to write in (a wiki page synced from
+     *  GitHub is changed there). The changes view stays. */
+    readonly?: boolean;
     /** where the "Edit with AI" bar sits: under the document, or floating in
      *  the HUD at the bottom centre (a full page, such as a thread's) */
     aiDock?: 'inline' | 'hud';
@@ -322,7 +326,14 @@
     }
   }
 
+  // A page that turns read-only while it is open (it was synced meanwhile)
+  // leaves the editor.
+  $effect(() => {
+    if (readonly && mode === 'write') mode = 'read';
+  });
+
   function toWrite() {
+    if (readonly) return;
     if (mode === 'read' && readBox) {
       const at = lineAt(blocksOf(readBox), viewTop(readBox).top);
       const still = at !== null && readShown !== null && Math.abs(at - readShown) < 0.5;
@@ -532,10 +543,12 @@
       class:on={mode === 'read'}
       aria-pressed={mode === 'read'}
       onclick={() => mode !== 'read' && toRead()}>{t('rendered')}</button>
-    <button
-      class:on={mode === 'write'}
-      aria-pressed={mode === 'write'}
-      onclick={() => mode !== 'write' && toWrite()}>markdown</button>
+    {#if !readonly}
+      <button
+        class:on={mode === 'write'}
+        aria-pressed={mode === 'write'}
+        onclick={() => mode !== 'write' && toWrite()}>markdown</button>
+    {/if}
     {#if ondiff}
       <button
         class:on={mode === 'diff'}

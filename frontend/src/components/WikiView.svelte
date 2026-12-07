@@ -42,7 +42,18 @@
     onnew,
     ondelete,
     onrename,
+    source = '',
+    sourceUrl = '',
+    wikiFrom = [],
+    locked = false,
   }: {
+    /** synced from GitHub (`owner/repo`): read here, changed there */
+    source?: string;
+    sourceUrl?: string;
+    /** the repositories the whole wiki comes from, when this page is not one of theirs */
+    wikiFrom?: string[];
+    /** read-only: the page comes from GitHub, or the whole wiki does */
+    locked?: boolean;
     workspace: string;
     /** the file, as it sits on disk: docs/arquitectura/overview.md */
     path: string;
@@ -119,6 +130,16 @@
       <span class="sep" aria-hidden="true">/</span><h2 class="ttl">{name}</h2>
     </nav>
     <span class="chips">
+      {#if source}
+        <!-- Where it is changed: this copy is read-only, and the sync would
+             overwrite an edit here anyway. -->
+        <a class="chip from" href={sourceUrl || undefined} target="_blank" rel="noopener noreferrer"
+          title={t('Read-only here: change it on GitHub')}>{t('From GitHub · {repo}', { repo: source })}</a>
+      {:else if wikiFrom.length}
+        <!-- A page of the project's own, but the wiki is synced: it is
+             changed with a commit to one of those repositories. -->
+        <span class="chip from" title={t('This wiki is changed with commits to {repos}', { repos: wikiFrom.join(', ') })}>{t('Read-only · the wiki comes from GitHub')}</span>
+      {/if}
       <span class="chip">wiki</span>
     </span>
   </div>
@@ -161,7 +182,8 @@
              rather than drifting down as pages are added. -->
         <Navigation.Footer>
           <Navigation.Menu>
-            <Navigation.Trigger onclick={onnew} title={t('new page')}>
+            <Navigation.Trigger onclick={onnew} disabled={!onnew}
+              title={onnew ? t('new page') : t('The wiki comes from GitHub: a new page is a commit there')}>
               <PlusIcon class={sideCollapsed ? 'size-5' : 'size-4'} />
               <Navigation.TriggerText>{t('New wiki page')}</Navigation.TriggerText>
             </Navigation.Trigger>
@@ -206,8 +228,9 @@
         {html}
         {ontodo}
         {scrollKey}
+        readonly={locked}
         bind:editing
-        onsave={(md, key) => onsave?.(md, key)}
+        onsave={onsave ? (md, key) => onsave?.(md, key) : undefined}
         onheadings={(h) => (headings = h)} />
       {/if}
     </main>
@@ -278,6 +301,8 @@
     color: var(--faint);
     font-size: 0.72rem;
   }
+  a.chip.from { color: var(--muted); text-decoration: none; white-space: nowrap; }
+  a.chip.from:hover { color: var(--text); background: var(--hover); }
 
   .body { flex: 1; min-height: 0; display: flex; align-items: stretch; }
   /* `:global`, because `class="side"` is a prop handed to a component and

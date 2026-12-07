@@ -8,7 +8,9 @@
   // team that is not personal. A personal team is one person's private context:
   // only they see it. Someone else is invited to a PROJECT of the team, not to
   // the team.
-  import { api, type Features, type Person, type Team, type TeamFeatureKey, type TeamFeatureValue } from '../lib/api';
+  import { api, type Features, type Person, type Team, type TeamFeatureKey, type TeamFeatureValue, type TeamSettings } from '../lib/api';
+  import { ISO_DAYS, addHoliday, toggleDay, upcoming } from '../lib/checkout';
+  import { WEEKDAYS } from '../lib/week';
   import { TEAM_FEATURES, teamFeatureOn } from '../lib/features';
   import TeamTemplates from './TeamTemplates.svelte';
   import { teams } from '../lib/teams.svelte';
@@ -98,7 +100,9 @@
   // The cycle: every team has one. While the slider is dragged its value is a
   // draft; it is saved when it is let go.
   let draftWeeks = $state<Record<string, number>>({});
-  function setCycle(tm: Team, patch: { cycle_weeks?: number; cooldown_weeks?: number; cycle_start?: string; report_expiry_minutes?: number }) {
+  // Today in this browser, for the holidays still to come.
+  const todayISO = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })();
+  function setCycle(tm: Team, patch: TeamSettings) {
     run(`cycle:${tm.id}`, () => api.setTeamCycle(tm.id, patch));
   }
 
@@ -229,7 +233,7 @@
             </Tooltip>
           </h4>
           <span class="faint text-sm">
-            {weeks === 1 ? t('1 week') : t('{n} weeks', { n: weeks })} + {cool === 1 ? t('1 week of cooldown') : t('{n} weeks of cooldown', { n: cool })}{#if tm.cycle_start} · {t('since {start}', { start: tm.cycle_start })}{/if} · {t('Reports wait {n} min', { n: tm.report_expiry_minutes ?? 60 })}
+            {weeks === 1 ? t('1 week') : t('{n} weeks', { n: weeks })} + {cool === 1 ? t('1 week of cooldown') : t('{n} weeks of cooldown', { n: cool })}{#if tm.cycle_start} · {t('since {start}', { start: tm.cycle_start })}{/if} · {t('about to end {n} days before', { n: tm.ending_days ?? 3 })} · {t('Reports wait {n} min', { n: tm.report_expiry_minutes ?? 60 })}{#if tm.checkout_time} · {t('checkout at {time}', { time: tm.checkout_time })}{/if}
           </span>
         </div>
         {#if lead}
@@ -266,6 +270,18 @@
                   onchange={(d) => d && d !== tm.cycle_start && setCycle(tm, { cycle_start: d })} />
               </span>
             </div>
+            <!-- How many days before the end the cycle is "about to end": the
+                 screen gets a pulsing frame then (CycleFrame). -->
+            <div class="cycle-row">
+              <span class="name">{t('About to end')}</span>
+              <span class="seg" role="radiogroup" aria-label={t('When the cycle is about to end in {team}', { team: tm.name })}>
+                {#each [1, 2, 3, 5, 7, 14] as d (d)}
+                  {@const cur = tm.ending_days ?? 3}
+                  <button type="button" role="radio" aria-checked={cur === d} class:sel={cur === d}
+                    onclick={() => cur !== d && setCycle(tm, { ending_days: d })}>{d === 1 ? t('1 day') : t('{n} days', { n: d })}</button>
+                {/each}
+              </span>
+            </div>
             <!-- How long a Report waits for its person's answers after the
                  checkout, before it publishes itself with the recommendations.
                  Someone in several teams gets the shortest. -->
@@ -278,6 +294,41 @@
                     onclick={() => cur !== m && setCycle(tm, { report_expiry_minutes: m })}>{t('{n} min', { n: m })}</button>
                 {/each}
               </span>
+            </div>
+            <!-- The checkout: when its people's Reports are collected by
+                 themselves, on the machines that opted in (bw collect
+                 schedule auto, BubbleBar). Each person may set their own. -->
+            <div class="cycle-row">
+              <span class="name">{t('Checkout')}</span>
+              <input class="input time" type="time" value={tm.checkout_time ?? ''} aria-label={t('Checkout time in {team}', { team: tm.name })}
+                onchange={(e) => e.currentTarget.value !== (tm.checkout_time ?? '') && setCycle(tm, { checkout_time: e.currentTarget.value })} />
+              {#if tm.checkout_time}
+                <button type="button" class="btn btn-sm preset-tonal-surface" onclick={() => setCycle(tm, { checkout_time: '' })}>{t('None')}</button>
+              {/if}
+              <span class="faint text-sm">{tm.checkout_time ? t('Reports are collected then, on the machines that opted in.') : t('No checkout: Reports are collected only by hand.')}</span>
+            </div>
+            <div class="cycle-row">
+              <span class="name">{t('Working days')}</span>
+              <span class="seg" role="group" aria-label={t('Working days in {team}', { team: tm.name })}>
+                {#each ISO_DAYS as d (d)}
+                  {@const days = tm.checkout_days ?? [1, 2, 3, 4, 5]}
+                  <button type="button" role="checkbox" aria-checked={days.includes(d)} class:sel={days.includes(d)} title={WEEKDAYS[d % 7]}
+                    onclick={() => setCycle(tm, { checkout_days: toggleDay(days, d) })}>{WEEKDAYS[d % 7].slice(0, 3)}</button>
+                {/each}
+              </span>
+            </div>
+            <div class="cycle-row holidays">
+              <span class="name">{t('Holidays')}</span>
+              {#each upcoming(tm.holidays ?? [], todayISO) as h (h)}
+                <span class="holiday">{h}<button type="button" aria-label={t('Remove {day}', { day: h })}
+                  onclick={() => setCycle(tm, { holidays: (tm.holidays ?? []).filter((x) => x !== h) })}>×</button></span>
+              {/each}
+              <input class="input date" type="date" min={todayISO} aria-label={t('Add a holiday in {team}', { team: tm.name })}
+                onchange={(e) => {
+                  const next = addHoliday(tm.holidays ?? [], e.currentTarget.value);
+                  e.currentTarget.value = '';
+                  if (next !== (tm.holidays ?? [])) setCycle(tm, { holidays: next });
+                }} />
             </div>
           </div>
         {/if}
@@ -392,6 +443,11 @@
   .cycle-edit :global(.name), .cycle-row .name { font-size: 1rem; font-weight: 600; }
   .said { margin-left: auto; font-size: 0.92rem; font-weight: 700; }
   .cycle-row { display: flex; align-items: center; flex-wrap: wrap; gap: 0.6rem 1rem; }
+  .cycle-row .input.time { width: 7.5rem; }
+  .cycle-row .input.date { width: 10rem; }
+  .holiday { display: inline-flex; align-items: center; gap: 0.25rem; padding: 0.1rem 0.25rem 0.1rem 0.6rem; border-radius: 999px; background: var(--line); font-size: 0.84rem; font-variant-numeric: tabular-nums; }
+  .holiday button { width: 1.3rem; height: 1.3rem; border-radius: 999px; color: var(--muted); line-height: 1; }
+  .holiday button:hover { background: var(--hover); color: var(--text); }
   .cycle :global(.info) { display: grid; place-content: center; width: 24px; height: 24px; border-radius: 999px; color: var(--muted); }
   .cycle :global(.info:hover), .cycle :global(.info[data-state='open']) { background: var(--hover); color: var(--text); }
   :global([data-scope='tooltip'][data-part='content'].iter-help) { display: grid; gap: 0.4rem; width: 20rem; max-width: 85vw; white-space: normal; font-weight: 500; line-height: 1.45; text-align: left; }

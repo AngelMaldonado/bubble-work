@@ -1,5 +1,6 @@
 <script lang="ts">
   import Loading from './components/Loading.svelte';
+  import { browserZone } from './lib/checkout';
   import Icon from './components/Icon.svelte';
   import { effectiveFeatures } from './lib/features';
   import { api, type Board as BoardData, type Features, type Person, type Prefs, type ThreadHeat, type ThreadTemplate, type Version, type Workspace } from './lib/api';
@@ -40,6 +41,7 @@
   import { teams, ALL_TEAMS } from './lib/teams.svelte';
   import { boardView, LAYOUTS, type Layout } from './lib/boardView.svelte';
   import CycleBadge from './components/CycleBadge.svelte';
+  import CycleFrame from './components/CycleFrame.svelte';
   import BrainPanel from './components/BrainPanel.svelte';
   import type { BrainEntry, BrainTab } from './lib/brain';
   import { createBrain } from './lib/brain.svelte';
@@ -234,6 +236,12 @@
       loadHeat();
       projectColors.load().catch(() => {});
       weekStart.load().catch(() => {});
+      // The checkout is read in the person's time zone: the browser says it
+      // the first time (they change it in Settings → Me).
+      api.checkout().then((c) => {
+        const tz = browserZone();
+        if (!c.tz_set && tz) api.setCheckout({ tz }).catch(() => {});
+      }, () => {});
       onboarding.check();
       releaseWelcome.check();
     }
@@ -1261,6 +1269,14 @@
   </Presence>
   {/if}
 
+
+  <!-- The team's moment in its cycle around the screen: about to end, or the
+       cooldown (and, once, the Super Cut scene when it begins). -->
+  <!-- In "All teams" the real phase is not shown (whose cycle would it be?);
+       the demo bubble still forces it, on the team it works on. -->
+  {#if teams.viewing ? teams.sharedTeams[0] : teams.team}
+    <CycleFrame team={(teams.viewing ? teams.sharedTeams[0] : teams.team)!} inView={!teams.viewing} />
+  {/if}
 
   <!-- A chat keeps the screen to the conversation: none of these over it. -->
   {#if route.kind !== 'chat'}

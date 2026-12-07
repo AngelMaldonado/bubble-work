@@ -4,7 +4,7 @@
   // My user: the name what I write is signed with, my face and my password. The
   // email is shown and not changed: doing it right means verifying the new one
   // by email, and this instance sends no email.
-  import { api, avatarUrl, type Person } from '../lib/api';
+  import { api, avatarUrl, type Checkout, type Person } from '../lib/api';
   import { limited } from '../lib/limits.svelte';
   import FilterPick from './FilterPick.svelte';
   import { weekStart } from '../lib/weekStart.svelte';
@@ -17,8 +17,33 @@
   import { sidebar } from '../lib/sidebar.svelte';
   import { teams, ALL_TEAMS } from '../lib/teams.svelte';
   import { backdrops, backdropVars, PALETTE, type Backdrop } from '../lib/backdrop.svelte';
+  import { zones } from '../lib/checkout';
 
   let { me, onme }: { me: Person; onme?: (p: Person) => void } = $props();
+
+  // ---- checkout ----
+  // When my Report is collected by itself: my team's time or my own, in my
+  // time zone; "not today" skips today. Machines collect only where I opted
+  // in (bw collect schedule auto, BubbleBar).
+  let co = $state<Checkout | null>(null);
+  let coErr = $state('');
+  api.checkout().then((c) => (co = c), () => {});
+  async function setCo(patch: { time?: string; tz?: string; not_today?: boolean }) {
+    coErr = '';
+    try {
+      co = await api.setCheckout(patch);
+    } catch (e) {
+      coErr = (e as Error).message;
+    }
+  }
+  const nextCollect = $derived.by(() => {
+    if (!co?.next_at) return '';
+    try {
+      return new Intl.DateTimeFormat(i18n.lang, { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', timeZone: co.tz }).format(new Date(co.next_at));
+    } catch {
+      return co.next_at;
+    }
+  });
 
   // ---- calendar ----
   // The day the week starts on: used by the roadmap (its weeks, its goals, the
@@ -372,6 +397,50 @@
   </div>
 
   <div class="set-card">
+    <h3>{t('Checkout')}</h3>
+    {#if !co}
+      <Loading compact label={t('Reading your checkout')} />
+    {:else}
+      <div class="fields">
+        <div class="field">
+          <span class="name">{t('Your Report is collected at')}</span>
+          <div class="set-row">
+            <input class="input co-time" type="time" value={co.own_time ?? co.team_time ?? ''} aria-label={t('Your checkout time')}
+              onchange={(e) => e.currentTarget.value && e.currentTarget.value !== (co?.own_time ?? '') && setCo({ time: e.currentTarget.value })} />
+            {#if co.own_time}
+              <button class="btn btn-sm preset-tonal-surface" onclick={() => setCo({ time: '' })}>
+                {co.team_time ? t("Follow my team's ({time})", { time: co.team_time }) : t("Follow my team's")}
+              </button>
+            {:else if co.team_time}
+              <span class="faint text-sm">{t("your team's")}</span>
+            {/if}
+          </div>
+        </div>
+        <label class="field">
+          <span class="name">{t('Time zone')}</span>
+          <select class="select" value={co.tz} onchange={(e) => setCo({ tz: e.currentTarget.value })}>
+            {#each zones(co.tz) as z (z)}<option value={z}>{z.replaceAll('_', ' ')}</option>{/each}
+          </select>
+        </label>
+        <div class="set-row">
+          <Switch checked={co.not_today} onCheckedChange={(e: { checked: boolean }) => setCo({ not_today: e.checked })}>
+            <Switch.Control><Switch.Thumb /></Switch.Control>
+            <Switch.Label>{t('Not today')}</Switch.Label>
+            <Switch.HiddenInput />
+          </Switch>
+        </div>
+        <p class="help">
+          {#if !co.time}{t('No checkout is set: your Report is collected only when you run it.')}
+          {:else if co.holiday}{t('Today is a holiday: nothing is collected.')} {#if nextCollect}{t('Next: {when}.', { when: nextCollect })}{/if}
+          {:else if nextCollect}{t('Next: {when}.', { when: nextCollect })}{/if}
+          {t('Your machines collect by themselves only where you turned it on: BubbleBar, or bw collect schedule auto. A machine asleep at the checkout collects the next morning.')}
+        </p>
+        {#if coErr}<p class="set-err" role="alert">{coErr}</p>{/if}
+      </div>
+    {/if}
+  </div>
+
+  <div class="set-card">
     <h3>{t('Welcome')}</h3>
     <div class="fields">
       <p class="help">{t('The screens shown to whoever comes in for the first time: what an idea, a thread and heat are.')}</p>
@@ -523,4 +592,5 @@
   .help { margin: 0; color: var(--faint); font-size: 0.88rem; line-height: 1.45; }
   .grow { flex: 1; min-width: 10rem; }
   input[readonly] { opacity: 0.75; }
+  .co-time { width: 7.5rem; }
 </style>

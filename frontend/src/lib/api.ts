@@ -133,6 +133,8 @@ export type BubbleHeat = {
   closure?: string;
   /** when it last produced anything, RFC3339 — what the cycle bar measures */
   warm_at?: string;
+  /** the freshest thing that happened to it, warm or not (its creation or its threads' latest), RFC3339 */
+  at?: string;
   /** its step in the MODULES line, which is not the threads' line: that one
    *  orders pieces and this one bodies of work. 0 or absent, outside it. */
   sequence?: number;
@@ -294,6 +296,58 @@ export type Team = {
   cycle_start?: string;
   /** minutes its people's Reports wait for answers before publishing themselves (15–180) */
   report_expiry_minutes?: number;
+  /** days before its cycle's end that the cycle is about to end (1–14, 3 by default) */
+  ending_days?: number;
+  /** its people's checkout: when their Reports are collected by themselves
+   *  ("18:30"; "" none), the working days (ISO, 1 Monday … 7 Sunday) and the
+   *  holidays (YYYY-MM-DD). */
+  checkout_time?: string;
+  checkout_days?: number[];
+  holidays?: string[];
+};
+
+/** What a lead sets on a team: any of these. */
+export type TeamSettings = {
+  cycle_weeks?: number; cooldown_weeks?: number; cycle_start?: string; report_expiry_minutes?: number; ending_days?: number;
+  checkout_time?: string; checkout_days?: number[]; holidays?: string[];
+};
+
+/** A person's checkout (`checkout_get`): when their Report is collected by
+ *  itself, theirs or their team's, in their time zone. */
+export type Checkout = {
+  time: string;
+  from?: 'you' | 'team';
+  team_time?: string;
+  own_time?: string;
+  tz: string;
+  tz_set: boolean;
+  days: number[];
+  today: string;
+  not_today: boolean;
+  holiday?: boolean;
+  next_at?: string;
+  due: string[];
+};
+
+/** What Super Cut closed at the end of a team's cycle: its bets still open. */
+export type CycleCut = {
+  team: string;
+  cycle: number;
+  bubbles: { id: string; name: string; workspace: string; workspace_name: string }[];
+  /** how the cycle ended: done against open (internal/bubble/supercut.go) */
+  stats?: CycleStats;
+};
+
+export type Tally = { done: number; open: number };
+export type CycleStats = {
+  /** bets finished by a person, against still open at the end (cut) */
+  bets: Tally;
+  /** the team's bubbles closed during the cycle, against open at its end */
+  bubbles: Tally;
+  /** threads completed in the cycle, against still in progress at its end */
+  threads: Tally;
+  /** the viewer's own grills of the cycle: answered, against still open */
+  grills: Tally;
 };
 
 /** Durations of one metric, in hours. */
@@ -703,7 +757,14 @@ export type Report = {
   outcome?: ReportOutcome[];
   missing_required: string[];
   mine: boolean;
+  /** The projects it touches that the reader sees, with the draft's TL;DR. */
+  projects?: ReportProject[];
+  /** The project (slug) of each thread and bubble its items and choices name. */
+  homes?: Record<string, string>;
+  /** A scoped /collect Report's project (slug). */
+  scope?: string;
 };
+export type ReportProject = { slug: string; name: string; tldr?: string };
 
 /** A person's own hardware: the ESP collector (internal/devices). */
 export type Device = { id: string; name: string; kind: 'collector'; online: boolean; last_seen_at?: string; firmware?: string; created: string };
@@ -984,8 +1045,20 @@ class Api {
   renameTeam(id: string, name: string) {
     return this.call<{ id: string; name: string }>(`/api/teams/${id}`, { method: 'PATCH', body: JSON.stringify({ name }) });
   }
-  setTeamCycle(id: string, cycle: { cycle_weeks?: number; cooldown_weeks?: number; cycle_start?: string; report_expiry_minutes?: number }) {
+  setTeamCycle(id: string, cycle: TeamSettings) {
     return this.call<{ id: string }>(`/api/teams/${id}`, { method: 'PATCH', body: JSON.stringify(cycle) });
+  }
+  /** My checkout: when my Report is collected by itself. */
+  checkout() {
+    return this.call<Checkout>('/api/me/checkout');
+  }
+  /** My own checkout time ("" follows the team's), time zone, or "not today". */
+  setCheckout(patch: { time?: string; tz?: string; not_today?: boolean }) {
+    return this.call<Checkout>('/api/me/checkout', { method: 'PATCH', body: JSON.stringify(patch) });
+  }
+  /** What Super Cut closed at the end of the team's cycle `cycle`. */
+  cycleCut(team: string, cycle: number) {
+    return this.call<CycleCut>(`/api/teams/${team}/cut?cycle=${cycle}`);
   }
   async teamTemplates(team: string) {
     return (await this.call<{ templates: ThreadTemplate[] }>(`/api/teams/${team}/templates`)).templates;

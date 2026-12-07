@@ -32,6 +32,8 @@ export const ICONS = [
   // raccoon; the Watcher, an owl.
   'dumper-working', 'dumper-asleep', 'dumper-error',
   'watcher-working', 'watcher-asleep', 'watcher-error',
+  // The checkout: when the day's Report is collected (Settings, BubbleBar).
+  'alarm',
 ] as const;
 export type IconName = (typeof ICONS)[number];
 

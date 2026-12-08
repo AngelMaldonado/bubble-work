@@ -17,10 +17,14 @@
   import { furyIcon } from '../lib/icons';
   import { resource } from '../lib/resource.svelte';
   import { t } from '../lib/i18n';
+  import { hudRow } from '../lib/viewport.svelte';
 
   let { onopen }: { onopen: (it: { kind: string; id: string; workspace: string; seq?: number }) => void } = $props();
 
   let open = $state(false);
+  // On a phone the orb sits in the HUD's row, which cuts whatever sticks out
+  // of it: the list leaves for the body and opens as a sheet over the row.
+  let fanEl = $state<HTMLElement | null>(null);
 
   // The placeholder follows the same rollout marker as Settings → Features.
   const upcoming = TEAM_FEATURES.find((f) => f.key === 'fury')?.upcoming;
@@ -60,8 +64,19 @@
 {:else if on}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="orb" class:open onmouseenter={() => (open = true)} onmouseleave={() => (open = false)}
-    onfocusin={() => (open = true)} onfocusout={(e) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) open = false; }}>
-    <div class="fan" aria-label={t('Your work with fury')}>
+    onfocusin={() => (open = true)} onfocusout={(e) => { const to = e.relatedTarget as Node | null; if (!(e.currentTarget as HTMLElement).contains(to) && !fanEl?.contains(to)) open = false; }}>
+    {#if hudRow.on}<Portal>{@render fan()}</Portal>{:else}{@render fan()}{/if}
+
+    <button class="box lv{lvl}" aria-expanded={open} aria-label={say} title={say} onclick={() => (open = !open)}>
+      {#if lvl === 3}<FuryFlames from={8} to={92} place="around" size={20} />{/if}
+      <span class="head"><Icon of={furyIcon(lvl)} tint size="44px" /></span>
+      {#if items.length}<span class="count lv{lvl}">{items.length}</span>{/if}
+    </button>
+  </div>
+{/if}
+
+{#snippet fan()}
+    <div class="fan" class:shown={open} class:sheet={hudRow.on} bind:this={fanEl} aria-label={t('Your work with fury')}>
       <div class="head-row" class:fury-fire={lvl === 3}>
         {#if lvl === 3}<FuryFlames from={10} to={92} place="inside" size={26} opacity={0.5} />{/if}
         <b>{t('AI {name}', { name: level?.name ?? 'Zen' })}</b><span class="faint">· {t(LIGHT[lvl])}</span>
@@ -92,14 +107,7 @@
       {/each}
       {#if items.length > 8}<p class="empty">{t('and {n} more', { n: items.length - 8 })}</p>{/if}
     </div>
-
-    <button class="box lv{lvl}" aria-expanded={open} aria-label={say} title={say} onclick={() => (open = !open)}>
-      {#if lvl === 3}<FuryFlames from={8} to={92} place="around" size={20} />{/if}
-      <span class="head"><Icon of={furyIcon(lvl)} tint size="44px" /></span>
-      {#if items.length}<span class="count lv{lvl}">{items.length}</span>{/if}
-    </button>
-  </div>
-{/if}
+{/snippet}
 
 <style>
   .orb { position: relative; display: flex; flex-direction: column; align-items: flex-start; }
@@ -110,7 +118,14 @@
     opacity: 0; pointer-events: none; transform: translateY(6px);
     transition: opacity 0.16s ease, transform 0.16s cubic-bezier(0.2, 0.8, 0.3, 1);
   }
-  .orb.open .fan { opacity: 1; pointer-events: auto; transform: none; }
+  .fan.shown { opacity: 1; pointer-events: auto; transform: none; }
+  /* A phone: a sheet over the HUD's row, across the screen. */
+  .fan.sheet {
+    position: fixed; left: 0.5rem; right: 0.5rem; z-index: var(--z-float);
+    bottom: calc(0.75rem + var(--safe-b) + var(--hud-size) + 12px + 0.5rem);
+    align-items: stretch; padding: 0;
+  }
+  .fan.sheet :is(.head-row, .row, .empty) { min-width: 0; max-width: none; }
   .head-row, .row, .empty {
     display: flex; align-items: center; gap: 0.5rem;
     /* Wide enough that a thread's name and its reason read without being cut

@@ -400,6 +400,9 @@
   /* The list's column titles. */
   .cols { display: flex; align-items: center; gap: 0.75rem; margin-top: 0.8rem; padding: 0 0 0.4rem 44px; font-size: 0.78rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint); }
   .cols .c-right { margin-left: auto; }
+  /* On a phone each person is a card with its actions under the name: the
+     columns' heading names columns that are no longer there. */
+  @media (max-width: 640px) { .cols { display: none; } .list { margin-top: 0.6rem; } }
   .pager { display: flex; align-items: center; gap: 0.35rem; margin-top: 0.8rem; padding-top: 0.7rem; border-top: 1px solid var(--line); }
   .pager .grow { flex: 1; }
   .pager .pg { min-width: 2.2rem; justify-content: center; }

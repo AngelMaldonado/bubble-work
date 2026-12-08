@@ -33,6 +33,9 @@
   import InlineDiff from './InlineDiff.svelte';
   import { ai, checkAi } from '../lib/aiReady.svelte';
   import { api } from '../lib/api';
+  import EyeIcon from '@lucide/svelte/icons/eye';
+  import CodeIcon from '@lucide/svelte/icons/code-xml';
+  import DiffIcon from '@lucide/svelte/icons/git-compare';
   import { locate } from '../lib/textDiff';
 
   let {
@@ -542,12 +545,12 @@
     <button
       class:on={mode === 'read'}
       aria-pressed={mode === 'read'}
-      onclick={() => mode !== 'read' && toRead()}>{t('rendered')}</button>
+      onclick={() => mode !== 'read' && toRead()}><EyeIcon class="seg-i" aria-hidden="true" />{t('rendered')}</button>
     {#if !readonly}
       <button
         class:on={mode === 'write'}
         aria-pressed={mode === 'write'}
-        onclick={() => mode !== 'write' && toWrite()}>markdown</button>
+        onclick={() => mode !== 'write' && toWrite()}><CodeIcon class="seg-i" aria-hidden="true" />markdown</button>
     {/if}
     {#if ondiff}
       <button
@@ -557,7 +560,7 @@
           if (editor) editorLine = editor.topLine();
           save();
           mode = 'diff';
-        }}>{t('changes')}</button>
+        }}><DiffIcon class="seg-i" aria-hidden="true" />{t('changes')}</button>
     {/if}
   </div>
   {#if mode === 'write' && onattach}
@@ -675,11 +678,22 @@
      be without reaching the HUD's buttons in the bottom-right corner (about
      22rem of them); on a narrow screen, just above them. */
   .ai-dock.hud {
-    position: fixed; left: 50%; bottom: 1rem; z-index: var(--z-chrome); margin: 0;
+    position: fixed; left: 50%; bottom: calc(1rem + var(--safe-b)); z-index: var(--z-chrome); margin: 0;
     width: min(38rem, calc(100vw - 48rem)); transform: translateX(-50%);
   }
   @media (max-width: 68rem) {
-    .ai-dock.hud { width: min(38rem, calc(100vw - 2rem)); bottom: calc(1rem + 42px + 0.75rem); }
+    .ai-dock.hud { width: min(38rem, calc(100vw - 2rem)); bottom: calc(1rem + 42px + 0.75rem + var(--safe-b)); }
+  }
+  /* A phone or a tablet: the HUD is a row across the bottom (app.css,
+     HUD_ROW); the dock clears its top with a gap, not just touching it, and
+     is centred on the page beside the tree (TreePanel's --tree-edge), not on
+     the screen. */
+  @media (max-width: 720px), (pointer: coarse) and (max-width: 1366px) {
+    .ai-dock.hud {
+      bottom: calc(0.75rem + var(--hud-size) + 12px + 1rem + var(--safe-b));
+      left: calc(var(--tree-edge, 0px) + (100vw - var(--tree-edge, 0px)) / 2);
+      width: min(38rem, calc(100vw - var(--tree-edge, 0px) - 2rem));
+    }
   }
   .ai-diff { padding: 0.25rem 0; }
   .doc-bar {
@@ -703,9 +717,25 @@
   .autosave[data-state='failed'] { color: var(--color-error-500); }
   .autosave .dot { width: 0.45rem; height: 0.45rem; border-radius: 999px; background: var(--warm, var(--accent)); }
   .autosave .link { border: 0; background: none; padding: 0; color: inherit; text-decoration: underline; cursor: pointer; }
-  .seg { margin-left: auto; display: flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
-  .seg button { border: none; border-radius: 0; padding: 0.25rem 0.75rem; }
-  .seg button.on { background: var(--hover); color: var(--text); }
+  /* The view switch: frosted glass over the document scrolling under it,
+     each view with its icon (what it shows: the page, its source, its
+     changes). */
+  .seg {
+    margin-left: auto; display: flex; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 999px;
+    background: color-mix(in oklab, var(--surface-solid) 45%, transparent);
+    backdrop-filter: blur(18px) saturate(1.5); -webkit-backdrop-filter: blur(18px) saturate(1.5);
+    box-shadow: 0 6px 20px rgb(0 0 0 / 0.14);
+  }
+  .seg button { display: inline-flex; align-items: center; gap: 0.35rem; border: none; border-radius: 999px; padding: 0.25rem 0.75rem; color: var(--muted); }
+  .seg button:hover { color: var(--text); }
+  .seg button.on { background: color-mix(in oklab, var(--accent) 22%, var(--surface-solid)); color: var(--text); }
+  .seg :global(.seg-i) { width: 15px; height: 15px; flex: none; }
+  .seg button.on :global(.seg-i) { color: var(--accent); }
+  /* A phone: the switch across the row, each view an equal share. */
+  @media (max-width: 720px) {
+    .seg { flex: 1 1 100%; margin-left: 0; }
+    .seg button { flex: 1; justify-content: center; padding: 0.3rem 0.4rem; font-size: 0.86rem; }
+  }
   /* Next to the view switch, both at the right edge. With a `margin-right:
      auto` here and the other's `margin-left: auto`, they pushed in opposite
      directions and the pair ended up centred. */

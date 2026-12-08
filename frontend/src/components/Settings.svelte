@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ChevronLeftIcon from '@lucide/svelte/icons/chevron-left';
   // Settings: its own bar and its own way back, and a column with the
   // categories —Skeleton's `Navigation`, like the thread's or the sequence
   // toolbox's—, which shrinks to a rail just like the projects one.
@@ -6,8 +7,10 @@
   // The category goes in the ADDRESS (`/ajustes/tokens`): "look at your tokens"
   // is sent as a link, and reloading does not take you back to the first one.
   // Available rows link to their addresses; upcoming ones only show a tooltip.
-  import { Navigation, Portal, Tooltip } from '@skeletonlabs/skeleton-svelte';
+  import { Menu, Navigation, Portal, Tooltip } from '@skeletonlabs/skeleton-svelte';
   import InfoIcon from '@lucide/svelte/icons/info';
+  import ChevronsUpDownIcon from '@lucide/svelte/icons/chevrons-up-down';
+  import CheckIcon from '@lucide/svelte/icons/check';
   import PanelLeftIcon from '@lucide/svelte/icons/panel-left';
   import { avatarUrl, type Features, type Person } from '../lib/api';
   import { settingsUrl } from '../lib/routes';
@@ -116,10 +119,10 @@
   );
   const tabs = $derived(groups.flatMap((g) => g.tabs));
 
-  // Shrunk or open, like the projects column (the same preference); on a
-  // narrow screen, always a rail.
+  // Shrunk or open, like the projects column (the same preference). On a
+  // phone there is no column at all: a picker above the section instead.
   let railed = $state(rail.get());
-  const shut = $derived(narrow.on || railed);
+  const shut = $derived(railed);
   const layout = $derived(shut ? 'rail' : 'sidebar');
   // The list fades at the edge that still has rows behind it, like the projects one.
   const listFade = edgeFade();
@@ -143,14 +146,15 @@
 {/snippet}
 
 <div class="screen" aria-label={t('settings')}>
-  <div class="topbar">
+  <div class="topbar page-top">
     <button class="back" onclick={onback} aria-label={t('back to the board')}>
-      <span aria-hidden="true">←</span> board
+      <span class="back-text"><span aria-hidden="true">←</span> {t('board')}</span><ChevronLeftIcon class="back-chev" aria-hidden="true" />
     </button>
     <h2 class="ttl">{t('Settings')}</h2>
   </div>
 
   <div class="body">
+    {#if !narrow.on}
     <Navigation {layout} class="set-nav">
       <Navigation.Content>
         <Navigation.Header>
@@ -205,9 +209,44 @@
         </Navigation.Group>
       </Navigation.Content>
     </Navigation>
+    {/if}
 
     <main class="pane">
       <div class="column">
+        {#if narrow.on}
+          {@const here = groups.flatMap((g) => g.tabs).find((tb) => tb.id === current)}
+          <!-- The app's own menu, not a native <select>: the system draws that
+               list and the theme does not reach it. Grouped as the column is. -->
+          <Menu positioning={{ placement: 'bottom-start', sameWidth: true }}
+            onSelect={(e: { value: string }) => { if (ontab) ontab(e.value); else location.assign(settingsUrl(e.value)); }}>
+            <Menu.Trigger>
+              {#snippet element(attributes: Record<string, unknown>)}
+                <button {...attributes} type="button" class="cat-pick" aria-label={`${t('Categories')}: ${here?.label ?? ''}`}>
+                  {#if here}{@render categoryLabel(here)}{/if}
+                  <ChevronsUpDownIcon class="size-4 chev" />
+                </button>
+              {/snippet}
+            </Menu.Trigger>
+            <Portal>
+              <Menu.Positioner>
+                <Menu.Content class="team-pick-menu cat-menu">
+                  {#each groups as g (g.id)}
+                    <Menu.ItemGroup>
+                      <Menu.ItemGroupLabel>{g.label}</Menu.ItemGroupLabel>
+                      {#each g.tabs as tb (tb.id)}
+                        <Menu.Item value={tb.id} disabled={tb.upcoming}>
+                          {@render categoryLabel(tb)}
+                          {#if tb.upcoming}<span class="tag">{t('Coming soon')}</span>{/if}
+                          {#if tb.id === current}<CheckIcon class="size-4 check" aria-label={t('current')} />{/if}
+                        </Menu.Item>
+                      {/each}
+                    </Menu.ItemGroup>
+                  {/each}
+                </Menu.Content>
+              </Menu.Positioner>
+            </Portal>
+          </Menu>
+        {/if}
         <!-- The section's title, like any screen's: in display. -->
         <header class="sec-head">
           <h1 class="display sec-title">{tabs.find((tb) => tb.id === current)?.label}</h1>
@@ -257,7 +296,7 @@
 
 <style>
   .screen {
-    --topbar-h: 46px;
+    --topbar-h: calc(46px + var(--safe-t));
     position: relative;
     display: flex;
     flex-direction: column;
@@ -348,6 +387,18 @@
   :global([data-scope='tooltip'][data-part='content'].team-help) { display: grid; gap: 0.5rem; width: max-content; max-width: min(26rem, calc(100vw - 2rem)); white-space: normal; padding: 0.65rem 0.8rem; font-size: 0.88rem; font-weight: 500; line-height: 1.45; }
   :global(.team-help p) { margin: 0; }
   .column { width: 100%; max-width: 860px; margin: 0 auto; padding: 1.25rem 1rem 4rem; }
+  /* A phone's categories: one picker at the top of the section, the app's
+     menu (TeamPick's look) with the column's groups and faces. */
+  .cat-pick {
+    display: flex; align-items: center; gap: 0.6rem; width: 100%; min-height: 2.9rem; margin-bottom: 1rem; padding: 0.45rem 0.85rem;
+    border: 1px solid var(--line); border-radius: 999px;
+    background: var(--surface-solid); color: var(--text); font-size: 0.98rem; font-weight: 700; text-align: left;
+  }
+  .cat-pick :global(.chev) { flex: none; margin-left: auto; color: var(--muted); }
+  .cat-pick :global([data-part='trigger-text']) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  :global(.cat-menu) { max-height: min(28rem, calc(100dvh - 9rem)); overflow-y: auto; }
+  :global(.cat-menu [data-part='item-group-label']) { padding: 0.5rem 0.6rem 0.2rem; color: var(--faint); font-size: 0.72rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
+  :global(.cat-menu [data-part='item'][data-disabled]) { opacity: 0.5; }
 
   /* What the four sections share, once here. */
   .body :global(.set-section) { display: flex; flex-direction: column; gap: 1.25rem; }

@@ -230,4 +230,12 @@
   .merge { display: inline-flex; gap: 0.3rem; }
   .merge select { padding: 0.15rem 0.4rem; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-solid); color: var(--text); font-size: 0.85rem; max-width: 10rem; }
   .hint { margin: 0; font-size: 0.75rem; }
+  /* On a phone the toolbar is Map / Pool alone, and the fit button shares
+     its row: the panel opens under that row. */
+  @media (max-width: 720px) {
+    .panel { top: calc(var(--topbar-h, 46px) + 3.6rem); left: 0.75rem; right: 0.75rem; width: auto; bottom: calc(0.75rem + 12px + var(--hud-size) + 0.6rem + var(--safe-b)); }
+    /* The kinds in one row above the HUD; the hints are about a mouse. */
+    .legend.kinds { flex-direction: row; flex-wrap: wrap; gap: 0.2rem 0.8rem; bottom: calc(0.75rem + 12px + var(--hud-size) + 0.5rem + var(--safe-b)); }
+    .legend.hints { display: none; }
+  }
 </style>

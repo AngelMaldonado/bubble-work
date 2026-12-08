@@ -34,7 +34,7 @@
     type MascotIteration, type MascotSet,
   } from '../lib/mascot';
 
-  let { workspace, create, onclose, onchosen }: {
+  let { workspace, create, onclose, onchosen, onjob }: {
     /** the project; absent while creating one (`create`) */
     workspace?: Workspace;
     /** creating a project: step 1 names it and calls this, step 2 is its mascot */
@@ -42,6 +42,9 @@
     onclose: () => void;
     /** the project's mascot changed (undefined: back to the band icons) */
     onchosen?: (set: MascotSet | undefined, workspace: string) => void;
+    /** a drawing started: the sidebar's spinner reads the jobs again at once,
+     *  not only when the realtime stream says so */
+    onjob?: () => void;
   } = $props();
 
   // The project being drawn for: given, or made by step 1.
@@ -128,8 +131,7 @@
       now = Date.now();
       // A drawing under way shows first; else the chosen one, else the newest.
       selected = pendingJob(list.iterations)?.id ?? initialPick(list.iterations, list.chosen);
-      // The first one draws itself, from the project's name.
-      if (!list.iterations.length && list.can_edit && list.images) draw('');
+      // Nothing is drawn until asked: opening it costs no drawing.
     } catch (e) {
       error = (e as Error).message;
     }
@@ -154,6 +156,7 @@
     list = { ...list, iterations: upsert(list.iterations, it), drawing: list.drawing || !!it.job };
     selected = it.id;
     now = Date.now();
+    if (it.job) onjob?.();
   }
 
   /** A new iteration: from the project's name, or (`from`) a change to one. */
@@ -227,7 +230,10 @@
   function send(e: SubmitEvent) {
     e.preventDefault();
     const said = text.trim();
+    // With a drawing, a change of it; with none yet, the first one, from
+    // what was said.
     if (said && current?.base) draw(said, current.id);
+    else if (said && !current) draw(said);
   }
 </script>
 
@@ -277,7 +283,15 @@
                 {:else if current && !current.job}
                   <p class="err" role="alert">{current.job_error || t('This drawing did not finish.')}</p>
                 {:else if !current && !posting}
-                  <p class="faint">{list.can_edit ? t('Nothing drawn yet.') : t('No mascot drawn yet.')}</p>
+                  <div class="start">
+                    <p class="faint">{list.can_edit ? t('Nothing drawn yet.') : t('No mascot drawn yet.')}</p>
+                    {#if canDraw}
+                      <button type="button" class="btn preset-filled-primary-500" disabled={busy} onclick={() => draw('')}>
+                        <SparklesIcon class="size-4" /> {t('Draw from the name')}
+                      </button>
+                      <span class="faint hint">{t('or describe it below')}</span>
+                    {/if}
+                  </div>
                 {/if}
                 {#if current?.job === 'draw' || (!current && posting)}
                   <div class="busy" role="status">
@@ -364,11 +378,12 @@
               <span class="face" aria-hidden="true">
                 {#if busy}<LoaderIcon class="size-4 spin" />{:else}<SparklesIcon class="size-4" />{/if}
               </span>
-              <input bind:value={text} maxlength="2000" disabled={busy || !current?.base}
-                placeholder={busy ? t('Drawing…') : t('Change it: …')} aria-label={t('What to change in the selected mascot')}
+              <input bind:value={text} maxlength="2000" disabled={busy || (!!current && !current.base)}
+                placeholder={busy ? t('Drawing…') : current ? t('Change it: …') : t('Describe it: …')}
+                aria-label={current ? t('What to change in the selected mascot') : t('What the mascot looks like')}
                 autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" />
               {#if text.trim() && !busy}
-                <button type="submit" class="act send" aria-label={t('Send')} disabled={!current?.base}><ArrowUpIcon class="size-4" /></button>
+                <button type="submit" class="act send" aria-label={t('Send')} disabled={!!current && !current.base}><ArrowUpIcon class="size-4" /></button>
               {/if}
             </form>
           {:else}
@@ -431,6 +446,9 @@
   .stage img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
   .stage.working img { opacity: 0.35; filter: blur(2px); }
   .stage .err, .stage .faint { position: relative; max-width: 28rem; padding: 1rem; text-align: center; }
+  .start { position: relative; display: grid; justify-items: center; gap: 0.6rem; text-align: center; }
+  .start .faint { padding: 0; }
+  .start .hint { font-size: 0.82rem; }
   .busy { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 0.35rem; text-align: center; padding: 1rem; }
   .busy span { font-size: 0.9rem; }
 
@@ -498,11 +516,26 @@
 
   /* A phone: one column that scrolls, the stage a fixed height in it. */
   @media (max-width: 40rem) {
-    .body { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; overflow-y: auto; }
+    .body { display: flex; flex-direction: column; overflow-x: hidden; overflow-y: auto; margin-inline: -1.25rem; padding-inline: 1.25rem; }
+    .main, .side { flex: none; min-height: auto; }
     .main { overflow: visible; }
     .stage { flex: none; height: 15rem; }
     .side { padding-left: 0; border-left: 0; border-top: 1px solid var(--line); padding-top: 0.75rem; }
-    .side ul { grid-auto-flow: column; grid-auto-columns: 11rem; overflow-x: auto; }
+    /* The iterations: a strip the dialog's full width, a margin each side,
+       fading at the edges where there are more to scroll to. */
+    .side ul {
+      grid-auto-flow: column; grid-auto-columns: 6.5rem; overflow-x: auto; overflow-y: hidden;
+      margin-inline: -1.25rem; padding: 0.2rem 1.5rem; scrollbar-width: none; overscroll-behavior-x: contain;
+      mask-image: linear-gradient(to right, transparent, #000 1.5rem, #000 calc(100% - 1.5rem), transparent);
+    }
+    .side ul::-webkit-scrollbar { display: none; }
+    .iter { grid-template-columns: none; grid-template-rows: 4.5rem auto; justify-items: center; text-align: center; }
+    .iter img, .thumb-slot { width: 4.5rem; height: 4.5rem; }
+    .said { -webkit-line-clamp: 2; line-clamp: 2; }
+    /* The change to ask on its own row, above Close / Use this mascot. */
+    .foot:has(.ai-bar) { flex-wrap: wrap; }
+    .foot .ai-bar { flex: 1 1 100%; }
+    .foot:has(.ai-bar) > .btn { flex: 1 1 0; min-height: 2.6rem; }
   }
   @media (prefers-reduced-motion: reduce) {
     .pending .slot, .thumb-slot.pending { animation: none; }

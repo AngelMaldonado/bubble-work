@@ -17,6 +17,7 @@
   import { STATE_SPHERE, type Look, type Sphere } from '../lib/encoding';
   import { api } from '../lib/api';
   import { t } from '../lib/i18n';
+  import FitIcon from '@lucide/svelte/icons/maximize-2';
 
   let { nodes, universe, groups, links, kind, title = '', empty = '', resetKey, looks, onopen, tools }: {
     nodes: N[]; universe: N[]; groups: GraphGroup[]; links: GraphLink[]; kind: MapKind;
@@ -323,12 +324,25 @@
     }
     return { node: '', blob };
   }
+  // Two fingers zoom; one turns it, as the mouse does.
+  const fingers = new Map<number, { x: number; y: number }>();
+  let pinchGap = 0;
+  const gapNow = () => { const [a, b] = [...fingers.values()]; return Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)); };
   function down(ev: PointerEvent) {
-    if (ev.button !== 0) return;
+    if (ev.pointerType === 'touch') {
+      fingers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+      if (fingers.size === 2) { gesture = null; grabbing = false; pinchGap = gapNow(); cv.setPointerCapture(ev.pointerId); touch(); return; }
+    }
+    if (ev.button !== 0 || pinchGap) return;
     gesture = { x: ev.clientX, y: ev.clientY, yaw: orbit.yaw, pitch: orbit.pitch, moved: false, id: pick(ev).node };
     cv.setPointerCapture(ev.pointerId);
   }
   function move(ev: PointerEvent) {
+    if (fingers.has(ev.pointerId)) fingers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    if (pinchGap) {
+      if (fingers.size >= 2) { const g = gapNow(); zoom(g / pinchGap); pinchGap = g; }
+      return;
+    }
     if (!gesture) {
       pointerAt = { clientX: ev.clientX, clientY: ev.clientY };
       const h = pick(ev);
@@ -343,6 +357,12 @@
     orbit = { ...orbit, yaw: gesture.yaw + sign * dx * 0.006, pitch: Math.max(-1.35, Math.min(1.35, gesture.pitch + sign * dy * 0.006)) };
   }
   function up(ev: PointerEvent) {
+    fingers.delete(ev.pointerId);
+    if (pinchGap) {
+      if (cv.hasPointerCapture(ev.pointerId)) cv.releasePointerCapture(ev.pointerId);
+      if (!fingers.size) pinchGap = 0;
+      return;
+    }
     const g = gesture;
     gesture = null; grabbing = false;
     if (g?.moved) touch();
@@ -391,7 +411,7 @@
     <div class="ctrl" aria-label={t('3D view controls')}>
       <button aria-label={t('Zoom out 3D')} title={t('Zoom out')} onclick={() => zoom(1 / 1.25)}>−</button>
       <button aria-label={t('Zoom in 3D')} title={t('Zoom in')} onclick={() => zoom(1.25)}>+</button>
-      <button aria-label={t('Fit 3D')} title={t('Fit all')} onclick={fit}>⤢</button>
+      <button aria-label={t('Fit 3D')} title={t('Fit all')} onclick={fit}><span class="fit-g">⤢</span><FitIcon class="fit-i" aria-hidden="true" /></button>
       <button class:auto={spinMode === 'auto'} aria-label={spinMode === 'auto' ? t('Auto-rotate: on') : t('Auto-rotate: off')} aria-pressed={spinMode === 'auto'}
         title={spinMode === 'auto' ? t('Turns on its own; pauses with the cursor over it and 10 s after dragging it · press to turn off') : t('No auto-rotate · press to turn it on')} onclick={toggleSpin}>⟳</button>
       <button aria-label={invert ? t('Drag inverted: back to normal') : t('Invert the drag')} aria-pressed={invert} title={invert ? t('Drag inverted') : t('Invert the drag')} onclick={() => (invert = !invert)}>⇄</button>
@@ -456,5 +476,19 @@
   .empty { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 0.7rem; color: var(--muted); text-align: center; pointer-events: none; }
   .legend3d { position: absolute; left: 1rem; right: 1rem; bottom: calc(1rem + 56px + 0.5rem); text-align: right; color: var(--faint); font-size: 0.68rem; pointer-events: none; }
   @media (max-width: 1320px) { .legend3d { bottom: calc(4.75rem + 42px + 0.6rem); } }
+  /* A phone zooms with two fingers: fit and auto-rotate stay. */
+  @media (max-width: 720px) { .ctrl > button:is(:nth-child(1), :nth-child(2)), .legend3d { display: none; } }
   @media (max-width: 650px) { .gizmo { top: 8rem; } .topbar { display: flex; flex-direction: column; align-items: center; } .topbar > .ctrl-wrap { align-self: flex-start; } .pane-name { font-size: 1.15rem; } }
+  /* One row on a phone, as My Space: the title on the left; fit, rotate,
+     invert and the filters on the right, at the title's height. */
+  @media (max-width: 720px) {
+    .topbar { display: flex; flex-direction: row; align-items: center; gap: 0.5rem; }
+    .head { order: 1; flex: 0 1 auto; min-width: 0; }
+    .pane-name { overflow: hidden; text-overflow: ellipsis; }
+    .topbar > .ctrl-wrap { order: 2; align-self: center; margin-left: auto; display: flex; align-items: center; gap: 0.5rem; }
+    .tools { position: static; transform: none; }
+    .ctrl { padding: 3px; }
+    .ctrl button { width: 34px; height: 34px; display: grid; place-items: center; }
+    .gizmo { top: calc(1rem + 42px + 0.75rem); }
+  }
 </style>

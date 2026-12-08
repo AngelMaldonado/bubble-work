@@ -61,12 +61,14 @@
   import People from './components/People.svelte';
   import Presence from './components/Presence.svelte';
   import { presence } from './lib/presence.svelte';
-  import { Dialog, Portal, Tooltip } from '@skeletonlabs/skeleton-svelte';
+  import { Dialog, Menu, Portal, Tooltip } from '@skeletonlabs/skeleton-svelte';
   import Shell from './components/Shell.svelte';
   import Settings from './components/Settings.svelte';
   import SequenceView from './components/SequenceView.svelte';
   import WorkspaceSwitcher from './components/WorkspaceSwitcher.svelte';
   import ThemeToggle from './components/ThemeToggle.svelte';
+  import { narrow, hudSlot, touch, hudRow } from './lib/viewport.svelte';
+  import PlusIcon from '@lucide/svelte/icons/plus';
   import { limited } from './lib/limits.svelte';
 
   // The address IS the screen. `lib/routes.ts` says what each one looks like;
@@ -309,6 +311,8 @@
   // whatever is being looked at.
   let burning = $state<Record<string, number>>({});
   let projectBuoyancy = $state<ReturnType<typeof workspaceBuoyancy>>({});
+  /** The project in view's mascot, in its band's variant; empty without one. */
+  const projectFace = $derived(current ? thumb(mascotFor(current.mascot, projectBuoyancy[current.id]?.life ?? 'dormant'), '64x64') : '');
   async function loadHeat() {
     try {
       const all = readPlanning ? (await api.readPlanner()).board : await api.allBoard();
@@ -471,15 +475,6 @@
 
   /** Move a project to another team: the server requires a global lead who
    *  leads both. */
-  async function moveWorkspace(id: string, team: string) {
-    try {
-      const out = await api.moveWorkspace(id, team);
-      workspaces = workspaces.map((w) => (w.id === id ? { ...w, team: out.team } : w));
-    } catch (e) {
-      error = (e as Error).message;
-    }
-  }
-
   async function renameWorkspace(id: string, name: string) {
     try {
       const out = await api.renameWorkspace(id, name);
@@ -959,6 +954,14 @@
 
 <svelte:window onkeydowncapture={hotkeys} />
 
+{#snippet cornerOrbs()}
+  {#if current && route.kind !== 'sequence' && route.kind !== 'roadmap' && route.kind !== 'flow' && route.kind !== 'space' && route.kind !== 'inbox'}
+    {#if features.code}<Repos workspace={current} canWrite={hereLead} />{/if}
+  {/if}
+  {@render brainButton()}
+  {#if features.fury}<FuryOrb onopen={openFury} />{/if}
+{/snippet}
+
 {#snippet brainButton()}
   <ArtifactOrb counts={brain.feed.counts} agentLive={brain.agentLive} waiting={brain.waiting}
     calling={forYou.items.length} askers={forYou.askers}
@@ -968,7 +971,11 @@
 
 <!-- These screens put the theme in their HUD; the global one stayed underneath
      and drew a second circle (especially visible in the planner). -->
-{#if !(signedIn && ready && ['planner', 'thread', 'wiki', 'inventory', 'chat'].includes(route.kind))}
+<!-- On a phone or a tablet (hudRow) the floating row spans the bottom and carries the theme
+     itself (below), so it is not left alone in the corner. -->
+{#if !(signedIn && ready && (['planner', 'thread', 'wiki', 'inventory', 'chat'].includes(route.kind) || screen === 'planner'))
+  && !(hudRow.on && signedIn && ready && screen === 'shell' && route.kind !== 'chat')
+  && !(hudRow.on && signedIn && ready && route.kind === 'prompts')}
   <ThemeToggle />
 {/if}
 
@@ -1195,7 +1202,6 @@
       // are (`current` falls back to `workspaces[0]` there too, and does not count).
       if (current && 'slug' in route && route.slug && !teams.inScope(current)) go(allUrl);
     }}
-    onmove={me?.role === 'lead' ? moveWorkspace : undefined}
     chats={features.grillme ? (chatList.data ?? []) : undefined}
     chat={route.kind === 'chat' ? route.id : undefined}
     chatHref={chatUrl}
@@ -1263,15 +1269,10 @@
          project column. Only with a workspace open: a repository belongs to
          one, and in ALL there is none to show. -->
     <!-- A chat keeps the screen to the conversation: no corner, no HUD. -->
+    <!-- On a phone or a tablet (hudRow) the corner's orbs start the floating row instead (below). -->
     {#snippet corner()}
-      {#if route.kind !== 'chat'}
-      <div class="corner-dock">
-        {#if current && route.kind !== 'sequence' && route.kind !== 'roadmap' && route.kind !== 'flow' && route.kind !== 'space' && route.kind !== 'inbox'}
-          {#if features.code}<Repos workspace={current} canWrite={hereLead} />{/if}
-        {/if}
-        {@render brainButton()}
-        {#if features.fury}<FuryOrb onopen={openFury} />{/if}
-      </div>
+      {#if route.kind !== 'chat' && !hudRow.on}
+      <div class="corner-dock">{@render cornerOrbs()}</div>
       {/if}
     {/snippet}
   </Shell>
@@ -1283,6 +1284,20 @@
   {#if route.kind !== 'chat'}
   <Presence people={presence.around} me={api.me?.id ?? ''}>
     {#snippet ais()}
+      <!-- The project in view, by its mascot in its band's mood, before the
+           AIs and at their height. Only once it has one. -->
+      {#if current && projectFace}
+        <Tooltip positioning={{ placement: 'bottom' }} openDelay={120} closeDelay={60}>
+          <Tooltip.Trigger>
+            {#snippet element(attributes: Record<string, unknown>)}
+              <span {...attributes} class="project-face" role="img" aria-label={current?.name}><img src={projectFace} alt="" /></span>
+            {/snippet}
+          </Tooltip.Trigger>
+          <Portal>
+            <Tooltip.Positioner><Tooltip.Content>{current.name}</Tooltip.Content></Tooltip.Positioner>
+          </Portal>
+        </Tooltip>
+      {/if}
       {#each ['watcher', 'dumper'] as const as who (who)}
         <Tooltip positioning={{ placement: 'bottom' }} openDelay={120} closeDelay={60}>
           <Tooltip.Trigger>
@@ -1313,7 +1328,30 @@
 
   <!-- A chat keeps the screen to the conversation: none of these over it. -->
   {#if route.kind !== 'chat'}
-  <div class="floats">
+  <div class="floats hud-row">
+  {#if hudRow.on}<span class="hud-corner">{@render cornerOrbs()}</span><span class="hud-sep" aria-hidden="true"></span>{/if}
+  <!-- A canvas's filter button lands here on a phone (PopButton). -->
+  <span class="hud-slot" {@attach hudSlot.attach}></span>
+  <!-- Making something, on a touch screen: there a long press on the board is
+       also how a scroll starts, so the board's right-click menu is off
+       (BubbleBoard) and its two entries are here. -->
+  {#if touch.on && route.kind === 'board' && current}
+    <Menu positioning={{ placement: 'top-start' }} onSelect={(e: { value: string }) => (naming = e.value as 'bubble' | 'thread')}>
+      <Menu.Trigger>
+        {#snippet element(attributes: Record<string, unknown>)}
+          <button class="float-btn new-btn" {...attributes} aria-label={t('New…')}><PlusIcon class="size-7" /></button>
+        {/snippet}
+      </Menu.Trigger>
+      <Portal>
+        <Menu.Positioner>
+          <Menu.Content>
+            <Menu.Item value="bubble"><Menu.ItemText>{t('New bubble')}</Menu.ItemText></Menu.Item>
+            <Menu.Item value="thread"><Menu.ItemText>{t('New thread')}</Menu.ItemText></Menu.Item>
+          </Menu.Content>
+        </Menu.Positioner>
+      </Portal>
+    </Menu>
+  {/if}
   <!-- The team's cycle: the week it is in, and how far it has gone. -->
   {#if !teams.viewing && teams.team}
     <CycleBadge team={teams.team} onopen={() => go(flowUrl)} />
@@ -1406,6 +1444,7 @@
       </Portal>
     </Tooltip>
   {/if}
+  {#if hudRow.on}<ThemeToggle floating={false} />{/if}
   </div>
   {/if}
 
@@ -1536,12 +1575,12 @@
 {#if mascotOf}
   {@const ws = mascotOf.ws}
   <ProjectMascot workspace={workspaces.find((w) => w.id === ws.id) ?? ws}
-    onclose={() => (mascotOf = null)} onchosen={mascotChosen} />
+    onclose={() => (mascotOf = null)} onchosen={mascotChosen} onjob={() => mascotJobs.reload()} />
 {/if}
 {#if creating}
   {@const team = creating.team}
   <ProjectMascot create={(name) => foundWorkspace(name, team)}
-    onclose={() => (creating = null)} onchosen={mascotChosen} />
+    onclose={() => (creating = null)} onchosen={mascotChosen} onjob={() => mascotJobs.reload()} />
 {/if}
 
 {#if doomed}
@@ -1575,6 +1614,8 @@
   </div>
 {/if}
 {#if kept}<div class="kept" role="status">{kept}</div>{/if}
+<!-- iOS's status bar in the page's colour instead of a blur over it (app.css). -->
+<div class="status-fill" aria-hidden="true"></div>
 {#if brainTab && signedIn}
   <BrainPanel tab={brainTab} feed={brain.feed} forYou={forYou.items} loading={brain.loading} readError={brain.error}
     onclose={() => (brainTab = null)} onopen={openBrainEntry} onopenspace={openBrainSpace} onnoteschange={brain.reloadNotes} />
@@ -1605,6 +1646,8 @@
 <style>
   /* A chat fills the pane: the conversation scrolls inside it, not the pane. */
   .chat-screen { display: flex; height: 100%; min-height: 0; }
+  .project-face { display: inline-grid; place-items: center; width: 34px; height: 34px; margin-right: 0.3rem; }
+  .project-face img { width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 3px 5px rgb(11 18 32 / 0.25)); }
   .sleeping-mascot { display: inline-grid; place-items: center; padding: 0; border: 0; background: none; opacity: 0.75; cursor: not-allowed; }
   .attention-dock { position: fixed; right: 1rem; bottom: 4.1rem; z-index: var(--z-chrome); display: flex; align-items: center; gap: 0.5rem; }
   .attention-dock :global(.brain-orb .fan) { inset-inline-start: auto; inset-inline-end: 0; }

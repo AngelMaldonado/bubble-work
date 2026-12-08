@@ -417,6 +417,8 @@ export default {
   'Close toolbox': 'Cerrar toolbox',
   'Open toolbox': 'Abrir toolbox',
   Unsequenced: 'Sin secuenciar',
+  'Send to the sequence': 'Mandar a la secuencia',
+  'Send «{name}» to the sequence': 'Mandar «{name}» a la secuencia',
   'undecided entries': 'entradas sin decidir',
   unsequenced: 'sin secuenciar',
   'Search…': 'Buscar…',
@@ -860,6 +862,7 @@ export default {
   'Assigned to you, not opened yet': 'Asignado a ti, sin abrir todavía',
   'due {day}': 'vence {day}',
   'Nothing new for you. Bets you own and threads assigned to you that you have not opened land here.': 'Nada nuevo para ti. Aquí llegan las apuestas de las que eres responsable y los hilos que te asignaron y no has abierto.',
+  'What the Inbox is': 'Qué es el Inbox',
   'What is yours and new: the bets you own, and what was assigned to you that you have not opened yet.': 'Lo tuyo y nuevo: las apuestas de las que eres responsable, y lo que te asignaron y no has abierto todavía.',
   // The Inbox's order
   Newest: 'Más recientes',

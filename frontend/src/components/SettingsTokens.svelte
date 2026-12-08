@@ -504,6 +504,14 @@
     border-top: 1px solid var(--line);
   }
   .tok.dead { opacity: 0.55; }
+  /* On a phone a token is a card: its face and name on top, what it is and
+     what to do with it on a row of their own under the name. */
+  @media (max-width: 720px) {
+    .tok { flex-wrap: wrap; align-items: flex-start; row-gap: 0.5rem; padding: 0.8rem 0; }
+    .tok > .flex-1 { flex: 1 1 calc(100% - 32px - 0.75rem); }
+    .tok > :global(.flex-1 + *) { margin-left: calc(32px + 0.75rem); }
+    .tok > :global(.token-actions) { margin-left: auto; }
+  }
   .nokey { display: inline-grid; flex: none; place-content: center; width: 32px; height: 32px; border-radius: 9px; border: 1px dashed var(--line); color: var(--muted); }
   .tname { margin: 0; font-size: 0.98rem; font-weight: 600; }
   .meta { margin: 0.1rem 0 0; color: var(--faint); font-size: 0.82rem; }

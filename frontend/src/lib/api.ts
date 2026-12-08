@@ -1068,11 +1068,6 @@ class Api {
     });
   }
 
-  /** Move a project to another team: a global lead who leads both. */
-  moveWorkspace(id: string, team: string) {
-    return this.update<Workspace>('workspaces', id, { team });
-  }
-
   // ---- teams ----
 
   teams() {

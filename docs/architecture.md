@@ -40,7 +40,7 @@ model is mounted on top of it, and the web app is embedded in the binary.
 | `internal/boot`, `internal/release` | Launch, health check, rollback; download and SHA256 check of a release |
 | `migrations/` | Versioned PocketBase migrations: the schema and every API rule |
 | `prompts/` | What agents are told (the guide, connect prompt, grill protocols), embedded and editable by a lead in the app |
-| `frontend/` | Svelte 5, Tailwind 4 and Skeleton, built with bun into `web/dist` |
+| `frontend/` | Svelte 5, Tailwind 4 and Skeleton, built with bun into `web/dist`. Installable (manifest); a build also writes `sw.js` (`pwa/sw.js`), which keeps the app's own files and shows `offline.html` without a network: never data, nothing written offline |
 | `web/` | Embeds `web/dist`. The bundle is built, never committed. |
 | `docker/` | The image, the compose files, and the fury lab |
 | `scripts/` | Everything `just` calls: `release/`, `seed/`, `lab/` and the top-level dev scripts |

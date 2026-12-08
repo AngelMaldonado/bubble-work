@@ -63,7 +63,7 @@
   /** A chat with the AI, as the column lists it. */
   export type ShellChat = { id: string; title: string; mode: 'chat' | 'plan' | 'spec'; status: string; updated: string; pinned?: boolean };
 
-  /** A team, for the picker and for "Move to…". */
+  /** A team, for the picker. */
   export type ShellTeam = { id: string; name: string; personal: boolean };
 
   /** Something in the column that is NOT a workspace: a screen the whole app
@@ -110,7 +110,6 @@
     viewingAll = false,
     createIn = [],
     onteam,
-    onmove,
     chats,
     chat,
     chatHref = (id: string) => id,
@@ -169,8 +168,6 @@
     createIn?: ShellTeam[];
     /** a team's id, or `ALL_TEAMS` */
     onteam?: (id: string) => void;
-    /** move a project to another team (offered only to a global lead) */
-    onmove?: (id: string, team: string) => void;
     /** the person's chats with the AI; without them, no Chats section */
     chats?: ShellChat[];
     /** the chat on screen ('' = a new one), if a chat is */
@@ -215,14 +212,34 @@
     rail.set(railed);
   }
 
-  /** On a phone the wide column and the content do not fit together, so the
-   *  column collapses by itself.
-   *
-   *  And it is NOT saved: the preference belongs to whoever set it, and
-   *  overwriting it because somebody opened the app on a phone would leave
-   *  their desktop collapsed tomorrow without asking. Back on a wide screen,
-   *  what they chose comes back. */
-  const shutByWidth = $derived(narrow.on || railed);
+  /** Collapsed to the rail, as chosen. Never on a phone, where the column is
+   *  a drawer (below); and the choice is not touched there, so back on a
+   *  wide screen what they chose comes back. */
+  const shutByWidth = $derived(!narrow.on && railed);
+
+  /** On a phone there is no room for a column beside the content, not even
+   *  the rail: the column is a drawer, opened from a bar at the top and shut
+   *  again once a place is picked. */
+  let drawer = $state(false);
+
+  // Where the column ends, for what floats over the page beside it (the HUD
+  // row on a tablet: app.css, --nav-edge). Followed as it is dragged or railed;
+  // 0 on a phone, where the column is a drawer over the page.
+  $effect(() => {
+    const root = document.documentElement;
+    if (narrow.on) { root.style.setProperty('--nav-edge', '0px'); return () => root.style.removeProperty('--nav-edge'); }
+    const nav = document.querySelector<HTMLElement>('.shell-nav');
+    if (!nav) return;
+    const put = () => root.style.setProperty('--nav-edge', `${Math.round(nav.getBoundingClientRect().right)}px`);
+    put();
+    const watch = new ResizeObserver(put);
+    watch.observe(nav);
+    return () => { watch.disconnect(); root.style.removeProperty('--nav-edge'); };
+  });
+  $effect(() => {
+    void current, pinned, team, narrow.on;
+    drawer = false;
+  });
   let editing = $state<string | null>(null);
   let draft = $state('');
 
@@ -307,7 +324,9 @@
   // destination).
   let picking = $state(false);
   // The app opens its wizard (a name, then a mascot).
+  // On a phone the drawer gives way to it.
   function create(team?: string) {
+    drawer = false;
     oncreate?.(team);
   }
 </script>
@@ -383,18 +402,34 @@
   {/if}
 {/snippet}
 
-<div class="shell">
+<svelte:window onkeydown={(e) => { if (drawer && e.key === 'Escape') drawer = false; }} />
+
+<div class="shell" class:phone={narrow.on}>
+  {#if narrow.on}
+    <header class="phone-bar">
+      <button type="button" class="phone-menu" onclick={() => (drawer = true)} aria-label={t('Open the menu')}
+        aria-expanded={drawer}>
+        <MenuIcon class="size-5" />
+      </button>
+      <BrandOrb size={20} />
+      <span class="display text-base">bubble.work</span>
+    </header>
+    {#if drawer}
+      <button type="button" class="phone-scrim" aria-label={t('Close the menu')} onclick={() => (drawer = false)}></button>
+    {/if}
+  {/if}
   <!-- The workspaces live here. A workspace is the boundary for a body of work
        and the thing you switch between all day, so it gets the persistent
        column; the views get the floating buttons at the bottom right. -->
-  <Navigation layout={shutByWidth ? 'rail' : 'sidebar'} class="shell-nav" style={`--side-w: ${sideW}px`}>
+  <Navigation layout={shutByWidth ? 'rail' : 'sidebar'} class={`shell-nav${drawer ? ' open' : ''}`} inert={narrow.on && !drawer} style={`--side-w: ${sideW}px`}>
     <Navigation.Content>
       <Navigation.Header>
         <!-- The mark reads alone, which is exactly what the rail needs; the
              wordmark is what gets dropped when the column narrows, not the
              logo. -->
         <div class="brand" class:railed={shutByWidth}>
-          <Navigation.Trigger onclick={toggleRail} title={shutByWidth ? t('expand') : t('collapse')}>
+          <Navigation.Trigger onclick={() => (narrow.on ? (drawer = false) : toggleRail())}
+            title={narrow.on ? t('Close the menu') : shutByWidth ? t('expand') : t('collapse')}>
             <BrandOrb size={shutByWidth ? 26 : 22} />
             {#if !shutByWidth}<span class="display text-base">bubble.work</span>{/if}
           </Navigation.Trigger>
@@ -674,9 +709,8 @@
                 {#if !shutByWidth && (onrename || ondelete || onavatar)}
                   <Menu onSelect={(e: { value: string }) => {
                     if (e.value === 'rename') startRename(p.id, p.name);
-                    if (e.value === 'avatar') onavatar?.(p.id);
+                    if (e.value === 'avatar') { drawer = false; onavatar?.(p.id); }
                     if (e.value === 'delete') ondelete?.(p.id);
-                    if (e.value.startsWith('move:')) onmove?.(p.id, e.value.slice(5));
                   }}>
                     <Menu.Trigger>
                       {#snippet element(attributes: Record<string, unknown>)}
@@ -689,11 +723,6 @@
                         <Menu.Content>
                           {#if onrename}<Menu.Item value="rename"><Menu.ItemText>{t('Rename')}</Menu.ItemText></Menu.Item>{/if}
                           {#if onavatar}<Menu.Item value="avatar"><Menu.ItemText>{t('Avatar…')}</Menu.ItemText></Menu.Item>{/if}
-                          {#if onmove && !p.shared}
-                            {#each teamList.filter((tm) => tm.id !== p.team) as tm (tm.id)}
-                              <Menu.Item value={`move:${tm.id}`}><Menu.ItemText>{t('Move to {team}', { team: `${tm.personal ? '🔒 ' : ''}${tm.name}` })}</Menu.ItemText></Menu.Item>
-                            {/each}
-                          {/if}
                           {#if ondelete}<Menu.Item value="delete"><Menu.ItemText>{t('Delete project')}</Menu.ItemText></Menu.Item>{/if}
                         </Menu.Content>
                       </Menu.Positioner>
@@ -815,7 +844,7 @@
   {/if}
 
   <div class="col">
-    {#if !shutByWidth}
+    {#if !shutByWidth && !narrow.on}
       <!-- The column's edge: drag it to widen or narrow the sidebar. A
            focusable separator with a value is the ARIA window-splitter
            pattern, which the linter does not know. -->
@@ -850,6 +879,51 @@
     border-right: 1px solid var(--line);
     background: transparent;
   }
+  /* A phone: a bar on top, the content under it, the column a drawer. */
+  .shell.phone { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .phone-bar {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    box-sizing: content-box;
+    height: 2.75rem;
+    padding: var(--safe-t) 0.75rem 0 0.4rem;
+    border-bottom: 1px solid var(--line);
+    /* The same frosted glass as every screen's header. */
+    position: relative;
+    z-index: var(--z-chrome);
+    background: var(--header-bg);
+    -webkit-backdrop-filter: var(--header-blur);
+    backdrop-filter: var(--header-blur);
+  }
+  .phone-menu {
+    display: grid;
+    place-items: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: 0.6rem;
+  }
+  .phone-menu:hover { background: var(--hover); }
+  .phone-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-drawer-scrim);
+    background: rgb(0 0 0 / 0.45);
+  }
+  .shell.phone :global(.shell-nav) {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: var(--z-drawer);
+    width: min(85vw, 20rem);
+    padding-top: var(--safe-t);
+    padding-bottom: var(--safe-b);
+    background: var(--surface-solid);
+    box-shadow: 0 0 40px rgb(0 0 0 / 0.35);
+    transform: translateX(-105%);
+    transition: transform 0.2s ease;
+  }
+  .shell.phone :global(.shell-nav.open) { transform: none; }
+  @media (prefers-reduced-motion: reduce) { .shell.phone :global(.shell-nav) { transition: none; } }
   /* Skeleton fixes the open column at 17.5rem; ours is dragged (`--side-w`). */
   .shell :global(.shell-nav[data-layout='sidebar']) { width: var(--side-w, 17.5rem); }
   /* The grip straddles the column's border: wide enough to catch, invisible

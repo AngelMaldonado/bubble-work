@@ -30,3 +30,27 @@ function media(query: string) {
 }
 
 export const narrow = media(NARROW);
+
+/** Where the HUD is a row across the bottom that scrolls sideways (app.css,
+ *  `.hud-row`): a phone, and a touch screen up to a tablet's width, whose
+ *  finger-sized buttons do not fit a desktop's floating corner. Keep in step
+ *  with that media query. */
+export const HUD_ROW = '(max-width: 720px), (pointer: coarse) and (max-width: 1366px)';
+export const hudRow = media(HUD_ROW);
+
+/** A finger rather than a mouse: no hover, no right click to count on. */
+export const touch = media('(pointer: coarse)');
+
+/**
+ * Where a screen's filter button goes on a phone: the slot each HUD carries
+ * (`hudSlot.attach`). A canvas's filters (PopButton) move there, so on a phone
+ * every filter is behind one HUD item instead of over the canvas.
+ */
+class HudSlot {
+  el = $state<HTMLElement | null>(null);
+  attach = (el: HTMLElement) => {
+    this.el = el;
+    return () => { if (this.el === el) this.el = null; };
+  };
+}
+export const hudSlot = new HudSlot();

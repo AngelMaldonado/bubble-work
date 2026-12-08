@@ -16,6 +16,7 @@
   // What belongs only to this screen lives in the browser: where each person left
   // each node, and the nodes placed on the canvas but not yet connected.
   import { t } from '../lib/i18n';
+  import FitIcon from '@lucide/svelte/icons/maximize-2';
   import type { Snippet } from 'svelte';
   import type { SeqThread } from './SequencePane.svelte';
   import Glyphs from './Glyphs.svelte';
@@ -28,7 +29,10 @@
   import { api } from '../lib/api';
   import { sequenceLayers, connectSequence, insertStep, sequenceChanges, rankChanges } from '../lib/sequencePlan';
   import { autoLayout, linkPath, parallelFrames, sequenceLinks, type Point } from '../lib/sequenceLayout';
-  import { bounds, fitView, toWorld as worldAt, zoomAround } from '../lib/canvas';
+  import { bounds, fitView, pinchView, toWorld as worldAt, zoomAround } from '../lib/canvas';
+  import { narrow, hudSlot, touch } from '../lib/viewport.svelte';
+  import { tick as haptic } from '../lib/haptics';
+  import SendIcon from '@lucide/svelte/icons/send-horizontal';
   import { projectColors } from '../lib/projectColors.svelte';
 
   let {
@@ -229,6 +233,14 @@
     commit(insertStep(ids(), id, gap), id);
   }
 
+  /** From the tray on a phone, where nothing is dragged: it becomes the
+   *  sequence's last step, and the tray closes so it is seen landing. */
+  function send(id: string) {
+    if (readonly || saving || nodes.some((n) => n.id === id)) return;
+    insertAt(id, layers.length);
+    toolboxOpen = false;
+  }
+
   /** Cutting the arrow into a task: it leaves the sequence and stays loose on
    *  the canvas, where it was, to be connected properly again. Without it, a
    *  wrong connection could only be fixed by removing the task and dragging it
@@ -363,8 +375,32 @@
   let pointer = $state<{ x: number; y: number } | null>(null);
   let hoverTarget = $state('');
 
+  // Two fingers zoom (lib/canvas: pinchView); one pans or moves, as before.
+  const fingers = new Map<number, { x: number; y: number }>();
+  let pinch: { view: typeof view; from: [{ x: number; y: number }, { x: number; y: number }] } | null = null;
+  const local = (e: PointerEvent) => { const r = canvas!.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+  const pair = () => [...fingers.values()].slice(0, 2) as [{ x: number; y: number }, { x: number; y: number }];
+  // On touch a node is picked up by holding it: a finger that slides at once
+  // is panning, so a card under it does not move by accident. The pick-up
+  // ticks (lib/haptics) and the card lifts.
+  const HOLD_MS = 380;
+  let hold: ReturnType<typeof setTimeout> | undefined;
+  let lifted = $state('');
+  let lastTouch = { x: 0, y: 0 };
+  function letGo() { clearTimeout(hold); hold = undefined; lifted = ''; }
   function down(e: PointerEvent) {
-    if (e.button !== 0) return;
+    letGo();
+    if (e.pointerType === 'touch' && canvas) {
+      fingers.set(e.pointerId, local(e));
+      if (fingers.size === 2) {
+        gesture = null;
+        pointer = null;
+        pinch = { view, from: pair() };
+        canvas.setPointerCapture(e.pointerId);
+        return;
+      }
+    }
+    if (e.button !== 0 || pinch) return;
     const el = e.target as HTMLElement;
     if (!el.closest('.cut')) cut = null;
     const hit = el.closest<SVGElement>('[data-cut]');
@@ -380,12 +416,31 @@
       if (g && ids.length) cut = { ids, x: g.x, y: g.y + 22 };
       return;
     }
-    if (el.closest('button, a, input, select, .toolbox, .ctrl-wrap, .head, .read-modes')) return;
+    // A card's title is a button for the keyboard; under a finger it is the
+    // card, so holding it picks the card up (a tap still opens it: below).
+    const onTitle = e.pointerType === 'touch' && !!el.closest('[data-node] .name');
+    if (!onTitle && el.closest('button, a, input, select, .toolbox, .ctrl-wrap, .head, .read-modes')) return;
     e.preventDefault();
     window.getSelection()?.removeAllRanges();
     const node = el.closest<HTMLElement>('[data-node]');
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    if (node && !readonly) {
+    if (node && !readonly && e.pointerType === 'touch') {
+      const id = node.dataset.node!;
+      gesture = { kind: 'pan', sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y, node: id, moved: false };
+      lastTouch = { x: e.clientX, y: e.clientY };
+      hold = setTimeout(() => {
+        hold = undefined;
+        // `gesture` is state, so a proxy: compared by what it holds.
+        const g = gesture;
+        if (g?.kind !== 'pan' || g.node !== id || g.moved || pinch) return;
+        const t = nodes.find((n) => n.id === id);
+        if (!t) return;
+        const p = at(t);
+        gesture = { kind: 'node', id, sx: lastTouch.x, sy: lastTouch.y, ox: p.x, oy: p.y, moved: false };
+        lifted = id;
+        haptic();
+      }, HOLD_MS);
+    } else if (node && !readonly) {
       const id = node.dataset.node!;
       const t = nodes.find((n) => n.id === id)!;
       const p = at(t);
@@ -403,10 +458,19 @@
     pointer = toWorld(e.clientX, e.clientY);
   }
   function move(e: PointerEvent) {
+    if (fingers.has(e.pointerId)) fingers.set(e.pointerId, local(e));
+    if (e.pointerType === 'touch') lastTouch = { x: e.clientX, y: e.clientY };
+    if (pinch) {
+      letGo();
+      if (fingers.size >= 2) view = pinchView(pinch.view, pinch.from, pair(), 0.35, 1.8);
+      return;
+    }
     const g = gesture;
     if (!g) return;
     if (g.kind === 'pan') {
-      if (!g.moved && Math.hypot(e.clientX - g.sx, e.clientY - g.sy) < 4) return;
+      // A finger has a little play: a hold is not broken by a few pixels.
+      if (!g.moved && Math.hypot(e.clientX - g.sx, e.clientY - g.sy) < (hold ? 8 : 4)) return;
+      if (hold) { clearTimeout(hold); hold = undefined; }
       g.moved = true;
       view = { ...view, x: g.vx + e.clientX - g.sx, y: g.vy + e.clientY - g.sy };
     } else if (g.kind === 'node') {
@@ -423,6 +487,15 @@
     }
   }
   function up(e: PointerEvent) {
+    fingers.delete(e.pointerId);
+    // Picked up and put back where it was: neither a move nor a tap.
+    const putBack = !!lifted && gesture?.kind === 'node' && !gesture.moved;
+    letGo();
+    if (putBack) { gesture = null; return; }
+    if (pinch) {
+      if (fingers.size === 0) pinch = null;
+      return;
+    }
     const g = gesture;
     gesture = null;
     const gap = g && g.kind !== 'pan' ? gapAt(e.clientX, e.clientY) : 0;
@@ -522,7 +595,21 @@
          Navigation, its own column with no background (the app gradient shows),
          full-width rows with icon and text, fixed footer. Collapsed it is
          Skeleton's rail, like the main one. -->
-    <Navigation layout={toolboxOpen ? 'sidebar' : 'rail'} class="seq-nav toolbox" role="complementary" aria-label={t('Sequence toolbox')}>
+    <!-- On a phone the tray is a drawer, opened from the HUD (a column beside
+         the canvas leaves it no room), and its rows are sent with a button:
+         nothing is dragged there. -->
+    {#if narrow.on && hudSlot.el}
+      <Portal target={hudSlot.el}>
+        <button type="button" class="hud-pool" class:on={toolboxOpen} aria-expanded={toolboxOpen}
+          aria-label={entriesOn ? 'WhatsApp' : t('Unsequenced')} title={entriesOn ? 'WhatsApp' : t('Unsequenced')}
+          onclick={() => (toolboxOpen = !toolboxOpen)}>
+          <Icon of={entriesOn ? 'chat' : isModules ? 'bubble' : 'thread'} size="1.6rem" tint />
+          {#if (entriesOn ? entries.length : tray.length)}<span class="pool-n">{entriesOn ? entries.length : tray.length}{queueMore && !entriesOn ? '+' : ''}</span>{/if}
+        </button>
+      </Portal>
+    {/if}
+    {#if narrow.on && toolboxOpen}<button type="button" class="tray-scrim" aria-label={t('Close toolbox')} onclick={() => (toolboxOpen = false)}></button>{/if}
+    <Navigation layout={toolboxOpen || narrow.on ? 'sidebar' : 'rail'} class="seq-nav toolbox{narrow.on ? ` drawer${toolboxOpen ? ' open' : ''}` : ''}" role="complementary" aria-label={t('Sequence toolbox')}>
       <Navigation.Content>
         <Navigation.Header>
           <div class="brand" class:railed={!toolboxOpen}>
@@ -559,7 +646,7 @@
             {:else}
               {#each tray as th (th.id)}
                 <!-- Click to open it (to read, edit or delete), drag it onto the canvas to place it. -->
-                <div class="tray-row" class:with-trash={toolboxOpen && !!ondelete && !readonly}>
+                <div class="tray-row" class:with-trash={(toolboxOpen && !!ondelete && !readonly) || (narrow.on && !readonly)}>
                   <Navigation.Trigger class="item" draggable="true" data-cursor="grab" ondragstart={(e: DragEvent) => dragStart(e, th)}
                     onclick={() => onopen?.(th)}
                     title={`${th.name}${th.project ? ` — ${th.project}${!isModules ? ` · ${th.bubble || t('No module')}` : ''}` : ''} · ${t('click to open it, drag it onto the canvas')}`}>
@@ -569,7 +656,10 @@
                       {#if toolboxOpen && th.project}<span class="iproj">{th.project}{#if !isModules} · {th.bubble || t('No module')}{/if}</span>{/if}
                     </span>
                   </Navigation.Trigger>
-                  {#if toolboxOpen && ondelete && !readonly}
+                  {#if narrow.on && !readonly}
+                    <button class="tray-send" title={t('Send to the sequence')} aria-label={t('Send «{name}» to the sequence', { name: th.name })}
+                      onclick={() => send(th.id)}><SendIcon class="size-5" /></button>
+                  {:else if toolboxOpen && ondelete && !readonly}
                     <button class="tray-trash" title={t('Delete…')} aria-label={t('Delete «{name}»…', { name: th.name })}
                       onclick={() => ondelete?.(th)}><Icon of="trash" danger size="17px" /></button>
                   {/if}
@@ -599,7 +689,8 @@
     onpointerdown={down}
     onpointermove={move}
     onpointerup={up}
-    onpointercancel={() => ((gesture = null), (pointer = null))}
+    onpointercancel={(e) => { fingers.delete(e.pointerId); if (!fingers.size) pinch = null; gesture = null; pointer = null; letGo(); }}
+    oncontextmenu={(e) => { if (touch.on) e.preventDefault(); }}
     onwheel={wheel}
     ondragover={(e) => {
       if (readonly) return;
@@ -617,7 +708,7 @@
           <button onclick={() => zoomBy(1 / 1.2)} title={t('Zoom out')}>−</button>
           <span>{Math.round(view.z * 100)}%</span>
           <button onclick={() => zoomBy(1.2)} title={t('Zoom in')}>+</button>
-          <button onclick={fit} title={t('Fit all')}>⤢</button>
+          <button onclick={fit} title={t('Fit all')}><span class="fit-g">⤢</span><FitIcon class="fit-i" aria-hidden="true" /></button>
           {#if !readonly}<button onclick={tidy} title={t('Tidy: each step in its row (loose nodes stay where they are)')}>≡</button>{/if}
         </div>
         {#if filters}<div class="tools">{@render filters()}</div>{/if}
@@ -725,6 +816,7 @@
           class:target={hoverTarget === th.id}
           class:review={!!th.review && !th.done}
           class:moving={gesture?.kind === 'node' && gesture.id === th.id}
+          class:lifted={lifted === th.id}
           data-node={th.id}
           style:left="{p.x}px"
           style:top="{p.y}px"
@@ -979,6 +1071,8 @@
     transition: border-color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
   }
   .node.moving { cursor: grabbing; z-index: 3; box-shadow: 0 14px 34px rgb(0 0 0 / 0.3); }
+  /* Picked up by a held finger: it rises, so it is clear it now follows. */
+  .node.lifted { scale: 1.05; box-shadow: 0 22px 44px rgb(0 0 0 / 0.38), 0 0 0 2px var(--accent); transition: scale 0.14s ease; }
   .node.now { border-color: color-mix(in oklab, var(--accent) 60%, var(--line)); box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 18%, transparent), 0 8px 22px rgb(0 0 0 / 0.18); }
   .node.loose { border-style: dashed; }
   .node.clickable:not(.moving):is(:hover, :focus-within) {
@@ -1174,6 +1268,47 @@
     .edge-to-edge .head { top: 4rem; }
     .edge-to-edge .read-modes { top: 8rem; }
     .edge-to-edge .ctrl-wrap { bottom: 13rem; }
+  }
+  /* A phone: the tray as a drawer from the left, over a scrim, opened from
+     the HUD; the canvas has the whole width. Of the zoom pill only fit (and
+     tidy) stay: two fingers zoom. */
+  @media (max-width: 720px) {
+    .wrap :global(.seq-nav.drawer) {
+      position: fixed; inset: 0 auto 0 0; z-index: var(--z-drawer); width: min(85vw, 20rem);
+      padding: var(--safe-t) 0.75rem var(--safe-b); background: var(--surface-solid); border-right: 0;
+      box-shadow: 0 0 40px rgb(0 0 0 / 0.35); transform: translateX(-105%); transition: transform 0.2s ease;
+    }
+    .wrap :global(.seq-nav.drawer.open) { transform: none; }
+    .ctrl > :is(button:first-child, span, button:nth-child(3)) { display: none; }
+    .ctrl { padding: 3px; }
+    .ctrl button { width: 34px; height: 34px; display: grid; place-items: center; font-size: 1rem; }
+    /* One row, as My Space: the title on the left at My Space's size, fit,
+       tidy and the filters on the right at its height. */
+    .topbar { display: flex; flex-direction: row; align-items: center; gap: 0.5rem; }
+    .head, .edge-to-edge .head { position: relative; inset: auto; order: 1; flex: 0 1 auto; min-width: 0; max-width: none; flex-wrap: nowrap; justify-content: flex-start; }
+    .pane-name { font-size: 1.15rem; overflow: hidden; text-overflow: ellipsis; }
+    .title-pick { min-width: 0; }
+    .ctrl-wrap, .edge-to-edge .ctrl-wrap { position: relative; inset: auto; order: 2; margin-left: auto; display: flex; align-items: center; gap: 0.5rem; }
+    .tools { position: static; transform: none; }
+    .read-modes, .edge-to-edge .read-modes { top: calc(var(--under-top, 0px) + 1rem + 42px + 0.6rem); }
+    /* Under a screen's floating header (the Planner's), below it. */
+    .topbar { top: calc(var(--under-top, 0px) + 1rem); }
+  }
+  .tray-scrim { position: fixed; inset: 0; z-index: var(--z-drawer-scrim); border: 0; background: rgb(0 0 0 / 0.45); }
+  .hud-pool {
+    position: relative; display: grid; place-content: center; width: var(--hud-size); height: var(--hud-size);
+    border: 1px solid var(--line); border-radius: 999px; background: var(--surface-solid);
+    box-shadow: 0 6px 20px rgb(0 0 0 / 0.18);
+  }
+  .hud-pool.on { border-color: var(--accent); }
+  .pool-n {
+    position: absolute; top: -0.3rem; right: -0.35rem; min-width: 1.15rem; height: 1.15rem; padding: 0 0.3rem;
+    display: grid; place-content: center; border-radius: 999px; background: var(--accent);
+    color: var(--color-primary-contrast-500, white); font-size: 0.66rem; font-weight: 800;
+  }
+  .tray-send {
+    position: absolute; top: 50%; right: 0.25rem; translate: 0 -50%; display: grid; place-items: center;
+    width: 2.25rem; height: 2.25rem; border: 0; border-radius: 999px; background: var(--hover); color: var(--accent);
   }
   @media (prefers-reduced-motion: reduce) { .node, .wrap :global(.toolbox) { transition: none; } }
   .find { font-size: 0.82rem; }

@@ -406,7 +406,7 @@
   .head { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 0.75rem; }
   .title { display: flex; flex-direction: column; align-items: flex-start; gap: 0.4rem; min-width: 0; }
   .badges { display: flex; flex-wrap: wrap; gap: 0.35rem; }
-  .head-acts { display: flex; align-items: center; gap: 0.5rem; margin-left: auto; }
+  .head-acts { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; margin-left: auto; }
   /* Every section of a team —features, cycle, templates, users— opens the same
      way: the same room above its title, the same below it. */
   .team { --section-gap: 1.75rem; --title-gap: 0.6rem; }
@@ -432,6 +432,8 @@
   .role-pick { width: 9rem; flex: 0 1 9rem; }
   .role-fixed { padding: 0.2rem 0.6rem; border-radius: 999px; background: var(--hover); color: var(--muted); font-size: 0.88rem; font-weight: 700; }
   .grow { flex: 1; min-width: 0; }
+  /* The new team's name keeps a usable width: on a phone the button drops below it. */
+  .create .grow { flex-basis: 12rem; }
   .iter-title { display: inline-flex; align-items: center; gap: 0.35rem; }
   .cycle { display: grid; gap: var(--title-gap); margin-top: var(--section-gap); }
   .cycle-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0.4rem 0.8rem; }

@@ -2,19 +2,29 @@
 <html lang="es" data-theme="bubble">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <!-- Installable. No service worker, on purpose: every write goes through
+    <!-- Installable. The service worker (pwa/sw.js, registered in main.ts)
+         keeps the app's own files and shows a page when there is no network;
+         never data, and nothing is written offline: every write goes through
          the server, which records it and makes a git commit, and `edit`
          requires the document's hash — writing offline would mean inventing
-         conflict resolution against git. See PLAN.md. -->
+         conflict resolution against git. -->
     <link rel="manifest" href="/manifest.webmanifest" />
     <!-- iOS does not read the manifest for the icon: without this, the app
          installed on an iPhone gets a screenshot as its icon. -->
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <meta name="apple-mobile-web-app-title" content="bubble.work" />
-    <meta name="theme-color" content="#f2551f" />
+    <!-- The phone's bars: dark until the app paints them in the team's backdrop
+         (lib/backdrop: paintBars). On iOS the status bar is its own strip
+         (`default`): iOS 26 fills it with the colour of the fixed box at the
+         top of the page (.status-fill, app.css) instead of blurring the page
+         under it. `black-translucent` would draw the page under the bar, and
+         then nothing a page does removes the blur. Read at install: an app
+         installed before this keeps the old style until it is installed again. -->
+    <meta name="theme-color" content="#0d111b" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <title>bubble.work</title>
     <script>
       // Before first paint, or the page flashes light and then goes dark.
@@ -23,6 +33,14 @@
         var dark = c === 'dark' || (c === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
         document.documentElement.setAttribute('data-mode', dark ? 'dark' : 'light');
         document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+      })();
+      // The whole screen (viewport-fit=cover) only installed, where the app
+      // keeps clear of the notch with --safe-t. In a browser tab the browser
+      // draws its own bars: iOS Safari's top is a blur over whatever lies under
+      // it, and the app's bar must not be under it.
+      (function () {
+        var app = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+        if (!app) document.querySelector('meta[name=viewport]').setAttribute('content', 'width=device-width, initial-scale=1.0');
       })();
     </script>
   </head>

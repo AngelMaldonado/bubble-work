@@ -58,6 +58,12 @@
      has to land on top of it. */
   --z-view: 45;
   --z-drawer-scrim: 50;
+  /* The device's safe area (notch, home indicator; index.html asks for the
+     whole screen with viewport-fit=cover). 0 wherever there is none. */
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  /* A HUD button's side: bigger where a finger presses it (below). */
+  --hud-size: 42px;
   --z-drawer: 51;
   --z-float: 60; /* menus, tooltips, comboboxes, popovers */
   --z-toast: 80; /* above everything: it reports on what is underneath */
@@ -220,6 +226,14 @@ html {
   --header-bg: color-mix(in oklab, var(--bg) 42%, transparent);
   --header-blur: blur(18px) saturate(1.5);
 }
+/* A phone: more glass. The bar is a larger part of a small screen and what
+   scrolls under it is closer to the eye. */
+@media (max-width: 720px) {
+  :root {
+    --header-bg: color-mix(in oklab, var(--bg) 32%, transparent);
+    --header-blur: blur(28px) saturate(1.8);
+  }
+}
 html::before {
   content: '';
   position: fixed;
@@ -253,6 +267,8 @@ body {
   background: transparent;
   color: var(--text);
   min-height: 100vh;
+  /* A phone on its side: the content stays clear of the notch. */
+  padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
 }
 
 #app { min-height: 100dvh; }
@@ -492,10 +508,10 @@ html:root:has([data-cursor='grabbing']) *::after { cursor: var(--cur-grabbing) !
    is another 3.2rem and nothing else. */
 .float-btn {
   position: fixed;
-  bottom: 1rem;
+  bottom: calc(1rem + var(--safe-b));
   z-index: var(--z-chrome);
-  width: 42px;
-  height: 42px;
+  width: var(--hud-size);
+  height: var(--hud-size);
   display: grid;
   place-content: center;
   font-size: 1.15rem;
@@ -512,6 +528,11 @@ html:root:has([data-cursor='grabbing']) *::after { cursor: var(--cur-grabbing) !
    without the tooltip. */
 .float-btn.toggle-btn.on { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in oklab, var(--accent) 45%, transparent), 0 6px 20px rgb(0 0 0 / 0.18); }
 .float-btn:active { transform: translateY(0); }
+/* The HUD's "+" (touch only): making something, in the accent. */
+.float-btn.new-btn { color: var(--accent); }
+
+/* A canvas's filter button, moved into the HUD on a phone (lib/viewport). */
+.hud-slot { display: contents; }
 
 /* A row that PACKS, for screens that carry a different number of these. Fixed
    positions per button (right: 4.2rem, 7.4rem, 10.6rem) are fine while every
@@ -519,7 +540,7 @@ html:root:has([data-cursor='grabbing']) *::after { cursor: var(--cur-grabbing) !
    the gap reads as a button that failed to draw. */
 .floats {
   position: fixed;
-  bottom: 1rem;
+  bottom: calc(1rem + var(--safe-b));
   /* Clear of the theme button, which holds the corner on every screen. */
   right: 4.2rem;
   z-index: var(--z-chrome);
@@ -528,6 +549,120 @@ html:root:has([data-cursor='grabbing']) *::after { cursor: var(--cur-grabbing) !
 }
 .floats .float-btn { position: static; }
 
+/* A sidebar row's name is cut with an ellipsis, so it clips: on a line no
+   taller than its font (Skeleton's), the tails of g, j, p, y were cut. The
+   clip box grows by a little each way, the row does not. */
+[data-scope='navigation'][data-part='trigger-text'] { padding-block: 0.12em; margin-block: -0.12em; }
+
+/* A finger, not a mouse: the HUD's buttons and their icons grow. Chosen by
+   the pointer, not the width, so a desktop window made narrow keeps its
+   size and a tablet gets the bigger one. */
+@media (pointer: coarse) {
+  :root { --hud-size: 50px; }
+  .hud-row .icon { scale: 1.15; }
+  /* The sidebar's rows and the menus' items: a finger's height. */
+  [data-scope='navigation'][data-part='trigger'][data-layout='sidebar'] { min-height: 2.9rem; font-size: 1.02rem; line-height: 1.35; }
+  [data-scope='navigation'][data-part='trigger'][data-layout='sidebar'] .icon { scale: 1.2; }
+  [data-scope='menu'][data-part='item'] { min-height: 2.75rem; font-size: 1rem; }
+  /* No keyboard to hint at. */
+  .side-search kbd { display: none; }
+}
+
+/* A phone is narrower than any HUD, and a tablet's finger-sized buttons do
+   not fit a desktop's corner: each screen's row (`.hud-row`: the floats, a
+   thread's, the planner's...) spans the bottom with a margin each side and
+   scrolls sideways, fading at the edges where there is more. The doubled
+   class outranks each component's own `.hud` rules. Same query as HUD_ROW
+   (lib/viewport). */
+@media (max-width: 720px), (pointer: coarse) and (max-width: 1366px) {
+  /* Beside a sidebar (a tablet), a row starts where it ends: the board's
+     after Shell's column (--nav-edge), a thread's, the wiki's or the prompts'
+     after their own tree (--tree-edge, TreePanel). 0 on a phone, where both
+     are drawers. */
+  html .floats.hud-row.hud-row { left: var(--nav-edge, 0px); }
+  html .hud-row.hud-row {
+    position: fixed;
+    left: var(--tree-edge, 0px);
+    right: 0;
+    bottom: calc(0.75rem + var(--safe-b));
+    max-width: none;
+    margin: 0 0.5rem;
+    padding: 6px 1.25rem;
+    display: flex;
+    align-items: center;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    /* Its edges fade on all four sides; across, they say there is more. */
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 1.25rem, #000 calc(100% - 1.25rem), transparent),
+      linear-gradient(to bottom, transparent, #000 6px, #000 calc(100% - 6px), transparent);
+    -webkit-mask-composite: source-in;
+    mask-image: linear-gradient(to right, transparent, #000 1.25rem, #000 calc(100% - 1.25rem), transparent),
+      linear-gradient(to bottom, transparent, #000 6px, #000 calc(100% - 6px), transparent);
+    mask-composite: intersect;
+  }
+  html .hud-row.hud-row::-webkit-scrollbar { display: none; }
+  .hud-row > *, .hud-row > .hud-slot > * { flex-shrink: 0; }
+  /* Centred while they all fit; once they do not, from the left edge. */
+  html .hud-row.hud-row::before, html .hud-row.hud-row::after { content: ''; margin: auto; }
+  .hud-row .float-btn { position: static; }
+  /* The corner's orbs (repositories, Brain, Fury) start the row, at its
+     buttons' size. Their hover previews would be cut by the row: a tap opens
+     what they preview anyway (Fury's list leaves the row: FuryOrb). */
+  .hud-corner { display: flex; align-items: center; gap: 6px; }
+  .hud-corner + .hud-sep { flex: none; width: 1px; height: 26px; margin: 0 4px; background: var(--line); }
+  html .hud-corner :is(.box) {
+    width: var(--hud-size); height: var(--hud-size); margin: 0; padding: 0; box-sizing: border-box;
+    border: 1px solid var(--line); border-radius: 999px; background: var(--surface-solid);
+  }
+  html .hud-corner .box > img { width: 36px; height: 36px; filter: none; }
+  html .hud-corner .box .head { scale: 0.8; filter: none; }
+  /* Fury's head is an icon at 44 px: in the row, the size of the others, and
+     centred (the row's touch scale-up would push it past the circle). */
+  html .hud-corner .box .icon { scale: 0.78; }
+  html .hud-corner .box .head .icon { scale: 1; }
+  /* "Coming soon" dims the head, not the circle it sits in. */
+  html .hud-corner .box.upcoming { opacity: 1; }
+  html .hud-corner .box.upcoming .icon { opacity: 0.6; }
+  html .hud-corner :is(.repos > .fan, .brain-orb > .fan, .askers) { display: none; }
+}
+
+/* A screen's own top bar (`.page-top`) clears the notch: installed on iOS the
+   page draws under the status bar (index.html). A transparent border rather
+   than more padding, so each bar keeps its own and its background fills it. */
+html .page-top.page-top { border-top: var(--safe-t) solid transparent; }
+
+/* iOS 26 blurs the top of the page under the status bar (its scroll edge
+   effect) unless a fixed, full-width box with a background sits at the very
+   top; then the bar is filled with that box's colour instead. This strip is
+   that box, in the colour `theme-color` gets (lib/backdrop: paintBars), and
+   paints nothing itself: its background is clipped to text it has none of.
+   Touch screens only: desktop Safari tints its toolbar by the same rule. */
+.status-fill { display: none; }
+@media (pointer: coarse) {
+  .status-fill {
+    display: block; position: fixed; top: 0; left: 0; right: 0; height: 12px;
+    z-index: 2147483647; pointer-events: none;
+    background-color: color-mix(in oklab, var(--tint) var(--tint-mix), var(--bg));
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+}
+
+/* Back buttons: "← board" on a desktop, the chevron alone on a phone. */
+.back-chev { display: none; }
+@media (max-width: 720px) {
+  .back-text { display: none; }
+  .back-chev { display: block; width: 1.3rem; height: 1.3rem; }
+  html .back:has(> .back-chev) {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 2.4rem;
+    height: 2.4rem;
+    padding: 0;
+  }
+}
+
 /* The pane's bottom-left corner: the repositories box and, to its right, what
    is being thought. A row that packs, like .floats: with no box, the brain
    takes the corner instead of leaving its gap. Against the PANE, not the
@@ -535,12 +670,14 @@ html:root:has([data-cursor='grabbing']) *::after { cursor: var(--cur-grabbing) !
 .corner-dock {
   position: absolute;
   left: 1rem;
-  bottom: 1rem;
+  bottom: calc(1rem + var(--safe-b));
   z-index: var(--z-chrome);
   display: flex;
   align-items: flex-end;
   gap: 0.9rem;
 }
+/* On a phone the floating row spans the bottom: the dock goes a row up. */
+@media (max-width: 720px) { .corner-dock { bottom: calc(0.75rem + 12px + var(--hud-size) + 0.6rem + var(--safe-b)); } }
 
 /* The mock still places its three by hand: it is the only screen with a
    planner, and its stack is what the row above is measured against. */
@@ -838,3 +975,12 @@ label:has(> input[type='checkbox']:not([data-part])) { display: inline-flex; ali
 .bet-raise:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(1.06); }
 .bet-fold:disabled,
 .bet-raise:disabled { opacity: 0.45; cursor: default; }
+
+/* A canvas's fit button: the ⤢ glyph on a desktop; on a phone, where it is
+   the only zoom control left and a round button of its own, an icon that sits
+   in its centre (the glyph rides low in most fonts). */
+.fit-i { display: none; width: 18px; height: 18px; }
+@media (max-width: 720px) {
+  .fit-g { display: none; }
+  .fit-i { display: block; }
+}

@@ -158,6 +158,8 @@
   /* No title. The pool runs under the planner's blurred header and its
      floating toolbar: it starts below both, and scrolls beneath them. */
   .pool-head { text-align: center; padding: calc(var(--topbar-h, 0px) + 4rem) 1rem 0.2rem; }
+  /* Under the planner's toolbar, which takes three rows on a phone. */
+  @media (max-width: 720px) { .pool-head { padding-top: calc(var(--topbar-h, 0px) + 3.5rem); } }
   .hint { margin: 0.3rem 0 0; color: var(--faint); font-size: 0.8rem; }
 
   .water {

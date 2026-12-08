@@ -4,8 +4,10 @@
   import type { Snippet } from 'svelte';
   import { api } from '../lib/api';
   import { t } from '../lib/i18n';
-  let { name, initial = 320, collapsed = false, children }: {
-    name: string; initial?: number; collapsed?: boolean; children: Snippet;
+  // `drawer`: on a phone, where the column does not fit beside the page, it
+  // opens over it from the left instead (the screen's bar has the button).
+  let { name, initial = 320, collapsed = false, drawer = false, onclose, children }: {
+    name: string; initial?: number; collapsed?: boolean; drawer?: boolean; onclose?: () => void; children: Snippet;
   } = $props();
   const min = 220;
   const storageKey = () => `bubble.tree.width.${api.me?.id ?? 'local'}.${name}`;
@@ -34,6 +36,24 @@
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
   }
   function finish() { dragging = false; save(); }
+
+  // Where the column ends, for what floats over the page beside it (the HUD
+  // row and the AI dock on a tablet: app.css, DocEditor). Published on the
+  // screen holding the tree, so it reaches only that screen's floats; 0 while
+  // the column is hidden or is a drawer over the page.
+  $effect(() => {
+    const el = panel, host = panel?.parentElement;
+    if (!el || !host) return;
+    const put = () => {
+      const r = el.getBoundingClientRect();
+      const beside = !drawer && r.width > 0;
+      host.style.setProperty('--tree-edge', `${beside ? Math.round(r.right) : 0}px`);
+    };
+    put();
+    const watch = new ResizeObserver(put);
+    watch.observe(el);
+    return () => { watch.disconnect(); host.style.removeProperty('--tree-edge'); };
+  });
   function keys(e: KeyboardEvent) {
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       e.preventDefault(); update(width + (e.key === 'ArrowLeft' ? -20 : 20)); save();
@@ -41,7 +61,9 @@
   }
 </script>
 
-<div class="tree-panel" class:collapsed class:dragging bind:this={panel}
+<svelte:window onkeydown={(e) => drawer && e.key === 'Escape' && onclose?.()} />
+{#if drawer}<button type="button" class="tree-scrim" aria-label={t('Close')} onclick={() => onclose?.()}></button>{/if}
+<div class="tree-panel" class:collapsed class:dragging class:drawer bind:this={panel}
   style:--tree-width="{width}px">
   {@render children()}
   {#if !collapsed}
@@ -65,5 +87,25 @@
   .edge:hover::after, .edge:focus-visible::after, .dragging .edge::after { background: var(--accent); }
   .edge:focus-visible { outline: 1px solid var(--accent); }
   .dragging { user-select: none; }
-  @media (max-width: 760px) { .tree-panel { display: none; } }
+  @media (max-width: 760px) {
+    .tree-panel { display: none; }
+    .tree-panel.drawer {
+      display: flex;
+      position: fixed;
+      inset: 0 auto 0 0;
+      /* Over the view, under any modal: a rename or a delete asked from it
+         dims it with the rest. */
+      z-index: calc(var(--z-view) + 2);
+      width: min(85vw, 20rem);
+      height: auto;
+      padding: var(--safe-t) 0 var(--safe-b);
+      background: var(--surface-solid);
+      box-shadow: 0 0 40px rgb(0 0 0 / 0.35);
+      animation: tree-in 0.18s ease-out;
+    }
+    .drawer .edge { display: none; }
+    .tree-scrim { position: fixed; inset: 0; z-index: calc(var(--z-view) + 1); border: 0; background: rgb(0 0 0 / 0.45); }
+  }
+  @keyframes tree-in { from { transform: translateX(-100%); } }
+  @media (prefers-reduced-motion: reduce) { .tree-panel.drawer { animation: none; } }
 </style>

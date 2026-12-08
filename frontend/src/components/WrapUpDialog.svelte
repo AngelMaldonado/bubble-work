@@ -15,6 +15,9 @@
   import { t } from '../lib/i18n';
   import type { Paper } from '../lib/paper';
   import TeamPick from './TeamPick.svelte';
+  import InfoTip from './InfoTip.svelte';
+  import Mascot from './Mascot.svelte';
+  import { narrow } from '../lib/viewport.svelte';
 
   let { items, at = 0, heading, paper, tilt = 0, onclose }: {
     items: WrapUp[]; at?: number; heading: string;
@@ -52,7 +55,16 @@
           <div class="page" class:flat={!!paper}><MarkdownText markdown={cur.body} /></div>
         {/if}
         <footer class="wrap-foot">
-          <span class="faint text-sm">{t('Written by the Watcher from what moved in Bubble. It may be wrong: the threads say what happened.')}</span>
+          {#snippet note()}{t('Written by the Watcher from what moved in Bubble. It may be wrong: the threads say what happened.')}{/snippet}
+          {#if narrow.on}
+            <!-- On a phone, who wrote it; pressing it says how far to trust it. -->
+            <InfoTip label={t('Who wrote this')} placement="top-start" portal={false}>
+              {#snippet face()}<Mascot who="watcher" mood="asleep" size={40} />{/snippet}
+              <p>{@render note()}</p>
+            </InfoTip>
+          {:else}
+            <span class="faint text-sm">{@render note()}</span>
+          {/if}
           <button type="button" class="btn btn-sm {paper ? 'ink-btn' : 'preset-tonal-surface'}" onclick={onclose}>{t('Close')}</button>
         </footer>
       </Dialog.Content>
@@ -79,5 +91,6 @@
   .ink-btn:hover { background: var(--hover); }
   .wrap-foot { display: flex; align-items: center; gap: 0.8rem; }
   .wrap-foot .faint { flex: 1; }
+  .wrap-foot > .btn:last-child { margin-left: auto; }
   .faint { color: var(--muted); }
 </style>

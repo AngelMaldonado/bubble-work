@@ -53,6 +53,15 @@ const demo = import.meta.env.DEV
   ? Promise.all([import('./lib/demo.svelte'), import('./components/DemoBubble.svelte')]).then(([, m]) => m.default)
   : Promise.resolve(null);
 
+// The service worker keeps the app's own files and shows a page when there is
+// no network (pwa/sw.js). Only in a build: under `vite dev` it would cache what
+// is being edited.
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  });
+}
+
 demo.then((DemoBubble) => {
   mount(App, { target: document.getElementById('app')! });
   if (DemoBubble) {

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { narrow } from '../lib/viewport.svelte';
   /**
    * The betting table, a tab of the planner for a team's leads (the global
    * lead among them) where the team works with it (the `betting` switch).
@@ -352,16 +353,19 @@
 
 <section class="table" aria-label={t('Betting table')}>
   <header class="hud">
-    <span class="brand"><Icon of="chips" tint size="1.5rem" /> {named ? team.name : t('Betting table')}</span>
+    <span class="brand" class:named><Icon of="chips" tint size="1.5rem" /> <span class="b-long">{named ? team.name : t('Betting table')}</span><span class="b-short">{team.name}</span></span>
     {#if inPlay && inPlayIcon}
       <span class="level" class:cool={inPlay.kind === 'cooldown'}>
         <Icon of={inPlayIcon} tint size="1.5rem" />
-        {inPlay.kind === 'cycle' ? t('Cycle {n}', { n: inPlay.number }) : t('Cooldown after cycle {n}', { n: inPlay.number })}
-        <em>{t('week {week} of {weeks}', { week: inPlay.week, weeks: inPlay.weeks })}</em>
+        <span class="long">{inPlay.kind === 'cycle' ? t('Cycle {n}', { n: inPlay.number }) : t('Cooldown after cycle {n}', { n: inPlay.number })}
+          <em>{t('week {week} of {weeks}', { week: inPlay.week, weeks: inPlay.weeks })}</em></span>
+        <span class="short">{inPlay.kind === 'cycle' ? t('Cycle {n}', { n: inPlay.number }) : t('Cooldown')} <em>{inPlay.week}/{inPlay.weeks}</em></span>
       </span>
     {/if}
     {#if cycles}
-      <span class="level next"><Icon of="cycles" tint size="1.5rem" /> {t('Next hand: cycle {n}', { n: cycles.next.number })} <em>{t('deals in {time}', { time: until(cycles.next.start) })}</em></span>
+      <span class="level next"><Icon of="cycles" tint size="1.5rem" />
+        <span class="long">{t('Next hand: cycle {n}', { n: cycles.next.number })} <em>{t('deals in {time}', { time: until(cycles.next.start) })}</em></span>
+        <span class="short">{t('Next')} <em>{until(cycles.next.start)}</em></span></span>
     {/if}
   </header>
   {#if error || table.error}<p class="err" role="alert">{error || table.error}</p>{/if}
@@ -402,7 +406,7 @@
 
       {#if chosen && aim}
         <!-- Under the card that was picked, pointing at it. -->
-        <div class="act-pop" role="dialog" aria-label={chosen.title} style="left: {aim.left}px; top: {aim.top}px; --arrow: {aim.arrow}px"
+        <div class="act-pop" role="dialog" aria-label={chosen.title} style={narrow.on ? undefined : `left: ${aim.left}px; top: ${aim.top}px; --arrow: ${aim.arrow}px`}
           in:fly={{ y: -8, duration: 160 }}>
         <div class="act-head">
           <span class="act-title">{chosen.title}</span>
@@ -575,7 +579,9 @@
     --felt: #1f7a4f; --felt-deep: #0d3d27; --rail: #3b2416; --rail-deep: #1c0f08; --gold: #f2c14e; --fold: #d9485f;
     --chip-small: #2f7de1; --chip-big: #d9485f; --ink: #1d2a44;
     container-type: inline-size;
-    display: grid; gap: 0.8rem;
+    /* minmax(0, …): a wide row inside (the seats in a row) scrolls instead of
+       widening the table past the screen. */
+    display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.8rem;
   }
   .hud { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
   .brand { display: inline-flex; align-items: center; gap: 0.45rem; margin-right: auto; font-family: var(--font-display); font-size: 1.35rem; }
@@ -589,7 +595,12 @@
   /* On a large screen the table keeps a table's shape: it grows up to a
      width and a height, centred, and no further. */
   .table { width: 100%; max-width: 84rem; margin-inline: auto; }
-  .arena { position: relative; width: min(100%, calc(min(38rem, 64dvh) * 2.35)); aspect-ratio: 2.35 / 1; min-height: 27rem; margin-inline: auto; padding: 3.2rem 4.2rem; }
+  /* Never narrower than its least height allows (27rem): on a short screen (a
+     tablet lying down) 64dvh made the oval narrow and tall, and the felt's
+     cards wrapped to a second row that pushed the pots out under the rail.
+     `min-width: 0`: an older engine turned that least height into a least
+     width through the aspect ratio, past the screen's edge. */
+  .arena { position: relative; width: min(100%, calc(max(27rem, min(38rem, 64dvh)) * 2.35)); min-width: 0; aspect-ratio: 2.35 / 1; min-height: 27rem; margin-inline: auto; padding: 3.2rem 4.2rem; }
 
   /* The felt, in its padded rail. */
   .felt {
@@ -629,6 +640,12 @@
   /* Cards: the same paper as the Inbox's. */
   .board { display: flex; gap: 0.6rem; flex-wrap: wrap; justify-content: center; }
   .card, .slot { width: 7rem; aspect-ratio: 5 / 7; border-radius: 10px; }
+  /* Wider than a phone, the five places are one row: a card shrinks before
+     the row wraps (a second row overflowed the felt). */
+  @media (min-width: 721px) {
+    .board { flex-wrap: nowrap; width: 100%; }
+    .board > :is(.card, .slot) { flex: 0 1 auto; min-width: 0; }
+  }
   .slot { border: 2px dashed rgb(255 255 255 / 0.18); }
   .card {
     position: relative; display: flex; flex-direction: column; gap: 0.3rem; padding: 1.7rem 0.55rem 0.6rem; overflow: hidden;
@@ -852,6 +869,50 @@
     .felt { border-radius: 36px; padding: 1.4rem 1rem 2.4rem; }
     .felt::before { border-radius: 28px; }
     .card, .slot { width: 6rem; }
+  }
+  /* A phone held upright, as poker apps draw it: the table an upright oval,
+     the seats around its rail (you at the bottom), the pots and the cards in
+     the middle, smaller, and the bet as a sheet at the bottom of the screen. */
+  .level .short, .b-short { display: none; }
+  /* A phone: the chips and the team on one row (the felt's plaque already
+     says it is the betting table), the cycle's two short pills under it. */
+  @media (max-width: 720px) {
+    .brand { flex: 1 0 100%; justify-content: center; margin-right: 0; font-size: 1.2rem; }
+    .b-long { display: none; }
+    .b-short { display: inline; }
+    .hud { flex-wrap: wrap; justify-content: center; gap: 0.4rem 0.5rem; }
+    .level { padding: 0.25rem 0.6rem; font-size: 0.82rem; }
+    .level .long { display: none; }
+    .level .short { display: inline; }
+    .arena { display: block; width: 100%; aspect-ratio: 0.64; min-height: 0; max-height: none; padding: 2.4rem 1.5rem; }
+    .seats { position: absolute; inset: 0; display: block; overflow: visible; padding: 0; pointer-events: none; }
+    /* The ring a little narrower than the rail, so the side seats stay on screen. */
+    .seat { position: absolute; left: calc(50% + (var(--x) - 50%) * 0.86); top: var(--y); transform: translate(-50%, -50%); flex-direction: column; gap: 0.1rem; padding: 0.2rem; border-radius: 14px; }
+    .choosing .seat:not(.more):hover { transform: translate(-50%, -50%) scale(1.06); }
+    .seat.hero { padding-right: 0.2rem; }
+    .av { width: 1.85rem; height: 1.85rem; font-size: 0.78rem; }
+    .hero .av { width: 2.2rem; height: 2.2rem; }
+    .plate { text-align: center; }
+    .plate b { max-width: 4.4rem; overflow: hidden; text-overflow: ellipsis; font-size: 0.62rem; }
+    .plate small { display: none; }
+    .dealer { left: auto; right: -0.2rem; top: -0.2rem; }
+    .stack { right: -0.7rem; bottom: 1rem; }
+    .felt { border-radius: 999px; border-width: 10px; padding: 3.2rem 0.9rem; gap: 0.7rem; }
+    .felt::before { border-radius: 999px; inset: 0.8rem; }
+    .plaque { font-size: 0.66rem; padding: 0.22rem 0.8rem; }
+    .pots { gap: 0.4rem; }
+    .pot { min-width: 0; max-width: 7.4rem; padding: 0.3rem 0.5rem 0.4rem; }
+    .pot-label { font-size: 0.58rem; text-align: center; }
+    .board { gap: 0.4rem; }
+    .card, .slot { width: 4.5rem; border-radius: 8px; }
+    .board .card .ttl { font-size: 0.66rem; -webkit-line-clamp: 4; line-clamp: 4; }
+    .board .card .meta { display: none; }
+    .felt-hint { font-size: 0.7rem; max-width: 13rem; }
+    .act-pop {
+      position: fixed; z-index: var(--z-float); left: 0.5rem; right: 0.5rem; bottom: calc(0.5rem + var(--safe-b));
+      width: auto; max-width: none; max-height: 72dvh; overflow-y: auto;
+    }
+    .act-pop::before { display: none; }
   }
   @media (prefers-reduced-motion: reduce) {
     .card, .seat, .pile, .held-slot { transition: none; }

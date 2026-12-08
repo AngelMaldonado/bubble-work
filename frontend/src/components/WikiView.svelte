@@ -1,4 +1,8 @@
 <script lang="ts">
+  import HeaderMenu from './HeaderMenu.svelte';
+  import FolderTreeIcon from '@lucide/svelte/icons/folder-tree';
+  import { narrow } from '../lib/viewport.svelte';
+  import ChevronLeftIcon from '@lucide/svelte/icons/chevron-left';
   import Icon from './Icon.svelte';
   import Loading from './Loading.svelte';
   // The wiki, in a thread's clothes.
@@ -80,6 +84,9 @@
   } = $props();
 
   let sideCollapsed = $state(false);
+  // On a phone the tree is a drawer, opened from the bar; never the rail.
+  let treeOpen = $state(false);
+  const railed = $derived(sideCollapsed && !narrow.on);
 
   // Reading is the default and writing is a decision — the switch lives in the
   // document's bar, inside `DocEditor`.
@@ -115,20 +122,7 @@
   );
 </script>
 
-<div class="screen" aria-label="wiki">
-  <div class="topbar">
-    <button class="back" onclick={onback} aria-label={t('back to the board')}>
-      <span aria-hidden="true">←</span> {t('board')}
-    </button>
-    <!-- The breadcrumb is the path, in the order the filesystem has it: where
-         this page lives is half of what it is. -->
-    <nav class="crumbs" aria-label={t('path')}>
-      <span class="ws">{workspace}</span>
-      {#each folders as f (f)}
-        <span class="sep" aria-hidden="true">/</span><span class="dir">{f}</span>
-      {/each}
-      <span class="sep" aria-hidden="true">/</span><h2 class="ttl">{name}</h2>
-    </nav>
+{#snippet chips()}
     <span class="chips">
       {#if source}
         <!-- Where it is changed: this copy is read-only, and the sync would
@@ -142,13 +136,36 @@
       {/if}
       <span class="chip">wiki</span>
     </span>
+{/snippet}
+
+<div class="screen" aria-label="wiki">
+  <div class="topbar page-top">
+    <button class="back" onclick={onback} aria-label={t('back to the board')}>
+      <span class="back-text"><span aria-hidden="true">←</span> {t('board')}</span><ChevronLeftIcon class="back-chev" aria-hidden="true" />
+    </button>
+    <!-- The breadcrumb is the path, in the order the filesystem has it: where
+         this page lives is half of what it is. -->
+    <nav class="crumbs" aria-label={t('path')}>
+      <span class="ws">{workspace}</span>
+      {#each folders as f (f)}
+        <span class="sep" aria-hidden="true">/</span><span class="dir">{f}</span>
+      {/each}
+      <span class="sep" aria-hidden="true">/</span><h2 class="ttl">{name}</h2>
+    </nav>
+    {#if narrow.on}
+      <button type="button" class="tree-btn" class:on={treeOpen} aria-label="Wiki" title="Wiki"
+        aria-expanded={treeOpen} onclick={() => (treeOpen = !treeOpen)}><FolderTreeIcon class="size-5" /></button>
+      <HeaderMenu label={t('Page options')}>{#snippet children()}{@render chips()}{/snippet}</HeaderMenu>
+    {:else}
+      {@render chips()}
+    {/if}
   </div>
 
   <div class="body">
-    <TreePanel name="wiki" collapsed={sideCollapsed}>
+    <TreePanel name="wiki" collapsed={railed} drawer={narrow.on && treeOpen} onclose={() => (treeOpen = false)}>
     <Navigation
-      layout={sideCollapsed ? 'rail' : 'sidebar'}
-      class="side {sideCollapsed ? '' : 'grid grid-rows-[auto_1fr] gap-2'}">
+      layout={railed ? 'rail' : 'sidebar'}
+      class="side {railed ? '' : 'grid grid-rows-[auto_1fr] gap-2'}">
       <Navigation.Content>
         <Navigation.Header>
           <Navigation.Trigger
@@ -159,7 +176,7 @@
           </Navigation.Trigger>
         </Navigation.Header>
 
-        {#if sideCollapsed}
+        {#if railed}
           <!-- Collapsed, the rail keeps the count: how much there is to read is
                exactly what you lose by closing the column. -->
           <Navigation.Group class="wiki-tree">
@@ -172,7 +189,7 @@
           </Navigation.Group>
         {:else}
           <Navigation.Group class="wiki-tree">
-            <SideTree nodes={tree} selected={path} onselect={(n) => onopen?.(n.id)} />
+            <SideTree nodes={tree} selected={path} onselect={(n) => { treeOpen = false; onopen?.(n.id); }} />
           </Navigation.Group>
         {/if}
 
@@ -195,7 +212,7 @@
 
     <ThreadToc {headings} scroller={contentEl} />
 
-    <div class="hud">
+    <div class="hud hud-row">
       {#each actions as a (a.k)}
         <Tooltip positioning={{ placement: 'top' }} openDelay={120} closeDelay={60}>
           <Tooltip.Trigger>
@@ -241,7 +258,7 @@
   /* The shell holds still and the DOCUMENT scrolls — the same arrangement a
      thread uses, for the same reason. */
   .screen {
-    --topbar-h: 46px;
+    --topbar-h: calc(46px + var(--safe-t));
     display: flex;
     flex-direction: column;
     height: 100dvh;
@@ -360,19 +377,45 @@
   }
 
   .content { flex: 1; min-width: 0; overflow-y: auto; padding: 1rem 1.5rem 4rem; }
+  /* Below 68rem the AI dock sits a row above the HUD, over the text. */
+  @media (max-width: 68rem) { .content { padding-bottom: 9rem; } }
+  @media (max-width: 720px) { .content { padding-bottom: 11rem; } }
+  /* A phone: one row, the path cut short before the page's name, then the
+     tree and the options. */
+  @media (max-width: 720px) {
+    .content { padding-inline: 1rem; }
+    /* No path: on a phone the page's name is the header. */
+    .crumbs { flex: 1 1 auto; min-width: 0; overflow: hidden; }
+    .crumbs > :not(.ttl) { display: none; }
+    .ttl { flex: 1 1 auto; min-width: 0; }
+    .chips { flex-wrap: wrap; margin-left: 0; }
+  }
+  .tree-btn {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 2.4rem;
+    height: 2.4rem;
+    margin-left: auto;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--muted);
+  }
+  .tree-btn.on { color: var(--text); background: var(--hover); }
   .content.pending { padding: 0; display: flex; }
 
   .hud {
     position: fixed;
     right: 1rem;
-    bottom: 1rem;
+    bottom: calc(1rem + var(--safe-b));
     z-index: var(--z-chrome);
     display: flex;
     gap: 0.6rem;
   }
   .hud-btn {
-    width: 42px;
-    height: 42px;
+    width: var(--hud-size);
+    height: var(--hud-size);
     display: grid;
     place-content: center;
     font-size: 1.15rem;

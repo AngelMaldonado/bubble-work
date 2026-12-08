@@ -647,7 +647,7 @@
   .send {
     position: fixed;
     left: 50%;
-    bottom: 1rem;
+    bottom: calc(1rem + var(--safe-b));
     transform: translateX(-50%);
     z-index: var(--z-chrome);
     display: flex;

@@ -15,7 +15,7 @@ usage: just dev                      build and run everything in tmux
        just dev superuser upsert <email> <password>
        just dev migrate up | down 1 | history-sync
        just dev desktop [build|stop]  only BubbleBar Dev (just dev runs it too)
-       just dev tunnel [stop]        a public https URL for the UI (GitHub webhooks)
+       just dev tunnel [stop]        public https URL + QR for the UI (just dev runs it too)
        just dev firmware [build|stop] firmware/ built on ESP Build, rebuilt on change
        just dev build | bundle | install | clean
        just dev fury listen [port] | lab up|relay|test|state|logs|status|stop
@@ -53,7 +53,7 @@ esac
 # The session itself (build, accounts, tmux) is a terminal pipeline in Bun:
 # scripts/dev.ts. Its dependencies are pinned by scripts/bun.lock; installing
 # them is a no-op when they already are.
-export BUBBLE_DEV_SUPERUSER_EMAIL BUBBLE_DEV_SUPERUSER_PASSWORD BUBBLE_DEV_DESKTOP
+export BUBBLE_DEV_SUPERUSER_EMAIL BUBBLE_DEV_SUPERUSER_PASSWORD BUBBLE_DEV_DESKTOP BUBBLE_DEV_TUNNEL
 command -v bun >/dev/null 2>&1 || { echo "dev: bun is not installed (https://bun.sh)" >&2; exit 1; }
 bun install --cwd scripts --frozen-lockfile --silent
 exec bun scripts/dev.ts

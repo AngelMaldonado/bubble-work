@@ -13,6 +13,7 @@
 import { existsSync } from 'node:fs'
 import { bold, cyan, dim, green, interactive, main, pipeline, run } from './lib/cli-pipeline'
 import { lastClause } from './lib/format'
+import { extractTunnelUrl, indentBlock, qrPaneArgs, renderQr } from './lib/qr'
 
 const env = process.env
 const HTTP = env.BUBBLE_HTTP ?? '127.0.0.1:8090'
@@ -24,6 +25,7 @@ const TMUX = env.BUBBLE_TMUX ?? 'bubble'
 const SU_EMAIL = env.BUBBLE_DEV_SUPERUSER_EMAIL ?? ''
 const SU_PASSWORD = env.BUBBLE_DEV_SUPERUSER_PASSWORD ?? ''
 const WITH_DESKTOP = env.BUBBLE_DEV_DESKTOP === '1' && process.platform === 'darwin'
+const WITH_TUNNEL = env.BUBBLE_DEV_TUNNEL !== '0'
 
 const tmux = (...a: string[]) => run(['tmux', ...a])
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -119,7 +121,11 @@ await main(async () => {
   await purgeSimulated()
   // --dev prints logs and SQL into the pane, the reason to look at one.
   // remain-on-exit keeps a crashed service's last output on screen.
-  await tmux('new-session', '-d', '-s', TMUX, '-n', 'server', serveLine)
+  const sizeArgs =
+    interactive && process.stdout.columns && process.stdout.rows
+      ? ['-x', String(process.stdout.columns), '-y', String(process.stdout.rows)]
+      : []
+  await tmux('new-session', '-d', ...sizeArgs, '-s', TMUX, '-n', 'server', serveLine)
   await tmux('set-option', '-t', TMUX, '-w', 'remain-on-exit', 'on')
   const windows = ['server']
 
@@ -139,35 +145,92 @@ await main(async () => {
     await tmux('set-option', '-t', `${TMUX}:desktop`, '-w', 'remain-on-exit', 'on')
     windows.push('desktop')
   }
+
+  let tunnelStarted = false
+  if (WITH_TUNNEL && ui) {
+    if (!Bun.which('cloudflared')) p.warn('cloudflared not found: dev tunnel left out (brew install cloudflared)')
+    else {
+      await tmux('new-window', '-d', '-t', TMUX, '-n', 'tunnel', `cloudflared tunnel --no-autoupdate --url http://localhost:${UI_PORT}`)
+      await tmux('set-option', '-t', `${TMUX}:tunnel`, '-w', 'remain-on-exit', 'on')
+      windows.push('tunnel')
+      tunnelStarted = true
+    }
+  }
   p.ok(`tmux ${bold(TMUX)}: ${windows.join(' · ')}`)
 
+  const readTunnelUrl = async () => {
+    const cap = await tmux('capture-pane', '-p', '-J', '-S', '-', '-t', `${TMUX}:tunnel`)
+    return cap.ok ? extractTunnelUrl(cap.out) : null
+  }
+  const joinNames = (names: string[]) =>
+    names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
+
   const up = await p.wait(
-    'Waiting for the server and the UI to answer',
+    tunnelStarted ? 'Waiting for the server, the UI and the tunnel to answer' : 'Waiting for the server and the UI to answer',
     async (update) => {
       const t0 = Date.now()
       let server = false
       let vite = !ui
-      while (Date.now() - t0 < 60_000 && !(server && vite)) {
+      let tunnelUrl: string | null = null
+      let readyAt = 0
+      while (Date.now() - t0 < 60_000) {
         server ||= await answers(`http://${HTTP}/api/health`)
         vite ||= await answers(`http://localhost:${UI_PORT}/`)
-        update(`Waiting for ${[server ? '' : 'the server', vite ? '' : 'the UI'].filter(Boolean).join(' and ')} to answer`)
-        if (!(server && vite)) await sleep(500)
+        if (tunnelStarted && !tunnelUrl) tunnelUrl = await readTunnelUrl()
+        if (server && vite && (!tunnelStarted || tunnelUrl)) break
+        if (server && vite) {
+          if (!readyAt) readyAt = Date.now()
+          // Do not stall an offline session for a full minute waiting on Cloudflare.
+          const tunnelDeadline = Math.min(t0 + 60_000, Math.max(t0 + 15_000, readyAt + 5_000))
+          if (Date.now() >= tunnelDeadline) break
+        }
+        const waiting = [server ? '' : 'the server', vite ? '' : 'the UI', tunnelStarted && !tunnelUrl ? 'the tunnel' : ''].filter(Boolean)
+        update(`Waiting for ${joinNames(waiting)} to answer`)
+        await sleep(500)
       }
-      return { server, vite }
+      return { server, vite, tunnelUrl }
     },
-    ({ server, vite }) => (server && vite ? 'everything answers' : { error: `${server ? '' : 'the server'}${!server && !vite ? ' and ' : ''}${vite ? '' : 'the UI'} did not answer within a minute` }),
+    ({ server, vite, tunnelUrl }) => {
+      if (!server || !vite) {
+        const down = [server ? '' : 'the server', vite ? '' : 'the UI'].filter(Boolean)
+        return { error: `${joinNames(down)} did not answer within a minute` }
+      }
+      if (tunnelStarted && !tunnelUrl) return { error: 'server and UI answer; the tunnel has no URL yet' }
+      return 'everything answers'
+    },
   )
   if (!up.server || !up.vite) p.warn(`look at its window: tmux attach -t ${TMUX}`)
+  else if (tunnelStarted && !up.tunnelUrl) p.warn('check window tunnel or run just dev tunnel')
+
+  const qr = up.tunnelUrl ? await renderQr(up.tunnelUrl) : null
+  if (up.tunnelUrl) {
+    // Pin the QR banner beside/above cloudflared in the tunnel window, and focus
+    // it so attaching immediately shows the QR code ready to scan.
+    const cols = process.stdout.columns ?? 120
+    const rows = process.stdout.rows ?? 36
+    const qrCmd = `bun scripts/lib/qr.ts --banner --hold ${up.tunnelUrl} http://localhost:${UI_PORT}/`
+    const split = await tmux('split-window', ...qrPaneArgs(cols, rows), '-t', `${TMUX}:tunnel`, '-c', process.cwd(), qrCmd)
+    if (split.ok) await tmux('select-window', '-t', `${TMUX}:tunnel`)
+  }
+
+  const tunnelLine = up.tunnelUrl
+    ? `tunnel     ${cyan(up.tunnelUrl)}   ${dim('scan QR for mobile · stop: just dev tunnel stop')}`
+    : `tunnel     just dev tunnel   ${dim('a public https URL, for mobile and GitHub webhooks')}`
 
   p.done(
     [
       ...lines,
       ...(desktop ? [`desktop    BubbleBar Dev in the menu bar, rebuilt on every change`] : []),
-      `tunnel     just dev tunnel   ${dim('a public https URL, for what must reach it from outside (GitHub webhooks)')}`,
+      tunnelLine,
       `session    ${TMUX}   ${dim('detach Ctrl-b d · stop just dev stop')}`,
     ],
     green('Bubble Work is running'),
   )
+
+  if (up.tunnelUrl) {
+    if (qr) console.log(`\n${indentBlock(qr, '   ')}\n`)
+    else console.log(dim('   install qrencode for a scannable QR code: brew install qrencode\n'))
+  }
 
   // Attach only from a terminal, so this stays runnable from a script or CI.
   // Inside an existing tmux, attaching would nest one session in another:

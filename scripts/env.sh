@@ -66,4 +66,8 @@ BUBBLE_DEV_SUPERUSER_PASSWORD="${BUBBLE_DEV_SUPERUSER_PASSWORD:-}"
 # would put two dev apps in the menu bar.
 BUBBLE_DEV_DESKTOP="${BUBBLE_DEV_DESKTOP:-1}"
 
+# Dev only: `just dev` also opens a Cloudflare quick tunnel for the dev UI
+# (window `tunnel`) and shows a QR code to scan on mobile. 0 leaves it out.
+BUBBLE_DEV_TUNNEL="${BUBBLE_DEV_TUNNEL:-1}"
+
 export BUBBLE_HTTP BUBBLE_DATA BUBBLE_REPOS BUBBLE_BIN BUBBLE_TMUX BUBBLE_UI_PORT

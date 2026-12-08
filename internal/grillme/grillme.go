@@ -112,9 +112,9 @@ func Register(app core.App, t *tree.Tree) {
 
 		se.Router.GET("/api/ai/config", func(e *core.RequestEvent) error {
 			c, _ := loadConfig(e.App)
-			out := map[string]any{"configured": c.Ready(), "model": c.Model, "transcribes": c.CanTranscribe()}
+			out := map[string]any{"configured": c.Ready(), "model": c.Model, "transcribes": c.CanTranscribe(), "images": c.CanImage()}
 			if bubble.IsGlobalLead(e.Auth) {
-				out["transcribe_model"] = c.TranscribeModel
+				out["transcribe_model"], out["image_model"] = c.TranscribeModel, c.ImageModel
 				out["base_url"], out["key_hint"], out["updated"] = c.BaseURL, hint(c.Key), c.Updated
 			}
 			return e.JSON(http.StatusOK, out)
@@ -130,7 +130,9 @@ func Register(app core.App, t *tree.Tree) {
 				Model   *string `json:"model"`
 				// The model behind /audio/transcriptions, for voice notes.
 				TranscribeModel *string `json:"transcribe_model"`
-				Clear           bool    `json:"clear"`
+				// The model behind /images/*, for project mascots.
+				ImageModel *string `json:"image_model"`
+				Clear      bool    `json:"clear"`
 			}
 			if err := e.BindBody(&body); err != nil {
 				return answer(e, http.StatusBadRequest, i18n.Errorf("could not read"))
@@ -148,6 +150,7 @@ func Register(app core.App, t *tree.Tree) {
 				row.Set("api_key", "")
 				row.Set("model", "")
 				row.Set("transcribe_model", "")
+				row.Set("image_model", "")
 			}
 			if body.BaseURL != nil {
 				u := strings.TrimSpace(*body.BaseURL)
@@ -166,13 +169,17 @@ func Register(app core.App, t *tree.Tree) {
 			if body.TranscribeModel != nil {
 				row.Set("transcribe_model", strings.TrimSpace(*body.TranscribeModel))
 			}
+			if body.ImageModel != nil {
+				row.Set("image_model", strings.TrimSpace(*body.ImageModel))
+			}
 			if err := e.App.Save(row); err != nil {
 				return e.BadRequestError(err.Error(), err)
 			}
 			c, _ := loadConfig(e.App)
 			return e.JSON(http.StatusOK, map[string]any{"configured": c.Ready(), "model": c.Model,
 				"base_url": c.BaseURL, "key_hint": hint(c.Key), "updated": c.Updated,
-				"transcribe_model": c.TranscribeModel, "transcribes": c.CanTranscribe()})
+				"transcribe_model": c.TranscribeModel, "transcribes": c.CanTranscribe(),
+				"image_model": c.ImageModel, "images": c.CanImage()})
 		}).Bind(person)
 
 		// Test: lists the models. With `base_url` / `api_key` in the body it tests
@@ -204,6 +211,32 @@ func Register(app core.App, t *tree.Tree) {
 				return e.BadRequestError(err.Error(), err)
 			}
 			return e.JSON(http.StatusOK, map[string]any{"models": models, "ms": time.Since(start).Milliseconds(), "base_url": base})
+		}).Bind(person)
+
+		// Check the image model: draws one small, low-quality image with the
+		// saved proxy and `model` (or the saved image model). It costs one image.
+		se.Router.POST("/api/ai/test-image", func(e *core.RequestEvent) error {
+			if !bubble.IsGlobalLead(e.Auth) {
+				return answer(e, http.StatusForbidden, i18n.Errorf("the instance's AI is configured by the global lead"))
+			}
+			var body struct {
+				Model string `json:"model"`
+			}
+			_ = e.BindBody(&body)
+			c, _ := loadConfig(e.App)
+			if s := strings.TrimSpace(body.Model); s != "" {
+				c.ImageModel = s
+			}
+			if !c.CanImage() {
+				return answer(e, http.StatusBadRequest, i18n.Errorf("the URL, the key or the image model is missing"))
+			}
+			ctx, cancel := context.WithTimeout(e.Request.Context(), 3*time.Minute)
+			defer cancel()
+			start := time.Now()
+			if err := (Client{BaseURL: c.BaseURL, Key: c.Key, HTTP: r.http}).Probe(ctx, c.ImageModel); err != nil {
+				return e.BadRequestError(err.Error(), err)
+			}
+			return e.JSON(http.StatusOK, map[string]any{"ok": true, "model": c.ImageModel, "ms": time.Since(start).Milliseconds()})
 		}).Bind(person)
 
 		// ---- sessions ------------------------------------------------------------
@@ -773,6 +806,10 @@ func (r *runner) start(s *core.Record, auth *core.Record, base, text string, fil
 	if err := r.save(s.Id, Message{Role: "user", Content: text}, extra); err != nil {
 		r.free(s.Id)
 		return err
+	}
+	// Writing answers the open round: its unsent picks go.
+	if err := bubble.ForgetSessionDrafts(r.app, s.Id); err != nil {
+		slog.Warn("grill me: could not forget the round's picks", "session", s.Id, "err", err)
 	}
 	s.Set("status", "thinking")
 	s.Set("error", "")

@@ -1,5 +1,6 @@
 <script lang="ts">
   import Loading from './components/Loading.svelte';
+  import { browserZone } from './lib/checkout';
   import Icon from './components/Icon.svelte';
   import { effectiveFeatures } from './lib/features';
   import { api, type Board as BoardData, type Features, type Person, type Prefs, type ThreadHeat, type ThreadTemplate, type Version, type Workspace } from './lib/api';
@@ -40,12 +41,16 @@
   import { teams, ALL_TEAMS } from './lib/teams.svelte';
   import { boardView, LAYOUTS, type Layout } from './lib/boardView.svelte';
   import CycleBadge from './components/CycleBadge.svelte';
+  import CycleFrame from './components/CycleFrame.svelte';
   import BrainPanel from './components/BrainPanel.svelte';
   import type { BrainEntry, BrainTab } from './lib/brain';
   import { createBrain } from './lib/brain.svelte';
+  import { createForYou } from './lib/forYou.svelte';
   import Inbox from './components/Inbox.svelte';
   import GrillMe from './components/GrillMe.svelte';
   import WrapUpNote from './components/WrapUpNote.svelte';
+  import ProjectMascot from './components/ProjectMascot.svelte';
+  import { drawingProjects, mascotFor, thumb, type MascotSet } from './lib/mascot';
   import { chatSeed } from './lib/chatSeed.svelte';
   import { resource } from './lib/resource.svelte';
   import Mascot from './components/Mascot.svelte';
@@ -56,12 +61,14 @@
   import People from './components/People.svelte';
   import Presence from './components/Presence.svelte';
   import { presence } from './lib/presence.svelte';
-  import { Dialog, Portal, Tooltip } from '@skeletonlabs/skeleton-svelte';
+  import { Dialog, Menu, Portal, Tooltip } from '@skeletonlabs/skeleton-svelte';
   import Shell from './components/Shell.svelte';
   import Settings from './components/Settings.svelte';
   import SequenceView from './components/SequenceView.svelte';
   import WorkspaceSwitcher from './components/WorkspaceSwitcher.svelte';
   import ThemeToggle from './components/ThemeToggle.svelte';
+  import { narrow, hudSlot, touch, hudRow } from './lib/viewport.svelte';
+  import PlusIcon from '@lucide/svelte/icons/plus';
   import { limited } from './lib/limits.svelte';
 
   // The address IS the screen. `lib/routes.ts` says what each one looks like;
@@ -174,6 +181,10 @@
   // (inventory) decide. Which of these show is the person's choice (`sidebar`,
   // Settings → Me).
   const optionalPlaces = $derived<SidebarEntry[]>([
+    // The Dump is everyone's: a lead triages it, a member reads it. It works in
+    // "All teams" too: it shows every shared team's, and what is captured there
+    // goes to the team picked for new items.
+    { id: 'dump', name: t('Dump'), face: '🗃' },
     // The planner is the leads' of the team in view; Cycles, everyone's (it
     // measures the team, never a person).
     ...(teams.leadsHere ? [{ id: 'planner' as const, name: t('Planner'), face: '🗓' }] : []),
@@ -191,6 +202,7 @@
     applyBackdrop(backdrops.of(teams.viewing ? ALL_TEAMS : teams.current));
   });
   const placeUrl: Record<OptionalPlace, string> = {
+    dump: dumpUrl,
     planner: plannerUrl,
     space: spaceUrl,
     sequence: sequenceUrl,
@@ -228,6 +240,12 @@
       loadHeat();
       projectColors.load().catch(() => {});
       weekStart.load().catch(() => {});
+      // The checkout is read in the person's time zone: the browser says it
+      // the first time (they change it in Settings → Me).
+      api.checkout().then((c) => {
+        const tz = browserZone();
+        if (!c.tz_set && tz) api.setCheckout({ tz }).catch(() => {});
+      }, () => {});
       onboarding.check();
       releaseWelcome.check();
     }
@@ -293,6 +311,8 @@
   // whatever is being looked at.
   let burning = $state<Record<string, number>>({});
   let projectBuoyancy = $state<ReturnType<typeof workspaceBuoyancy>>({});
+  /** The project in view's mascot, in its band's variant; empty without one. */
+  const projectFace = $derived(current ? thumb(mascotFor(current.mascot, projectBuoyancy[current.id]?.life ?? 'dormant'), '64x64') : '');
   async function loadHeat() {
     try {
       const all = readPlanning ? (await api.readPlanner()).board : await api.allBoard();
@@ -431,38 +451,30 @@
   // Founding one takes a name AND a slug: the slug is its address on disk — the
   // git repository's directory — so it is derived once here and never follows a
   // rename. A name changes on a Tuesday; a repository must not move with it.
-  async function createWorkspace(team?: string) {
+  // Creating one is a wizard (ProjectMascot with `create`): its name, then its
+  // mascot. `creating` holds the team it is born in until then.
+  let creating = $state<{ team: string } | null>(null);
+  function createWorkspace(team?: string) {
     // In "All teams" the creator names the team ("New project in …"); the
     // current one from the preferences is hidden and is not guessed.
     if (!team && teams.viewing) {
       error = t('Choose which team the project is born in.');
       return;
     }
-    const name = t('New project');
+    creating = { team: team || teams.current };
+  }
+  async function foundWorkspace(name: string, team: string): Promise<Workspace> {
     const slug = 'ws-' + Math.random().toString(36).slice(2, 8);
-    try {
-      const made = await api.createWorkspace(name, slug, team || teams.current);
-      workspaces = [...workspaces, made];
-      // Go to it. Which workspace is on screen is the address's answer now, so
-      // a new one is somewhere you navigate rather than a variable you set.
-      go(boardUrl(made.slug));
-      return made.id; // the column names it in place
-    } catch (e) {
-      error = (e as Error).message;
-    }
+    const made = await api.createWorkspace(name, slug, team);
+    workspaces = [...workspaces, made];
+    // Go to it. Which workspace is on screen is the address's answer now, so
+    // a new one is somewhere you navigate rather than a variable you set.
+    go(boardUrl(made.slug));
+    return made;
   }
 
   /** Move a project to another team: the server requires a global lead who
    *  leads both. */
-  async function moveWorkspace(id: string, team: string) {
-    try {
-      const out = await api.moveWorkspace(id, team);
-      workspaces = workspaces.map((w) => (w.id === id ? { ...w, team: out.team } : w));
-    } catch (e) {
-      error = (e as Error).message;
-    }
-  }
-
   async function renameWorkspace(id: string, name: string) {
     try {
       const out = await api.renameWorkspace(id, name);
@@ -472,6 +484,35 @@
       error = (e as Error).message;
     }
   }
+
+  // A project's mascot, from "Avatar…" in its menu (the wizard that creates a
+  // project has it as its second step).
+  let mascotOf = $state<{ ws: Workspace } | null>(null);
+  function openMascot(id: string) {
+    const ws = workspaces.find((w) => w.id === id);
+    if (ws) mascotOf = { ws };
+  }
+  function mascotChosen(set: MascotSet | undefined, id: string) {
+    workspaces = workspaces.map((w) => (w.id === id ? { ...w, avatar: set?.id ?? '', mascot: set } : w));
+  }
+
+  // Which projects are drawing their mascot, for the spinner in the sidebar:
+  // the iterations with a job, re-read on the realtime stream and, while one
+  // runs, every 15 s (a job also ends by going stale, with no event).
+  const mascotJobs = resource(
+    () => (signedIn ? api.avatarJobs() : Promise.resolve([])),
+    { key: () => signedIn, watch: ['project_avatars'], debounce: 500, keep: true, initial: [], onload: () => (jobsNow = Date.now()) },
+  );
+  let jobsNow = $state(Date.now());
+  const drawingIds = $derived(drawingProjects(mascotJobs.data ?? [], jobsNow));
+  $effect(() => {
+    if (!drawingIds.size) return;
+    const id = setInterval(() => {
+      jobsNow = Date.now();
+      mascotJobs.reload();
+    }, 15_000);
+    return () => clearInterval(id);
+  });
 
   // Deleting a workspace takes its rows with it — threads, bubbles, evidence —
   // because the relations cascade. The markdown survives on disk, in its repo,
@@ -730,6 +771,8 @@
     () => !!effectiveFeatures(globalFeatures, teams.list).grillme,
     () => brainTab !== null,
   );
+  // What waits on my answers: the Brain glows and askers' faces float by it.
+  const forYou = createForYou(() => signedIn ? me?.id ?? '' : '');
   let kept = $state('');
   let keptTimer: ReturnType<typeof setTimeout> | undefined;
   async function capture(text: string, where: 'dump' | 'brain') {
@@ -911,14 +954,28 @@
 
 <svelte:window onkeydowncapture={hotkeys} />
 
+{#snippet cornerOrbs()}
+  {#if current && route.kind !== 'sequence' && route.kind !== 'roadmap' && route.kind !== 'flow' && route.kind !== 'space' && route.kind !== 'inbox'}
+    {#if features.code}<Repos workspace={current} canWrite={hereLead} />{/if}
+  {/if}
+  {@render brainButton()}
+  {#if features.fury}<FuryOrb onopen={openFury} />{/if}
+{/snippet}
+
 {#snippet brainButton()}
-  <ArtifactOrb counts={brain.feed.counts} agentLive={brain.agentLive} waiting={brain.waiting} onopen={(tab) => (brainTab = tab)} />
+  <ArtifactOrb counts={brain.feed.counts} agentLive={brain.agentLive} waiting={brain.waiting}
+    calling={forYou.items.length} askers={forYou.askers}
+    onopen={(tab) => (brainTab = tab)} onask={(id) => attentionGo(artifactUrl(id))} />
 {/snippet}
 
 
 <!-- These screens put the theme in their HUD; the global one stayed underneath
      and drew a second circle (especially visible in the planner). -->
-{#if !(signedIn && ready && ['planner', 'thread', 'wiki', 'inventory', 'chat'].includes(route.kind))}
+<!-- On a phone or a tablet (hudRow) the floating row spans the bottom and carries the theme
+     itself (below), so it is not left alone in the corner. -->
+{#if !(signedIn && ready && (['planner', 'thread', 'wiki', 'inventory', 'chat'].includes(route.kind) || screen === 'planner'))
+  && !(hudRow.on && signedIn && ready && screen === 'shell' && route.kind !== 'chat')
+  && !(hudRow.on && signedIn && ready && route.kind === 'prompts')}
   <ThemeToggle />
 {/if}
 
@@ -935,7 +992,7 @@
   <WorkspaceSwitcher
     workspaces={workspaces.map((w) => ({ id: w.id, slug: w.slug, name: w.name }))}
     current={isAll ? '' : (current?.slug ?? '')}
-    enabled={!omni && !naming && !crew && !doomed}
+    enabled={!omni && !naming && !crew && !doomed && !mascotOf && !creating}
     onpick={(url) => go(url)} />
 {/if}
 
@@ -1062,18 +1119,15 @@
   <SignIn onDone={boot} />
 {:else}
   <Shell
-    items={sorted.map((w) => ({ id: w.id, name: w.name, hint: w.slug, hot: burning[w.id] ?? 0, life: projectBuoyancy[w.id]?.life ?? 'dormant', warmAt: projectBuoyancy[w.id]?.at ?? '', team: w.team, shared: teams.shared(w) }))}
+    items={sorted.map((w) => ({ id: w.id, name: w.name, hint: w.slug, hot: burning[w.id] ?? 0, life: projectBuoyancy[w.id]?.life ?? 'dormant', warmAt: projectBuoyancy[w.id]?.at ?? '', team: w.team, shared: teams.shared(w), mascot: thumb(mascotFor(w.mascot, projectBuoyancy[w.id]?.life ?? 'dormant'), '64x64'), drawing: drawingIds.has(w.id) }))}
     pins={[
       // The places that are not a project, in their own group above the
       // projects (`top`). Everything first: the whole board, in the team or
       // in "All teams", each person with their own scope.
       { id: 'all', name: t('Everything'), face: '∗', href: allUrl, top: true },
-      // The Dump works in "All teams" too: it shows every shared team's, and
-      // what is captured there goes to the team picked for new items.
-      // The bets one owns, as cards; then what came in and is not work yet.
+      // The bets one owns, as cards.
       { id: 'inbox', name: t('Inbox'), face: '🃏', href: inboxUrl, top: true },
-      { id: 'dump', name: t('Dump'), face: '🗃', href: dumpUrl, top: true },
-      // The rest are opt-in, per person (Settings → Me): only those they
+      // The rest (the Dump first) are opt-in, per person (Settings → Me): only those they
       // turned on, and only while they exist for them.
       ...optionalPlaces
         .filter((p) => sidebar.shows(p.id))
@@ -1133,6 +1187,7 @@
     }}
     onrename={renameWorkspace}
     ondelete={deleteWorkspace}
+    onavatar={(id) => openMascot(id)}
     oncreate={createWorkspace}
     teamList={teams.list}
     team={teams.current}
@@ -1147,7 +1202,6 @@
       // are (`current` falls back to `workspaces[0]` there too, and does not count).
       if (current && 'slug' in route && route.slug && !teams.inScope(current)) go(allUrl);
     }}
-    onmove={me?.role === 'lead' ? moveWorkspace : undefined}
     chats={features.grillme ? (chatList.data ?? []) : undefined}
     chat={route.kind === 'chat' ? route.id : undefined}
     chatHref={chatUrl}
@@ -1215,15 +1269,10 @@
          project column. Only with a workspace open: a repository belongs to
          one, and in ALL there is none to show. -->
     <!-- A chat keeps the screen to the conversation: no corner, no HUD. -->
+    <!-- On a phone or a tablet (hudRow) the corner's orbs start the floating row instead (below). -->
     {#snippet corner()}
-      {#if route.kind !== 'chat'}
-      <div class="corner-dock">
-        {#if current && route.kind !== 'sequence' && route.kind !== 'roadmap' && route.kind !== 'flow' && route.kind !== 'space' && route.kind !== 'inbox'}
-          {#if features.code}<Repos workspace={current} canWrite={hereLead} />{/if}
-        {/if}
-        {@render brainButton()}
-        {#if features.fury}<FuryOrb onopen={openFury} />{/if}
-      </div>
+      {#if route.kind !== 'chat' && !hudRow.on}
+      <div class="corner-dock">{@render cornerOrbs()}</div>
       {/if}
     {/snippet}
   </Shell>
@@ -1235,6 +1284,20 @@
   {#if route.kind !== 'chat'}
   <Presence people={presence.around} me={api.me?.id ?? ''}>
     {#snippet ais()}
+      <!-- The project in view, by its mascot in its band's mood, before the
+           AIs and at their height. Only once it has one. -->
+      {#if current && projectFace}
+        <Tooltip positioning={{ placement: 'bottom' }} openDelay={120} closeDelay={60}>
+          <Tooltip.Trigger>
+            {#snippet element(attributes: Record<string, unknown>)}
+              <span {...attributes} class="project-face" role="img" aria-label={current?.name}><img src={projectFace} alt="" /></span>
+            {/snippet}
+          </Tooltip.Trigger>
+          <Portal>
+            <Tooltip.Positioner><Tooltip.Content>{current.name}</Tooltip.Content></Tooltip.Positioner>
+          </Portal>
+        </Tooltip>
+      {/if}
       {#each ['watcher', 'dumper'] as const as who (who)}
         <Tooltip positioning={{ placement: 'bottom' }} openDelay={120} closeDelay={60}>
           <Tooltip.Trigger>
@@ -1255,9 +1318,40 @@
   {/if}
 
 
+  <!-- The team's moment in its cycle around the screen: about to end, or the
+       cooldown (and, once, the Super Cut scene when it begins). -->
+  <!-- In "All teams" the real phase is not shown (whose cycle would it be?);
+       the demo bubble still forces it, on the team it works on. -->
+  {#if teams.viewing ? teams.sharedTeams[0] : teams.team}
+    <CycleFrame team={(teams.viewing ? teams.sharedTeams[0] : teams.team)!} inView={!teams.viewing} />
+  {/if}
+
   <!-- A chat keeps the screen to the conversation: none of these over it. -->
   {#if route.kind !== 'chat'}
-  <div class="floats">
+  <div class="floats hud-row">
+  {#if hudRow.on}<span class="hud-corner">{@render cornerOrbs()}</span><span class="hud-sep" aria-hidden="true"></span>{/if}
+  <!-- A canvas's filter button lands here on a phone (PopButton). -->
+  <span class="hud-slot" {@attach hudSlot.attach}></span>
+  <!-- Making something, on a touch screen: there a long press on the board is
+       also how a scroll starts, so the board's right-click menu is off
+       (BubbleBoard) and its two entries are here. -->
+  {#if touch.on && route.kind === 'board' && current}
+    <Menu positioning={{ placement: 'top-start' }} onSelect={(e: { value: string }) => (naming = e.value as 'bubble' | 'thread')}>
+      <Menu.Trigger>
+        {#snippet element(attributes: Record<string, unknown>)}
+          <button class="float-btn new-btn" {...attributes} aria-label={t('New…')}><PlusIcon class="size-7" /></button>
+        {/snippet}
+      </Menu.Trigger>
+      <Portal>
+        <Menu.Positioner>
+          <Menu.Content>
+            <Menu.Item value="bubble"><Menu.ItemText>{t('New bubble')}</Menu.ItemText></Menu.Item>
+            <Menu.Item value="thread"><Menu.ItemText>{t('New thread')}</Menu.ItemText></Menu.Item>
+          </Menu.Content>
+        </Menu.Positioner>
+      </Portal>
+    </Menu>
+  {/if}
   <!-- The team's cycle: the week it is in, and how far it has gone. -->
   {#if !teams.viewing && teams.team}
     <CycleBadge team={teams.team} onopen={() => go(flowUrl)} />
@@ -1350,6 +1444,7 @@
       </Portal>
     </Tooltip>
   {/if}
+  {#if hudRow.on}<ThemeToggle floating={false} />{/if}
   </div>
   {/if}
 
@@ -1477,6 +1572,17 @@
   </Dialog>
 {/if}
 
+{#if mascotOf}
+  {@const ws = mascotOf.ws}
+  <ProjectMascot workspace={workspaces.find((w) => w.id === ws.id) ?? ws}
+    onclose={() => (mascotOf = null)} onchosen={mascotChosen} onjob={() => mascotJobs.reload()} />
+{/if}
+{#if creating}
+  {@const team = creating.team}
+  <ProjectMascot create={(name) => foundWorkspace(name, team)}
+    onclose={() => (creating = null)} onchosen={mascotChosen} onjob={() => mascotJobs.reload()} />
+{/if}
+
 {#if doomed}
   <Dialog open onOpenChange={() => (doomed = null)}>
     <Portal>
@@ -1508,8 +1614,10 @@
   </div>
 {/if}
 {#if kept}<div class="kept" role="status">{kept}</div>{/if}
+<!-- iOS's status bar in the page's colour instead of a blur over it (app.css). -->
+<div class="status-fill" aria-hidden="true"></div>
 {#if brainTab && signedIn}
-  <BrainPanel tab={brainTab} feed={brain.feed} loading={brain.loading} readError={brain.error}
+  <BrainPanel tab={brainTab} feed={brain.feed} forYou={forYou.items} loading={brain.loading} readError={brain.error}
     onclose={() => (brainTab = null)} onopen={openBrainEntry} onopenspace={openBrainSpace} onnoteschange={brain.reloadNotes} />
 {/if}
 
@@ -1538,6 +1646,8 @@
 <style>
   /* A chat fills the pane: the conversation scrolls inside it, not the pane. */
   .chat-screen { display: flex; height: 100%; min-height: 0; }
+  .project-face { display: inline-grid; place-items: center; width: 34px; height: 34px; margin-right: 0.3rem; }
+  .project-face img { width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 3px 5px rgb(11 18 32 / 0.25)); }
   .sleeping-mascot { display: inline-grid; place-items: center; padding: 0; border: 0; background: none; opacity: 0.75; cursor: not-allowed; }
   .attention-dock { position: fixed; right: 1rem; bottom: 4.1rem; z-index: var(--z-chrome); display: flex; align-items: center; gap: 0.5rem; }
   .attention-dock :global(.brain-orb .fan) { inset-inline-start: auto; inset-inline-end: 0; }

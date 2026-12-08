@@ -86,7 +86,7 @@ Requires Go 1.27, [bun](https://bun.sh), [just](https://just.systems) and tmux.
 just dev install   # frontend toolchain, once
 just dev           # builds, then runs Go (:8090) and Vite (:5173) in tmux session `bubble`
 just test          # fast checks; `just test all` adds the live suite
-just release       # publish wip: PR to main, wait for green, fast-forward main
+just deploy        # publish wip: PR to main, wait for green, fast-forward main
 ```
 
 Layout, checks and releases: [docs/development.md](docs/development.md).

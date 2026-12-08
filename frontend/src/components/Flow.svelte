@@ -165,10 +165,15 @@
   }
   header {
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
-    gap: 0.7rem;
+    gap: 0.2rem 0.7rem;
     margin-bottom: 1rem;
+    /* Clear of Presence, which holds the top-right corner (on a phone it is
+       in the bar above). */
+    padding-right: 9rem;
   }
+  @media (max-width: 720px) { header { padding-right: 0; } .flow { padding-inline: 1rem; } }
   h2 {
     font-size: 1.2rem;
     font-weight: 600;

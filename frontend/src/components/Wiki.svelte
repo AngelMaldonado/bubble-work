@@ -43,6 +43,15 @@
   let hash = $state('');
   let loadedPath = $state('');
   let loadedOwner = $state('');
+  // A page synced from GitHub (`owner/repo`) is read here and changed there:
+  // the server refuses the write, so the screen does not offer it.
+  let source = $state('');
+  let sourceUrl = $state('');
+  // While a repository syncs the wiki, ALL of docs/ is changed with commits
+  // there, not only its folder: no page is written, made, renamed or deleted
+  // here. The README is not the wiki and stays editable.
+  let wikiFrom = $state<string[]>([]);
+  const locked = $derived(!!source || (path.startsWith('docs/') && wikiFrom.length > 0));
   let readGeneration = 0;
   let ticking = false;
   let naming = $state(false);
@@ -128,6 +137,9 @@
       hash = doc.hash;
       loadedPath = doc.path;
       loadedOwner = doc.workspace;
+      source = doc.source ?? '';
+      sourceUrl = doc.source_url ?? '';
+      wikiFrom = doc.wiki_from ?? [];
       if (entries.some((e) => e.path === selected && e.area !== 'thread' && e.area !== 'asset')) saveTreeSelection(api.me?.id ?? 'local', selectionScope, selected);
       error = '';
     } catch (e) {
@@ -244,16 +256,20 @@
   {html}
   markdown={content}
   scrollKey={`${loadedOwner}/${loadedPath}`}
-  ontodo={tickTodo}
+  {source}
+  {sourceUrl}
+  wikiFrom={path.startsWith('docs/') ? wikiFrom : []}
+  {locked}
+  ontodo={locked ? undefined : tickTodo}
   tree={nodes}
   {onback}
   {onsearch}
-  onsave={save}
+  onsave={locked ? undefined : save}
   onattach={(file) => api.uploadAsset(workspace.id, file)}
   ondiff={(since) => api.diff(workspace.id, path, since)}
-  onnew={() => (naming = true)}
-  ondelete={() => (doomed = true)}
-  onrename={path.startsWith('docs/') ? askRename : undefined}
+  onnew={wikiFrom.length ? undefined : () => (naming = true)}
+  ondelete={locked ? undefined : () => (doomed = true)}
+  onrename={path.startsWith('docs/') && !locked ? askRename : undefined}
   onopen={(id) => {
     // A folder's row is not a page. Zag reports the selection either way, so
     // the filter lives here rather than in the tree.

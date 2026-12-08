@@ -16,6 +16,8 @@ import (
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
+
+	"github.com/AngelMaldonado/bubble-work/internal/tree"
 )
 
 // Forges: where the code lives tells Bubble Work what happened, so nobody has
@@ -37,7 +39,9 @@ import (
 //	deploy failed         a failed deployment on the workspace
 //	deploy succeeded      nothing yet
 //
-// Nothing is written back to the forge.
+// Nothing is written back to the forge's code. With a project's GitHub token
+// (wiki_github.go) Bubble Work registers and deletes its own webhook, and a
+// push to the default branch also syncs the repository's docs/ into the wiki.
 const (
 	FactCommitPushed    = "commit-pushed"
 	FactChangeOpened    = "change-opened"
@@ -265,7 +269,14 @@ func validSignature(secret string, body []byte, header string) bool {
 	return err == nil && hmac.Equal(got, want)
 }
 
-func registerForge(app core.App) {
+// newHookSecret is a webhook's signing secret.
+func newHookSecret() string {
+	b := make([]byte, 24)
+	_, _ = rand.Read(b)
+	return "bwh_" + hex.EncodeToString(b)
+}
+
+func registerForge(app core.App, t *tree.Tree) {
 	app.OnServe().BindFunc(func(se *core.ServeEvent) error {
 		person := apis.RequireAuth("users")
 
@@ -294,7 +305,9 @@ func registerForge(app core.App) {
 			for _, f := range facts {
 				touched += ApplyFact(e.App, repo, f)
 			}
-			return e.JSON(http.StatusOK, map[string]any{"facts": len(facts), "threads": touched})
+			// The wiki's sync runs in the background: GitHub wants its answer fast.
+			wiki := event == "push" && queueWikiOnPush(e.App, t, repo, body)
+			return e.JSON(http.StatusOK, map[string]any{"facts": len(facts), "threads": touched, "wiki": wiki})
 		})
 
 		// Connect (or reconnect) a repository: a new secret, shown once.
@@ -303,9 +316,7 @@ func registerForge(app core.App) {
 			if err != nil || !leadsWorkspace(e.App, e.Auth, repo.GetString("workspace")) {
 				return e.NotFoundError("", nil)
 			}
-			b := make([]byte, 24)
-			_, _ = rand.Read(b)
-			secret := "bwh_" + hex.EncodeToString(b)
+			secret := newHookSecret()
 			repo.Set("hook_secret", secret)
 			repo.Set("hooked", true)
 			if err := e.App.Save(repo); err != nil {
@@ -320,8 +331,17 @@ func registerForge(app core.App) {
 			if err != nil || !leadsWorkspace(e.App, e.Auth, repo.GetString("workspace")) {
 				return e.NotFoundError("", nil)
 			}
+			// Registered with the token: off GitHub too (best effort), and the
+			// wiki stops syncing. Its pages stay, editable again; a new
+			// connection pulls them all over again.
+			if id := int64(repo.GetInt("gh_hook")); id > 0 {
+				dropGitHubHook(e.App, repo.GetString("workspace"), repo.GetString("url"), id)
+			}
 			repo.Set("hook_secret", "")
 			repo.Set("hooked", false)
+			repo.Set("gh_hook", 0)
+			repo.Set("wiki_sha", "")
+			repo.Set("wiki_pending", false)
 			if err := e.App.Save(repo); err != nil {
 				return e.BadRequestError(err.Error(), err)
 			}

@@ -117,13 +117,35 @@ export function applyBackdrop(b: Backdrop) {
   painted = b;
   const root = document.documentElement;
   for (const [k, v] of Object.entries({ ...backdropVars(b), ...controlVars(b, modeNow()) })) root.style.setProperty(k, v);
+  paintBars();
   if (!watching) {
     watching = true;
     new MutationObserver(() => {
       if (!painted) return;
       for (const [k, v] of Object.entries(controlVars(painted, modeNow()))) root.style.setProperty(k, v);
+      paintBars();
     }).observe(root, { attributes: true, attributeFilter: ['data-mode'] });
   }
+}
+
+/** The phone's own bars (Android's status and navigation bars, the browser's
+ *  toolbar) in the backdrop's colour at the top of the page, as `theme-color`
+ *  says. Resolved through the page's own CSS (the mix depends on the mode),
+ *  then to hex through a canvas, which every browser reads in that meta. */
+function paintBars() {
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  if (!meta || !document.body) return;
+  const probe = document.createElement('i');
+  probe.style.cssText = 'position:absolute;width:0;height:0;background:color-mix(in oklab, var(--tint) var(--tint-mix), var(--bg))';
+  document.body.append(probe);
+  const color = getComputedStyle(probe).backgroundColor;
+  probe.remove();
+  const ctx = document.createElement('canvas').getContext('2d');
+  if (!ctx || !color) return;
+  ctx.fillStyle = color;
+  ctx.fillRect(0, 0, 1, 1);
+  const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+  meta.content = '#' + [r, g, b].map((n) => n.toString(16).padStart(2, '0')).join('');
 }
 
 export { ALL_TEAMS };

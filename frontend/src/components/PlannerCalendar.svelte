@@ -316,6 +316,12 @@
     .nav { margin-left: 0; }
     .views { margin-left: auto; }
   }
+  /* A phone: the title already says the month, so no pickers; ‹ today › and
+     the views on one row under it. */
+  @media (max-width: 720px) {
+    .period { font-size: 1.45rem; }
+    .date-picks, .nav > button:is(:first-child, :last-child) { display: none; }
+  }
   .cal :global(.ec-other-month) { opacity: 0.45; }
   .cal :global(.ec-event) { border-radius: 6px; border: none; }
 </style>

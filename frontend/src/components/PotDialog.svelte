@@ -140,14 +140,14 @@
                 {:else if !w.total}
                   <span class="faint">{t('not broken down into threads yet')}</span>
                 {:else if when === 'current'}
-                  <div class="meter">
+                  <div class="gauge">
                     <span>{t('Threads')}</span>
                     <span class="bar work">
                       <i class="done" style="width: {pct(w.done / w.total)}"></i><i class="review" style="width: {pct(w.review / w.total)}"></i><i class="started" style="width: {pct(w.started / w.total)}"></i>
                     </span>
                     <span class="num">{w.done}/{w.total}</span>
                   </div>
-                  <div class="meter">
+                  <div class="gauge">
                     <span>{t('Time')}</span>
                     <span class="bar time"><i style="width: {pct(used(p))}"></i></span>
                     <span class="num">{pct(used(p))}</span>
@@ -171,7 +171,7 @@
           {/each}
         </ul>
         {#if undoError}<p class="undo-err" role="alert">{undoError}</p>{/if}
-        {#if when === 'current'}
+        {#if when === 'current' && !loading && bets.some((p) => work(p).total)}
           <p class="legend">
             <span><i class="done"></i>{t('done')}</span><span><i class="review"></i>{t('in review')}</span><span><i class="started"></i>{t('started')}</span><span><i></i>{t('to start')}</span>
           </p>
@@ -219,7 +219,8 @@
   .tag.warn { background: #d9485f; }
   .who { font-size: 0.75rem; color: rgb(255 255 255 / 0.65); }
   .faint { font-size: 0.78rem; color: rgb(255 255 255 / 0.55); }
-  .meter { display: grid; grid-template-columns: 3.6rem minmax(0, 1fr) 2.6rem; gap: 0.5rem; align-items: center; font-size: 0.7rem; color: rgb(255 255 255 / 0.65); }
+  /* Not `.meter`: Skeleton has a global one (a progress bar 8 px tall). */
+  .gauge { display: grid; grid-template-columns: 3.6rem minmax(0, 1fr) 2.6rem; gap: 0.5rem; align-items: center; font-size: 0.7rem; color: rgb(255 255 255 / 0.65); }
   .num { text-align: right; font-variant-numeric: tabular-nums; color: white; font-weight: 700; }
   .bar { display: flex; height: 0.45rem; overflow: hidden; border-radius: 999px; background: rgb(255 255 255 / 0.14); }
   .bar i { display: block; height: 100%; }
@@ -244,8 +245,18 @@
   .legend { display: flex; gap: 0.9rem; flex-wrap: wrap; margin: 0; font-size: 0.72rem; color: rgb(255 255 255 / 0.65); }
   .legend span { display: inline-flex; align-items: center; gap: 0.3rem; }
   .legend i { width: 0.6rem; height: 0.6rem; border-radius: 3px; background: rgb(255 255 255 / 0.14); }
+  /* Each key in its bar's colour: `.legend i` alone outranks `.done`. */
+  .legend i.done { background: #3fb97b; }
+  .legend i.review { background: #9b7cf5; }
+  .legend i.started { background: #f5a524; }
+  /* A phone: the card beside the title, on one row; who, the bars and the
+     buttons under them, across the whole width. */
   @media (max-width: 34rem) {
-    .bet { grid-template-columns: auto minmax(0, 1fr); }
-    .acts { grid-column: 1 / -1; display: flex; justify-content: flex-end; }
+    .bet { grid-template-columns: auto minmax(0, 1fr); gap: 0.4rem 0.65rem; }
+    .main { display: contents; }
+    .mini { grid-row: 1; width: 2.1rem; }
+    .top { grid-row: 1; grid-column: 2; align-self: center; }
+    .main > :not(.top) { grid-column: 1 / -1; }
+    .acts { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: flex-end; margin-top: 0.2rem; }
   }
 </style>

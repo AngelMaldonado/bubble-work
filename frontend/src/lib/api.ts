@@ -7,6 +7,10 @@
 
 import { i18n, t } from './i18n';
 import { named } from './people';
+import type { DeptRole } from './personRole';
+import { forYouList } from './forYou';
+import { mascotFromRow, type MascotIteration, type MascotJobRow, type MascotRow, type MascotSet } from './mascot';
+import type { GitHubRepo } from './githubRepos';
 
 export type Lifecycle = 'hot' | 'dormant' | 'rip' | 'closed';
 
@@ -131,6 +135,8 @@ export type BubbleHeat = {
   closure?: string;
   /** when it last produced anything, RFC3339 — what the cycle bar measures */
   warm_at?: string;
+  /** the freshest thing that happened to it, warm or not (its creation or its threads' latest), RFC3339 */
+  at?: string;
   /** its step in the MODULES line, which is not the threads' line: that one
    *  orders pieces and this one bodies of work. 0 or absent, outside it. */
   sequence?: number;
@@ -266,7 +272,22 @@ export type BoardLink = { from: string; to: string; kind: 'dependency' | 'relate
  *  opens it. */
 export type BoardWorkspace = { id: string; slug: string; name: string; team?: string; team_name?: string };
 
-export type Workspace = { id: string; name: string; slug: string; team?: string };
+export type Workspace = {
+  id: string; name: string; slug: string; team?: string;
+  /** the chosen mascot's iteration (`project_avatars`), if any */
+  avatar?: string;
+  /** that mascot's pictures, from the expanded relation */
+  mascot?: MascotSet;
+};
+
+/** A workspace record with its mascot expanded, as the column reads it. */
+type WorkspaceRow = Workspace & { expand?: { avatar?: MascotRow } };
+const withMascot = ({ expand, ...w }: WorkspaceRow): Workspace => ({ ...w, mascot: mascotFromRow(expand?.avatar) });
+
+/** A project's mascot iterations, newest first; `can_edit`: may draw and
+ *  choose (who may rename it); `images`: the instance has an image model;
+ *  `drawing`: a job is under way in the project. */
+export type MascotList = { iterations: MascotIteration[]; chosen: string; can_edit: boolean; images: boolean; drawing: boolean };
 
 /** A team's thread template: a named starting document. */
 export type ThreadTemplate = { id: string; name: string; body: string; is_default: boolean; position: number };
@@ -292,6 +313,58 @@ export type Team = {
   cycle_start?: string;
   /** minutes its people's Reports wait for answers before publishing themselves (15–180) */
   report_expiry_minutes?: number;
+  /** days before its cycle's end that the cycle is about to end (1–14, 3 by default) */
+  ending_days?: number;
+  /** its people's checkout: when their Reports are collected by themselves
+   *  ("18:30"; "" none), the working days (ISO, 1 Monday … 7 Sunday) and the
+   *  holidays (YYYY-MM-DD). */
+  checkout_time?: string;
+  checkout_days?: number[];
+  holidays?: string[];
+};
+
+/** What a lead sets on a team: any of these. */
+export type TeamSettings = {
+  cycle_weeks?: number; cooldown_weeks?: number; cycle_start?: string; report_expiry_minutes?: number; ending_days?: number;
+  checkout_time?: string; checkout_days?: number[]; holidays?: string[];
+};
+
+/** A person's checkout (`checkout_get`): when their Report is collected by
+ *  itself, theirs or their team's, in their time zone. */
+export type Checkout = {
+  time: string;
+  from?: 'you' | 'team';
+  team_time?: string;
+  own_time?: string;
+  tz: string;
+  tz_set: boolean;
+  days: number[];
+  today: string;
+  not_today: boolean;
+  holiday?: boolean;
+  next_at?: string;
+  due: string[];
+};
+
+/** What Super Cut closed at the end of a team's cycle: its bets still open. */
+export type CycleCut = {
+  team: string;
+  cycle: number;
+  bubbles: { id: string; name: string; workspace: string; workspace_name: string }[];
+  /** how the cycle ended: done against open (internal/bubble/supercut.go) */
+  stats?: CycleStats;
+};
+
+export type Tally = { done: number; open: number };
+export type CycleStats = {
+  /** bets finished by a person, against still open at the end (cut) */
+  bets: Tally;
+  /** the team's bubbles closed during the cycle, against open at its end */
+  bubbles: Tally;
+  /** threads completed in the cycle, against still in progress at its end */
+  threads: Tally;
+  /** the viewer's own grills of the cycle: answered, against still open */
+  grills: Tally;
 };
 
 /** Durations of one metric, in hours. */
@@ -552,7 +625,24 @@ export type Member = {
  *  warms nothing; it is the first thing somebody looks for at three a.m. */
 /** A code repository linked to the workspace. `name` may be empty: then the
  *  URL says it, which is how a repository is called out loud. */
-export type Repo = { id: string; workspace: string; url: string; name?: string; hooked?: boolean };
+export type Repo = {
+  id: string;
+  workspace: string;
+  url: string;
+  name?: string;
+  hooked?: boolean;
+  /** connected with the project's GitHub token: the webhook's id on GitHub */
+  gh_hook?: number;
+  /** the folder under docs/ its docs/ is synced into (read-only while connected) */
+  wiki_dir?: string;
+  wiki_pending?: boolean;
+  wiki_error?: string;
+  wiki_synced?: string;
+};
+
+/** A project's GitHub connection. The token never comes back: only its last
+ *  four characters, to a lead. */
+export type GitHubConn = { connected: boolean; login?: string; key_hint?: string };
 
 export type InvGroup = {
   id: string;
@@ -592,6 +682,13 @@ export type Doc = {
   /** the same text rendered by the SERVER, so every surface shows one thing */
   html: string;
   done: number;
+  /** a wiki page synced from GitHub: `owner/repo`; read-only here */
+  source?: string;
+  /** the file on GitHub, where it is changed */
+  source_url?: string;
+  /** the repositories the project's wiki is synced from: while there is one,
+   *  every page under docs/ is read-only here and changed with a commit there */
+  wiki_from?: string[];
 };
 
 /** How much was written to a file within a window. Added and removed kept
@@ -701,7 +798,14 @@ export type Report = {
   outcome?: ReportOutcome[];
   missing_required: string[];
   mine: boolean;
+  /** The projects it touches that the reader sees, with the draft's TL;DR. */
+  projects?: ReportProject[];
+  /** The project (slug) of each thread and bubble its items and choices name. */
+  homes?: Record<string, string>;
+  /** A scoped /collect Report's project (slug). */
+  scope?: string;
 };
+export type ReportProject = { slug: string; name: string; tldr?: string };
 
 /** A person's own hardware: the ESP collector (internal/devices). */
 export type Device = { id: string; name: string; kind: 'collector'; online: boolean; last_seen_at?: string; firmware?: string; created: string };
@@ -784,6 +888,44 @@ export interface Artifact {
   questions?: ArtifactQuestion[];
   entries?: ArtifactEntry[];
   document?: { filename: string; seq: number; markdown?: string; html?: string };
+  /** present only on a grill addressed to someone: who answers it */
+  for?: ArtifactPerson;
+  /** present only on a grill addressed to someone: who asked (its creator) */
+  from?: ArtifactPerson;
+}
+/** Someone named on an artifact. `avatar` is the file name in their user
+ *  record (`avatarUrl({ id, avatar })`); `avatar_url` is the server's full URL. */
+export interface ArtifactPerson {
+  id: string;
+  name: string;
+  avatar?: string;
+  avatar_url?: string;
+}
+/** Something waiting on the signed-in person's answers (`GET /api/for-you`):
+ *  an open grill that is theirs to answer (`from` is whoever addressed it to
+ *  them, else null), or one of their Grill Me chats with an open round. */
+export interface ForYouItem {
+  kind: 'grill' | 'grillme';
+  /** the artifact's id (`grill`) or the chat's (`grillme`) */
+  id: string;
+  title: string;
+  url: string;
+  from: ArtifactPerson | null;
+  unanswered: number;
+  total: number;
+  /** an agent is blocked waiting right now */
+  watched: boolean;
+  at: string;
+}
+/** What a person picked in a grill and has not sent yet, kept on the server
+ *  (theirs only). On an artifact: answers and reopened questions; in a Grill Me
+ *  chat: the open round's picks. Saving an empty one forgets it. */
+export interface GrillDraft {
+  round?: string;
+  drafts?: Record<string, { verdict: 'accepted' | 'override'; text: string }>;
+  reopened?: Record<string, boolean>;
+  picks?: Record<string, string>;
+  updated?: string;
 }
 export interface AgentStatus {
   live: boolean;
@@ -912,10 +1054,11 @@ class Api {
   }
 
   async workspaces() {
-    const out = await this.call<{ items: Workspace[] }>(
-      '/api/collections/workspaces/records?perPage=200&sort=name',
+    // The chosen mascot comes expanded: the column draws it with no second request.
+    const out = await this.call<{ items: WorkspaceRow[] }>(
+      '/api/collections/workspaces/records?perPage=200&sort=name&expand=avatar',
     );
-    return out.items;
+    return out.items.map(withMascot);
   }
 
   createWorkspace(name: string, slug: string, team = '') {
@@ -923,11 +1066,6 @@ class Api {
       method: 'POST',
       body: JSON.stringify({ name, slug, team }),
     });
-  }
-
-  /** Move a project to another team: a global lead who leads both. */
-  moveWorkspace(id: string, team: string) {
-    return this.update<Workspace>('workspaces', id, { team });
   }
 
   // ---- teams ----
@@ -944,8 +1082,20 @@ class Api {
   renameTeam(id: string, name: string) {
     return this.call<{ id: string; name: string }>(`/api/teams/${id}`, { method: 'PATCH', body: JSON.stringify({ name }) });
   }
-  setTeamCycle(id: string, cycle: { cycle_weeks?: number; cooldown_weeks?: number; cycle_start?: string; report_expiry_minutes?: number }) {
+  setTeamCycle(id: string, cycle: TeamSettings) {
     return this.call<{ id: string }>(`/api/teams/${id}`, { method: 'PATCH', body: JSON.stringify(cycle) });
+  }
+  /** My checkout: when my Report is collected by itself. */
+  checkout() {
+    return this.call<Checkout>('/api/me/checkout');
+  }
+  /** My own checkout time ("" follows the team's), time zone, or "not today". */
+  setCheckout(patch: { time?: string; tz?: string; not_today?: boolean }) {
+    return this.call<Checkout>('/api/me/checkout', { method: 'PATCH', body: JSON.stringify(patch) });
+  }
+  /** What Super Cut closed at the end of the team's cycle `cycle`. */
+  cycleCut(team: string, cycle: number) {
+    return this.call<CycleCut>(`/api/teams/${team}/cut?cycle=${cycle}`);
   }
   async teamTemplates(team: string) {
     return (await this.call<{ templates: ThreadTemplate[] }>(`/api/teams/${team}/templates`)).templates;
@@ -1037,11 +1187,41 @@ class Api {
     });
   }
 
-  renameWorkspace(id: string, name: string) {
-    return this.call<Workspace>(`/api/collections/workspaces/records/${id}`, {
+  async renameWorkspace(id: string, name: string) {
+    const out = await this.call<WorkspaceRow>(`/api/collections/workspaces/records/${id}?expand=avatar`, {
       method: 'PATCH',
       body: JSON.stringify({ name }),
     });
+    return withMascot(out);
+  }
+
+  // ---- a project's mascot (drawn by the instance's image model) ----
+
+  avatars(workspace: string) {
+    return this.call<MascotList>(`/api/workspaces/${workspace}/avatars`);
+  }
+  /** Starts drawing an iteration: from the project's name, or an edit of
+   *  `from`. Answers at once with the iteration and its job ("draw"); the
+   *  drawing takes 20–60 s in the background. While the project has a job
+   *  under way, answers that one's iteration and starts nothing. */
+  avatarCreate(workspace: string, body: { prompt?: string; from?: string }) {
+    return this.call<MascotIteration>(`/api/workspaces/${workspace}/avatars`, { method: 'POST', body: JSON.stringify(body) });
+  }
+  /** Starts drawing an iteration's missing band variants, in parallel in the
+   *  background; answers at once (its job "variants"). */
+  avatarVariants(avatar: string) {
+    return this.call<MascotIteration>(`/api/avatars/${avatar}/variants`, { method: 'POST' });
+  }
+  /** The mascot iterations with a job (live or stale: `drawingProjects`
+   *  tells), across the projects the person sees. */
+  async avatarJobs() {
+    const q = new URLSearchParams({ perPage: '200', filter: "job != ''", fields: 'id,workspace,job,job_started', skipTotal: '1' });
+    const out = await this.call<{ items: MascotJobRow[] }>(`/api/collections/project_avatars/records?${q}`);
+    return out.items;
+  }
+  /** Chooses the project's mascot ('' goes back to the band icons). */
+  avatarChoose(workspace: string, avatar: string) {
+    return this.call<MascotList>(`/api/workspaces/${workspace}/avatar`, { method: 'POST', body: JSON.stringify({ avatar }) });
   }
 
   // The slug is NOT renamed with it. It is the workspace's address on disk —
@@ -1423,12 +1603,17 @@ class Api {
     return this.call<{ markdown: string; message: string }>('/api/ai/edit', { method: 'POST', body: JSON.stringify(body) });
   }
   /** Global lead only. An empty key keeps the saved one. */
-  saveAiConfig(body: { base_url?: string; api_key?: string; model?: string; transcribe_model?: string; clear?: boolean }) {
+  saveAiConfig(body: { base_url?: string; api_key?: string; model?: string; transcribe_model?: string; image_model?: string; clear?: boolean }) {
     return this.call<AiConfig>('/api/ai/config', { method: 'POST', body: JSON.stringify(body) });
   }
   /** Lists the proxy's models: with what was typed, or with what is saved. */
   testAi(body: { base_url?: string; api_key?: string } = {}) {
     return this.call<{ models: string[]; ms: number; base_url?: string }>('/api/ai/test', { method: 'POST', body: JSON.stringify(body) });
+  }
+  /** Draws one small, low-quality image with the saved proxy and `model` (or
+   *  the saved image model). */
+  testImage(model = '') {
+    return this.call<{ ok: boolean; model: string; ms: number }>('/api/ai/test-image', { method: 'POST', body: JSON.stringify({ model }) });
   }
   grillSessions(team = '') {
     return this.call<{ sessions: GrillSession[]; configured: boolean }>(
@@ -1440,6 +1625,12 @@ class Api {
   }
   grillGet(id: string) {
     return this.call<GrillDetail>(`/api/grillme/sessions/${id}`);
+  }
+  grillDraft(id: string) {
+    return this.call<GrillDraft>(`/api/grillme/sessions/${id}/draft`);
+  }
+  saveGrillDraft(id: string, draft: Pick<GrillDraft, 'round' | 'picks'>) {
+    return this.call<GrillDraft>(`/api/grillme/sessions/${id}/draft`, { method: 'PUT', body: JSON.stringify(draft) });
   }
   grillSend(id: string, msg: GrillOutgoing) {
     return this.call<GrillSession>(`/api/grillme/sessions/${id}/messages`, { method: 'POST', body: JSON.stringify(msg) });
@@ -1636,10 +1827,14 @@ class Api {
     return this.call<PersonAdmin>('/api/people', { method: 'POST', body: JSON.stringify(fields) });
   }
 
-  /** A person's GLOBAL role. Not to be confused with `setRole`, which is their
-   *  membership's in a project. */
-  setGlobalRole(id: string, role: 'lead' | 'member') {
-    return this.update<PersonAdmin>('users', id, { role });
+  /** A person's role in the department: member, team lead of `teams` (shared
+   *  teams, written as their lead rows) or global lead. Global lead only. Not
+   *  to be confused with `setRole`, which is their membership's in a project. */
+  setPersonRole(id: string, role: DeptRole, teams: string[] = []) {
+    return this.call<{ person: string; role: DeptRole; teams: string[] }>(`/api/people/${id}/role`, {
+      method: 'PUT',
+      body: JSON.stringify({ role, teams }),
+    });
   }
 
   deletePerson(id: string) {
@@ -1744,8 +1939,36 @@ class Api {
     return this.call<unknown>(`/api/repos/${id}/hook`, { method: 'DELETE' });
   }
 
-  removeRepo(id: string) {
-    return this.remove('workspace_repos', id);
+  /** Unlink a repository (`repo_unlink`). `purge`: its wiki folder
+   *  (docs/<dir>/) goes too; otherwise its pages stay as ordinary ones. */
+  removeRepo(id: string, purge = false) {
+    return this.call<{ repo: string; deleted: boolean; purged?: string; removed?: number }>(
+      `/api/repos/${id}${purge ? '?purge=true' : ''}`, { method: 'DELETE' });
+  }
+
+  // ---- the project's GitHub token -----------------------------------------
+  //
+  // A lead pastes it once; it never comes back. With it the box lists the
+  // repositories it sees, and linking one registers its webhook on GitHub and
+  // syncs its docs/ into the wiki.
+
+  githubConn(workspace: string) {
+    return this.call<GitHubConn>(`/api/workspaces/${workspace}/github`);
+  }
+  /** An empty token keeps the one there is; `clear` removes it. */
+  setGithubToken(workspace: string, body: { token?: string; clear?: boolean }) {
+    return this.call<GitHubConn>(`/api/workspaces/${workspace}/github`, { method: 'POST', body: JSON.stringify(body) });
+  }
+  githubRepos(workspace: string) {
+    return this.call<GitHubRepo[]>(`/api/workspaces/${workspace}/github/repos`);
+  }
+  /** Link `owner/repo` with the token: the webhook on GitHub, then its docs/. */
+  linkGithubRepo(workspace: string, repo: string) {
+    return this.call<Repo>(`/api/workspaces/${workspace}/github/repos`, { method: 'POST', body: JSON.stringify({ repo }) });
+  }
+  /** Connect a repository already linked, with the token instead of by hand. */
+  connectRepoGithub(id: string) {
+    return this.call<Repo>(`/api/repos/${id}/github`, { method: 'POST' });
   }
 
   /** My role HERE. The global lead writes everywhere; everybody else, only
@@ -2047,6 +2270,12 @@ class Api {
     return this.call<Artifact>(`/api/artifacts/${id}`);
   }
 
+  /** What waits on my answers, newest first. Whatever the server sends is
+   *  narrowed to what the web reads (`forYouList`). */
+  async forYou() {
+    return forYouList(await this.call<unknown>('/api/for-you'));
+  }
+
   deleteArtifact(id: string) {
     return this.call(`/api/artifacts/${id}`, { method: 'DELETE' });
   }
@@ -2059,6 +2288,13 @@ class Api {
       method: 'POST',
       body: JSON.stringify({ answers }),
     });
+  }
+
+  artifactDraft(id: string) {
+    return this.call<GrillDraft>(`/api/artifacts/${id}/draft`);
+  }
+  saveArtifactDraft(id: string, draft: Pick<GrillDraft, 'drafts' | 'reopened'>) {
+    return this.call<GrillDraft>(`/api/artifacts/${id}/draft`, { method: 'PUT', body: JSON.stringify(draft) });
   }
 
   async pinArtifact(id: string, pinned: boolean) {
@@ -2163,7 +2399,9 @@ class Api {
 /** The instance's AI (Settings → AI). The key never travels: `key_hint`. */
 export type AiConfig = { configured: boolean; model: string; base_url?: string; key_hint?: string; updated?: string;
   /** the model behind /audio/transcriptions, for voice notes (global lead) */
-  transcribe_model?: string; transcribes?: boolean };
+  transcribe_model?: string; transcribes?: boolean;
+  /** the model behind /images/*, for project mascots (global lead) */
+  image_model?: string; images?: boolean };
 
 export type GrillMode = 'chat' | 'plan' | 'spec';
 export type GrillSession = {

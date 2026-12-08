@@ -17,7 +17,7 @@ description: Pon a prueba un plan, pitch, spec de tarea o decisión en Bubble Wo
 
 ## Abre un interrogatorio privado por MCP
 
-1. Usa la conexión MCP de Bubble que corresponde y lee `agents_md` si no has leído las reglas vigentes del departamento. Llama a `artifact_create` con `kind: "grill"` y un `topic` corto; comparte la URL con la persona. Este artefacto privado no depende del interruptor del chat de Grill Me en la app.
+1. Usa la conexión MCP de Bubble que corresponde y lee `agents_md` si no has leído las reglas vigentes del departamento. Llama a `artifact_create` con `kind: "grill"` y un `topic` corto; comparte la URL con la persona. Este artefacto privado no depende del interruptor del chat de Grill Me en la app. Para interrogar a otra persona, agrega `for` (su id, email o nombre): ella contesta en la app y tú esperas como siempre.
 2. Sigue el protocolo que devuelve `artifact_create` para formular preguntas, usar `artifact_append`, esperar respuestas y mantener el registro completo. Si no hay tools de artefactos, ofrece continuar en el chat; no cambies de cuenta ni de instancia.
 3. Una vez confirmado el resumen, pregunta por separado dónde registrar lo acordado, si hace falta. Busca primero el trabajo existente. Solo después de guardar los cambios duraderos acordados, llama a `artifact_handoff`. Si la persona solo quería conversar, no conviertas el interrogatorio en trabajo para cerrarlo.
 

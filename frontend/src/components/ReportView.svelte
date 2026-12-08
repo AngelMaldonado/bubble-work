@@ -4,7 +4,7 @@
   // person answers and publishes, or it publishes itself by expiry. A Report
   // from /collect is already published and has no review period.
   import { api, type Report } from '../lib/api';
-  import { effectiveItems, minutesLeft } from '../lib/report';
+  import { byProject, effectiveItems, minutesLeft } from '../lib/report';
   import { t } from '../lib/i18n';
   import Loading from './Loading.svelte';
   import FocusHeader from './FocusHeader.svelte';
@@ -31,6 +31,7 @@
   });
 
   const items = $derived(report ? effectiveItems(report) : []);
+  const groups = $derived(report ? byProject(items, report) : []);
   const left = $derived(report && report.status !== 'published' ? minutesLeft(report.expires_at, now) : null);
   const outcomes = $derived(new Map((report?.outcome ?? []).map((o) => [o.item, o])));
   const editable = $derived(!!report?.mine && report.status !== 'published');
@@ -157,30 +158,41 @@
 
     <section class="story">
       <h3>{report.status === 'published' ? t('What was published') : t('What publishing writes')}</h3>
-      <ul class="items" class:printed={report.status === 'published' && items.length > 1}>
-        {#each items as it (it.id)}
-          {@const o = outcomes.get(it.id)}
-          <li class:out={it.excluded || o?.skipped} class:bad={!!it.problem || (o && !o.ok && !o.skipped)}>
-            <div class="row">
-              <span class="kind {it.kind}">{it.kind === 'work' ? t('work') : it.kind === 'decision' ? t('decision') : t('blocker')}</span>
-              <strong>{it.title}</strong>
-              <span class="dest">{where(it)}{o?.thread ? ` · ${o.thread}` : ''}</span>
-              {#if it.confidence && it.confidence !== 'high'}<span class="conf">{it.confidence === 'low' ? t('low confidence') : t('medium confidence')}</span>{/if}
-            </div>
-            {#if it.excluded || o?.skipped}<p class="note">{t('Left out by an answer.')}</p>
-            {:else}
-              {#if it.destination === 'unmatched'}<p class="line">{it.what}</p>
-              {:else if it.proposed.logbook}<p class="line">{it.proposed.logbook}</p>{/if}
-              {#if it.proposed.ticks?.length}<p class="ticks">☑ {it.proposed.ticks.join(' · ')}</p>{/if}
-              {#if it.proposed.state}<p class="ticks">→ {it.proposed.state}</p>{/if}
-              {#if it.byRecommendation && !o}<p class="note">{t('As the recommendation leaves it, unless you answer.')}</p>{/if}
-            {/if}
-            {#if it.problem}<p class="err">{it.problem}</p>{/if}
-            {#if o?.error}<p class="err">{o.error}</p>{/if}
-            {#if o?.missing?.length}<p class="note">{t('Not found open, so not ticked: {list}', { list: o.missing.join(' · ') })}</p>{/if}
-          </li>
-        {/each}
-      </ul>
+      {#each groups as g (g.slug)}
+        <section class="project">
+          {#if groups.length > 1 || g.tldr}
+            <header class="project-head">
+              <h4>{g.slug ? g.name : t('Elsewhere')}</h4>
+              {#if g.tldr}<p class="tldr"><span class="tldr-tag">TL;DR</span>{g.tldr}</p>
+              {:else if !g.slug}<p class="tldr-none">{t('The Dump, and what found no thread.')}</p>{/if}
+            </header>
+          {/if}
+          <ul class="items" class:printed={report.status === 'published' && g.items.length > 1}>
+            {#each g.items as it (it.id)}
+              {@const o = outcomes.get(it.id)}
+              <li class:out={it.excluded || o?.skipped} class:bad={!!it.problem || (o && !o.ok && !o.skipped)}>
+                <div class="row">
+                  <span class="kind {it.kind}">{it.kind === 'work' ? t('work') : it.kind === 'decision' ? t('decision') : t('blocker')}</span>
+                  <strong>{it.title}</strong>
+                  <span class="dest">{where(it)}{o?.thread ? ` · ${o.thread}` : ''}</span>
+                  {#if it.confidence && it.confidence !== 'high'}<span class="conf">{it.confidence === 'low' ? t('low confidence') : t('medium confidence')}</span>{/if}
+                </div>
+                {#if it.excluded || o?.skipped}<p class="note">{t('Left out by an answer.')}</p>
+                {:else}
+                  {#if it.destination === 'unmatched'}<p class="line">{it.what}</p>
+                  {:else if it.proposed.logbook}<p class="line">{it.proposed.logbook}</p>{/if}
+                  {#if it.proposed.ticks?.length}<p class="ticks">☑ {it.proposed.ticks.join(' · ')}</p>{/if}
+                  {#if it.proposed.state}<p class="ticks">→ {it.proposed.state}</p>{/if}
+                  {#if it.byRecommendation && !o}<p class="note">{t('As the recommendation leaves it, unless you answer.')}</p>{/if}
+                {/if}
+                {#if it.problem}<p class="err">{it.problem}</p>{/if}
+                {#if o?.error}<p class="err">{o.error}</p>{/if}
+                {#if o?.missing?.length}<p class="note">{t('Not found open, so not ticked: {list}', { list: o.missing.join(' · ') })}</p>{/if}
+              </li>
+            {/each}
+          </ul>
+        </section>
+      {/each}
       {#if editable}
         <div class="foot">
           {#if report.missing_required.length}
@@ -230,6 +242,12 @@
   .own-box { display: grid; gap: 0.4rem; }
   .own-box textarea { width: 100%; resize: vertical; border-color: var(--line); background: transparent; color: var(--text); }
   .own-actions { display: flex; justify-content: flex-end; gap: 0.4rem; }
+  .project + .project { margin-top: 1.4rem; }
+  .project-head { margin-bottom: 0.35rem; }
+  .project-head h4 { margin: 0; font: 800 0.95rem/1.3 system-ui, sans-serif; letter-spacing: -0.01em; }
+  .tldr { margin: 0.25rem 0 0.4rem; font-size: 1.08rem; line-height: 1.45; }
+  .tldr-tag { display: inline-block; margin-right: 0.45rem; padding: 0.05rem 0.35rem; border-radius: 5px; font: 800 0.62rem/1.5 system-ui, sans-serif; letter-spacing: 0.08em; vertical-align: 0.12em; background: color-mix(in oklab, var(--accent) 16%, transparent); }
+  .tldr-none { margin: 0.2rem 0 0.4rem; font-size: 0.85rem; color: var(--muted); }
   .items { list-style: none; margin: 0; padding: 0; }
   .items.printed { column-width: 18rem; column-count: 2; column-gap: 2rem; column-rule: 1px solid var(--line); }
   .items li { break-inside: avoid; border-top: 1px solid var(--line); padding: 0.65rem 0; }

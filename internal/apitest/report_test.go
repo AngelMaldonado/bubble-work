@@ -49,7 +49,8 @@ func TestReports(t *testing.T) {
 	before := events()
 	no := false
 	draft := map[string]any{
-		"summary": "You built the paper sheet.",
+		"summary":  "You built the paper sheet.",
+		"projects": []map[string]any{{"project": "core", "tldr": "You built the paper sheet and moved the filters."}},
 		"items": []map[string]any{
 			{"id": "i1", "title": "Paper sheet", "kind": "work", "what": "Built it.", "destination": "thread", "thread": t1,
 				"proposed": map[string]any{"logbook": "Built the paper sheet (abc123).", "ticks": []string{"Paper sheet"}}},
@@ -82,6 +83,16 @@ func TestReports(t *testing.T) {
 		}
 		if events() != before {
 			t.Errorf("submitting logged %d events on the thread", events()-before)
+		}
+	})
+	t.Run("it says each project with its TL;DR, and where each thread is", func(t *testing.T) {
+		ps, _ := rep["projects"].([]any)
+		if len(ps) != 1 || fmt.Sprint(ps[0]) != "map[name:Core slug:core tldr:You built the paper sheet and moved the filters.]" {
+			t.Errorf("projects %v", rep["projects"])
+		}
+		homes, _ := rep["homes"].(map[string]any)
+		if homes[t1] != "core" || homes["nope00000000000"] != nil {
+			t.Errorf("homes %v", homes)
 		}
 	})
 	t.Run("the records API does not open it, not even to its person", func(t *testing.T) {
@@ -265,5 +276,48 @@ func TestReportOwnAnswer(t *testing.T) {
 	// Neither choice's patch was applied: still open, not left out.
 	if g := s.toolText(fullToken(s, alice), "thread_get", map[string]any{"thread": th}); strings.Contains(g, `"state_group": "completed"`) {
 		t.Error("a choice's patch was applied")
+	}
+}
+
+// A team's lead sets its checkout (time, working days, holidays); a member
+// reads it in checkout_get and sets their own time and "not today", which the
+// records API neither shows nor lets anyone else set.
+func TestCheckoutSettings(t *testing.T) {
+	s := boot(t)
+	aliceID, alice := s.person("alice@bubble.test", "Alice", "member")
+	leadID, lead := s.person("lena@bubble.test", "Lena", "member")
+	team := s.obj(200, "POST", "/api/collections/teams/records", s.su, map[string]any{"name": "Core"})["id"].(string)
+	s.obj(200, "POST", "/api/collections/team_members/records", s.su, map[string]any{"team": team, "user": aliceID, "role": "member"})
+	s.obj(200, "POST", "/api/collections/team_members/records", s.su, map[string]any{"team": team, "user": leadID, "role": "lead"})
+
+	for _, bad := range []map[string]any{{"checkout_time": "7pm"}, {"checkout_days": []int{0}}, {"checkout_days": []int{}},
+		{"holidays": []string{"25/12"}}} {
+		if c := s.code("PATCH", "/api/teams/"+team, lead, bad); c != 400 {
+			t.Errorf("%v accepted: %d", bad, c)
+		}
+	}
+	if c := s.code("PATCH", "/api/teams/"+team, alice, map[string]any{"checkout_time": "18:00"}); c == 200 {
+		t.Error("a member set the team's checkout")
+	}
+	s.obj(200, "PATCH", "/api/teams/"+team, lead, map[string]any{"checkout_time": "18:30", "checkout_days": []int{1, 2, 3, 4}, "holidays": []string{"2026-12-25", "2026-12-24"}})
+	teams := s.obj(200, "GET", "/api/teams", alice, nil)
+	if raw, _ := json.Marshal(teams); !strings.Contains(string(raw), `"checkout_days":[1,2,3,4]`) || !strings.Contains(string(raw), `"holidays":["2026-12-24","2026-12-25"]`) {
+		t.Errorf("teams: %s", raw)
+	}
+	c := s.obj(200, "GET", "/api/me/checkout?host=laptop&tz=America/Mexico_City", alice, nil)
+	// Days: any of her teams' (the instance's first team keeps Monday to Friday).
+	if c["time"] != "18:30" || c["from"] != "team" || c["tz"] != "America/Mexico_City" || fmt.Sprint(c["days"]) != "[1 2 3 4 5]" {
+		t.Errorf("checkout: %v", c)
+	}
+	c = s.obj(200, "PATCH", "/api/me/checkout", alice, map[string]any{"time": "19:15", "tz": "Europe/Madrid", "not_today": true})
+	if c["time"] != "19:15" || c["from"] != "you" || c["tz"] != "Europe/Madrid" || c["not_today"] != true {
+		t.Errorf("after setting: %v", c)
+	}
+	if code := s.code("PATCH", "/api/me/checkout", alice, map[string]any{"tz": "Mars/Olympus"}); code != 400 {
+		t.Errorf("a made-up zone answered %d", code)
+	}
+	me := s.obj(200, "GET", "/api/collections/users/records/"+aliceID, alice, nil)
+	if _, shown := me["checkout_time"]; shown {
+		t.Errorf("the records API shows the checkout: %v", me)
 	}
 }

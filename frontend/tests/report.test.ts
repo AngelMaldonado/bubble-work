@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { effectiveItems, minutesLeft } from '../src/lib/report';
+import { byProject, effectiveItems, minutesLeft } from '../src/lib/report';
 import type { ReportItem, ReportQuestion } from '../src/lib/api';
 
 const item = (id: string, ticks: string[] = []): ReportItem => ({
@@ -41,4 +41,29 @@ test('an answer in their own words keeps the draft and notes the words', () => {
   expect(out[0].proposed.logbook).toBe('did i1 (note: half done)');
   expect(out[0].byRecommendation).toBe(false);
   expect(out[1].excluded).toBe(true);
+});
+
+test('items group by project under its TL;DR, the rest last', () => {
+  const r = {
+    projects: [{ slug: 'core', name: 'Core', tldr: 'You built it.' }, { slug: 'web', name: 'Web' }],
+    homes: { t1: 'core', t2: 'web', b1: 'web', hidden: 'secret' },
+  };
+  const items: ReportItem[] = [
+    { ...item('i1'), thread: 't2' },
+    { ...item('i2'), destination: 'dump' },
+    item('i3'),
+    { ...item('i4'), destination: 'new-thread', thread: undefined, new_thread_bubble: 'b1' },
+    { ...item('i5'), destination: 'new-thread', thread: undefined, project: 'core' },
+    { ...item('i6'), thread: 'hidden' },
+  ];
+  const g = byProject(items, r);
+  expect(g.map((x) => [x.slug, x.items.map((i) => i.id)])).toEqual([
+    ['web', ['i1', 'i4']], ['core', ['i3', 'i5']], ['', ['i2', 'i6']]]);
+  expect(g[1].tldr).toBe('You built it.');
+});
+
+test('a scoped Report puts its unmatched items in its project', () => {
+  const r = { projects: [{ slug: 'core', name: 'Core' }], homes: {}, scope: 'core' };
+  const g = byProject([{ ...item('i1'), destination: 'unmatched', thread: undefined }], r);
+  expect(g.map((x) => x.slug)).toEqual(['core']);
 });

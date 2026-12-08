@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ChevronLeftIcon from '@lucide/svelte/icons/chevron-left';
   import type { Snippet } from 'svelte';
 
   let { backLabel, backDescription, onback, title, children, actions }: {
@@ -11,9 +12,9 @@
   } = $props();
 </script>
 
-<header class="topbar" class:wrap={!!actions}>
+<header class="topbar page-top" class:wrap={!!actions}>
   <button type="button" class="back" onclick={onback} aria-label={backDescription}>
-    <span aria-hidden="true">←</span> {backLabel}
+    <span class="back-text"><span aria-hidden="true">←</span> {backLabel}</span><ChevronLeftIcon class="back-chev" aria-hidden="true" />
   </button>
   {#if title}<h1 title={title}>{title}</h1>{/if}
   {@render children?.()}
@@ -66,4 +67,5 @@
   .wrap { flex-wrap: wrap; }
   .wrap h1 { flex: 1 1 9rem; }
   .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 0.35rem; margin-left: auto; }
+  @media (max-width: 720px) { .topbar { padding-inline: 0.75rem; gap: 0.5rem; } }
 </style>

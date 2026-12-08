@@ -3,14 +3,16 @@
   import Loading from './Loading.svelte';
   import Icon from './Icon.svelte';
   import { t } from '../lib/i18n';
-  // Users: the global lead adds, changes the role, deletes and restores.
+  // Users: the global lead adds, changes the role (member, team lead of some
+  // shared teams, global lead), deletes and restores.
   //
   // Deleting is MARKING: the person can no longer sign in, their sessions and
   // agents are cut, and what they wrote stays signed with their name. Their
   // memberships are kept, so restoring them leaves them as they were. The locks
   // —not deleting yourself, not leaving the department without a global lead—
   // live on the server; here we only avoid offering what it will refuse.
-  import { api, avatarUrl, type AgentReleases, type Person, type PersonAdmin } from '../lib/api';
+  import { api, avatarUrl, type AgentReleases, type Person, type PersonAdmin, type Team } from '../lib/api';
+  import { deptRole, ledTeamsByPerson, type DeptRole } from '../lib/personRole';
   import { agentsByPerson, type PersonAgents } from '../lib/agentClients';
   import { ago } from '../lib/when';
   import Confirm, { type Doom } from './Confirm.svelte';
@@ -35,12 +37,19 @@
   let error = $state('');
   let doom = $state<Doom>(null);
   let showDeleted = $state(false);
+  // The teams, with their members: who leads which shared team (team lead).
+  let teams = $state<Team[]>([]);
+  const shared = $derived(teams.filter((t) => !t.personal));
+  const led = $derived(ledTeamsByPerson(teams));
+  const roleOf = (p: PersonAdmin) => deptRole(p, led);
+  const teamName = (id: string) => teams.find((t) => t.id === id)?.name ?? '?';
 
   async function load() {
     try {
-      const [all, by, pulse] = await Promise.all([api.allPeople(), api.membershipsByPerson(), api.presence()]);
+      const [all, by, pulse, tm] = await Promise.all([api.allPeople(), api.membershipsByPerson(), api.presence(), api.teams()]);
       people = all;
       projects = by;
+      teams = tm.teams;
       beats = Object.fromEntries(pulse.map((r) => [r.id, r.at]));
       error = '';
       Promise.all([api.tokens(), api.agentReleases()]).then(
@@ -90,9 +99,45 @@
   // `email` may be missing: PocketBase hides it if the account did not make it visible.
   const nameOf = (p: PersonAdmin) => p.display_name || p.email || t('no name');
 
-  function setRole(p: PersonAdmin, role: 'lead' | 'member') {
-    if (role === p.role) return;
-    run(api.setGlobalRole(p.id, role));
+  // Member, team lead or global lead. Team lead asks which teams first; the
+  // server writes it as the person's lead rows in those teams.
+  const ROLE_PICK = [
+    { value: 'member', label: 'member' },
+    { value: 'team_lead', label: t('team lead') },
+    { value: 'lead', label: t('global lead') },
+  ];
+  const roleLabel = (r: DeptRole) => ROLE_PICK.find((x) => x.value === r)?.label ?? r;
+  // Bumped to redraw a role picker that shows a choice that was not applied
+  // (team lead, cancelled), so it reads the person's role again.
+  let pickKey = $state(0);
+
+  function setRole(p: PersonAdmin, role: DeptRole) {
+    if (role === 'team_lead') return openLeads(p);
+    if (role === roleOf(p)) return;
+    run(api.setPersonRole(p.id, role));
+  }
+
+  // ---- which teams a team lead leads ----
+  let leading = $state<PersonAdmin | null>(null);
+  let leadPick = $state<string[]>([]);
+
+  function openLeads(p: PersonAdmin) {
+    leadPick = [...(led[p.id] ?? [])];
+    leading = p;
+  }
+
+  function closeLeads() {
+    leading = null;
+    pickKey += 1;
+  }
+
+  async function saveLeads(e: SubmitEvent) {
+    e.preventDefault();
+    const p = leading;
+    if (!p || !leadPick.length) return;
+    leading = null;
+    await run(api.setPersonRole(p.id, 'team_lead', leadPick));
+    pickKey += 1;
   }
 
   function remove(p: PersonAdmin) {
@@ -230,11 +275,18 @@
                 {#if self || lastLead}
                   <!-- Locked: say why instead of offering an inert menu. -->
                   <span class="role-fixed" title={self ? t('another lead changes your own role') : t('is the last global lead')}>
-                    {p.role === 'lead' ? t('global lead') : 'member'}
+                    {roleLabel(roleOf(p))}
                   </span>
                 {:else}
-                  <span class="role-pick"><FilterPick items={ROLES} value={p.role} allowEmpty={false} label={t('role of {name}', { name: p.display_name || p.email || '' })}
-                    onchange={(r) => r && r !== p.role && setRole(p, r as 'lead' | 'member')} /></span>
+                  {#if roleOf(p) === 'team_lead'}
+                    <button class="btn btn-sm preset-tonal-surface led" onclick={() => openLeads(p)} title={t('Which teams they lead')}>
+                      {(led[p.id] ?? []).map(teamName).join(', ')}
+                    </button>
+                  {/if}
+                  {#key `${p.id}:${roleOf(p)}:${pickKey}`}
+                    <span class="role-pick"><FilterPick items={ROLE_PICK} value={roleOf(p)} allowEmpty={false} label={t('role of {name}', { name: p.display_name || p.email || '' })}
+                      onchange={(r) => r && setRole(p, r as DeptRole)} /></span>
+                  {/key}
                 {/if}
                 <button
                   class="btn btn-sm preset-tonal-error"
@@ -313,10 +365,44 @@
   </Dialog>
 {/if}
 
+{#if leading}
+  <Dialog open onOpenChange={(e: { open: boolean }) => { if (!e.open) closeLeads(); }}>
+    <Portal>
+      <Dialog.Backdrop class="scrim" style="z-index: var(--z-drawer-scrim)" />
+      <Dialog.Positioner class="fixed inset-0 flex items-center justify-center p-4" style="z-index: var(--z-drawer)">
+        <Dialog.Content class="card bg-surface-100-900 w-full max-w-md space-y-4 p-5 shadow-xl">
+          <Dialog.Title class="text-lg font-bold">{t('Teams {name} leads', { name: nameOf(leading) })}</Dialog.Title>
+          <Dialog.Description class="muted text-sm">
+            {t('A team lead leads the teams checked here, and stays a member of the others they are in.')}
+          </Dialog.Description>
+          <form class="form" onsubmit={saveLeads}>
+            {#if shared.length}
+              <ul class="teams">
+                {#each shared as team (team.id)}
+                  <li><label><input type="checkbox" value={team.id} bind:group={leadPick} /> {team.name}</label></li>
+                {/each}
+              </ul>
+            {:else}
+              <p class="faint text-sm">{t('There are no shared teams yet: create one in Settings → Teams.')}</p>
+            {/if}
+            <div class="flex justify-end gap-2">
+              <button type="button" class="btn btn-sm preset-tonal-surface" onclick={closeLeads}>{t('Cancel')}</button>
+              <button class="btn btn-sm preset-filled-primary-500" type="submit" disabled={!leadPick.length}>{t('Save')}</button>
+            </div>
+          </form>
+        </Dialog.Content>
+      </Dialog.Positioner>
+    </Portal>
+  </Dialog>
+{/if}
+
 <style>
   /* The list's column titles. */
   .cols { display: flex; align-items: center; gap: 0.75rem; margin-top: 0.8rem; padding: 0 0 0.4rem 44px; font-size: 0.78rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint); }
   .cols .c-right { margin-left: auto; }
+  /* On a phone each person is a card with its actions under the name: the
+     columns' heading names columns that are no longer there. */
+  @media (max-width: 640px) { .cols { display: none; } .list { margin-top: 0.6rem; } }
   .pager { display: flex; align-items: center; gap: 0.35rem; margin-top: 0.8rem; padding-top: 0.7rem; border-top: 1px solid var(--line); }
   .pager .grow { flex: 1; }
   .pager .pg { min-width: 2.2rem; justify-content: center; }
@@ -337,6 +423,9 @@
   }
   .list { margin: 0.6rem 0 0; padding: 0; list-style: none; }
   .role-pick { width: 10rem; flex: 0 1 10rem; }
+  /* A team lead's teams: what they lead, and the way to change it. */
+  .led { max-width: 12rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .teams { display: flex; flex-direction: column; gap: 0.4rem; margin: 0; padding: 0; list-style: none; }
   /* Their agents: one ClientLogo per client (logo or initial). */
   .clients { display: inline-flex; align-items: center; gap: 0.3rem; }
   .role-fixed { padding: 0.2rem 0.6rem; border-radius: 999px; background: var(--hover); color: var(--muted); font-size: 0.88rem; font-weight: 700; }

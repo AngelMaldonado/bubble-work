@@ -38,8 +38,10 @@ const usage = `bw — Bubble Work from the terminal
   bw new <project> <name>    open a thread you own, and check it out
   bw state [thread] <state>  move it: committed, started, review, completed
 
-  bw collect now [--dry]     draft today's Report from this machine (git, AI sessions, shell)
-  bw collect schedule HH:MM  do it every day at your checkout time; unschedule, status
+  bw collect now [--dry]     draft today's Report from this machine (git, AI sessions, shell);
+                             --day YYYY-MM-DD drafts a past day's
+  bw collect schedule auto   do it when your instance says your checkout has come
+                             (or HH:MM, a fixed time here); unschedule, status, due
   bw hook zsh|bash           record the shell's directory for the collect (eval it in your rc)
 
   bw install                 add the /bubble skill to this machine's agents

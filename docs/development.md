@@ -32,8 +32,9 @@ Four verbs; everything else is a sub-verb.
 
 | Recipe | What it does |
 |---|---|
-| `just dev` | Build and run the dev session |
+| `just dev` | Build and run the dev session: server, UI, a Cloudflare quick tunnel with a scannable QR code (window `tunnel`, `BUBBLE_DEV_TUNNEL=0` leaves it out) and, on macOS, BubbleBar Dev (window `desktop`, rebuilt on every change; `BUBBLE_DEV_DESKTOP=0` leaves it out, `just dev desktop` runs only it) |
 | `just dev stop \| seed \| person \| superuser \| migrate` | Manage the local instance (`just dev help` lists them) |
+| `just dev tunnel [stop]` | Print the running dev tunnel's public https URL and QR code, or start one if stopped (Cloudflare quick tunnel, window `tunnel`). Open the app there on mobile or to link a repository with a GitHub token: GitHub refuses webhooks to localhost. The URL changes on every start; link the repository again after one. |
 | `just dev users` | List existing seeded/demo users and the configured dev account, with roles, deleted status and passwords or credential locations (read-only; server not required) |
 | `just reset [dummy] [yes]` | Delete the local data and start over; `dummy` seeds the whole sample |
 | `just dev build \| bundle \| install \| clean \| hooks \| fury` | Build, toolchain, hooks, the fury lab |
@@ -41,14 +42,15 @@ Four verbs; everything else is a sub-verb.
 | `just test fast` | Fast checks: tidy, gofmt, vet, Go tests, svelte-check, frontend tests. The pre-commit hook. |
 | `just test live` | Build and run the live suite alone |
 | `just test local [fast\|live]` | The same, on this machine instead of the test host |
+| `just deploy [version]` | Publish `wip` (below): asks the version, shows what goes out and asks to go |
+| `just deploy yes <version>` | The same without asking (no terminal: agents) |
+| `just deploy plan [version]` | The guards, the next version, its notes and what the deploy would do on GitHub; touches nothing |
+| `just deploy hotfix start \| ship` | Fix what is released in a separate worktree (below) |
 
 `just test` runs on the test host (reko-5, or `BUBBLE_TEST_HOST`): it copies
 the working tree there, committed or not, and runs `scripts/check.sh` in a
 container built from `scripts/testenv/Dockerfile`. What git ignores stays
 here, and `.env` always does. `BUBBLE_TEST_HOST=local` runs everything here.
-| `just release` | Publish `wip` (below) |
-| `just release preview` | The next version and its notes; publishes nothing |
-| `just release hotfix start \| ship` | Fix what is released in a separate worktree (below) |
 
 Under `just dev` the device broker listens on `:8883` with a CA of its own
 (`pb_data/mqtt/`, covering this machine's LAN addresses). `just dev firmware
@@ -63,8 +65,11 @@ embeds it and serves it at `/bw/install`.
 
 ```
 scripts/
-  build.sh bwdist.sh check.sh dev.sh stop.sh env.sh person.sh test.sh
-  release/   release.sh, version.sh, notes.sh, ci-seen.sh, ci-gh.sh, hotfix.sh
+  build.sh bwdist.sh check.sh dev.sh → dev.ts stop.sh env.sh person.sh test.sh
+  lib/       cli-pipeline.ts, format.ts: the terminal pipelines (Bun, @clack/prompts;
+             package.json and bun.lock in scripts/)
+  release/   deploy.sh → deploy.ts, version.ts, version.sh, notes.sh,
+             ci-seen.sh, ci-gh.sh, hotfix.sh
   seed/      seed.sh, seed_*.py, simulated.sh
   lab/       fury webhook receiver and lab, webhook and AI proxy fakes
 ```
@@ -116,8 +121,10 @@ Heat, buoyancy and anything derived must stay pure functions of rows plus
 - English in code, comments, docs and commit messages. The UI and server
   messages are Spanish until the language work lands.
 - [Conventional Commits](https://www.conventionalcommits.org). The type decides
-  the release: `feat` minor, `fix`/`perf` patch, `!` or `BREAKING CHANGE` major;
-  `docs`, `chore`, `style`, `refactor`, `test` release nothing.
+  whether there is a release and suggests its number: `feat` minor, `fix`/`perf`
+  patch, `!` or `BREAKING CHANGE` major; `docs`, `chore`, `style`, `refactor`,
+  `test` release nothing. `just deploy` asks for the number, prefilled with the
+  suggestion.
 - A schema change is a new file in `migrations/`, never an edit to an old one.
 - `web/dist` is built, never committed.
 
@@ -133,8 +140,9 @@ back to GitHub without a commit.
 - **`check.yml`** runs `scripts/check.sh all` on pull requests to `main`. A
   pull request from a fork is skipped.
 - **`release.yml`** runs on pushes to `main`: it checks the tree (unless
-  already seen), and when the commits since the last tag contain a `feat` or
-  `fix`, it tags the next version, builds the bundle and the binaries
+  already seen), and publishes the version `just deploy` tagged on HEAD; a
+  release that arrives untagged (a hotfix) gets the next version from its
+  commits. It builds the bundle and the binaries
   (`linux/amd64`, `linux/arm64`, `darwin/arm64`, plus `SHA256SUMS`), publishes a
   GitHub release with the generated notes, and pushes the image as `:vX.Y.Z`
   and `:stable` for amd64 and arm64.
@@ -158,11 +166,12 @@ git push origin --delete refs/ci/check/<tree-hash>  # forget one
 ## Branches and releases
 
 Work happens on `wip`; pushing it releases nothing. `main` only moves through
-`just release`:
+`just deploy`, a terminal pipeline in five numbered steps (`just deploy plan`
+runs the first two and lists the rest, touching nothing):
 
 ```
-guards ─▶ runner online? ─▶ push wip ─▶ PR wip → main ─▶ checks
-   green ─▶ main fast-forwards to wip ─▶ release.yml ─▶ "released vX.Y.Z <url>"
+guards ─▶ runner online? ─▶ version, what goes out, ask ─▶ push wip ─▶ PR wip → main ─▶ checks
+   green ─▶ tag the version ─▶ main fast-forwards to wip ─▶ release.yml ─▶ "released vX.Y.Z <url>"
    red   ─▶ failing job and step named; PR stays open; fix on wip, run again
 ```
 
@@ -170,6 +179,13 @@ guards ─▶ runner online? ─▶ push wip ─▶ PR wip → main ─▶ check
   `origin/wip`, and at least one `feat`, `fix` or `perf` since the last tag.
 - **Runner:** if `RUNS_ON` names the self-hosted runner and it is offline, it
   stops at once (or within a minute, if it goes offline while checks wait).
+- **Version:** typed by the person, prefilled with what the commits suggest
+  (`version.sh`). It must read X.Y.Z, come after the last tag and be free.
+- **Ask:** the commit count and the notes, then yes or no. Without a terminal
+  it stops and names `just deploy yes <version>`.
+- **Tag:** after green, the deploy tags the version on the tested commit and
+  pushes the tag before `main` moves; `release.yml` publishes that tag instead
+  of counting its own. If `main` cannot move, the tag is taken back.
 - **PR:** title `release vX.Y.Z`, body from the release notes. An open PR is
   reused.
 - **Merge:** a fast-forward push of `main`, not GitHub's merge button, so
@@ -179,10 +195,11 @@ A fix to what is released, while `wip` is mid-work, goes through a hotfix
 worktree:
 
 ```sh
-just release hotfix start   # ../bubble-work-hotfix, clean, on origin/main, own ports and tmux session
+just deploy hotfix start   # ../bubble-work-hotfix, clean, on origin/main, own ports and tmux session
 # commit fix: … there
-just release hotfix ship    # push `hotfix`, open the PR hotfix → main
+just deploy hotfix ship    # push `hotfix`, open the PR hotfix → main
 ```
 
-The merge releases as usual (it must be `fix:` or `perf:` to publish), and
-`backmerge.yml` then opens the `main → wip` pull request.
+The merge releases as usual (it must be `fix:` or `perf:` to publish). Nobody
+runs `just deploy` for it, so CI counts its number: the next patch. Then
+`backmerge.yml` opens the `main → wip` pull request.

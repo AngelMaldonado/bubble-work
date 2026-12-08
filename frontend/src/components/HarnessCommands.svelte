@@ -44,7 +44,10 @@
 {#if error}<p class="set-err" role="alert">{error}</p>{/if}
 
 <style>
-  .harness { display: grid; gap: 1rem; margin: 0; padding: 0; list-style: none; }
+  /* One column no wider than the page: an implicit `auto` column takes the
+     longest command's width and pushes the page sideways; the command scrolls
+     in its own box instead. */
+  .harness { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; margin: 0; padding: 0; list-style: none; }
   .hhead { display: flex; align-items: center; gap: 0.6rem; }
   .hname { font-size: 0.96rem; font-weight: 700; }
   .how { margin: 0.2rem 0 0.4rem; color: var(--faint); font-size: 0.84rem; line-height: 1.45; }

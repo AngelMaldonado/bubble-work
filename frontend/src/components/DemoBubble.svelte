@@ -15,6 +15,16 @@
   import { theme, type Mode } from '../lib/theme.svelte';
   import { i18n, t } from '../lib/i18n';
   import { releaseWelcome } from '../lib/releaseWelcome.svelte';
+  import { cycleDev, forcePhase, playSuperCut } from '../lib/cycleDev.svelte';
+
+  /** Forgets that the Super Cut scene was seen in the team in view: the next
+   *  load in a cooldown shows it as it will to everyone. */
+  function forgetSuperCut() {
+    try {
+      for (const k of Object.keys(localStorage)) if (k.startsWith(`bw:supercut:${team?.id}:`)) localStorage.removeItem(k);
+    } catch { /* private mode */ }
+    location.reload();
+  }
 
   type Persona = { key: string; name: string; email: string; exists: boolean };
 
@@ -37,7 +47,8 @@
   $effect(() => { if (open && !kit) load(); });
 
   // The team the demo works on: the one in view (not "All teams").
-  const team = $derived(teams.current && teams.current !== ALL_TEAMS ? teams.team : teams.list.find((tm) => !tm.personal));
+  // The same one CycleFrame draws on in "All teams" (App.svelte).
+  const team = $derived(teams.current && teams.current !== ALL_TEAMS ? teams.team : teams.sharedTeams[0]);
 
   async function act(label: string, run: () => Promise<unknown>, reload = true) {
     busy = label;
@@ -340,6 +351,29 @@
           </span>
         </div>
         <p class="hint">{kit?.dump ? t('{n} demo captures in the Dump now.', { n: kit.dump }) : t('Seeds the Dump of {team} and opens it; another use case replaces the demo captures, never yours.', { team: team?.name ?? '—' })}</p>
+      </section>
+
+      <section>
+        <h4>{t('Cycle in {team}', { team: team?.name ?? '—' })}</h4>
+        <div class="row">
+          <span class="name">{t('Frame')}</span>
+          <span class="seg">
+            <button class:sel={!cycleDev.phase} onclick={() => forcePhase('')}>{t('real')}</button>
+            <button class:sel={cycleDev.phase === 'building'} onclick={() => forcePhase('building')}>{t('building')}</button>
+            <button class:sel={cycleDev.phase === 'ending'} onclick={() => forcePhase('ending')}>{t('about to end')}</button>
+            <button class:sel={cycleDev.phase === 'cooldown'} onclick={() => forcePhase('cooldown')}>{t('cooldown')}</button>
+          </span>
+        </div>
+        <button class="btn btn-sm preset-filled-primary-500 wide" disabled={!team} onclick={() => { open = false; playSuperCut('sample'); }}>{t('Play Super Cut')}</button>
+        <div class="row">
+          <span class="name"></span>
+          <span class="seg">
+            <button disabled={!team} title={t('nothing was left open')} onclick={() => { open = false; playSuperCut('clean'); }}>{t('clean cut')}</button>
+            <button disabled={!team} title={t('what Super Cut really closed in the last cycle that ended')} onclick={() => { open = false; playSuperCut('real'); }}>{t('real cut')}</button>
+            <button disabled={!team} title={t('the next load in a cooldown shows it as to everyone')} onclick={forgetSuperCut}>{t('Forget I saw it')}</button>
+          </span>
+        </div>
+        <p class="hint">{t('The frame follows the team in view. Playing the scene marks nothing as seen; Play uses sample bets.')}</p>
       </section>
 
       <section>

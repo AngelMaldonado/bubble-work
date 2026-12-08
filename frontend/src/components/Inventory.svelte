@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ChevronLeftIcon from '@lucide/svelte/icons/chevron-left';
   import Icon from './Icon.svelte';
   // The inventory: where what makes all this work lives.
   //
@@ -24,6 +25,7 @@
   import ThemeToggle from './ThemeToggle.svelte';
   import { limited } from '../lib/limits.svelte';
   import { i18n, t } from '../lib/i18n';
+  import { narrow } from '../lib/viewport.svelte';
 
   let {
     onback,
@@ -294,9 +296,9 @@
 </script>
 
 <div class="screen" aria-label={t('inventory')}>
-  <div class="topbar">
-    <button class="back" onclick={onback} aria-label={t('back to the board')}>
-      <span aria-hidden="true">←</span> board
+  <div class="topbar page-top">
+    <button class="back" onclick={() => { if (narrow.on && inGroup) { inGroup = null; items = []; } else onback?.(); }} aria-label={narrow.on && inGroup ? t('all groups') : t('back to the board')}>
+      <span class="back-text"><span aria-hidden="true">←</span> {t('board')}</span><ChevronLeftIcon class="back-chev" aria-hidden="true" />
     </button>
     <h2 class="ttl">{t('Inventory')}</h2>
     {#if inGroup}
@@ -305,7 +307,7 @@
       <span class="faint">›</span>
       <span class="here">{inGroup.name}</span>
     {:else}
-      <span class="faint text-xs">{t('where what makes all this work lives')}</span>
+      <span class="faint text-xs tagline">{t('where what makes all this work lives')}</span>
     {/if}
     {#if canWrite && !inGroup}
       <button class="new" onclick={() => { editingGroup = null; fresh = { name: '', note: '', art: '' }; pickingFor = 'group'; making = true; loadCatalog(); }}>
@@ -397,7 +399,7 @@
   </div>
 </div>
 
-<div class="hud">
+<div class="hud hud-row">
   <button class="hud-btn" onclick={onsearch} title={t('Search · ⌘K')}><Icon of="search" size="1.35rem" tint /></button>
   <ThemeToggle floating={false} />
 </div>
@@ -717,6 +719,7 @@
   .crumb { color: var(--muted); font-size: 0.82rem; }
   .crumb:hover { color: var(--text); text-decoration: underline; }
   .here { font-size: 0.82rem; font-weight: 600; }
+  .back, .new { flex: none; white-space: nowrap; }
 
   .body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 1.2rem 1.4rem 5rem; }
 
@@ -829,14 +832,14 @@
   .hud {
     position: fixed;
     right: 1rem;
-    bottom: 1rem;
+    bottom: calc(1rem + var(--safe-b));
     z-index: var(--z-chrome);
     display: flex;
     gap: 0.5rem;
   }
   .hud-btn {
-    width: 40px;
-    height: 40px;
+    width: var(--hud-size);
+    height: var(--hud-size);
     display: grid;
     place-content: center;
     border: 1px solid var(--line);
@@ -854,5 +857,16 @@
     background: color-mix(in oklab, var(--p1, tomato) 14%, transparent);
     color: var(--text);
     font-size: 0.85rem;
+  }
+  /* A phone: the tagline gives way to the buttons. */
+  @media (max-width: 720px) {
+    .tagline { display: none; }
+    .body { padding-inline: 1rem; }
+    /* Two to a row: a phone shows twice as many things at a glance. */
+    .gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
+    /* No path: inside a group its name is the title, and back goes up to
+       the groups. */
+    .topbar:has(.here) :is(.ttl, .faint, .crumb) { display: none; }
+    .here { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.95rem; font-weight: 700; }
   }
 </style>

@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 )
@@ -161,6 +162,16 @@ func (t *Tree) ReadBytes(repo, doc string) ([]byte, error) {
 	return os.ReadFile(full)
 }
 
+// Has reports whether a file exists in a repository: a stat, no read.
+func (t *Tree) Has(repo, doc string) bool {
+	full, err := t.resolve(repo, doc)
+	if err != nil {
+		return false
+	}
+	info, err := os.Stat(full)
+	return err == nil && !info.IsDir()
+}
+
 // WriteBytes replaces a file with raw bytes and commits it.
 //
 // No base hash: this is for assets, which are replaced whole or not at all. There
@@ -261,6 +272,62 @@ func (t *Tree) Remove(repo, doc, actor, message string) error {
 	}
 	t.pruneEmpty(repo, filepath.Dir(full))
 	return t.commit(repo, []string{full}, actor, message)
+}
+
+// Batch writes and removes several files in ONE commit: what a sync from
+// outside needs (a repository's docs/ arriving from GitHub). No base hash: the
+// caller owns the folder it replaces. A write that leaves a file identical is
+// staged and simply not committed; nothing changed at all is no commit.
+//
+// Every path lock is taken in a stable (sorted) order, as Move takes its two,
+// so a batch and a move that cross cannot deadlock.
+func (t *Tree) Batch(repo string, writes map[string][]byte, removes []string, actor, message string) error {
+	full := map[string]string{} // relative -> absolute
+	for p := range writes {
+		f, err := t.resolve(repo, p)
+		if err != nil {
+			return err
+		}
+		full[p] = f
+	}
+	for _, p := range removes {
+		f, err := t.resolve(repo, p)
+		if err != nil {
+			return err
+		}
+		full[p] = f
+	}
+	if len(full) == 0 {
+		return nil
+	}
+	abs := make([]string, 0, len(full))
+	for _, f := range full {
+		abs = append(abs, f)
+	}
+	sort.Strings(abs)
+	for _, f := range abs {
+		l := t.lockFor(f)
+		l.Lock()
+		defer l.Unlock()
+	}
+
+	for p, content := range writes {
+		f := full[p]
+		if err := os.MkdirAll(filepath.Dir(f), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(f, content, 0o644); err != nil {
+			return err
+		}
+	}
+	for _, p := range removes {
+		f := full[p]
+		if err := os.Remove(f); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		t.pruneEmpty(repo, filepath.Dir(f))
+	}
+	return t.commit(repo, abs, actor, message)
 }
 
 // pruneEmpty removes the folders a remove or a move left empty (a thread's

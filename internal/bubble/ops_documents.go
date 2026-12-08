@@ -26,6 +26,13 @@ type Doc struct {
 	Content   string `json:"content"`
 	HTML      string `json:"html"`
 	Done      int    `json:"done"`
+	// A wiki page synced from GitHub: `owner/repo` and the file there. It is
+	// read-only here (refuseSynced).
+	Source    string `json:"source,omitempty"`
+	SourceURL string `json:"source_url,omitempty"`
+	// The repositories the project's wiki is synced from. While there is one,
+	// every page under docs/ is read-only here (refuseSynced).
+	WikiFrom []string `json:"wiki_from,omitempty"`
 }
 
 // ReadDoc returns a document by path within a workspace.
@@ -35,10 +42,18 @@ func ReadDoc(app core.App, t *tree.Tree, ws *core.Record, repo, path string) (Do
 		return Doc{}, err
 	}
 	threadID, _ := ownerOf(app, ws, path)
+	src, link := sourceOf(app, ws.Id, path)
+	// The wiki's reader asks it of any page it opens, README included, so it
+	// knows whether to offer a new page at all. A thread's document is not the
+	// wiki.
+	var from []string
+	if threadID == "" {
+		from = wikiRepos(app, ws.Id)
+	}
 	return Doc{
 		Workspace: ws.Id, Path: path, Thread: threadID,
-		Hash: hash, Content: content, HTML: withAssets(renderDoc(content, threadID), ws.Id),
-		Done: md.CountDone(content),
+		Hash: hash, Content: content, HTML: withAssets(syncedImages(t, repo, path, renderDoc(content, threadID)), ws.Id),
+		Done: md.CountDone(content), Source: src, SourceURL: link, WikiFrom: from,
 	}, nil
 }
 
@@ -85,6 +100,9 @@ func Apply(app core.App, auth *core.Record, t *tree.Tree,
 	}
 	if !isPersonAuth(auth) {
 		return Doc{}, ErrNotAPerson
+	}
+	if err := refuseSynced(app, ws.Id, path); err != nil {
+		return Doc{}, err
 	}
 	shapes := 0
 	for _, present := range []bool{p.Content != nil, len(p.Edits) > 0, p.Todo != nil} {
@@ -211,6 +229,9 @@ func RemovePath(app core.App, auth *core.Record, t *tree.Tree, ws *core.Record, 
 	area, err := tree.Classify(doc)
 	if err != nil || (area == tree.AreaThread && path.Dir(doc) == tree.DirThreads) {
 		return fmt.Errorf("a thread's own document goes when the thread does")
+	}
+	if err := refuseSynced(app, ws.Id, doc); err != nil {
+		return err
 	}
 	if err := t.Remove(repo, doc, actorLabel(auth), "delete: "+doc); err != nil {
 		return err

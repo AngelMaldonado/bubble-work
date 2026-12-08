@@ -49,8 +49,8 @@
 
 <style>
   .theme-toggle {
-    width: 42px;
-    height: 42px;
+    width: var(--hud-size);
+    height: var(--hud-size);
     display: grid;
     place-content: center;
     font-size: 1.15rem;
@@ -67,7 +67,7 @@
   .floating {
     position: fixed;
     right: 1rem;
-    bottom: 1rem;
+    bottom: calc(1rem + var(--safe-b));
     z-index: var(--z-chrome);
   }
   .theme-toggle:hover { background: var(--hover); transform: translateY(-1px); }

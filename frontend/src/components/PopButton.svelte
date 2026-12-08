@@ -7,6 +7,7 @@
   import { Portal } from '@skeletonlabs/skeleton-svelte';
   import type { Snippet } from 'svelte';
   import SlidersIcon from '@lucide/svelte/icons/sliders-horizontal';
+  import { narrow } from '../lib/viewport.svelte';
 
   let { label, active = false, badge = '', dot = false, open = $bindable(false), children }: {
     /** what the button does, for the tooltip and screen readers */
@@ -25,10 +26,14 @@
   let btn = $state<HTMLButtonElement>();
   let pop = $state<HTMLElement>();
   let at = $state({ top: 0, left: 0 });
+  // On a phone the button stays in the view's header, and the popover is a
+  // sheet under it, the screen's width with a margin.
+  const sheet = $derived(narrow.on);
   /** Under the button, kept inside the window. */
   function place() {
     if (!btn) return;
     const r = btn.getBoundingClientRect();
+    if (sheet) { at = { top: r.bottom + 8, left: 0 }; return; }
     const w = pop?.offsetWidth ?? 0;
     at = { top: r.bottom + 8, left: Math.max(8, Math.min(r.left, innerWidth - w - 8)) };
   }
@@ -50,7 +55,7 @@
   function outside(node: HTMLElement) {
     const down = (e: PointerEvent) => {
       const t = e.target as Node;
-      if (open && !node.contains(t) && !pop?.contains(t)) open = false;
+      if (open && !node.contains(t) && !pop?.contains(t) && !btn?.contains(t)) open = false;
     };
     addEventListener('pointerdown', down, true);
     return () => removeEventListener('pointerdown', down, true);
@@ -58,15 +63,23 @@
   const close = () => (open = false);
 </script>
 
-<div class="pb" {@attach outside}>
+{#snippet trigger()}
   <button type="button" bind:this={btn} class="orb" class:on={open || active} aria-expanded={open} aria-haspopup="dialog"
     aria-label={label} title={label} onclick={() => (open = !open)}>
     <SlidersIcon size={18} />
     {#if badge !== '' && badge !== undefined}<span class="badge">{badge}</span>{:else if dot}<span class="dot" aria-hidden="true"></span>{/if}
   </button>
+{/snippet}
+
+<div class="pb" {@attach outside}>
+  {@render trigger()}
   {#if open}
     <Portal>
-      <div class="pop-button-pop" bind:this={pop} style="top: {at.top}px; left: {at.left}px">{@render children(close)}</div>
+      {#if sheet}
+        <div class="pop-button-pop sheet" bind:this={pop} style:top="{at.top}px">{@render children(close)}</div>
+      {:else}
+        <div class="pop-button-pop" bind:this={pop} style="top: {at.top}px; left: {at.left}px">{@render children(close)}</div>
+      {/if}
     </Portal>
   {/if}
 </div>
@@ -89,4 +102,11 @@
   .dot { position: absolute; top: 0.15rem; right: 0.15rem; width: 0.5rem; height: 0.5rem; border-radius: 999px; background: var(--accent); }
   /* Global: it lives in the page, not in this component's markup. */
   :global(.pop-button-pop) { position: fixed; z-index: var(--z-float); }
+  /* Under the header, the screen's width with a margin; what is inside keeps
+     its own box and scrolls if taller than the room. */
+  :global(.pop-button-pop.sheet) {
+    left: 0.5rem; right: 0.5rem; display: flex; justify-content: center;
+    max-height: calc(100dvh - 12rem); overflow-y: auto;
+  }
+  :global(.pop-button-pop.sheet > *) { width: 100%; max-width: 30rem; }
 </style>

@@ -20,10 +20,12 @@
   import Icon from './Icon.svelte';
   import Confirm, { type Doom } from './Confirm.svelte';
   import { t } from '../lib/i18n';
+  import FitIcon from '@lucide/svelte/icons/maximize-2';
   import SaveState from './SaveState.svelte';
+  import { tick as haptic } from '../lib/haptics';
   import { untrack } from 'svelte';
   import { Autosave } from '../lib/autosave.svelte';
-  import { alignBoxes, bounds, fitView, healthyView, num, pushBelow as pushedBelow, saneView, toWorld as worldAt, zoomAround, type Align, type View } from '../lib/canvas';
+  import { alignBoxes, bounds, fitView, healthyView, num, pinchView, pushBelow as pushedBelow, saneView, toWorld as worldAt, zoomAround, type Align, type View } from '../lib/canvas';
 
   let { workspaces = [] }: { workspaces?: Workspace[] } = $props();
 
@@ -221,7 +223,7 @@
   const AXIS_CURSOR: Record<Axis, string> = { x: 'ew-resize', y: 'ns-resize', xy: 'nwse-resize' };
   type Origin = { id: string; ox: number; oy: number };
   type Gesture =
-    | { kind: 'pan'; sx: number; sy: number; vx: number; vy: number; moved: boolean; close: boolean }
+    | { kind: 'pan'; sx: number; sy: number; vx: number; vy: number; moved: boolean; close: boolean; tap?: { id: string; open: boolean } }
     | { kind: 'marquee'; sx: number; sy: number; base: string[]; moved: boolean }
     | { kind: 'note'; id: string; sx: number; sy: number; moved: boolean; open: boolean; toggle: boolean; group: Origin[] }
     | { kind: 'size'; id: string; axis: Axis; sx: number; sy: number; ow: number; oh: number };
@@ -287,14 +289,31 @@
     return { destroy() { ro.disconnect(); mo.disconnect(); } };
   }
 
+  // Two fingers zoom (lib/canvas: pinchView); one pans or moves, as before.
+  const fingers = new Map<number, { x: number; y: number }>();
+  let pinch: { view: View; from: [{ x: number; y: number }, { x: number; y: number }] } | null = null;
+  const local = (e: PointerEvent) => { const r = canvas!.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+  const pair = () => [...fingers.values()].slice(0, 2) as [{ x: number; y: number }, { x: number; y: number }];
+  /** Whether the last press was a finger: a long press then is not a right click. */
+  let fingerLast = false;
   function down(e: PointerEvent) {
-    if (e.button !== 0) return;
+    fingerLast = e.pointerType === 'touch';
+    if (e.pointerType === 'touch' && canvas && ((e.target as HTMLElement).closest('.grip') || !(e.target as HTMLElement).closest('button, a, input, select, textarea, label, .ctrl, .head, .pop, .editor'))) {
+      fingers.set(e.pointerId, local(e));
+      if (fingers.size === 2) {
+        cancel();
+        pinch = { view, from: pair() };
+        canvas.setPointerCapture(e.pointerId);
+        return;
+      }
+    }
+    if (e.button !== 0 || pinch) return;
     const el = e.target as HTMLElement;
     if (menuFor && !el.closest('.pop, .tool')) menuFor = '';
     const outside = !!editing && !el.closest(`[data-note="${editing}"]`);
     // The editor, fields and buttons belong to whoever touches them; everything
     // else —including the frame of the note being edited— drags.
-    if (el.closest('button, a, input, select, textarea, label, .ctrl, .head, .pop, .editor, .edge')) {
+    if (!el.closest('.grip') && el.closest('button, a, input, select, textarea, label, .ctrl, .head, .pop, .editor, .edge')) {
       if (outside && !el.closest('.ctrl, .head')) void finishEdit();
       return;
     }
@@ -302,9 +321,17 @@
     e.preventDefault();
     window.getSelection()?.removeAllRanges();
     canvas!.setPointerCapture(e.pointerId);
+    // A finger moves a note only by its grip; anywhere else on it the finger
+    // pans the canvas, and a tap still opens it.
+    if (noteEl && e.pointerType === 'touch' && !el.closest('.grip')) {
+      gesture = { kind: 'pan', sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y, moved: false, close: !!editing,
+        tap: { id: noteEl.dataset.note!, open: !!el.closest('.body') } };
+      return;
+    }
     if (noteEl) {
       const n = notes.find((x) => x.id === noteEl.dataset.note)!;
       raise(n.id);
+      if (e.pointerType === 'touch') haptic();
       const toggle = e.shiftKey || e.metaKey || e.ctrlKey;
       const ids = isSel(n.id) ? selected : toggle ? [...selected, n.id] : [n.id];
       const group = notes.filter((x) => ids.includes(x.id)).map((x) => ({ id: x.id, ox: x.x, oy: x.y }));
@@ -334,6 +361,11 @@
     gesture = { kind: 'size', id: n.id, axis, sx: e.clientX, sy: e.clientY, ow: n.w || W0, oh: n.h || els[n.id]?.offsetHeight || 220 };
   }
   function move(e: PointerEvent) {
+    if (fingers.has(e.pointerId)) fingers.set(e.pointerId, local(e));
+    if (pinch) {
+      if (fingers.size >= 2) setView(pinchView(pinch.view, pinch.from, pair(), Z_MIN, Z_MAX));
+      return;
+    }
     const g = gesture;
     if (!g) return;
     if (g.kind === 'size') {
@@ -359,7 +391,12 @@
       moving = Object.fromEntries(g.group.map((o) => [o.id, { x: Math.round(o.ox + dx), y: Math.round(o.oy + dy) }]));
     }
   }
-  function up() {
+  function up(e?: PointerEvent) {
+    if (e) fingers.delete(e.pointerId);
+    if (pinch) {
+      if (!fingers.size) pinch = null;
+      return;
+    }
     const g = gesture, d = drag, mv = moving;
     gesture = null;
     drag = null;
@@ -367,6 +404,16 @@
     marquee = null;
     if (!g) return;
     if (g.kind === 'pan') {
+      if (!g.moved && g.tap) {
+        // A tap on a note (not its grip): what a click on it does.
+        const n = notes.find((x) => x.id === g.tap!.id);
+        selected = [];
+        if (!n || editing === n.id) return;
+        raise(n.id);
+        if (g.tap.open) startEdit(n);
+        else if (editing) void finishEdit();
+        return;
+      }
       // A still click on the background closes the editor and drops the selection.
       if (!g.moved) { if (g.close) void finishEdit(); selected = []; }
       return;
@@ -400,7 +447,10 @@
     else if (g.open) startEdit(n);
     else if (editing) void finishEdit();
   }
-  function cancel() { gesture = null; drag = null; moving = {}; marquee = null; }
+  function cancel(e?: PointerEvent) {
+    if (e) { fingers.delete(e.pointerId); if (!fingers.size) pinch = null; }
+    gesture = null; drag = null; moving = {}; marquee = null;
+  }
 
   /** Moving it with the arrows: the same result as dragging, without a mouse. */
   let nudgeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -534,6 +584,8 @@
     if (w !== n.workspace) void patch(n, { workspace: w });
   }
   function noteMenu(e: MouseEvent, n: PersonalNote) {
+    // A long press is how a finger holds the grip to drag: no menu for it.
+    if (fingerLast) { e.preventDefault(); return; }
     // Where text is written, the native menu (spelling, copy, links) wins.
     if ((e.target as HTMLElement).closest('input, textarea, a, .cm-editor, .note.editing, .pop')) return;
     e.preventDefault();
@@ -627,7 +679,7 @@
         <button onclick={() => zoomBy(1 / 1.2)} title={t('Zoom out')} aria-label={t('Zoom out')}>−</button>
         <span class="zoom">{Math.round(view.z * 100)}%</span>
         <button onclick={() => zoomBy(1.2)} title={t('Zoom in')} aria-label={t('Zoom in')}>+</button>
-        <button onclick={fit} title={t('Show all')} aria-label={t('Show all')}>⤢</button>
+        <button onclick={fit} title={t('Show all')} aria-label={t('Show all')}><span class="fit-g">⤢</span><FitIcon class="fit-i" aria-hidden="true" /></button>
       </div>
       <header class="head">
         <span class="pane-name display"><Icon of="pin" tint /> {t('My space')}</span>
@@ -681,7 +733,9 @@
             style:--paper={tint}
             style:--band={pc || 'transparent'}>
             <div class="bar">
-              <span class="grip" aria-hidden="true">⠿</span>
+              <!-- A button only so a finger finds it: touch targeting snaps to
+                   what responds to a tap, and a bare span lost to the title. -->
+              <button type="button" class="grip" tabindex="-1" aria-hidden="true">⠿</button>
               <input class="title" value={n.title} maxlength="150" aria-label={t('Note title')}
                 onchange={(e) => retitle(n, e.currentTarget)}
                 onkeydown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
@@ -844,7 +898,7 @@
   }
   .ctrl button { min-width: 26px; height: 26px; border: 0; border-radius: 999px; background: none; color: var(--text); cursor: pointer; }
   .ctrl button:hover { background: var(--hover); }
-  .ctrl .add { padding: 0 0.75rem; background: var(--accent); color: white; font-weight: 700; }
+  .ctrl .add { padding: 0 0.75rem; background: var(--accent); color: white; font-weight: 700; white-space: nowrap; }
   .ctrl .add:hover { background: color-mix(in oklab, var(--accent) 85%, black); }
   .ctrl .sep { width: 1px; height: 18px; background: var(--line); margin: 0 0.2rem; }
   .zoom { min-width: 2.8rem; text-align: center; color: var(--muted); }
@@ -872,7 +926,11 @@
   .note.selected { box-shadow: 0 0 0 2.5px var(--accent), 0 10px 24px rgb(0 0 0 / 0.18); }
   .note.editing { cursor: default; box-shadow: 0 0 0 2px var(--accent), 0 22px 44px rgb(0 0 0 / 0.28); }
   .bar { display: flex; align-items: center; gap: 0.35rem; }
-  .grip { color: rgb(31 36 48 / 0.35); font-size: 0.9rem; cursor: grab; }
+  .grip { padding: 0; border: 0; background: none; color: rgb(31 36 48 / 0.35); font-size: 0.9rem; line-height: 1; cursor: grab; }
+  /* A finger's handle: a bigger target around the same dots. */
+  @media (pointer: coarse) {
+    .grip { display: inline-grid; place-items: center; min-width: 2rem; min-height: 2rem; margin: -0.45rem -0.2rem -0.45rem -0.45rem; font-size: 1.15rem; touch-action: none; }
+  }
   .title { flex: 1; min-width: 0; text-overflow: ellipsis; border: 0; border-radius: 4px; padding: 0.1rem 0.2rem; background: transparent; color: inherit; font-weight: 800; text-transform: uppercase; letter-spacing: 0.02em; font-size: 0.9rem; cursor: text; }
   .title:focus { background: rgb(255 255 255 / 0.55); outline: none; }
   .ptag { align-self: flex-start; display: inline-flex; align-items: center; gap: 0.3rem; max-width: 100%; padding: 0.05rem 0.45rem; border-radius: 999px; background: rgb(255 255 255 / 0.55); font-size: 0.7rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -961,6 +1019,12 @@
   .oops { position: absolute; bottom: 6rem; left: 50%; transform: translateX(-50%); z-index: 10002; padding: 0.5rem 0.8rem; border-radius: 10px; background: var(--surface-solid); color: var(--color-error-500); box-shadow: 0 6px 18px rgb(0 0 0 / 0.2); font-size: 0.85rem; }
   .oops button { margin-left: 0.5rem; text-decoration: underline; }
 
+  /* A tablet: no room to centre the badge between the controls and Presence
+     (the top-right corner): it follows the controls, clear of the corner. */
+  @media (min-width: 651px) and (max-width: 1100px) {
+    .topbar { grid-template-columns: auto minmax(0, 1fr); right: 9rem; }
+    .topbar > .head { justify-self: start; }
+  }
   @media (max-width: 650px) {
     /* Presence owns the top-right corner: the title goes to its left. */
     .topbar { display: contents; }
@@ -968,6 +1032,15 @@
     .pane-name { font-size: 1.15rem; }
     .ctrl { position: absolute; z-index: 10001; right: 1rem; bottom: 10.5rem; }
     .ctrl.align { bottom: 13.1rem; max-width: calc(100% - 2rem); overflow-x: auto; }
+  }
+  /* A phone zooms with two fingers: of the zoom, only "show all" stays. */
+  @media (max-width: 720px) {
+    .topbar > .ctrl:not(.align) > :is(button:nth-of-type(2), .zoom, button:nth-of-type(3), .sep) { display: none; }
+    /* "+ Note" and fit across from the title, at its height. */
+    .topbar > .ctrl:not(.align) { top: 1rem; bottom: auto; height: 42px; padding: 3px; gap: 0.3rem; }
+    .topbar > .ctrl:not(.align) button { height: 34px; min-width: 34px; display: grid; place-items: center; font-size: 0.9rem; }
+    .topbar > .ctrl:not(.align) .add { display: inline-flex; align-items: center; padding: 0 0.9rem; }
+    .head { max-width: calc(100% - 2rem - 9rem); }
   }
   @media (prefers-reduced-motion: reduce) { .tools, .note { transition: none; } .note > .pop { animation: none; } .note.moving { transform: none; } }
 </style>

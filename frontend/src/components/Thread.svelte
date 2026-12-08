@@ -44,6 +44,8 @@
   // is a copy that goes out of date.
   // Each read on its own: a failure keeps what was shown.
   const statesR = resource(() => api.states(workspace.id), { key: () => workspace.id, keep: true, initial: [] as State[] });
+  // The project's people: who the thread can be given to.
+  const rosterR = resource(() => api.roster(workspace.id), { key: () => workspace.id, keep: true, initial: [] as { id: string; name: string; avatar?: string }[] });
   const bubblesR = resource(() => api.bubbles(workspace.id), { key: () => workspace.id, keep: true, initial: [] as { id: string; name: string }[] });
   const states = $derived(statesR.data);
   const bubbles = $derived(bubblesR.data);
@@ -358,6 +360,17 @@
         }
       : undefined}
     due={thread.due_date?.slice(0, 10) ?? ''}
+    assignees={thread.assignees ?? []}
+    people={rosterR.data ?? []}
+    onassignees={async (ids) => {
+      try {
+        // Linking a person warms nothing: who has it is not evidence.
+        await api.update('threads', thread.id, { assignees: ids });
+        onchanged?.();
+      } catch (e) {
+        error = (e as Error).message;
+      }
+    }}
     ondue={async (day) => {
       try {
         // A day, or nothing. The BUBBLE's date is not touched: that one is the

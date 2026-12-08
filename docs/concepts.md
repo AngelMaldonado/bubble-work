@@ -32,15 +32,18 @@ What is still to come is in the [roadmap](roadmap.md).
 |---|---|
 | **Team** | A context of work: its workspaces, objectives, sequence, calendar, Dump and channel. A **personal team** is private to one person, even from a global lead. |
 | **Workspace** | The boundary of a body of work (a project) inside one team. It is one git repository of markdown. The UI calls it *proyecto*. |
+| **Mascot** | A project's character, drawn by the instance's image model (Settings → AI) in the app's soft 3D look, only when someone asks: first from the project's name (or a description), then by edits asked in words, each one an iteration kept with the project. A chosen one has four variants, one per band (hot, dormant, rip, closed), and the sidebar shows the one of the project's band instead of the band icon. Drawn and chosen by whoever may rename the project (step 2 of creating one, or "Avatar…" in its menu). Each drawing runs on the server in the background, one per project at a time: closing the modal does not stop it, and the sidebar shows a spinner on the project meanwhile. It is decoration: it warms nothing. |
 | **Bubble** | A durable grouping of related threads: the unit of *attention*. It has an outcome, owners (people: its creator unless others are named), impact, urgency and a due date, and it can be closed. The UI calls it *módulo*. |
 | **Thread** | One executable unit of work, from hours to a few days, with one markdown document. Its assignees carry it: its creator unless others are named. |
 | **Heat** | Evidence that reality changed, counted inside the heat window. |
 | **Heat window** | The rolling window (`cycle_hours` in the tuning, a week by default) that heat is measured against. Always "the last N days up to now", never a calendar interval. Set in Settings → Buoyancy. |
 | **Evidence** | A link on a thread to something outside the tool: a commit, a PR, a published deliverable. |
-| **Wiki** | A workspace's `docs/` folder: reference material that outlives any thread. |
+| **Wiki** | A workspace's `docs/` folder: reference material that outlives any thread. A linked GitHub repository's own `docs/` can be synced into it; while one is, the whole wiki is read-only here and changed with commits there (see Integrations). |
 
 People belong to teams as **lead** or **member**. A **global lead** leads every
-shared team and administers people, tokens, prompts and settings.
+shared team and administers people, tokens, prompts and settings. Settings →
+Users shows each person as member, **team lead** (leads at least one shared
+team, by their row in it) or global lead, and sets it.
 
 ## Heat and buoyancy
 
@@ -128,9 +131,10 @@ one; otherwise it completes directly.
 | **Pitch** | A shaped idea, Shape Up style: problem, appetite (a **small batch** of up to two weeks, or a **big batch**, the whole cycle), solution, rabbit holes, no-gos. A team's leads write it, often from Dump ideas ("Shape a pitch"). A draft is the leads'; a **ready** one is at the betting table and the whole team reads it. |
 | **Betting table** | A tab of the Planner, for the team's leads (the global lead among them): a ready pitch is **bet** on for the cycle under way or the next one, or **passed**, back to draft. Nothing is queued. |
 | **Hand** | The leads' drafts at the betting table, at most 10. **Craft hand** fills it from the Dump, deterministically: the deck is the team's themes with open notes and its notes said twice or more, strongest signal first (kind × fade × repeats); the crafted drafts not held are thrown to the bottom of the deck, and come up again once the rest was drawn. A draft a person wrote or edited is never thrown away. A card's suit is what its notes mostly are (♥ bugs, ♦ requests, ♣ ideas, ♠ chores and questions; ★ a lead's own) and its rank how strongly the Dump says it, both derived. |
-| **Bet** | A bubble carrying its pitch, the cycle it was bet for and its appetite, in a project of the team, owned by one or more people of it and due at the cycle's end. Past its cycle and still open it is **over appetite** (derived): nothing closes it by itself, and continuing is betting again. |
+| **Bet** | A bubble carrying its pitch, the cycle it was bet for and its appetite, in a project of the team, owned by one or more people of it and due at the cycle's end. When its cycle ends still open, **Super Cut** closes it: the server, within minutes, through the same close a person makes, with a closure sentence, dated at the cycle's end so it files into that cycle. Its threads keep their states and nothing warms. A person may reopen it, and it stays open (**over appetite**, derived); continuing is betting again. |
 | **Inbox** | What is yours and new, as cards. In a team with the **betting table** (a per-team switch, on by default): the bets you own (a lead also sees their team's), each showing what was bet as chips; a card reads its pitch, and the cards sort by cycle, newest, size, name or project. In a team without it, which plans by hand in Sequence: the threads assigned to you that you have not opened yet; opening one takes it out, being assigned again brings it back. |
-| **Report** | A person's account of a day, one per person per day. At their checkout `bw collect` reads, on their machine, git in their repositories, their AI sessions (Claude Code, Codex), `bw`'s shell history and their unpushed thread copies, and an AI CLI there drafts it: per item what changed and what publishing writes (a Logbook line, checkboxes, a state, a new thread, the Dump), with up to 5 questions where it is unsure, each **required** or optional. The raw sources never leave the machine. The person answers at `/report` (the Inbox shows a waiting one), or from BubbleBar, with a choice or in their own words (the question's items then keep their draft, with the words on their Logbook line), and publishes it; unanswered, it publishes itself an hour after the checkout with the recommendations, marked **by expiry**. Publishing writes through the normal operations, so it warms as they do; the Report itself warms nothing. It is read by its person and the leads of their teams, and the Watcher reads published ones next to the flow log. |
+| **Report** | A person's account of a day, one per person per day. At their checkout `bw collect` reads, on their machine, git in their repositories, their AI sessions (Claude Code, Codex), `bw`'s shell history and their unpushed thread copies, and an AI CLI there drafts it: a TL;DR per project it touches, and per item what changed and what publishing writes (a Logbook line, checkboxes, a state, a new thread, the Dump), with up to 5 questions where it is unsure, each **required** or optional. The raw sources never leave the machine. The person answers at `/report` (the Inbox shows a waiting one), or from BubbleBar, with a choice or in their own words (the question's items then keep their draft, with the words on their Logbook line), and publishes it (the page groups the items by project under their TL;DR; what the reader does not see, and the Dump, go under Elsewhere); unanswered, it publishes itself an hour after the checkout with the recommendations, marked **by expiry**. Publishing writes through the normal operations, so it warms as they do; the Report itself warms nothing. It is read by its person and the leads of their teams, and the Watcher reads published ones next to the flow log. |
+| **Checkout** | When a person's Report is collected, held by the instance. A lead sets each team's checkout time, working days and holidays (**Settings → Teams**); the person may set their own time and their time zone, and say "not today" (**Settings → My user**, BubbleBar). With several teams, the earliest time counts, and a working day or holiday of any of them. A machine collects at it only if its person opted in there (`bw collect schedule auto`, or BubbleBar's "Collect my Report at checkout"): `bw collect due` asks the instance every few minutes what is owed. A machine asleep at the checkout collects on waking, and the next morning it also collects the last working day it missed, under that day. Two machines each send their part, merged into one Report. |
 | **`/collect`** | An optional skill that publishes the person's Report directly from verified work in one shared project. It adds Logbook lines to matching threads and keeps unmatched work only in the Report. It never creates threads or changes their state. The person and leads of the project's team can read it. It uses the same daily Report slot as `bw collect`. |
 | **Collector** | A person's own small device (an ESP32 with a screen and a buzzer) that beeps when their Report waits for answers: when it starts waiting and 20 and 40 minutes later, and it clears once published. Claimed in **Settings → Devices** over USB; it hears only about its person's Reports. BOOT silences it; held 5 s, it forgets its settings. |
 | **Edit with AI** | A one-line request under every Markdown editor (a thread's document and pages, the wiki, a pitch, a module's description, notes): the instance's AI proposes the edit (of what is selected, or the whole text), shown in place against the text, and the person reverts it or applies it. Applying it is saving it as if it had been typed; the AI itself writes nothing. |
@@ -138,7 +142,7 @@ one; otherwise it completes directly.
 | **Roadmap** | A per-team view of bubbles over time. |
 | **Everything** | Every bubble and thread of the projects you can see, in the team you are in. Anyone in two or more shared teams can also open it over **All teams**. |
 | **Focus view** | A per-person switch: Everything and the boards show only your threads that are committed, in progress or in review, the bubbles that hold them and the open bubbles you own. It hides; it changes nothing. |
-| **Cycle** | Every team has one, as in Shape Up: 1–8 weeks of building (6 by default), then a **cooldown** of 1–2 weeks (2 by default), repeating from the day the first one started (a Monday by default). Set per team in Settings → Teams. It measures delivery; it does not touch heat, which keeps its own heat window. |
+| **Cycle** | Every team has one, as in Shape Up: 1–8 weeks of building (6 by default), then a **cooldown** of 1–2 weeks (2 by default), repeating from the day the first one started (a Monday by default). Set per team in Settings → Teams, with how many days before the end it is **about to end** (3 by default). In those days the screen's edges darken and breathe; in the cooldown a frosted frame rests there, and the first time each person opens the app in it they see the cycle cut: its bets, bubbles, threads and their own grills, done against open. BubbleBar shows a tile per team in either (the team picked in its switcher, always), with the person's own work in that cycle under it: their bets, bubbles, threads and grills, each as worked on and done (`cycle_summary`). It notifies each once per cycle: when its last days begin, and when Super Cut has closed it (`team_list`, `cycle_cut`). It measures delivery; it does not touch heat, which keeps its own heat window. |
 
 ## Flow metrics
 
@@ -164,6 +168,23 @@ Metrics are per team, never per person.
 questions a person answers) or a temporary markdown document an agent
 publishes. They live in their creator's Brain, warm nothing, are not
 committed, and expire after 30 days of inactivity unless pinned.
+What a person picks in a grill, or in a Grill Me round, and has not sent yet
+is kept on the server for them alone until it is sent, so another browser
+finds it; it is not an answer, the agent does not see it, and it warms nothing.
+
+A grill can be **addressed to another person** (`artifact_create` with `for`:
+their id, email or name). It is then in their Brain too: they read it, answer
+it in the app and keep their own unsent picks, while the creator's agent waits
+for their answers as usual. Only the creator asks, hands off, pins or deletes
+it; nobody else sees it, a global lead included, and the records API shows it
+to its creator only.
+
+**For you** (`GET /api/for-you`, the `for_you` tool, open to every token) is
+what waits on a person now, newest first: the open grills they answer (theirs,
+or addressed to them, with who it is `from`) that still have unanswered
+questions, and their Grill Me chats whose last round of questions they have
+not answered. It is read from the rows each time, never stored, and warms
+nothing.
 
 **The Brain** (the brain in the corner) brings together a person's thoughts,
 grills, temporary artifacts, My space notes and recent Reports, newest first.
@@ -190,8 +211,48 @@ its own:
 | deployment failed | a failed deployment on the workspace (a flow metric) |
 
 Every provider speaks the same small set of facts (`internal/bubble/forge.go`),
-so another forge only needs an adapter. Nothing is written back to GitHub. The
-instance must be reachable from GitHub for the webhook to arrive.
+so another forge only needs an adapter. The instance must be reachable from
+GitHub for the webhook to arrive.
+
+### GitHub with a token
+
+A project lead can instead paste a GitHub token for the project (**Connect
+GitHub** in the code box). It is stored on the server, never sent back (the box
+shows whose it is and its last four characters), and it never passes through
+MCP. It needs to read the repositories' contents and manage their webhooks.
+With it:
+
+- **Add from GitHub** lists the repositories the token sees (filter box).
+  Picking one links it and registers its webhook on GitHub through the API:
+  the same events and a generated secret, so nothing is pasted by hand. ⚡ on a
+  github.com repository linked earlier does the same.
+- **Its `docs/` becomes part of the wiki**, as `docs/<repository name>/`
+  (`docs/<owner>-<name>/` when that folder is taken by another linked
+  repository or by pages written here). Markdown and `.excalidraw` files come
+  over, nested as they are; images under `docs/` come over into
+  `assets/github/<repository name>/`, and the pages' relative image links
+  (and `/docs/…` ones) find them there. The pages themselves are not
+  rewritten. It is pulled when
+  linked and again on every push to the default branch: one commit in the
+  project's tree, authored by GitHub, and one wiki event, which warms nothing.
+  A sync that fails is retried every few minutes with a growing wait.
+- **While a repository syncs, the whole wiki is read-only here**, through
+  the app and through agents alike: no page under `docs/` is written,
+  created, renamed or deleted, whether it came from GitHub or not. The wiki is
+  changed with commits to the repository. Synced pages say where they come
+  from. The project's `README.md` and threads' documents are not the wiki and
+  stay editable.
+- **Disconnecting or unlinking** deletes the webhook on GitHub and stops
+  the sync; the pages stay, as ordinary pages, and once no repository syncs
+  the wiki is editable again. Unlinking can also delete the repository's
+  wiki folder (`docs/<repository name>/`), when asked (`purge`): one commit
+  and one wiki event, which warms nothing. Forgetting the
+  token keeps the webhooks reporting and pauses the sync until a token is set
+  again.
+
+The only thing Bubble Work writes to GitHub is its own webhook in the
+repository's settings (created on connecting, deleted on disconnecting or
+unlinking). It never writes code, files, issues or comments.
 
 ## Feature tiers
 
@@ -204,7 +265,8 @@ instance must be reachable from GitHub for the webhook to arrive.
 | **Experimental**, per team, labelled | AI fury, Grill Me, the Watcher, the Dumper |
 
 Views have no switch: each person turns on the ones they want in their sidebar
-(**Settings → My user**); Everything, Inbox, Dump and Focus view are always there.
+(**Settings → My user**), the Dump included; Everything, Inbox and Focus view
+are always there.
 For the switched ones, a global lead sets the default in **Settings →
 Features** and a team lead overrides it for the team in **Settings → Teams**. A
 switch that is off hides the screen **and** its MCP tools: an agent is only

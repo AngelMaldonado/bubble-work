@@ -36,6 +36,8 @@ type server struct {
 	h   http.Handler
 	// a superuser's token
 	su string
+	// the document tree, for what a cron would run (wiki_github_test.go)
+	tree *tree.Tree
 }
 
 func boot(t *testing.T) *server {
@@ -97,7 +99,7 @@ func boot(t *testing.T) *server {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &server{t: t, app: app, h: h, su: tok}
+	return &server{t: t, app: app, h: h, su: tok, tree: tr}
 }
 
 // do sends one request. body is marshalled to JSON unless it is already bytes.

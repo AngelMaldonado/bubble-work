@@ -48,3 +48,22 @@ export function brainFeed(source: BrainSource): BrainFeed {
   entries.sort((a, b) => timestamp(b.at) - timestamp(a.at));
   return { entries, counts };
 }
+
+/** The Grills tab in two: what still has questions open and what is answered.
+ *  A grill is open while it is open with questions unanswered (mine, or of the
+ *  person it was asked to), or before its agent asks anything; a Grill Me chat
+ *  while a question round waits on me (`waiting`, from for_you). */
+export function grillGroups(
+  entries: readonly BrainEntry[],
+  waiting: (entry: BrainEntry) => boolean,
+): { pending: BrainEntry[]; answered: BrainEntry[] } {
+  const pending: BrainEntry[] = [];
+  const answered: BrainEntry[] = [];
+  for (const entry of entries) {
+    const open = entry.kind === 'artifact'
+      ? (entry.artifact.status === 'open' && entry.artifact.answered < Math.max(1, entry.artifact.total)) || waiting(entry)
+      : waiting(entry);
+    (open ? pending : answered).push(entry);
+  }
+  return { pending, answered };
+}

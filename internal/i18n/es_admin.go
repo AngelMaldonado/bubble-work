@@ -6,6 +6,9 @@ package i18n
 
 func init() {
 	Add(ES, map[string]string{
+		"Super Cut: cycle %d ended with it still open.":                              "Super Corte: el ciclo %d terminó con él todavía abierto.",
+		"a cycle is about to end %d to %d days before its end":                       "un ciclo está por terminar de %d a %d días antes de su fin",
+		"which cycle: a number from 1":                                               "qué ciclo: un número desde 1",
 		"you are not in any team: ask a lead to add you":                             "no estás en ningún equipo: pide a un lead que te agregue",
 		"you see no team %q; yours: %s":                                              "no ves ningún equipo %q; los tuyos: %s",
 		"a project is born in a team you are part of":                                "un proyecto nace en un equipo del que eres parte",
@@ -85,6 +88,14 @@ func init() {
 		"last days of the cycle: the threshold has to be at least 1":                           "últimos días del ciclo: el umbral tiene que ser al menos 1",
 		"cooldown spill: the level goes from 0 (Zen) to 3 (Unleashed), not %d":                 "derrame en el cooldown: el nivel va de 0 (Zen) a 3 (Desatada), no %d",
 		"planned for the cycle and not started · %s left · %s":                                 "planeada para el ciclo y sin empezar · quedan %s · %s",
+		"at most %d threads at a time":                                                         "como mucho %d hilos a la vez",
+		"this team has no cycle":                                                               "este equipo no tiene ciclo",
+		"this team's first cycle has not started":                                              "el primer ciclo de este equipo no ha empezado",
+		"a checkout time is HH:MM, as 18:30":                                                   "una hora de checkout es HH:MM, como 18:30",
+		"%q is not a time zone":                                                                "%q no es una zona horaria",
+		"working days are 1 (Monday) to 7 (Sunday), at least one":                              "los días laborables van del 1 (lunes) al 7 (domingo), al menos uno",
+		"a holiday is a day: 2026-12-25, not %q":                                               "un festivo es un día: 2026-12-25, no %q",
+		"at most %d holidays":                                                                  "como mucho %d festivos",
 		"the cycle ended and this is still in progress: cooldown is not for cycle work":        "el ciclo terminó y esto sigue en curso: el cooldown no es para trabajo del ciclo",
 		"inflated: %s · %s · %s active · %s open":                                              "inflada: %s · %s · %s activos · %s abierta",
 		"1 thread":   "1 hilo",
@@ -458,5 +469,10 @@ func init() {
 		"Dumper · tidy the themes":                                                "Dumper · ordenar los temas",
 		"What the Dumper reads to describe a new Dump item: its title, kind, summary, team, whether it repeats a neighbour and its theme. Carries `{{team}}`; the item, its neighbours, the themes and the teams come as JSON after it.": "Lo que el Dumper lee para describir un elemento nuevo del Dump: su título, tipo, resumen, equipo, si repite a un vecino y su tema. Lleva `{{team}}`; el elemento, sus vecinos, los temas y los equipos llegan como JSON después.",
 		"What the Dumper reads once a day to merge and rename a team's themes. Carries `{{team}}`; the themes and their items' titles come as JSON after it. Themes a person named or pinned are never touched.":                         "Lo que el Dumper lee una vez al día para unir y renombrar los temas de un equipo. Lleva `{{team}}`; los temas y los títulos de sus elementos llegan como JSON después. Los temas que una persona nombró o fijó nunca se tocan.",
+
+		// The role picker in Settings → People (bubble/person_role.go).
+		"a person's role is member, team_lead or lead, not %q": "el rol de una persona es member, team_lead o lead, no %q",
+		"a team lead leads shared teams; %q is a personal one": "un lead de equipo lidera equipos compartidos; %q es uno personal",
+		"a team lead leads at least one team: say which":       "un lead de equipo lidera al menos un equipo: di cuál",
 	})
 }

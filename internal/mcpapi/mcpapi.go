@@ -188,9 +188,14 @@ type toolbox struct {
 
 // leanTools is what a lean token lists: enough to find and read the work and
 // to capture an idea. Writing a thread requires independently granted access.
+// for_you, team_list, cycle_cut, cycle_summary, todo_list and the checkout
+// are what BubbleBar reads, whatever its token; checkout_set only changes the
+// person's own checkout.
 var leanTools = map[string]bool{
-	"agents_md": true, "project_list": true, "project_board": true, "document_search": true,
+	"agents_md": true, "project_list": true, "project_board": true, "document_search": true, "for_you": true,
 	"document_read": true, "thread_get": true, "sequence_next": true, "dump_capture": true,
+	"team_list": true, "cycle_cut": true, "cycle_summary": true, "todo_list": true,
+	"checkout_get": true, "checkout_set": true,
 }
 
 var workExtra = map[string]bool{

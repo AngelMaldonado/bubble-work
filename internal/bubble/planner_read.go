@@ -97,7 +97,7 @@ func registerReadPlanner(app core.App) {
 				if err != nil {
 					return e.InternalServerError("could not read artifact", err)
 				}
-				artifacts = append(artifacts, viewOf(e.App, art, entries, false))
+				artifacts = append(artifacts, withFaces(viewFor(e.App, e.Auth, art, entries, false), BaseURL(e.App, e.Request)))
 			}
 			notes := []readDumpItem{}
 			for _, i := range ideas {

@@ -22,7 +22,9 @@ echo "==> simulated fury gateway"
 PYTHONDONTWRITEBYTECODE=1 python3 scripts/lab/test_fury_receiver.py || exit 1
 
 echo "==> go test"
-go test -race -timeout 30m ./... || exit 1
+# 60m: internal/bubble and apitest each take ~30m under -race (every test boots
+# PocketBase through all the migrations), past go's default of 10m and the old 30m.
+go test -race -timeout 60m ./... || exit 1
 
 echo "==> live"
 # The port, and with it the data directory.
@@ -1790,7 +1792,8 @@ chk "...and the token keeps the requested lean profile" "$(echo "$NEWTOK" | j "[
 chk "...so it lists only the lean tools" \
   "$(curl -s -X POST "$API/mcp" -H "Authorization: Bearer $TOK" -H "$JS" -H 'Accept: application/json, text/event-stream' \
      -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | sed -nE 's/^data: (.*)$/\1/p' | tail -1 \
-     | python3 -c 'import sys,json;print(len(json.load(sys.stdin)["result"]["tools"]))')" 8
+     | python3 -c 'import sys,json;print(",".join(sorted(t["name"] for t in json.load(sys.stdin)["result"]["tools"])))')" \
+  "agents_md,checkout_get,checkout_set,cycle_cut,cycle_summary,document_read,document_search,dump_capture,for_you,project_board,project_list,sequence_next,team_list,thread_get,todo_list"
 
 # Releases: what each agent has (this token is lean: it reads the short
 # guide, whose release is `operators_lean`). `initialize` brings `instructions` with the
@@ -2343,6 +2346,19 @@ chk ">>> not even the global lead: it is alice's Brain" "$(code "$API/api/artifa
 chk ">>> nobody writes an entry through the records API" \
   "$(pcode artifact_entries "$A" '{"artifact":"'$GID'","seq":99,"type":"answer","author":"'$AID'","via":"app"}')" 403
 
+# What is picked and not sent yet is kept on the server, for its person only,
+# and goes once it is sent. It is not an answer: the agent does not hear of it.
+GDRAFT='{"drafts":{"Q1":{"verdict":"accepted","text":""},"Q2":{"verdict":"override","text":"USD"}}}'
+chk ">>> unsent picks are kept on the server" \
+  "$(code -X PUT "$API/api/artifacts/$GID/draft" -H "Authorization: $A" -H "$JS" -d "$GDRAFT")" 200
+chk "...and come back in another browser" \
+  "$(curl -s "$API/api/artifacts/$GID/draft" -H "Authorization: $A" | j "['drafts']['Q2']['text']")" USD
+chk "...only to their person" "$(code "$API/api/artifacts/$GID/draft" -H "Authorization: $B")" 404
+chk "...not even the global lead" "$(code "$API/api/artifacts/$GID/draft" -H "Authorization: $C")" 404
+chk "...nor through the records API" "$(code "$API/api/collections/grill_drafts/records" -H "Authorization: $A")" 403
+chk "...and they are not answers" \
+  "$(mcptext "$A" artifact_read '{"id":"'$GID'"}' | j "['answered']")" 0
+
 # The real script, in the background, as an agent would run it.
 WOUT=$(mktemp); bash -c "$WC" > "$WOUT" 2>&1 & WPID=$!
 sleep 1.5
@@ -2351,6 +2367,8 @@ chk ">>> while the script waits, the app says the agent is waiting" \
 ANS=$(curl -s -X POST "$API/api/artifacts/$GID/answers" -H "Authorization: $A" -H "$JS" \
   -d '{"answers":[{"question":"Q1","verdict":"accepted"},{"question":"Q2","verdict":"override","text":"USD también"}]}')
 chk ">>> the person answers in the app" "$(echo "$ANS" | j "['answered']")" 2
+chk "...and what was sent is no longer kept as unsent" \
+  "$(curl -s "$API/api/artifacts/$GID/draft" -H "Authorization: $A" | j "['drafts']")" ""
 sleep 2
 chk ">>> the agent's script finds out: ONE line, with what was answered" \
   "$(grep -c '^respondidas Q1,Q2 .*seq=5$' "$WOUT")" 1
@@ -2413,6 +2431,46 @@ GR2=$(mcptext "$A" artifact_create '{"kind":"grill","idea":"'$NOTE2'"}')
 chk ">>> a grill about a Dump idea takes its text as the title" "$(echo "$GR2" | j "['title']")" "Cobrar por adelantado"
 curl -s -X DELETE "$API/api/collections/dump_items/records/$NOTE2" -H "Authorization: $A" >/dev/null
 chk "...and outlives it: it never hung from it" "$(code "$API/api/artifacts/$(echo "$GR2" | j "['id']")" -H "Authorization: $A")" 200
+
+# A grill addressed to another person: in their Brain too, to read and answer
+# in the app, while the creator's agent waits as usual. Nobody else sees it,
+# and the records API shows it to its creator only. What waits on a person
+# comes out of `for_you`, over REST and MCP (a lean token too: BubbleBar's).
+BTOK=$(tpost "$B" "" '{"name":"barra de bob","days":0,"profile":"lean"}' | j "['token']")
+EV1=$(curl -s "$API/api/collections/events/records?perPage=1" -H "Authorization: $SU" | j "['totalItems']")
+GF=$(mcptext "$A" artifact_create '{"kind":"grill","topic":"Turnos de guardia","for":"bob@bubble.test"}')
+GFID=$(echo "$GF" | j "['id']")
+chk ">>> alice's agent addresses a grill to bob" "$(echo "$GF" | j "['for']['id']") $(echo "$GF" | j "['from']['id']")" "$BID $AID"
+chk "...only a grill is addressed" \
+  "$(mcptext "$A" artifact_create '{"kind":"markdown","topic":"x","for":"bob@bubble.test"}' | grep -c 'interrogatorio se dirige')" 1
+chk "...nor to someone who is not there" \
+  "$(mcptext "$A" artifact_create '{"kind":"grill","topic":"x","for":"nadie@bubble.test"}' | grep -c 'no hay nadie llamado')" 1
+mcptext "$A" artifact_append '{"id":"'$GFID'","entries":[
+ {"type":"question","data":{"id":"Q1","round":1,"title":"¿Quién?","body":"…","recommendation":"bob"}},
+ {"type":"question","data":{"id":"Q2","round":1,"title":"¿Cuándo?","body":"…","recommendation":"lunes"}}]}' >/dev/null
+chk ">>> bob reads it in the app, from alice" "$(curl -s "$API/api/artifacts/$GFID" -H "Authorization: $B" | j "['from']['name']")" Alice
+chk "...and it is in his Brain" \
+  "$(curl -s "$API/api/artifacts" -H "Authorization: $B" | python3 -c 'import sys,json;print([a["id"] for a in json.load(sys.stdin)["artifacts"]].count("'$GFID'"))')" 1
+chk "...another member does not see it" "$(code "$API/api/artifacts/$GFID" -H "Authorization: $DV")" 404
+chk "...nor the global lead" "$(code "$API/api/artifacts/$GFID" -H "Authorization: $C")" 404
+chk "...nor bob through the records API" "$(code "$API/api/collections/artifacts/records/$GFID" -H "Authorization: $B")" 404
+chk ">>> bob answers it, but does not ask in it, pin it or delete it" \
+  "$(mcptext "$B" artifact_append '{"id":"'$GFID'","entries":[{"type":"note","data":{"text":"x"}}]}' | grep -c 'tú lo contestas') $(code -X POST "$API/api/artifacts/$GFID/pin" -H "Authorization: $B" -H "$JS" -d '{"pinned":true}') $(code -X DELETE "$API/api/artifacts/$GFID" -H "Authorization: $B")" "1 403 403"
+foryou(){ curl -s "$API/api/for-you" -H "Authorization: $1" | python3 -c 'import sys,json
+d=[x for x in json.load(sys.stdin) if x["id"]==sys.argv[1]]
+print(" ".join(str(v) for v in [d[0]["kind"], d[0]["unanswered"], d[0]["total"], (d[0]["from"] or {}).get("id")]) if d else "none")' "$2"; }
+chk ">>> it waits on bob, from alice: for_you over REST" "$(foryou "$B" "$GFID")" "grill 2 2 $AID"
+chk "...not on alice" "$(foryou "$A" "$GFID")" none
+chk "...and over MCP, with a lean token" \
+  "$(mcptext "Bearer $BTOK" for_you '{}' | python3 -c 'import sys,json;print([x["id"] for x in json.load(sys.stdin)].count("'$GFID'"))')" 1
+chk ">>> bob answers in the app" \
+  "$(curl -s -X POST "$API/api/artifacts/$GFID/answers" -H "Authorization: $B" -H "$JS" \
+     -d '{"answers":[{"question":"Q1","verdict":"accepted"},{"question":"Q2","verdict":"override","text":"martes"}]}' | j "['answered']")" 2
+chk "...and alice's agent hears of it" \
+  "$(mcptext "$A" artifact_wait '{"id":"'$GFID'","since":2,"timeout":2}' | j "['answered']")" "['Q1', 'Q2']"
+chk "...and nothing of it waits on bob any more" "$(foryou "$B" "$GFID")" none
+chk ">>> addressing, answering and for_you warm NOTHING: no event" \
+  "$(curl -s "$API/api/collections/events/records?perPage=1" -H "Authorization: $SU" | j "['totalItems']")" "$EV1"
 
 
 # --------------------------------------- markdown artifacts / read plan ----
@@ -3204,6 +3262,11 @@ chk "...with the round of questions as the last call" \
   "$(gm "$API/api/grillme/sessions/$GSID" -H "Authorization: $A" | python3 -c 'import sys,json;m=json.load(sys.stdin)["messages"];a=[x for x in m if x["role"]=="assistant"][-1];print(m[-1]["role"], a["data"]["tool_calls"][0]["function"]["name"])')" "tool ask_user"
 chk "...and each question's body arrives rendered, so it can carry diagrams" \
   "$(gm "$API/api/grillme/sessions/$GSID" -H "Authorization: $A" | python3 -c 'import sys,json;m=json.load(sys.stdin)["messages"];a=[x for x in m if x["role"]=="assistant"][-1];q=a["data"].get("q_html",{});print(q.get("Q1","").startswith("<p>Infra desbloquea"), "Q2" in q)')" "True False"
+chk ">>> for_you says the round waits on alice" \
+  "$(curl -s "$API/api/for-you" -H "Authorization: $A" | python3 -c 'import sys,json
+d=[x for x in json.load(sys.stdin) if x["id"]=="'$GSID'"]
+print(d[0]["kind"], d[0]["unanswered"], d[0]["from"], d[0]["url"].endswith("/chats/'$GSID'"))')" "grillme 2 None True"
+chk "...and on nobody else" "$(curl -s "$API/api/for-you" -H "Authorization: $B" | grep -c "$GSID")" 0
 chk "...and the prompt asks it to draw with mermaid" \
   "$(tail -1 "$AILOG" | python3 -c 'import sys,json;d=json.load(sys.stdin);print("sequenceDiagram" in d["system"], "Muestra un diagrama cuando ayude" in d["system"])')" "True True"
 

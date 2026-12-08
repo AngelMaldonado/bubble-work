@@ -40,27 +40,62 @@ export default {
     'Solo un lead de este proyecto puede invitar o sacar a alguien.',
   'could not link': 'no se pudo enlazar',
   'could not connect': 'no se pudo conectar',
-  'Disconnect «{repo}»?': '¿Desconectar «{repo}»?',
-  'GitHub can no longer report here: its webhook is refused until you connect it again.':
-    'GitHub deja de poder avisar aquí: su webhook queda rechazado hasta que lo vuelvas a conectar.',
-  Disconnect: 'Desconectar',
   'Unlink «{repo}»?': '¿Quitar «{repo}»?',
   'It stops appearing in this box. The repository is not touched.':
     'Deja de aparecer en esta caja. El repositorio no se toca.',
   Unlink: 'Quitar',
-  unlink: 'quitar',
   'Repositories of {workspace}': 'Repositorios de {workspace}',
-  'GitHub connected: disconnect': 'GitHub conectado: desconectar',
-  'connect GitHub (BW-n in commits and PRs)': 'conectar GitHub (BW-n en commits y PRs)',
-  'Disconnect GitHub': 'Desconectar GitHub',
   'Connect GitHub': 'Conectar GitHub',
   'On GitHub:': 'En GitHub:',
   '; events: pushes, pull requests, pull request reviews and deployment statuses. The secret is not shown again.':
     '; eventos: pushes, pull requests, pull request reviews y deployment statuses. El secreto no se vuelve a mostrar.',
-  'A commit, branch or PR that says': 'Un commit, rama o PR que diga',
-  'leaves evidence on thread 12 of this project.': 'deja evidencia en el hilo 12 de este proyecto.',
   Done: 'Listo',
   'Link a repository': 'Enlazar un repositorio',
+  // Repos: the project's GitHub token, the picker and the docs/ sync
+  'Forget the GitHub token?': '¿Olvidar el token de GitHub?',
+  'Repositories stay linked and their webhooks keep reporting, but docs/ stops syncing until a token is set again.':
+    'Los repositorios siguen enlazados y sus webhooks siguen avisando, pero docs/ deja de sincronizarse hasta que se ponga otro token.',
+  Forget: 'Olvidar',
+  'docs/ did not sync: {error}': 'docs/ no se sincronizó: {error}',
+  'docs/ is syncing': 'docs/ se está sincronizando',
+  'docs/ from GitHub, read-only here': 'docs/ desde GitHub, sólo lectura aquí',
+  // Repos: the modal (ReposDialog)
+  'Where the code of {workspace} lives. A commit or PR that says BW-12 leaves evidence on thread 12.':
+    'Dónde vive el código de {workspace}. Un commit o PR que diga BW-12 deja evidencia en el hilo 12.',
+  'Where its code lives, and what GitHub reports here.': 'Dónde vive su código, y qué avisa GitHub aquí.',
+  'No repository linked yet.': 'Todavía no hay repositorios enlazados.',
+  'Not connected: GitHub does not report here': 'Sin conectar: GitHub no avisa aquí',
+  'From GitHub': 'Desde GitHub',
+  'As {login} ({hint}).': 'Como {login} ({hint}).',
+  'Forget the token': 'Olvidar el token',
+  'A fine-grained token: Contents read-only and Webhooks read and write, on the repositories you will link.':
+    'Un token fine-grained: Contents de sólo lectura y Webhooks de lectura y escritura, en los repositorios que vas a enlazar.',
+  'By its URL': 'Por su URL',
+  'could not unlink': 'no se pudo quitar',
+  'It stops appearing in this box, and Bubble Work deletes its webhook on GitHub and stops syncing docs/. The repository itself is not touched.':
+    'Deja de aparecer en esta caja, y Bubble Work borra su webhook en GitHub y deja de sincronizar docs/. El repositorio en sí no se toca.',
+  'Also delete docs/{dir}/ from the wiki': 'Borrar también docs/{dir}/ de la wiki',
+  'Unticked, its pages stay as ordinary pages you can edit.': 'Sin marcar, sus páginas se quedan como páginas normales que puedes editar.',
+  'GitHub then reports commits and PRs that say BW-n here, and its docs/ comes into the wiki.':
+    'GitHub avisa aquí de los commits y PRs que digan BW-n, y su docs/ entra a la wiki.',
+  'Gives you a webhook URL and secret to add on GitHub, so it reports BW-n here.':
+    'Te da una URL de webhook y un secreto para añadir en GitHub, para que avise aquí de BW-n.',
+  'Takes it off this project and deletes its webhook on GitHub. docs/ stops syncing; its pages stay.':
+    'Lo quita de este proyecto y borra su webhook en GitHub. docs/ deja de sincronizarse; sus páginas se quedan.',
+  'Takes it off this project; GitHub can no longer report here.': 'Lo quita de este proyecto; GitHub ya no puede avisar aquí.',
+  'Takes it off this project. The repository is not touched.': 'Lo quita de este proyecto. El repositorio no se toca.',
+  'Linked {repo}. Pick another, or go back to the list.': 'Enlazado {repo}. Elige otro, o vuelve a la lista.',
+  'See the list': 'Ver la lista',
+  'Paste a GitHub token for this project. It needs to read the repositories’ contents and manage their webhooks. It is never shown again.':
+    'Pega un token de GitHub para este proyecto. Necesita leer el contenido de los repositorios y administrar sus webhooks. No se vuelve a mostrar.',
+  'Filter repositories': 'Filtrar repositorios',
+  'Asking GitHub…': 'Preguntando a GitHub…',
+  'No repository matches.': 'Ningún repositorio coincide.',
+  'already linked': 'ya enlazado',
+  'this token may not add webhooks to it': 'puede que este token no pueda añadirle webhooks',
+  linked: 'enlazado',
+  'Picking one links it, adds its webhook on GitHub and brings its docs/ into this wiki, read-only.':
+    'Elegir uno lo enlaza, añade su webhook en GitHub y trae su docs/ a esta wiki, de sólo lectura.',
   'You work in teams': 'Trabajas en equipos',
   "Each team has its projects, its goals and its ideas, and one team's things do not mix with another's. A personal team is yours alone: nobody else sees it.":
     'Cada equipo tiene sus proyectos, sus metas y sus ideas, y lo de uno no se mezcla con otro. Un equipo personal es sólo tuyo: nadie más lo ve.',
@@ -382,6 +417,8 @@ export default {
   'Close toolbox': 'Cerrar toolbox',
   'Open toolbox': 'Abrir toolbox',
   Unsequenced: 'Sin secuenciar',
+  'Send to the sequence': 'Mandar a la secuencia',
+  'Send «{name}» to the sequence': 'Mandar «{name}» a la secuencia',
   'undecided entries': 'entradas sin decidir',
   unsequenced: 'sin secuenciar',
   'Search…': 'Buscar…',
@@ -449,6 +486,7 @@ export default {
   'Nothing finished yet.': 'Todavía no hay nada terminado.',
   'Loading finished': 'Cargando terminados',
   'navigate the board': 'navegar el board',
+  'navigate the grill': 'navegar el grill',
 
   // Inventory, PersonalSpace, PersonTile
   'Delete the group “{name}”?': '¿Borrar el grupo «{name}»?',
@@ -824,6 +862,7 @@ export default {
   'Assigned to you, not opened yet': 'Asignado a ti, sin abrir todavía',
   'due {day}': 'vence {day}',
   'Nothing new for you. Bets you own and threads assigned to you that you have not opened land here.': 'Nada nuevo para ti. Aquí llegan las apuestas de las que eres responsable y los hilos que te asignaron y no has abierto.',
+  'What the Inbox is': 'Qué es el Inbox',
   'What is yours and new: the bets you own, and what was assigned to you that you have not opened yet.': 'Lo tuyo y nuevo: las apuestas de las que eres responsable, y lo que te asignaron y no has abierto todavía.',
   // The Inbox's order
   Newest: 'Más recientes',

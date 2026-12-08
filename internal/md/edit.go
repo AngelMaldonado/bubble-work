@@ -197,3 +197,39 @@ func Window(markdown string, from, count int) (text string, first, last, total i
 	}
 	return strings.Join(lines[first-1:last], "\n"), first, last, total
 }
+
+// Checkbox is one `- [ ]` / `- [x]` line of a document, addressed as
+// ToggleTodo addresses it: Index counts every checkbox line of the document
+// from 0, in order. Level is its nesting (two spaces or a tab a level), and
+// Heading the nearest heading above it.
+type Checkbox struct {
+	Index   int    `json:"index"`
+	Text    string `json:"text"`
+	Done    bool   `json:"done"`
+	Level   int    `json:"level"`
+	Heading string `json:"heading,omitempty"`
+}
+
+var headingRe = regexp.MustCompile(`^#{1,6}\s+(.*?)\s*#*\s*$`)
+
+// Checkboxes lists a document's checkboxes, with the same index ToggleTodo
+// uses to tick one.
+func Checkboxes(doc string) []Checkbox {
+	out := []Checkbox{}
+	heading := ""
+	for _, ln := range strings.Split(doc, "\n") {
+		if m := headingRe.FindStringSubmatch(ln); m != nil {
+			heading = m[1]
+			continue
+		}
+		m := taskRe.FindStringSubmatch(ln)
+		if m == nil {
+			continue
+		}
+		indent := ln[:len(ln)-len(strings.TrimLeft(ln, " \t"))]
+		level := strings.Count(indent, "\t") + strings.Count(indent, " ")/2
+		out = append(out, Checkbox{Index: len(out), Text: strings.TrimSpace(m[2]), Done: strings.EqualFold(m[1], "x"),
+			Level: level, Heading: heading})
+	}
+	return out
+}

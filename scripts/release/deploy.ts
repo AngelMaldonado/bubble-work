@@ -33,6 +33,7 @@ import { tmpdir } from 'node:os'
 import { amber, bold, cyan, dim, green, main, type Pipeline, pipeline, run as runCmd } from '../lib/cli-pipeline'
 import { type Check, checksLine, clip, currentStep, failedSteps, type Job, runIdOf, sortChecks } from './checks'
 import { checkVersion, deployArgs } from './version'
+import { elapsed } from '../lib/format'
 
 const run = (...cmd: string[]) => runCmd(cmd)
 const git = (...a: string[]) => run('git', ...a)
@@ -55,10 +56,14 @@ const short = (sha: string) => sha.slice(0, 7)
 
 // CI runs where the repository variable RUNS_ON says. On the self-hosted
 // runner, a job waits forever if the runner is off, so say so up front.
-async function runner(repo: string): Promise<'github' | 'online' | 'offline'> {
+/** `unknown` when GitHub could not be asked: a failed lookup is not a runner
+ *  gone, and must not stop a deploy that is waiting on one. */
+async function runner(repo: string): Promise<'github' | 'online' | 'offline' | 'unknown'> {
+  // No RUNS_ON variable (the command fails) means GitHub's runners.
   const runsOn = (await run('gh', 'variable', 'get', 'RUNS_ON', '--repo', repo)).out
   if (!runsOn.includes('self-hosted')) return 'github'
-  const runners = await ghJson<{ runners: { status: string }[] }>({ runners: [] }, 'api', `repos/${repo}/actions/runners`)
+  const runners = await ghJson<{ runners: { status: string }[] } | null>(null, 'api', `repos/${repo}/actions/runners`)
+  if (!runners) return 'unknown'
   return runners.runners.some((r) => r.status === 'online') ? 'online' : 'offline'
 }
 
@@ -107,7 +112,9 @@ async function preflight(p: Pipeline, stop: Stop) {
   p.ok(`wip at ${bold(short(sha))} · clean · contains origin/main`)
 
   if (state === 'offline') stop('the self-hosted runner is offline: start it on reko-3, or delete the RUNS_ON variable to use GitHub’s runners')
-  p.ok(state === 'online' ? 'CI on the self-hosted runner, online' : 'CI on GitHub’s runners')
+  p.ok(state === 'online' ? 'CI on the self-hosted runner, online'
+    : state === 'unknown' ? 'CI on the self-hosted runner (GitHub did not say whether it is online)'
+    : 'CI on GitHub’s runners')
   return { repo, sha, main }
 }
 
@@ -227,7 +234,9 @@ async function deploy(yes: boolean, version?: string) {
     p.ok(`PR #${pr} opened  ${dim(created.out)}`)
   }
 
-  // 4. Wait for green or red.
+  // 4. Wait for green or red. No time limit: the checks take as long as they
+  // take (the race tests alone may run an hour). It stops only on a failed or
+  // cancelled check, or the self-hosted runner gone offline.
   p.step('Checks')
   const checksUrl = `https://github.com/${repo}/pull/${pr}/checks`
   type Outcome = { kind: 'green'; passed: number } | { kind: 'red'; failed: Check[] } | { kind: 'stuck'; why: string }
@@ -240,18 +249,17 @@ async function deploy(yes: boolean, version?: string) {
         // Until GitHub has seen the push, the PR still reports the previous head.
         const head = (await run('gh', 'pr', 'view', pr, '--repo', repo, '--json', 'headRefOid', '-q', '.headRefOid')).out
         const checks = head === sha ? await ghJson<Check[]>([], 'pr', 'checks', pr, '--repo', repo, '--json', 'bucket,name,link') : []
+        const took = elapsed(Date.now() - start)
         if (!checks.length) {
-          if (secs > 120) return { kind: 'stuck', why: `no check started on PR #${pr} after 2 minutes: ${checksUrl}` }
-          update(`Waiting for GitHub to start the checks on PR #${pr}`)
+          update(`Waiting for GitHub to start the checks on PR #${pr} · ${took}`)
         } else {
           const c = sortChecks(checks)
           if (c.failed.length) return { kind: 'red', failed: c.failed }
           if (!c.pending.length) return { kind: 'green', passed: c.passed.length }
-          update(`PR #${pr} · ${checksLine(c)}`)
-          if (secs > 60 && (await runner(repo)) === 'offline')
-            return { kind: 'stuck', why: `checks are queued and the self-hosted runner went offline; PR #${pr} stays open` }
+          update(`PR #${pr} · ${checksLine(c)} · ${took}`)
         }
-        if (secs > 2700) return { kind: 'stuck', why: `checks still running after 45 minutes: ${checksUrl}` }
+        if (secs > 60 && (await runner(repo)) === 'offline')
+          return { kind: 'stuck', why: `the self-hosted runner went offline; PR #${pr} stays open: ${checksUrl}` }
         await sleep(10_000)
       }
     },
@@ -291,24 +299,29 @@ async function deploy(yes: boolean, version?: string) {
   const result = await p.wait<{ runId?: string; wf?: Wf }>(
     'Waiting for the release workflow to start',
     async (update) => {
+      // No time limit here either: it waits for release.yml to start and to
+      // end, and stops early only if the self-hosted runner goes offline.
+      const start = Date.now()
       let runId: string | undefined
-      for (let i = 0; i < 30 && !runId; i++) {
+      while (!runId) {
         const runs = await ghJson<{ databaseId: number }[]>([], 'run', 'list', '--repo', repo, '--workflow', 'release.yml', '--commit', sha, '--json', 'databaseId')
         runId = runs[0] ? String(runs[0].databaseId) : undefined
-        if (!runId) await sleep(4000)
+        if (runId) break
+        if (Date.now() - start > 60_000 && (await runner(repo)) === 'offline') return {}
+        update(`Waiting for the release workflow to start · ${elapsed(Date.now() - start)}`)
+        await sleep(5000)
       }
-      if (!runId) return {}
       for (;;) {
         const wf = await ghJson<Wf | undefined>(undefined, 'run', 'view', runId, '--repo', repo, '--json', 'status,conclusion,jobs')
         if (wf?.status === 'completed') return { runId, wf }
         const now = wf ? currentStep(wf.jobs) : undefined
-        update(`release.yml · ${now ?? 'queued'}`)
+        update(`release.yml · ${now ?? 'queued'} · ${elapsed(Date.now() - start)}`)
         await sleep(10_000)
       }
     },
     ({ runId, wf }) => (!runId ? { error: 'no release run started' } : wf?.conclusion === 'success' ? green('release.yml passed') : { error: `release.yml ${wf?.conclusion}` }),
   )
-  if (!result.runId) p.fail(`main moved but no release run started: https://github.com/${repo}/actions`)
+  if (!result.runId) p.fail(`main moved but the self-hosted runner went offline before release.yml started: https://github.com/${repo}/actions`)
   if (result.wf?.conclusion !== 'success') {
     p.error(failedSteps(result.wf?.jobs ?? []).join('\n') || `https://github.com/${repo}/actions/runs/${result.runId}`)
     p.fail(`main is at ${short(sha)} and ${next} is not published; fix forward on wip and run just deploy again`)

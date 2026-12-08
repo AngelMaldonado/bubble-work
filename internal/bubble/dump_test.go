@@ -62,7 +62,7 @@ func TestDumpAndBrainWarmNothing(t *testing.T) {
 	if _, err := bubble.BrainCapture(w.app, bea, "only mine\nnot the team's"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := bubble.ArtifactStart(w.app, bea, "grill", idea.ID, ""); err != nil {
+	if _, err := bubble.ArtifactStart(w.app, bea, "grill", idea.ID, "", ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := bubble.IdeaDecide(w.app, w.person, idea.ID, th.Id, ""); err != nil {
@@ -162,7 +162,7 @@ func TestDumpAndBrainVisibility(t *testing.T) {
 	if _, err := bubble.SpaceUpdate(w.app, w.person, note.ID, bubble.SpaceEdit{Title: ptr("x")}); err == nil {
 		t.Error("the global lead wrote in someone else's Brain")
 	}
-	art, err := bubble.ArtifactStart(w.app, bea, "grill", "", "Pricing")
+	art, err := bubble.ArtifactStart(w.app, bea, "grill", "", "Pricing", "")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -15,6 +15,19 @@ export function zoomAround(view: View, px: number, py: number, z: number): View 
   return { x: px - ((px - view.x) * z) / view.z, y: py - ((py - view.y) * z) / view.z, z };
 }
 
+/** Two fingers (screen px from the canvas's top left): the view that keeps
+ *  the canvas spot under their starting midpoint under their midpoint now,
+ *  its zoom scaled by how far apart they moved, within [lo, hi]. */
+export function pinchView(start: View, from: [Pt, Pt], to: [Pt, Pt], lo: number, hi: number): View {
+  const gap = (p: [Pt, Pt]) => Math.max(1, Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y));
+  const mid = (p: [Pt, Pt]) => ({ x: (p[0].x + p[1].x) / 2, y: (p[0].y + p[1].y) / 2 });
+  const z = clamp((start.z * gap(to)) / gap(from), lo, hi);
+  const m0 = mid(from), m1 = mid(to);
+  const wx = (m0.x - start.x) / start.z, wy = (m0.y - start.y) / start.z;
+  return { x: m1.x - wx * z, y: m1.y - wy * z, z };
+}
+type Pt = { x: number; y: number };
+
 /** A canvas point under the screen point (`cx`, `cy`), given where the canvas
  *  starts on screen. */
 export function toWorld(view: View, cx: number, cy: number, originLeft: number, originTop: number) {

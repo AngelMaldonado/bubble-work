@@ -48,6 +48,24 @@ export type GroupPosition = Point & { id: string; radius: number };
  *  units. */
 export const NODE_SPACING: Record<MapKind, number> = { bubbles: 110, threads: 46 };
 
+/** A blob's name and its line under it, as a box in world units. */
+export type LabelBox = { id: string; x: number; top: number; bottom: number; width: number; weight: number };
+
+/** Which names to draw so none lands on another: the heaviest first, each
+ *  kept if its box (with `gap` around it) is clear of those kept before. Zoomed
+ *  out on a phone the names stay 15 px while the blobs shrink, so without this
+ *  they pile into one smear; zooming in brings the hidden ones back. */
+export function fitLabels(boxes: LabelBox[], gap = 0): Set<string> {
+  const kept: LabelBox[] = [];
+  const order = [...boxes].sort((a, b) => b.weight - a.weight || a.id.localeCompare(b.id));
+  for (const b of order) {
+    const clear = kept.every((k) =>
+      Math.abs(k.x - b.x) * 2 >= k.width + b.width + gap * 2 || b.bottom + gap <= k.top || k.bottom + gap <= b.top);
+    if (clear) kept.push(b);
+  }
+  return new Set(kept.map((k) => k.id));
+}
+
 /** On-screen size of a blob's name: grows with zoom between 15 and 28 px.
  *  Returned in world units, which is what the SVG wants. */
 export function groupFontSize(scale: number) {
@@ -61,8 +79,12 @@ const NAME_CHAR = 11;
 const ABOVE = 80;
 const BELOW = 50;
 const GAP = 70;
-/** Width/height sought for the whole: landscape, like a screen. */
+/** Width/height sought for the whole: landscape, like a screen. A phone held
+ *  upright passes its own (portrait), so the rows do not shrink to a strip. */
 const ASPECT = 1.7;
+/** The line under a blob's name ("3 threads open"), 12 px on screen: about
+ *  this wide in most languages. */
+export const META_PX = 150;
 
 /** Deterministic spatial layout. Computed over the universe, not the search:
  * filtering does not reshuffle nodes. No continuous simulation.
@@ -72,7 +94,7 @@ const ASPECT = 1.7;
  * with each one's size and its name's width: a big one does not invade its
  * neighbour. It used to be two fixed columns, and with a dozen groups the map
  * was a narrow strip with overlapping names. */
-export function graphLayout(nodes: readonly GraphNode[], groups: readonly GraphGroup[]) {
+export function graphLayout(nodes: readonly GraphNode[], groups: readonly GraphGroup[], aspect = ASPECT, nameChar = NAME_CHAR, minLabel = 0) {
   const ids = [...groups.map((c) => c.id), ...nodes.map((n) => n.group).filter((id) => !groups.some((c) => c.id === id)).sort()];
   const unique = [...new Set(ids)];
   const positions = new Map<string, Point>();
@@ -85,14 +107,14 @@ export function graphLayout(nodes: readonly GraphNode[], groups: readonly GraphG
     // is ~R·√(π/N); solve for R at the wanted distance.
     const radius = Math.max(60, spacing * Math.sqrt(members.length / Math.PI) * 1.1);
     const label = groups.find((x) => x.id === id)?.name ?? (id || t('No tags'));
-    const width = Math.max(2 * radius + 2 * spacing, label.length * NAME_CHAR + 40) + GAP;
+    const width = Math.max(2 * radius + 2 * spacing, label.length * nameChar + 40, minLabel) + GAP;
     const height = ABOVE + 2 * radius + BELOW + GAP;
     return { id, members, radius, width, height };
   });
 
-  // Rows of a width such that the whole stays close to ASPECT.
+  // Rows of a width such that the whole stays close to the aspect.
   const area = boxes.reduce((s, b) => s + b.width * b.height, 0);
-  const target = Math.max(...boxes.map((b) => b.width), Math.sqrt(area * ASPECT));
+  const target = Math.max(...boxes.map((b) => b.width), Math.sqrt(area * aspect));
   const rows: (typeof boxes)[] = [];
   for (const box of boxes) {
     const row = rows.at(-1);
@@ -124,6 +146,28 @@ export function graphLayout(nodes: readonly GraphNode[], groups: readonly GraphG
   return { positions, groups: placed };
 }
 
+/** A layout whose names fit at the zoom that shows it whole on a `width` ×
+ *  `height` screen. `graphLayout` budgets a name at its size at zoom 1; on a
+ *  phone the fit zooms out to ~0.4 while a name never drops below 15 px, so
+ *  it is twice as wide as budgeted and lands on its neighbour's. Lay out
+ *  again with the width a character has at that fit, until it settles (it
+ *  does: each round the budget changes by less than the last). */
+export function readableLayout(nodes: readonly GraphNode[], groups: readonly GraphGroup[], aspect: number, width: number, height: number, metaPx = META_PX) {
+  let char = NAME_CHAR, meta = 0;
+  let layout = graphLayout(nodes, groups, aspect, char, meta);
+  for (let i = 0; i < 5; i++) {
+    const points = [...layout.positions.values(), ...[...layout.groups.values()].map((g) => ({ x: g.x, y: g.y - g.radius - ABOVE }))];
+    const scale = fitCamera(points, width, height).scale;
+    // The name at its size there, and the line under it (fixed on screen).
+    const wantChar = Math.min(40, groupFontSize(scale) * 0.55), wantMeta = Math.min(1200, (metaPx + 16) / scale);
+    if (wantChar <= char * 1.05 && wantMeta <= meta * 1.05) break;
+    char = Math.max(char, wantChar);
+    meta = Math.max(meta, wantMeta);
+    layout = graphLayout(nodes, groups, aspect, char, meta);
+  }
+  return layout;
+}
+
 export function fitCamera(points: readonly Point[], width: number, height: number): Camera {
   if (!points.length) return { x: 0, y: 0, scale: 1 };
   const xs = points.map((p) => p.x), ys = points.map((p) => p.y);
@@ -136,6 +180,18 @@ export function fitCamera(points: readonly Point[], width: number, height: numbe
 export function zoomCamera(camera: Camera, factor: number, dx = 0, dy = 0): Camera {
   const scale = Math.max(0.2, Math.min(4, camera.scale * factor));
   return { x: camera.x + dx / camera.scale - dx / scale, y: camera.y + dy / camera.scale - dy / scale, scale };
+}
+
+/** Two fingers: the camera that keeps the world point that was under their
+ *  midpoint under it now, scaled by how far apart they moved. Points are in
+ *  screen px from the canvas's centre; `from` is where the pinch started. */
+export function pinchCamera(start: Camera, from: [Point, Point], to: [Point, Point]): Camera {
+  const gap = (p: [Point, Point]) => Math.max(1, Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y));
+  const mid = (p: [Point, Point]) => ({ x: (p[0].x + p[1].x) / 2, y: (p[0].y + p[1].y) / 2 });
+  const scale = Math.max(0.2, Math.min(4, start.scale * gap(to) / gap(from)));
+  const m0 = mid(from), m1 = mid(to);
+  const wx = start.x + m0.x / start.scale, wy = start.y + m0.y / start.scale;
+  return { x: wx - m1.x / scale, y: wy - m1.y / scale, scale };
 }
 
 /** The visible level's edges. Only declared relations between threads, with

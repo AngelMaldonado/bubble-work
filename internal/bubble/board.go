@@ -175,8 +175,11 @@ type BubbleHeat struct {
 	// When this bubble last produced anything, across its threads. What the
 	// cycle bar in the drawer is measured against: the window is the tuning's,
 	// and how much of it is spent is this.
-	WarmAt string      `json:"warm_at,omitempty"`
-	Heat   heat.Result `json:"heat"`
+	WarmAt string `json:"warm_at,omitempty"`
+	// The freshest thing that happened to it, warm or not: its creation or its
+	// threads' latest (each thread's `at`). What "recently touched" reads.
+	At   string      `json:"at,omitempty"`
+	Heat heat.Result `json:"heat"`
 	// The AI fury: its own and its open threads', the most severe.
 	Fury *fury.Verdict `json:"fury,omitempty"`
 	// A bet: the pitch it carries, the cycle it was bet for and its appetite.
@@ -360,6 +363,7 @@ func boardFor(app core.App, ws *core.Record, rules *fury.Rules) (Board, error) {
 	// The most recent warm evidence per bubble, which is not derivable from the
 	// roll-up: the roll-up keeps a BAND, and the bar needs an instant.
 	warmest := map[string]time.Time{}
+	freshest := map[string]time.Time{}
 	threads := make([]ThreadHeat, 0, len(rows))
 
 	for _, r := range rows {
@@ -381,6 +385,9 @@ func boardFor(app core.App, ws *core.Record, rules *fury.Rules) (Board, error) {
 		at := ev.LastAnyAt
 		if at.IsZero() {
 			at = ev.CreatedAt
+		}
+		if at.After(freshest[b]) {
+			freshest[b] = at
 		}
 		threads = append(threads, ThreadHeat{
 			ID: r.Id, Seq: r.GetInt("seq"), Workspace: ws.Id,
@@ -425,7 +432,7 @@ func boardFor(app core.App, ws *core.Record, rules *fury.Rules) (Board, error) {
 			Sequence:  b.GetInt("sequence"),
 			Rank:      b.GetInt("sequence_rank"),
 			Priority:  prio[b.Id],
-			Closure:   b.GetString("closure"), WarmAt: stamp(warmest[b.Id]), Heat: res,
+			Closure:   b.GetString("closure"), WarmAt: stamp(warmest[b.Id]), At: stamp(latest(freshest[b.Id], b.GetDateTime("created").Time())), Heat: res,
 			Pitch: b.GetString("pitch"), BetCycle: b.GetInt("bet_cycle"), Appetite: b.GetString("appetite"),
 		})
 		if b.GetString("pitch") != "" {
@@ -664,4 +671,12 @@ func reachableWorkspaces(e *core.RequestEvent) ([]*core.Record, error) {
 		}
 	}
 	return out, nil
+}
+
+// latest is the later of two instants.
+func latest(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
 }

@@ -1,7 +1,7 @@
 // A pannable, zoomable canvas: zooming around a point, framing boxes,
 // aligning them and pushing down what a growing one covers.
 import { expect, test } from 'bun:test';
-import { alignBoxes, bounds, fitView, healthyView, num, pushBelow, saneView, toWorld, zoomAround } from '../src/lib/canvas';
+import { alignBoxes, bounds, fitView, healthyView, num, pinchView, pushBelow, saneView, toWorld, zoomAround } from '../src/lib/canvas';
 
 test('zooming keeps the point under the cursor in place', () => {
   const v = { x: 100, y: 50, z: 1 };
@@ -67,4 +67,19 @@ test('a growing box pushes down, in cascade, what it covers', () => {
   expect(ys.has('above')).toBe(false);
   // What is being written never moves.
   expect(pushBelow(boxes, 'grew', 16, 'under').size).toBe(0);
+});
+
+test('a pinch keeps the spot between the fingers under them, and zooms by their spread', () => {
+  const v = { x: 100, y: 50, z: 1 };
+  const a = { x: 200, y: 300 }, b = { x: 300, y: 300 };
+  expect(pinchView(v, [a, b], [a, b], 0.35, 1.8)).toEqual(v);
+  const spread = pinchView(v, [a, b], [{ x: 175, y: 300 }, { x: 325, y: 300 }], 0.35, 1.8);
+  expect(spread.z).toBeCloseTo(1.5);
+  const before = toWorld(v, 250, 300, 0, 0), after = toWorld(spread, 250, 300, 0, 0);
+  expect(after.x).toBeCloseTo(before.x);
+  expect(after.y).toBeCloseTo(before.y);
+  // Moved together: a pan.
+  expect(pinchView(v, [a, b], [{ x: 210, y: 320 }, { x: 310, y: 320 }], 0.35, 1.8)).toEqual({ x: 110, y: 70, z: 1 });
+  // Within the limits.
+  expect(pinchView(v, [a, b], [{ x: 0, y: 300 }, { x: 900, y: 300 }], 0.35, 1.8).z).toBe(1.8);
 });

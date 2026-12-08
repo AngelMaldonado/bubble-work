@@ -53,7 +53,7 @@ people own; fury and buoyancy read people.
 | Everything CI runs | `just test`: on reko-5 in a container (`scripts/remote-test.sh`); `just test local` runs it here |
 | Fast checks | `just test fast` (also the pre-commit hook) |
 | Live suite | `just test live` (builds first; on reko-5 it has its own container, so no port to pick) |
-| Publish | `just release`, only when asked |
+| Publish | `just deploy`, only when asked (`just deploy plan` to see what it would do) |
 
 The shell may be zsh: quote globs such as `--include='*.go'`. Use bun, never
 npm. If `.codegraph/` exists, use `codegraph explore "<question>"` before
@@ -109,12 +109,13 @@ grepping.
   documents: code and docs speak. A doc never describes an intention as if it
   shipped; plans go in [docs/roadmap.md](docs/roadmap.md).
 - [Conventional Commits](https://www.conventionalcommits.org); the type decides
-  the release (see [docs/development.md](docs/development.md)).
+  whether there is a release and suggests its number; the person deploying
+  confirms the number (see [docs/development.md](docs/development.md)).
 
 ## Git
 
 - Work on `wip`. Never push to `main` by hand: `main` moves only through
-  `just release`, and that publishes.
+  `just deploy`, and that publishes.
 - Commit or push only when asked.
 - `v0-reko/` holds a copy of v0 data: it is gitignored and must never be
   committed. v0 itself is archived at the tag `v0-plane-as-record`.

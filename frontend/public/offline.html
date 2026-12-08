@@ -1,0 +1,50 @@
+<!doctype html>
+<!-- What the service worker (pwa/sw.js) shows when a page cannot be reached:
+     standalone, nothing loaded from elsewhere. It tries again by itself once
+     the device is back online. -->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#f2551f" />
+    <title>bubble.work</title>
+    <style>
+      :root { color-scheme: light dark; --bg: #f3f4f8; --text: #1a1d26; --muted: #5b6172; --line: #d8dbe4; }
+      @media (prefers-color-scheme: dark) { :root { --bg: #0d111b; --text: #e8eaf0; --muted: #9aa0b2; --line: #2a2f3d; } }
+      html, body { height: 100%; margin: 0; }
+      body {
+        display: grid; place-items: center; padding: 1.5rem; box-sizing: border-box;
+        background: var(--bg); color: var(--text);
+        font: 16px/1.5 system-ui, -apple-system, 'Segoe UI', sans-serif; text-align: center;
+      }
+      main { max-width: 22rem; display: grid; justify-items: center; gap: 0.75rem; }
+      img { width: 88px; height: 88px; }
+      h1 { margin: 0.25rem 0 0; font-size: 1.25rem; }
+      p { margin: 0; color: var(--muted); }
+      button {
+        margin-top: 0.5rem; padding: 0.55rem 1.2rem; border: 1px solid var(--line); border-radius: 999px;
+        background: #f2551f; color: #fff; font: inherit; font-weight: 600; cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <img src="/icons/icon-192.png" alt="" />
+      <h1 id="title">No connection</h1>
+      <p id="body">bubble.work needs the network to show your work. It will open again as soon as there is one.</p>
+      <button id="retry" type="button">Try again</button>
+    </main>
+    <script>
+      if ((navigator.language || '').toLowerCase().startsWith('es')) {
+        document.documentElement.lang = 'es';
+        document.getElementById('title').textContent = 'Sin conexión';
+        document.getElementById('body').textContent =
+          'bubble.work necesita la red para mostrar tu trabajo. Se abrirá de nuevo en cuanto haya.';
+        document.getElementById('retry').textContent = 'Reintentar';
+      }
+      document.getElementById('retry').onclick = function () { location.reload(); };
+      addEventListener('online', function () { location.reload(); });
+    </script>
+  </body>
+</html>

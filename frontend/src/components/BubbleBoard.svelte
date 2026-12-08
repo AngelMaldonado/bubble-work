@@ -23,6 +23,7 @@
 </script>
 
 <script lang="ts">
+  import { touch } from '../lib/viewport.svelte';
   // v0's board, restyled. Bands stacked down the page, orbs CENTRED inside each
   // one, a hairline between bands, and an empty band still drawn — a band with
   // nothing in it is a fact about the work, and hiding it makes the board's
@@ -63,7 +64,7 @@
   let priming = false;
   $effect(() => {
     const el = boardEl;
-    if (!el || !onnew) return;
+    if (!el || !onnew || touch.on) return;
     priming = true;
     // `bubbles: true`, as in the orb. Svelte does not listen to `contextmenu` on
     // each element: it delegates to the app root, and an event that does not
@@ -83,16 +84,8 @@
      watcher cannot see the change that establishes the value — so the first
      right-click drew the menu in the top-left corner. Fixed once, here as
      there, rather than explained twice. -->
-<Menu
-  open={newOpen}
-  onSelect={(e: { value: string }) => onnew?.(e.value as 'bubble' | 'thread')}
-  onOpenChange={(e: { open: boolean }) => {
-    if (priming) return;
-    newOpen = e.open;
-  }}>
-  <Menu.ContextTrigger>
-    {#snippet element(attributes: Record<string, unknown>)}
-      <div class="board" bind:this={boardEl} {...attributes}>
+{#snippet board(attributes: Record<string, unknown>)}
+<div class="board" bind:this={boardEl} {...attributes}>
   {#if title}
     <header class="board-head">
       <h1 class="display text-2xl">{title}</h1>
@@ -138,19 +131,33 @@
 
         {@render children?.()}
       </div>
-    {/snippet}
+{/snippet}
+
+<!-- On a touch screen a long press is also how a scroll begins, and the menu
+     kept opening mid-scroll: there the HUD's "+" makes things instead. -->
+{#if touch.on || !onnew}
+  {@render board({})}
+{:else}
+<Menu
+  open={newOpen}
+  onSelect={(e: { value: string }) => onnew?.(e.value as 'bubble' | 'thread')}
+  onOpenChange={(e: { open: boolean }) => {
+    if (priming) return;
+    newOpen = e.open;
+  }}>
+  <Menu.ContextTrigger>
+    {#snippet element(attributes: Record<string, unknown>)}{@render board(attributes)}{/snippet}
   </Menu.ContextTrigger>
-  {#if onnew}
-    <Portal>
-      <Menu.Positioner>
-        <Menu.Content>
-          <Menu.Item value="bubble"><Menu.ItemText>{t('New bubble')}</Menu.ItemText></Menu.Item>
-          <Menu.Item value="thread"><Menu.ItemText>{t('New thread')}</Menu.ItemText></Menu.Item>
-        </Menu.Content>
-      </Menu.Positioner>
-    </Portal>
-  {/if}
+  <Portal>
+    <Menu.Positioner>
+      <Menu.Content>
+        <Menu.Item value="bubble"><Menu.ItemText>{t('New bubble')}</Menu.ItemText></Menu.Item>
+        <Menu.Item value="thread"><Menu.ItemText>{t('New thread')}</Menu.ItemText></Menu.Item>
+      </Menu.Content>
+    </Menu.Positioner>
+  </Portal>
 </Menu>
+{/if}
 
 <style>
   /* The board, from v0: one column, centred, read down. */

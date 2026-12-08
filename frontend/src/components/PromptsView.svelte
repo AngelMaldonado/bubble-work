@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ChevronLeftIcon from '@lucide/svelte/icons/chevron-left';
   import Loading from './Loading.svelte';
   // Read-only catalog of prompts, shipped skills, and MCP tool references.
   import { t } from '../lib/i18n';
@@ -11,6 +12,9 @@
   import { promptTree } from '../lib/promptTree';
   import TreePanel from './TreePanel.svelte';
   import { readTreeSelection, saveTreeSelection } from '../lib/treeSelection';
+  import { narrow, hudRow } from '../lib/viewport.svelte';
+  import ThemeToggle from './ThemeToggle.svelte';
+  import FolderTreeIcon from '@lucide/svelte/icons/folder-tree';
 
   let {
     key = '',
@@ -31,6 +35,8 @@
   let html = $state('');
   let error = $state('');
   let filter = $state('');
+  // On a phone the tree is a drawer, opened from the bar, as a thread's.
+  let treeOpen = $state(false);
 
   const groups: { id: PromptInfo['group']; name: string; face: string }[] = $derived([
     { id: 'agentes', name: t('Agents'), face: 'robot' },
@@ -86,9 +92,9 @@
 </script>
 
 <div class="screen" aria-label="prompts">
-  <div class="topbar">
+  <div class="topbar page-top">
     <button class="back" onclick={onback} aria-label={t('back to the board')}>
-      <span aria-hidden="true">←</span> board
+      <span class="back-text"><span aria-hidden="true">←</span> board</span><ChevronLeftIcon class="back-chev" aria-hidden="true" />
     </button>
     <span class="ttl"><Icon of="prompt" tint /> Prompts</span>
     {#if doc}
@@ -103,20 +109,27 @@
           {t('the binary\'s original')}
         {/if}
       </span>
+    {:else if narrow.on}
+      <h2 class="doc">Prompts</h2>
     {/if}
     <span class="grow"></span>
     {#if doc}
       <span class="pending">{t('read only')}</span>
     {/if}
+    {#if narrow.on}
+      <button type="button" class="tree-btn" class:on={treeOpen} aria-label="Prompts" title="Prompts"
+        aria-expanded={treeOpen} onclick={() => (treeOpen = !treeOpen)}><FolderTreeIcon class="size-5" /></button>
+    {/if}
   </div>
 
   <div class="body">
-    <TreePanel name="prompts">
+    <TreePanel name="prompts" drawer={narrow.on && treeOpen} onclose={() => (treeOpen = false)}>
     <aside class="side">
       <input class="input find" type="search" placeholder={t('Search a prompt…')} bind:value={filter}
         autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" />
       <div class="tree">
-        <SideTree nodes={tree} selected={current} {defaultCollapsed} expandAll={!!filter.trim()} onselect={(n) => !n.children && onpick?.(n.id)} />
+        <SideTree nodes={tree} selected={current} {defaultCollapsed} expandAll={!!filter.trim()}
+          onselect={(n) => { if (n.children) return; treeOpen = false; onpick?.(n.id); }} />
       </div>
     </aside>
     </TreePanel>
@@ -148,8 +161,11 @@
   </div>
 </div>
 
-<div class="hud">
+<div class="hud hud-row">
   <button class="hud-btn" onclick={onsearch} title={t('Search · ⌘K')}><Icon of="search" size="1.35rem" tint /></button>
+  <!-- On a phone the theme rides in the row, beside search (App leaves its
+       corner one out here). -->
+  {#if hudRow.on}<ThemeToggle floating={false} />{/if}
 </div>
 
 <style>
@@ -228,10 +244,10 @@
     background: color-mix(in oklab, var(--p1, tomato) 14%, transparent);
     color: var(--text);
   }
-  .hud { position: fixed; right: 1rem; bottom: 1rem; z-index: var(--z-chrome); display: flex; gap: 0.5rem; }
+  .hud { position: fixed; right: 1rem; bottom: calc(1rem + var(--safe-b)); z-index: var(--z-chrome); display: flex; gap: 0.5rem; }
   .hud-btn {
-    width: 40px;
-    height: 40px;
+    width: var(--hud-size);
+    height: var(--hud-size);
     display: grid;
     place-content: center;
     border: 1px solid var(--line);
@@ -239,7 +255,16 @@
     background: var(--surface-solid);
   }
   .hud-btn:hover { background: var(--hover); }
-  @media (max-width: 760px) {
-    .side { display: none; }
+  .tree-btn {
+    flex: none; display: grid; place-items: center; width: 2.4rem; height: 2.4rem; margin-left: auto;
+    border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--muted);
+  }
+  .tree-btn.on { color: var(--text); background: var(--hover); }
+  /* A phone: the bar says the prompt's name and nothing else; the tree is
+     behind its button. */
+  @media (max-width: 720px) {
+    .ttl, .sep, .meta, .pending, .grow { display: none; }
+    .doc { flex: 1 1 auto; min-width: 0; font-size: 1.05rem; }
+    .side { border-right: 0; }
   }
 </style>

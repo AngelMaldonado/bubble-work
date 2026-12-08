@@ -1,6 +1,7 @@
 package apitest_test
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -24,8 +25,8 @@ func TestTokenProfiles(t *testing.T) {
 	_, full := issue("full")
 	lean2ID, lean2 := issue("lean")
 	sorted := func(tok string) []string { n := s.tools(tok); slices.Sort(n); return n }
-	want := []string{"agents_md", "document_read", "document_search", "dump_capture", "project_board",
-		"project_list", "sequence_next", "thread_get"}
+	want := []string{"agents_md", "checkout_get", "checkout_set", "cycle_cut", "cycle_summary", "document_read", "document_search", "dump_capture", "for_you", "project_board",
+		"project_list", "sequence_next", "team_list", "thread_get", "todo_list"}
 
 	t.Run("an explicit Lean token lists only the lean set", func(t *testing.T) {
 		if got := sorted(lean); !slices.Equal(got, want) {
@@ -51,6 +52,30 @@ func TestTokenProfiles(t *testing.T) {
 	t.Run("a full token lists every tool, as a browser session does", func(t *testing.T) {
 		if got := sorted(full); !slices.Equal(got, sorted(alice)) {
 			t.Errorf("full lists %d tools, the session %d", len(got), len(sorted(alice)))
+		}
+	})
+	t.Run("a lean token reads its teams' cycles and how one ended (BubbleBar)", func(t *testing.T) {
+		var out struct {
+			Teams []map[string]any `json:"teams"`
+		}
+		if err := json.Unmarshal([]byte(s.toolText(lean, "team_list", nil)), &out); err != nil || len(out.Teams) == 0 {
+			t.Fatalf("team_list: %v %v", err, out)
+		}
+		tm := out.Teams[0]
+		for _, k := range []string{"cycle_start", "cycle_weeks", "cooldown_weeks", "ending_days", "implicit"} {
+			if _, ok := tm[k]; !ok {
+				t.Errorf("team_list has no %s: %v", k, tm)
+			}
+		}
+		var cut struct {
+			Cycle int `json:"cycle"`
+			Stats struct {
+				Bets struct{ Done, Open int } `json:"bets"`
+			} `json:"stats"`
+		}
+		text := s.toolText(lean, "cycle_cut", map[string]any{"team": tm["name"], "cycle": 1})
+		if err := json.Unmarshal([]byte(text), &cut); err != nil || cut.Cycle != 1 {
+			t.Errorf("cycle_cut by the team's name: %v %s", err, text)
 		}
 	})
 	t.Run("a lean token cannot call a tool it does not list", func(t *testing.T) {

@@ -74,6 +74,10 @@
     display: flex;
     align-items: center;
   }
+  /* On a phone, in the shell's bar at the top, clear of the page's title. */
+  @media (max-width: 720px) {
+    .presence { top: calc(0.3rem + var(--safe-t)); right: 0.6rem; }
+  }
   /* The AIs, a little apart from the people, on the same centre line. Their
      cards open below, right-aligned like the row. */
   /* The first person still overlaps by 8 px (the stack's rule): the margin

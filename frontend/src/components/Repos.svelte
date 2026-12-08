@@ -9,13 +9,12 @@
   // invite, connect an agent— and this is not a verb: it is a place. A place
   // you go to gets its own corner, and this was the one left free.
   //
-  // Closed it is a box; hovering opens it and fans out one mark per
-  // repository. The same clay → colour as the inventory pieces, because it is
+  // Closed it is a box; hovering fans out one mark per repository, as links
+  // (a preview), and clicking it opens ReposDialog, where they are managed. The same clay → colour as the inventory pieces, because it is
   // the same gesture: at rest it does not compete with the screen, and under
   // the cursor it says it is alive.
   import { api, type Repo } from '../lib/api';
-  import { rowSquare } from '../lib/rowSquare';
-  import Confirm, { type Doom } from './Confirm.svelte';
+  import ReposDialog from './ReposDialog.svelte';
   import { t } from '../lib/i18n';
 
   let {
@@ -28,20 +27,22 @@
   } = $props();
 
   let repos = $state<Repo[]>([]);
+  /** Hovered: the fan previews the repositories, as links. */
   let open = $state(false);
-  let adding = $state(false);
-  let draft = $state('');
-  let error = $state('');
-  let doom = $state<Doom>(null);
-  /** The webhook just connected: its URL and secret, shown once. */
-  let hook = $state<{ repo: string; url: string; secret: string } | null>(null);
+  /** Clicked: the focused modal, where they are managed. */
+  let managing = $state(false);
 
-  $effect(() => {
-    const id = workspace.id;
+  function load(id = workspace.id) {
     api
       .repos(id)
-      .then((rows) => (repos = rows))
+      .then((rows) => {
+        if (id === workspace.id) repos = rows;
+      })
       .catch(() => (repos = []));
+  }
+
+  $effect(() => {
+    load(workspace.id);
   });
 
   /** What a repository is called out loud: `owner/repo`. The stored name wins,
@@ -56,58 +57,16 @@
     }
   }
 
-  async function add() {
-    const url = draft.trim();
-    if (!url) return;
-    error = '';
-    try {
-      // Without a scheme it is not a URL to the server, and `github.com/a/b` is
-      // how people copy it. It is completed here instead of refused.
-      const full = /^https?:\/\//.test(url) ? url : `https://${url}`;
-      const row = await api.addRepo(workspace.id, full);
-      repos = [...repos, row];
-      draft = '';
-      adding = false;
-    } catch (e) {
-      error = (e as Error).message || t('could not link');
-    }
+  /** How the docs/ sync of a repository connected with the token is going. */
+  function syncState(r: Repo) {
+    if (r.wiki_error) return t('docs/ did not sync: {error}', { error: r.wiki_error });
+    if (r.wiki_pending) return t('docs/ is syncing');
+    return t('docs/ from GitHub, read-only here');
   }
 
-  // Connecting a forge: GitHub then reports commits, pull requests, reviews and
-  // deployments that name a thread as BW-n. The secret is shown once.
-  async function connect(r: Repo) {
-    error = '';
-    try {
-      const out = await api.connectRepoHook(r.id);
-      hook = { repo: r.id, url: location.origin + out.path, secret: out.secret };
-      repos = repos.map((x) => (x.id === r.id ? { ...x, hooked: true } : x));
-    } catch (e) {
-      error = (e as Error).message || t('could not connect');
-    }
-  }
-  function disconnect(r: Repo) {
-    doom = {
-      title: t('Disconnect «{repo}»?', { repo: label(r) }),
-      body: t('GitHub can no longer report here: its webhook is refused until you connect it again.'),
-      verb: t('Disconnect'),
-      go: async () => {
-        await api.disconnectRepoHook(r.id);
-        repos = repos.map((x) => (x.id === r.id ? { ...x, hooked: false } : x));
-        if (hook?.repo === r.id) hook = null;
-      },
-    };
-  }
-
-  function drop(r: Repo) {
-    doom = {
-      title: t('Unlink «{repo}»?', { repo: label(r) }),
-      body: t('It stops appearing in this box. The repository is not touched.'),
-      verb: t('Unlink'),
-      go: async () => {
-        await api.removeRepo(r.id);
-        repos = repos.filter((x) => x.id !== r.id);
-      },
-    };
+  function manage() {
+    open = false;
+    managing = true;
   }
 </script>
 
@@ -116,75 +75,24 @@
 {#if repos.length || canWrite}
   <div
     class="repos"
-    class:open
+    class:open={open && repos.length > 0}
     role="group"
     aria-label={t('Repositories of {workspace}', { workspace: workspace.name })}
     onmouseenter={() => (open = true)}
-    onmouseleave={() => {
-      if (!adding && !hook) open = false;
-    }}
-    onfocusin={() => (open = true)}
-    onfocusout={(e) => {
-      // Focus leaves the whole group, not one button for another inside it.
-      if (!adding && !hook && !e.currentTarget.contains(e.relatedTarget as Node)) open = false;
-    }}>
+    onmouseleave={() => (open = false)}>
+    <!-- A preview, read-only: the links. Everything else is in the modal. -->
     <div class="fan">
       {#each repos as r (r.id)}
         <div class="row">
-          <a class="mark" href={r.url} target="_blank" rel="noopener noreferrer">
+          <a class="mark" href={r.url} target="_blank" rel="noopener noreferrer" tabindex={open ? 0 : -1}>
             <img src="/marks/github.png" alt="" />
             <span class="tag">{label(r)}</span>
           </a>
-          {#if canWrite}
-            <button class="drop" class:hooked={r.hooked} {@attach (el) => rowSquare(el, '.row')}
-              title={r.hooked ? t('GitHub connected: disconnect') : t('connect GitHub (BW-n in commits and PRs)')}
-              onclick={() => (r.hooked ? disconnect(r) : connect(r))}
-              aria-label={r.hooked ? t('Disconnect GitHub') : t('Connect GitHub')}>⚡</button>
-            <button class="drop" {@attach (el) => rowSquare(el, '.row')} title={t('unlink')} onclick={() => drop(r)} aria-label={t('Unlink')}>✕</button>
+          {#if r.gh_hook && r.wiki_dir}
+            <span class="wiki" class:failed={!!r.wiki_error} title={syncState(r)}>docs/{r.wiki_dir}</span>
           {/if}
         </div>
       {/each}
-
-      {#if hook}
-        <div class="hookinfo">
-          <p>{t('On GitHub:')} <b>Settings → Webhooks → Add webhook</b>. Content type <code>application/json</code>{t('; events: pushes, pull requests, pull request reviews and deployment statuses. The secret is not shown again.')}</p>
-          <label>Payload URL <input readonly value={hook.url} onfocus={(e) => e.currentTarget.select()} /></label>
-          <label>Secret <input readonly value={hook.secret} onfocus={(e) => e.currentTarget.select()} /></label>
-          <p class="faint">{t('A commit, branch or PR that says')} <code>BW-12</code> {t('leaves evidence on thread 12 of this project.')}</p>
-          <button class="row link" onclick={() => (hook = null)}><span class="tag">{t('Done')}</span></button>
-        </div>
-      {/if}
-
-      {#if canWrite}
-        {#if adding}
-          <form
-            class="row"
-            onsubmit={(e) => {
-              e.preventDefault();
-              add();
-            }}>
-            <!-- svelte-ignore a11y_autofocus -->
-            <input
-              class="input url"
-              autofocus
-              bind:value={draft}
-              placeholder="github.com/owner/repo"
-              onkeydown={(e) => {
-                if (e.key === 'Escape') {
-                  adding = false;
-                  draft = '';
-                  error = '';
-                }
-              }} />
-          </form>
-        {:else}
-          <button class="row link" onclick={() => (adding = true)}>
-            <span class="plus">+</span>
-            <span class="tag">{t('Link a repository')}</span>
-          </button>
-        {/if}
-        {#if error}<p class="oops">{error}</p>{/if}
-      {/if}
     </div>
 
     <!-- The cube. Literally a box: what is inside are links, and a folder would
@@ -192,8 +100,8 @@
     <button
       class="box"
       class:has={repos.length > 0}
-      aria-expanded={open}
-      onclick={() => (open = !open)}
+      aria-haspopup="dialog"
+      onclick={manage}
       title={t('Repositories of {workspace}', { workspace: workspace.name })}>
       <img class="still" src="/3dicons/clay/cube.png" alt="" />
       <img class="lit" src="/3dicons/tint/cube.png" alt="" aria-hidden="true" />
@@ -202,36 +110,24 @@
   </div>
 {/if}
 
-<Confirm bind:ask={doom} />
+{#if managing}
+  <ReposDialog {workspace} {canWrite} bind:repos reload={() => load()} onclose={() => (managing = false)} />
+{/if}
 
 <style>
-  .drop.hooked {
-    color: var(--color-success-500, #2a2);
-  }
-  .hookinfo {
-    display: grid;
-    gap: 0.4rem;
-    max-width: 26rem;
-    padding: 0.6rem 0.7rem;
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    background: var(--surface);
-    font-size: 0.8rem;
-  }
-  .hookinfo label {
-    display: grid;
-    gap: 0.15rem;
-  }
-  .hookinfo input {
+  /* Where its docs/ lands in the wiki: a fact for everyone, not a verb. */
+  .wiki {
     font-family: ui-monospace, monospace;
-    font-size: 0.75rem;
-    padding: 0.2rem 0.4rem;
+    font-size: 0.7rem;
+    padding: 0.1rem 0.45rem;
     border: 1px solid var(--line);
-    border-radius: 6px;
-    background: var(--bg);
-  }
-  .hookinfo .faint {
+    border-radius: 999px;
+    background: var(--surface-solid);
     color: var(--muted);
+    white-space: nowrap;
+  }
+  .wiki.failed {
+    color: var(--p1, tomato);
   }
 
   /* Against the PANE, not the window: `fixed` measures from the screen's edge
@@ -246,19 +142,11 @@
   }
 
   /* It fans UPWARD in a column: below is the window's edge, and to the right is
-     the screen being looked at.
-
-     OUT of the flow: closed, the fan kept taking its height in the column
-     —invisible but present— and the area that opened the box was that whole
-     column, half a screen tall. Anchored over the box, what you can point at
-     is the box.
-
-     The gap to the box is PADDING, not margin. With margin there was a dead
-     band between the box and the first row where you are over neither: the
-     cursor crossed it, the hover went off and the fan closed just as you were
-     about to click. Padding belongs to the fan, so that band is part of it. The
-     right-hand padding does the same for diagonal movement, which is how a
-     real hand moves. */
+     the screen being looked at. OUT of the flow and anchored over the box, so
+     what you can point at is the box. The gap to the box is PADDING, not
+     margin: a margin left a dead band where the hover went off just as the
+     cursor reached the first row. The right-hand padding does the same for
+     diagonal movement, which is how a real hand moves. */
   .fan {
     position: absolute;
     left: 0;
@@ -285,8 +173,7 @@
     gap: 0.25rem;
   }
 
-  .mark,
-  .link {
+  .mark {
     display: flex;
     align-items: center;
     gap: 0.5rem;
@@ -300,8 +187,7 @@
     cursor: pointer;
     transition: transform 0.15s ease, background 0.15s ease;
   }
-  .mark:hover,
-  .link:hover {
+  .mark:hover {
     background: var(--hover);
     transform: translateX(2px);
   }
@@ -310,52 +196,12 @@
     height: 26px;
     object-fit: contain;
   }
-  .plus {
-    width: 26px;
-    display: grid;
-    place-content: center;
-    font-size: 1.05rem;
-    line-height: 1;
-    color: var(--muted);
-  }
   .tag {
     font-size: 0.8rem;
     max-width: 15rem;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-
-  .drop {
-    width: 22px;
-    height: 22px;
-    display: grid;
-    place-content: center;
-    border: none;
-    border-radius: 999px;
-    background: transparent;
-    color: var(--muted);
-    font-size: 0.7rem;
-    cursor: pointer;
-    opacity: 0;
-    transition: opacity 0.15s ease, color 0.15s ease;
-  }
-  /* Remove appears once that row is being looked at. Always visible, it is a
-     cross per repository competing with the link that will actually be clicked. */
-  .row:hover .drop,
-  .drop:focus-visible {
-    opacity: 1;
-  }
-  .drop:hover { color: var(--p1, tomato); }
-
-  .url {
-    width: 15rem;
-    font-size: 0.8rem;
-  }
-  .oops {
-    max-width: 16rem;
-    color: var(--p1, tomato);
-    font-size: 0.75rem;
   }
 
   /* And the box carries its own aiming margin: 56px of drawing inside a
@@ -385,7 +231,7 @@
   .lit { opacity: 0; }
   .box.has .still { opacity: 0; }
   .box.has .lit { opacity: 1; }
-  .repos.open .box img { transform: scale(1.12) translateY(-2px); }
+  .box:hover img, .repos.open .box img { transform: scale(1.12) translateY(-2px); }
   .box:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 14px; }
 
   /* How many there are, without opening the box. */
@@ -408,8 +254,7 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .fan, .box img, .mark, .link { transition: opacity 0.16s ease; }
-    .repos.open .still, .repos.open .lit { transform: none; }
-    .mark:hover, .link:hover { transform: none; }
+    .fan, .box img, .mark { transition: opacity 0.16s ease; }
+    .box:hover img, .repos.open .box img, .mark:hover { transform: none; }
   }
 </style>

@@ -518,3 +518,52 @@ func TestTree_RemoveAndMovePruneEmptyFolders(t *testing.T) {
 		t.Errorf("the threads/ area went with its last file: %v", err)
 	}
 }
+
+// The claim: a batch (a wiki folder synced from GitHub) is ONE commit, by the
+// author it names in git's own "Name <email>" form, whatever it wrote and
+// removed; a batch that changes nothing is no commit.
+func TestTree_BatchIsOneCommit(t *testing.T) {
+	tr := newTree(t)
+	h, _ := tr.Write("alpha", "docs/x/a.md", Hash(""), "a\n", "a@b", "one")
+	_ = h
+	if _, err := tr.Write("alpha", "docs/x/b/c.md", Hash(""), "c\n", "a@b", "two"); err != nil {
+		t.Fatal(err)
+	}
+	dir, _ := tr.repoDir("alpha")
+	count := func() string {
+		out, err := run(dir, "rev-list", "--count", "HEAD")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(out)
+	}
+	if err := tr.Batch("alpha", map[string][]byte{"docs/x/a.md": []byte("A\n"), "docs/x/d.md": []byte("d\n")},
+		[]string{"docs/x/b/c.md"}, "GitHub acme/engine <noreply@github.com>", "Sync docs/ from acme/engine@abc1234"); err != nil {
+		t.Fatal(err)
+	}
+	if got := count(); got != "3" {
+		t.Errorf("%s commits, want 3: the batch is one", got)
+	}
+	if body, _, _ := tr.Read("alpha", "docs/x/a.md"); body != "A\n" {
+		t.Errorf("a: %q", body)
+	}
+	if body, _, _ := tr.Read("alpha", "docs/x/d.md"); body != "d\n" {
+		t.Errorf("d: %q", body)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "docs/x/b")); !os.IsNotExist(err) {
+		t.Error("the emptied folder stayed")
+	}
+	log, _ := tr.Log("alpha", "docs/x/a.md", 1)
+	if len(log) != 1 || !strings.Contains(log[0], "GitHub acme/engine Sync docs/ from acme/engine@abc1234") {
+		t.Errorf("newest commit: %v", log)
+	}
+	if err := tr.Batch("alpha", map[string][]byte{"docs/x/a.md": []byte("A\n")}, nil, "x <x@y>", "same"); err != nil {
+		t.Fatal(err)
+	}
+	if got := count(); got != "3" {
+		t.Errorf("an identical batch committed (%s)", got)
+	}
+	if err := tr.Batch("alpha", map[string][]byte{"../out.md": []byte("x")}, nil, "x <x@y>", "m"); err == nil {
+		t.Error("a batch wrote outside the workspace")
+	}
+}

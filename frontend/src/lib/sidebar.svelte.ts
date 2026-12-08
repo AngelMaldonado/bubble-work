@@ -2,13 +2,13 @@ import { api } from './api';
 
 // Which optional places a person shows in the left column (`prefs.sidebar`).
 //
-// Everything, Inbox and Focus view are always there. The rest —Planner, My
-// space, Sequence, Roadmap, Flow, Inventory— are opt-in for everyone: hidden
+// Everything, Inbox and Focus view are always there. The rest —Dump, Planner,
+// My space, Sequence, Roadmap, Flow, Inventory— are opt-in for everyone: hidden
 // until the person turns them on in Settings → Me. Hiding one closes nothing:
 // its address and the search still reach it.
 
 /** The opt-in places, in the order the column shows them. */
-export const OPTIONAL = ['planner', 'space', 'sequence', 'roadmap', 'flow', 'inventory'] as const;
+export const OPTIONAL = ['dump', 'planner', 'space', 'sequence', 'roadmap', 'flow', 'inventory'] as const;
 export type OptionalPlace = (typeof OPTIONAL)[number];
 
 /** One the person can turn on: it exists for them (feature, permission). */

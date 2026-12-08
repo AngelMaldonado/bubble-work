@@ -388,7 +388,7 @@
             {/if}
             {#if st.key !== 'revoked'}
               <Menu onSelect={(e: { value: string }) => act(tk, e.value)}>
-                <Menu.Trigger class="more" aria-label={t('actions of {name}', { name: tk.name })}>⋯</Menu.Trigger>
+                <Menu.Trigger class="token-actions" aria-label={t('actions of {name}', { name: tk.name })}>⋯</Menu.Trigger>
                 <Portal>
                   <Menu.Positioner>
                     <Menu.Content>
@@ -504,6 +504,14 @@
     border-top: 1px solid var(--line);
   }
   .tok.dead { opacity: 0.55; }
+  /* On a phone a token is a card: its face and name on top, what it is and
+     what to do with it on a row of their own under the name. */
+  @media (max-width: 720px) {
+    .tok { flex-wrap: wrap; align-items: flex-start; row-gap: 0.5rem; padding: 0.8rem 0; }
+    .tok > .flex-1 { flex: 1 1 calc(100% - 32px - 0.75rem); }
+    .tok > :global(.flex-1 + *) { margin-left: calc(32px + 0.75rem); }
+    .tok > :global(.token-actions) { margin-left: auto; }
+  }
   .nokey { display: inline-grid; flex: none; place-content: center; width: 32px; height: 32px; border-radius: 9px; border: 1px dashed var(--line); color: var(--muted); }
   .tname { margin: 0; font-size: 0.98rem; font-weight: 600; }
   .meta { margin: 0.1rem 0 0; color: var(--faint); font-size: 0.82rem; }
@@ -529,14 +537,15 @@
   .pill.soon { background: color-mix(in oklab, var(--color-warning-500) 20%, transparent); color: var(--text); }
   .pill.expired,
   .pill.revoked { background: color-mix(in oklab, var(--color-error-500) 14%, transparent); }
-  :global(.more) {
+  /* On a component (Menu.Trigger), so global: a name no other screen uses. */
+  :global(.token-actions) {
     flex: none;
     width: 28px;
     height: 28px;
     border-radius: 7px;
     color: var(--muted);
   }
-  :global(.more:hover) { background: var(--hover); color: var(--text); }
+  :global(.token-actions:hover) { background: var(--hover); color: var(--text); }
   .danger { color: var(--color-error-500); }
   .expiry { width: 10rem; flex: none; }
   .copy-prompt { flex: none; }

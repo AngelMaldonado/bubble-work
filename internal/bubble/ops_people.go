@@ -19,8 +19,12 @@ import (
 type Person struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
+	// Role is the department role: lead (a global lead) or member.
 	Role string `json:"role"`
-	Me   bool   `json:"me,omitempty"`
+	// Leads names the shared teams this person leads, among those the caller
+	// sees: a member who leads one is a team lead there (PersonRoleOf).
+	Leads []string `json:"leads,omitempty"`
+	Me    bool     `json:"me,omitempty"`
 }
 
 func personName(u *core.Record) string {
@@ -59,6 +63,15 @@ func People(app core.App, auth *core.Record, project, team string) ([]Person, er
 	if err != nil {
 		return nil, err
 	}
+	// The teams the caller sees, by id: whom someone leads is told only there.
+	seen, err := TeamsOf(app, auth)
+	if err != nil {
+		return nil, err
+	}
+	teamName := map[string]string{}
+	for _, t := range seen {
+		teamName[t.ID] = t.Name
+	}
 	out := make([]Person, 0, len(rows))
 	for _, u := range rows {
 		if wsID != "" && !canSee(app, u, wsID) {
@@ -67,9 +80,58 @@ func People(app core.App, auth *core.Record, project, team string) ([]Person, er
 		if teamID != "" && !InTeam(app, u, teamID) {
 			continue
 		}
-		out = append(out, Person{ID: u.Id, Name: personName(u), Role: u.GetString("role"), Me: u.Id == auth.Id})
+		var leads []string
+		for t := range sharedLeadRows(app, u.Id) {
+			if name, ok := teamName[t]; ok {
+				leads = append(leads, name)
+			}
+		}
+		sort.Strings(leads)
+		out = append(out, Person{ID: u.Id, Name: personName(u), Role: u.GetString("role"), Leads: leads, Me: u.Id == auth.Id})
 	}
 	return out, nil
+}
+
+// ResolvePerson finds one active person among those the caller sees (People):
+// by id, by email, or by name (case does not matter). A name that two people
+// share is refused: then the id or the email says which.
+func ResolvePerson(app core.App, auth *core.Record, who string) (*core.Record, error) {
+	who = strings.TrimSpace(who)
+	people, err := People(app, auth, "", "")
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(people))
+	for _, p := range people {
+		ids = append(ids, p.ID)
+	}
+	rows, err := app.FindRecordsByIds("users", ids)
+	if err != nil {
+		return nil, err
+	}
+	for _, u := range rows {
+		if u.Id == who {
+			return u, nil
+		}
+	}
+	for _, u := range rows {
+		if strings.EqualFold(u.GetString("email"), who) {
+			return u, nil
+		}
+	}
+	var named []*core.Record
+	for _, u := range rows {
+		if strings.EqualFold(personName(u), who) || strings.EqualFold(strings.TrimSpace(u.GetString("name")), who) {
+			named = append(named, u)
+		}
+	}
+	switch {
+	case who != "" && len(named) == 1:
+		return named[0], nil
+	case len(named) > 1:
+		return nil, Invalid(i18n.Errorf("%d people are called %q: say which with their id or email (people_list)", len(named), who))
+	}
+	return nil, NotFound(i18n.Errorf("there is nobody called %q among the people you see: give their id, email or name (people_list)", who))
 }
 
 // joinAssigned: assigning is inviting. Whoever becomes owner of a module or

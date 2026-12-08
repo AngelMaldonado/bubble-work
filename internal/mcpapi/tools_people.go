@@ -15,7 +15,8 @@ func addTeamTools(tb *toolbox) {
 		Description: "The teams you see and your role in each (lead or member), with who is in them. A " +
 			"team is a CONTEXT: its projects, objectives, sequence, calendar, Dump and WhatsApp channel " +
 			"are its own and do not mix with another's. A personal team is seen only by whoever is in it. " +
-			"`default` is where whatever names no team goes. Creating teams and changing who is in them is " +
+			"`default` is where whatever names no team goes. Each carries its cycle: the first one's start, " +
+			"its length and its cooldown in weeks, and how many days before its end it is about to end. Creating teams and changing who is in them is " +
 			"done by hand in the app.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ none) (*mcp.CallToolResult, any, error) {
 		c, err := from(ctx)
@@ -33,7 +34,8 @@ func addTeamTools(tb *toolbox) {
 				members = append(members, map[string]string{"id": m.User, "name": m.Name, "role": m.Role})
 			}
 			out = append(out, map[string]any{"id": t.ID, "name": t.Name, "personal": t.Personal,
-				"role": t.Role, "members": members})
+				"role": t.Role, "implicit": t.Implicit, "members": members, "cycle_start": t.CycleStart, "cycle_weeks": t.CycleWeeks,
+				"cooldown_weeks": t.CooldownWeeks, "ending_days": t.EndingDays})
 		}
 		return jsonOut(map[string]any{"teams": out, "default": bubble.DefaultTeam(c.app, c.auth)}), nil, nil
 	})
@@ -47,10 +49,12 @@ func addPeopleTools(tb *toolbox) {
 	}
 	add(tb, "People and changes", reads, "People", &mcp.Tool{
 		Name: "people_list",
-		Description: "The active people: id, name and role, and which one is you (`me`). With `project`, only " +
-			"those who already SEE that project; with `team`, those in that team. Assigning someone who " +
-			"does not see the project ADDS them to it (only if you can invite): do it only if the person asks. " +
-			"Managing people, roles and tokens is done by hand in the app.",
+		Description: "The active people, read only: id, name, role (`lead` is a global lead, otherwise " +
+			"`member`), `leads` (the teams you see that they lead: a team lead there) and which one is you " +
+			"(`me`). With `project`, only those who already SEE that project; with `team`, those in that " +
+			"team. Assigning someone who does not see the project ADDS them to it (only if you can invite): " +
+			"do it only if the person asks. No tool changes people, roles, teams or tokens: that is done " +
+			"by hand in the app.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in peopleArg) (*mcp.CallToolResult, any, error) {
 		c, err := from(ctx)
 		if err != nil {

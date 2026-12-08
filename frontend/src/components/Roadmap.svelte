@@ -1038,7 +1038,7 @@
   /* Filters, bottom center, flat in the HUD: each group has its own border,
      with no other pill around. */
   .rm-filters {
-    position: absolute; bottom: 1rem; left: 50%; transform: translateX(-50%); z-index: 25;
+    position: absolute; bottom: calc(1rem + var(--safe-b)); left: 50%; transform: translateX(-50%); z-index: 25;
     display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0.5rem;
     width: max-content; max-width: calc(100% - 2rem);
   }
@@ -1208,6 +1208,8 @@
     .titles.big .month { font-size: 1.45rem; }
     .pane-name { font-size: 1.25rem; }
   }
+  /* On a phone the page starts under the bar: the badge sits just below it. */
+  @media (max-width: 720px) { .rm-head { top: 0.75rem; } }
   /* The open stack: a card that grows from its place. */
   .stack-card {
     position: absolute; z-index: 30; width: min(300px, 86vw); max-height: 320px; overflow-y: auto;

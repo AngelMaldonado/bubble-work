@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -22,7 +23,8 @@ import (
 // to the instance, where you answer its questions and publish it; the raw
 // sources never leave this machine.
 //
-// Sources, each since the last collect (or today's start):
+// Sources, each since the last collect (or today's start), or, for a past day
+// (`--day`), that day:
 //   - git: your commits (by your author email) and what is uncommitted
 //   - AI sessions: Claude Code's and Codex's transcripts of those repositories
 //   - the shell: bw's own history, which records the directory (`bw hook`)
@@ -35,6 +37,12 @@ type CollectState struct {
 	// The repositories you work in: those you checked a thread out from, and
 	// collect_repos in config.json.
 	Repos []string `json:"repos"`
+	// Since when this machine collects by itself (`schedule auto`): days
+	// before it are never collected by `due`.
+	AutoSince time.Time `json:"auto_since,omitempty"`
+	// The days `due` already tried, per instance: each is tried once, so a
+	// quiet day or a failing AI does not run again every five minutes.
+	Tried map[string][]string `json:"tried,omitempty"`
 }
 
 func loadCollect() *CollectState {
@@ -128,10 +136,12 @@ func gitOut(repo string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-func gitSource(repo string, since time.Time) string {
+// gitSource is the commits in [since, until), and what is uncommitted when
+// the window is today's.
+func gitSource(repo string, since, until time.Time, today bool) string {
 	email := gitOut(repo, "config", "user.email")
-	args := []string{"log", "--all", "--since=" + since.Format(time.RFC3339), "--date=format:%H:%M",
-		"--format=%h %ad %s%n%b", "--stat=100"}
+	args := []string{"log", "--all", "--since=" + since.Format(time.RFC3339), "--until=" + until.Format(time.RFC3339),
+		"--date=format:%H:%M", "--format=%h %ad %s%n%b", "--stat=100"}
 	if email != "" {
 		args = append(args, "--author="+email)
 	}
@@ -139,7 +149,7 @@ func gitSource(repo string, since time.Time) string {
 	if log := gitOut(repo, args...); log != "" {
 		b.WriteString("commits:\n" + capText(log, 12000) + "\n")
 	}
-	if st := gitOut(repo, "status", "--short"); st != "" {
+	if st := gitOut(repo, "status", "--short"); st != "" && today {
 		b.WriteString("uncommitted:\n" + capText(st, 3000) + "\n")
 		if d := gitOut(repo, "diff", "--stat"); d != "" {
 			b.WriteString(capText(d, 3000) + "\n")
@@ -188,7 +198,7 @@ func message(who string, at time.Time, text string) string {
 	return fmt.Sprintf("[%s] %s: %s", at.Local().Format("15:04"), who, redact(text))
 }
 
-func claudeSessions(repo string, since time.Time) []string {
+func claudeSessions(repo string, since, until time.Time) []string {
 	files, _ := filepath.Glob(filepath.Join(claudeDir(repo), "*.jsonl"))
 	out := []string{}
 	for _, f := range files {
@@ -201,7 +211,7 @@ func claudeSessions(repo string, since time.Time) []string {
 				return ""
 			}
 			at, ok := stamp(e["timestamp"])
-			if !ok || at.Before(since) {
+			if !ok || at.Before(since) || !at.Before(until) {
 				return ""
 			}
 			msg, _ := e["message"].(map[string]any)
@@ -214,9 +224,10 @@ func claudeSessions(repo string, since time.Time) []string {
 	return out
 }
 
-func codexSessions(repo string, since time.Time) []string {
+func codexSessions(repo string, since, until time.Time) []string {
 	out := []string{}
-	for d := since; !d.After(time.Now()); d = d.AddDate(0, 0, 1) {
+	// Each calendar day the window touches has its folder.
+	for d := time.Date(since.Year(), since.Month(), since.Day(), 0, 0, 0, 0, since.Location()); d.Before(until); d = d.AddDate(0, 0, 1) {
 		files, _ := filepath.Glob(filepath.Join(userHome(), ".codex", "sessions", d.Format("2006/01/02"), "*.jsonl"))
 		for _, f := range files {
 			inRepo := false
@@ -235,7 +246,7 @@ func codexSessions(repo string, since time.Time) []string {
 					return ""
 				}
 				at, ok := stamp(e["timestamp"])
-				if ok && at.Before(since) {
+				if ok && (at.Before(since) || !at.Before(until)) {
 					return ""
 				}
 				return message(role, at, textOf(p["content"]))
@@ -283,7 +294,7 @@ func readJSONL(path string, keep func(map[string]any) string) []string {
 }
 
 // shellSource is bw's own history (`bw hook`): time, directory, command.
-func shellSource(repos []string, since time.Time) []string {
+func shellSource(repos []string, since, until time.Time) []string {
 	f, err := os.Open(homePath("state", "history.log"))
 	if err != nil {
 		return nil
@@ -297,7 +308,7 @@ func shellSource(repos []string, since time.Time) []string {
 			continue
 		}
 		sec, err := strconv.ParseInt(parts[0], 10, 64)
-		if err != nil || time.Unix(sec, 0).Before(since) {
+		if err != nil || time.Unix(sec, 0).Before(since) || !time.Unix(sec, 0).Before(until) {
 			continue
 		}
 		for _, r := range repos {
@@ -422,17 +433,27 @@ func (ai AI) draft(prompt string, schema json.RawMessage, input string) (json.Ra
 
 // ---- the command ---------------------------------------------------------------
 
+const collectUsage = "usage: bw collect now [--dry] [--day YYYY-MM-DD] | due | schedule <HH:MM|auto> | unschedule | status"
+
 func cmdCollect(args []string) {
 	if len(args) == 0 {
-		fatal(2, "usage: bw collect now [--dry] | schedule <HH:MM> | unschedule | status")
+		fatal(2, collectUsage)
 	}
 	switch args[0] {
 	case "now":
-		dry, _ := flag(args[1:], "--dry")
-		collectNow(dry)
+		dry, rest := flag(args[1:], "--dry")
+		day := ""
+		for i := 0; i < len(rest); i++ {
+			if rest[i] == "--day" && i+1 < len(rest) {
+				day = rest[i+1]
+			}
+		}
+		collectNow(dry, day)
+	case "due":
+		collectDue()
 	case "schedule":
 		if len(args) < 2 {
-			fatal(2, "usage: bw collect schedule <HH:MM>")
+			fatal(2, "usage: bw collect schedule <HH:MM|auto>")
 		}
 		check(schedule(args[1]))
 	case "unschedule":
@@ -440,18 +461,145 @@ func cmdCollect(args []string) {
 	case "status":
 		collectStatus()
 	default:
-		fatal(2, "usage: bw collect now [--dry] | schedule <HH:MM> | unschedule | status")
+		fatal(2, collectUsage)
 	}
 }
 
-func collectNow(dry bool) {
+// collectWindow is what a collect reads: today since the last collect (never
+// more than since yesterday's start), or a past day whole (from the last
+// collect, if that fell inside it).
+func collectWindow(last, now time.Time, day string) (since, until time.Time, today bool, err error) {
+	start := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	if day != "" && day != start.Format("2006-01-02") {
+		d, perr := time.ParseInLocation("2006-01-02", day, now.Location())
+		if perr != nil {
+			return since, until, false, fmt.Errorf("the day is written 2026-12-04")
+		}
+		if d.After(start) {
+			return since, until, false, fmt.Errorf("%s has not come yet", day)
+		}
+		since, until = d, d.AddDate(0, 0, 1)
+		if !last.Before(d) && last.Before(until) {
+			since = last
+		}
+		return since, until, false, nil
+	}
+	since = last
+	if since.IsZero() || since.Before(start.AddDate(0, 0, -1)) {
+		since = start // never more than today's work, the first time or after a gap
+	}
+	return since, now, true, nil
+}
+
+// collectDue collects each day the instance says this machine owes
+// (checkout_get): the last working day, if it was missed, and today once its
+// checkout has come. Each day is tried once; days before this machine opted
+// in are left alone. Quiet when nothing is due: it runs every five minutes.
+func collectDue() {
+	c := mustClient()
+	st := loadCollect()
+	var co struct {
+		Due []string `json:"due"`
+	}
+	check(c.CallJSON("checkout_get", map[string]any{"host": hostName(), "tz": localZone()}, &co))
+	ep := c.login.Endpoint
+	if st.Tried == nil {
+		st.Tried = map[string][]string{}
+	}
+	cutoff := time.Now().AddDate(0, 0, -14).Format("2006-01-02")
+	kept := []string{}
+	for _, d := range st.Tried[ep] {
+		if d >= cutoff {
+			kept = append(kept, d)
+		}
+	}
+	st.Tried[ep] = kept
+	for _, d := range st.owed(ep, co.Due) {
+		// Recorded before it runs: a crash or a failing AI is not retried
+		// every five minutes. `bw collect now --day` tries again by hand.
+		st.Tried[ep] = append(st.Tried[ep], d)
+		st.save()
+		fmt.Printf("%s: collecting %s\n", time.Now().Format("2006-01-02 15:04"), d)
+		collectNow(false, d)
+		st = loadCollect()
+		if st.Tried == nil {
+			st.Tried = map[string][]string{}
+		}
+	}
+}
+
+// owed is what `collect due` collects of the days the instance says are due:
+// none before auto was turned on, none already tried on this machine.
+func (st CollectState) owed(endpoint string, due []string) []string {
+	out := []string{}
+	for _, d := range due {
+		if !st.AutoSince.IsZero() && d < st.AutoSince.Format("2006-01-02") {
+			continue
+		}
+		if slices.Contains(st.Tried[endpoint], d) {
+			continue
+		}
+		out = append(out, d)
+	}
+	return out
+}
+
+// markCollecting writes ~/.bubble/state/collecting.json for as long as a
+// collect runs, and returns what removes it. BubbleBar reads it to show the
+// collect running, whoever started it (launchd, the terminal or itself).
+func markCollecting(day string) func() {
+	path := homePath("state", "collecting.json")
+	b, _ := json.Marshal(map[string]any{"day": day, "pid": os.Getpid(), "started": time.Now().Format(time.RFC3339)})
+	if writeFile(path, b, 0o644) != nil {
+		return func() {}
+	}
+	return func() { _ = os.Remove(path) }
+}
+
+// hostName is this machine's name, as its Report parts say it.
+func hostName() string {
+	host, _ := os.Hostname()
+	return strings.TrimSuffix(host, ".local")
+}
+
+// localZone is this machine's IANA time zone, for an instance that does not
+// know the person's yet.
+func localZone() string {
+	if tz := os.Getenv("TZ"); tz != "" {
+		return strings.TrimPrefix(tz, ":")
+	}
+	if target, err := os.Readlink("/etc/localtime"); err == nil {
+		if _, zone, ok := strings.Cut(target, "zoneinfo/"); ok {
+			return zone
+		}
+	}
+	return ""
+}
+
+func collectNow(dry bool, day string) {
 	c := mustClient()
 	cfg := loadConfig()
 	st := loadCollect()
 	now := time.Now()
-	since := st.Last[c.login.Endpoint]
-	if start := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()); since.IsZero() || since.Before(start.AddDate(0, 0, -1)) {
-		since = start // never more than today's work, the first time or after a gap
+	since, until, today, err := collectWindow(st.Last[c.login.Endpoint], now, day)
+	if err != nil {
+		fatal(2, "%v", err)
+	}
+	reportDay := since.Format("2006-01-02")
+	if today {
+		reportDay = now.Format("2006-01-02")
+	}
+	if !dry {
+		// While it runs, BubbleBar shows it (collecting.json, with this pid so a
+		// file left by a crash reads as not running).
+		stop := markCollecting(reportDay)
+		defer stop()
+	}
+	advance := func() {
+		if until.After(st.Last[c.login.Endpoint]) {
+			st.Last[c.login.Endpoint] = until
+		}
+		st.save()
 	}
 	var ctx ReportContext
 	check(c.CallJSON("report_context", map[string]any{}, &ctx))
@@ -459,7 +607,12 @@ func collectNow(dry bool) {
 
 	var in strings.Builder
 	used := []string{}
-	fmt.Fprintf(&in, "Person: %s. Period: %s to %s (the checkout).\n\n", ctx.Person, since.Format("2006-01-02 15:04"), now.Format("15:04"))
+	if today {
+		fmt.Fprintf(&in, "Person: %s. Period: %s to %s (the checkout).\n\n", ctx.Person, since.Format("2006-01-02 15:04"), now.Format("15:04"))
+	} else {
+		fmt.Fprintf(&in, "Person: %s. Period: %s to %s (a past day, collected late: its Report is for %s).\n\n", ctx.Person,
+			since.Format("2006-01-02 15:04"), until.Format("2006-01-02 15:04"), reportDay)
+	}
 	in.WriteString("## Open threads (id · project#number name · bubble · state; open checkboxes)\n")
 	for _, t := range ctx.Threads {
 		fmt.Fprintf(&in, "- %s · %s %s · bubble: %s · state: %s\n  open checkboxes: %s\n", t.ID, t.Ref, t.Name,
@@ -470,31 +623,30 @@ func collectNow(dry bool) {
 		fmt.Fprintf(&in, "- %s · %s · %s\n", b.ID, b.Name, b.Project)
 	}
 	for _, r := range repos {
-		if g := gitSource(r, since); g != "" {
+		if g := gitSource(r, since, until, today); g != "" {
 			fmt.Fprintf(&in, "\n## git: %s\n%s", r, redact(g))
 			used = append(used, "git "+filepath.Base(r))
 		}
-		sessions := append(claudeSessions(r, since), codexSessions(r, since)...)
+		sessions := append(claudeSessions(r, since, until), codexSessions(r, since, until)...)
 		if len(sessions) > 0 {
 			fmt.Fprintf(&in, "\n## AI sessions in %s (prompts and replies; tool output left out)\n%s\n", r, capText(strings.Join(sessions, "\n\n"), 40000))
 			used = append(used, fmt.Sprintf("%d AI session(s) in %s", len(sessions), filepath.Base(r)))
 		}
 	}
-	if sh := shellSource(repos, since); len(sh) > 0 {
+	if sh := shellSource(repos, since, until); len(sh) > 0 {
 		fmt.Fprintf(&in, "\n## shell (bw's history, with the directory)\n%s\n", strings.Join(sh, "\n"))
 		used = append(used, fmt.Sprintf("%d shell command(s)", len(sh)))
 	}
-	if lc := localSource(c.login.Endpoint); len(lc) > 0 {
+	if lc := localSource(c.login.Endpoint); len(lc) > 0 && today {
 		fmt.Fprintf(&in, "\n## unpushed thread copies\n%s\n", strings.Join(lc, "\n\n"))
 		used = append(used, fmt.Sprintf("%d unpushed thread file(s)", len(lc)))
 	}
 	if len(used) == 0 {
-		fmt.Printf("nothing to report since %s: no commits, sessions or shell activity in %d repositor(ies)\n", since.Format("15:04"), len(repos))
+		fmt.Printf("nothing to report for %s since %s: no commits, sessions or shell activity in %d repositor(ies)\n", reportDay, since.Format("15:04"), len(repos))
 		if len(repos) == 0 {
 			fmt.Println("bw learns your repositories from `bw checkout`; add others in ~/.bubble/config.json (collect_repos)")
 		}
-		st.Last[c.login.Endpoint] = now
-		st.save()
+		advance()
 		return
 	}
 	ais := findAIs(cfg)
@@ -525,7 +677,6 @@ func collectNow(dry bool) {
 		fmt.Println(string(out))
 		return
 	}
-	host, _ := os.Hostname()
 	var view struct {
 		ID        string `json:"id"`
 		Day       string `json:"day"`
@@ -537,11 +688,12 @@ func collectNow(dry bool) {
 		Missing []string `json:"missing_required"`
 	}
 	check(c.CallJSON("report_submit", map[string]any{
-		"day": now.Format("2006-01-02"), "host": strings.TrimSuffix(host, ".local"), "drafted_by": drafter.Name + " " + drafter.Version,
+		// A past day collected late still gets its whole wait for answers:
+		// the checkout is now.
+		"day": reportDay, "host": hostName(), "drafted_by": drafter.Name + " " + drafter.Version,
 		"checkout_at": now.UTC().Format(time.RFC3339), "sources": used, "draft": draft,
 	}, &view))
-	st.Last[c.login.Endpoint] = now
-	st.save()
+	advance()
 	fmt.Printf("Report of %s: %d item(s), %d question(s), %d required\n", view.Day, len(view.Items), len(view.Questions), len(view.Missing))
 	if exp, err := time.Parse("2006-01-02 15:04:05.000Z", view.ExpiresAt); err == nil {
 		fmt.Printf("answer and publish it before %s, or it publishes itself with the recommendations:\n", exp.Local().Format("15:04"))
@@ -552,10 +704,32 @@ func collectNow(dry bool) {
 func collectStatus() {
 	st := loadCollect()
 	cfg := loadConfig()
-	if at, err := scheduled(); err == nil && at != "" {
+	switch at, err := scheduled(); {
+	case err == nil && at == "auto":
+		fmt.Println("checkout collect: when your instance says your checkout has come (every 5 minutes it asks)")
+		if c, err := newClient(); err == nil {
+			var co struct {
+				Time   string   `json:"time"`
+				From   string   `json:"from"`
+				TZ     string   `json:"tz"`
+				NextAt string   `json:"next_at"`
+				Due    []string `json:"due"`
+			}
+			if c.CallJSON("checkout_get", map[string]any{"host": hostName(), "tz": localZone()}, &co) == nil {
+				if co.Time == "" {
+					fmt.Println("  no checkout time is set: set yours in the app's profile, or ask a lead to set the team's")
+				} else if next, err := time.Parse(time.RFC3339, co.NextAt); err == nil {
+					fmt.Printf("  checkout %s (%s, %s); next %s\n", co.Time, co.From, co.TZ, next.Local().Format("Mon 2006-01-02 15:04"))
+					if owed := st.owed(c.login.Endpoint, co.Due); len(owed) > 0 {
+						fmt.Printf("  owed now, collected within 5 minutes: %s\n", strings.Join(owed, ", "))
+					}
+				}
+			}
+		}
+	case err == nil && at != "":
 		fmt.Printf("checkout collect: every day at %s\n", at)
-	} else {
-		fmt.Println("checkout collect: not scheduled (bw collect schedule 18:30)")
+	default:
+		fmt.Println("checkout collect: not scheduled (bw collect schedule auto, or HH:MM)")
 	}
 	for ep, t := range st.Last {
 		fmt.Printf("last collect for %s: %s\n", hostOf(ep), t.Local().Format("2006-01-02 15:04"))

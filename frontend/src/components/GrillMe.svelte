@@ -41,7 +41,8 @@
   import { narrow } from '../lib/viewport.svelte';
   import { t } from '../lib/i18n';
   import { hueOf } from '../lib/people';
-  import { answerLines, boxPriority, byPriority, chosenAnswers, failedCalls, lastSpeaker, openAsk, speakerHeads, suggestedOf, suggestedPicks, toolArgs, visible, type Question } from '../lib/grill';
+  import { answerLines, boxPriority, byPriority, chosenAnswers, failedCalls, lastSpeaker, openAsk, restoredPicks, speakerHeads, suggestedOf, toolArgs, visible, type Question } from '../lib/grill';
+  import { draftSaver, refused, type DraftSaver } from '../lib/draftSaver';
 
   let { team = '', lead = false, session = '', onsession }: {
     team?: string;
@@ -311,6 +312,7 @@
     else loadList();
   });
   onDestroy(() => {
+    void picksSaver?.flush();
     clearTimeout(timer);
     offMsgs();
     offSessions();
@@ -390,8 +392,11 @@
       case 'change_list': return t('Looked at what changed');
       case 'team_list': return t('Looked at the teams');
       case 'dump_list': case 'inbox_list': return t('Looked at the Dump');
-      case 'inbox_read': return t('Read an idea');
-      default: return c.function.name;
+      case 'dump_read': case 'inbox_read': return t('Read an idea');
+      case 'pitch_list': return t('Looked at the pitches');
+      case 'pitch_read': return t('Read a pitch');
+      // Never the tool's raw name: it is neither language.
+      default: return t('Looked something up');
     }
   }
 
@@ -399,18 +404,47 @@
   // The round of questions awaiting an answer: the last one, if nobody wrote after it.
   const asking = $derived(openAsk(detail?.messages ?? []));
   // Suggested options come pre-picked: answering is changing what you disagree with.
+  // What the person changed is kept on the server, for them and this chat, until
+  // the round is answered: another browser, a reload or coming back does not lose it.
   let picks = $state<Record<string, string>>({});
+  /** what was changed here since the round came on screen: it stays over the kept picks */
+  let changed: Record<string, string> = {};
   let picksFor = '';
+  let picksSaver: DraftSaver<{ round: string; picks: Record<string, string> }> | null = null;
   $effect(() => {
     const ask = asking;
-    if ((ask?.id ?? '') === picksFor) return;
-    picksFor = ask?.id ?? '';
-    picks = suggestedPicks((ask ? args(ask).questions ?? [] : []) as Question[]);
+    const sid = detail?.session.id ?? '';
+    const key = `${sid}:${ask?.id ?? ''}`;
+    if (key === picksFor) return;
+    picksFor = key;
+    // What the previous round had pending still goes, to its chat.
+    void picksSaver?.flush();
+    picksSaver = null;
+    changed = {};
+    const qs = (ask ? args(ask).questions ?? [] : []) as Question[];
+    picks = restoredPicks(qs);
+    if (!sid || !ask) return;
+    const round = ask.id;
+    picksSaver = draftSaver((v) => api.saveGrillDraft(sid, v), { giveUp: refused });
+    untrack(() => {
+      api.grillDraft(sid).then((kept) => {
+        if (picksFor !== key || kept.round !== round) return;
+        picks = restoredPicks(qs, { ...kept.picks, ...changed });
+      }).catch(() => { /* the suggested ones; what is picked from now on is kept */ });
+    });
   });
-  function answer(qs: Question[]) {
+  function choose(q: Question, ch: string) {
+    picks[q.id] = picks[q.id] === ch ? '' : ch;
+    changed[q.id] = picks[q.id];
+    const round = asking?.id;
+    if (round) picksSaver?.set({ round, picks: $state.snapshot(picks) });
+  }
+  async function answer(qs: Question[]) {
     const lines = answerLines(qs, picks, t('the suggested one'));
     const extra = composer?.text().trim();
     if (extra) lines.push('', extra);
+    // Answering forgets the kept picks on the server: let a pending save land first.
+    await picksSaver?.flush();
     composer?.submit(lines.join('\n'));
   }
   /** What was chosen in an already answered round (see `chosenAnswers`). */
@@ -903,7 +937,7 @@
                                   {#each q.choices ?? [] as ch (ch)}
                                     {@const on = isOpen ? picks[q.id] === ch : past[q.id] === ch}
                                     <button class="choice" class:on class:sug={ch === sug} disabled={!isOpen || thinking}
-                                      aria-pressed={on} onclick={() => (picks[q.id] = picks[q.id] === ch ? '' : ch)}>
+                                      aria-pressed={on} onclick={() => choose(q, ch)}>
                                       <span class="radio" aria-hidden="true"></span>
                                       <span class="ch">{ch}</span>
                                       {#if ch === sug}<span class="sug-tag">★ {t('suggested')}</span>{/if}

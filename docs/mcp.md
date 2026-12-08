@@ -39,10 +39,14 @@ later (`POST /api/tokens/{id}/profile`):
   `artifact_wait`, `artifact_handoff`, `thread_create`, `document_edit`,
   `thread_update`, `evidence_add`, `submit_review`, and `report_collect`. It supports
   planning, delivery, and review without a CLI.
-- **Lean**: eight tools (`agents_md`,
+- **Lean**: fifteen tools (`agents_md`,
   `project_list`, `project_board`, `document_search`, `document_read`,
-  `thread_get`, `sequence_next`, `dump_capture`). The agent can find and read
-  work but cannot edit threads over this connection.
+  `thread_get`, `sequence_next`, `dump_capture`, `for_you`, `team_list`,
+  `cycle_cut`, `cycle_summary`, `todo_list`, `checkout_get`, `checkout_set`).
+  The agent can find and read work but cannot edit threads over this
+  connection. BubbleBar reads `for_you`, `team_list`, `cycle_cut`,
+  `cycle_summary`, `todo_list` and `checkout_get`, and says "not today" with
+  `checkout_set`.
 - **Full**: the broader toolset, including tools to shape pitches.
   `bw login` issues a Full token for `bw` itself. Existing tokens retain their profiles.
 
@@ -149,18 +153,18 @@ access.
 
 | Group | Tools |
 |---|---|
-| Orientation | `agents_md`, `team_list`, `people_list`, `project_list`, `project_board`, `change_list` |
+| Orientation | `agents_md`, `team_list` (each team with its cycle), `cycle_cut` (how a cycle ended: what Super Cut closed, done against open), `cycle_summary` (your own work in a cycle so far), `checkout_get` / `checkout_set` (when your Report is collected by itself, the days a machine still owes; your own time, zone, "not today"), `people_list`, `project_list`, `project_board`, `change_list` |
 | Planning | `team_context`, `bet_lookup`, `sequence_next`, `sequence_set`, `objective_list`, `objective_create`, `objective_update` |
 | Workspaces and bubbles | `project_create`, `bubble_create`, `bubble_update`, `bubble_close`, `bubble_reopen` |
 | Delivery workflows | `work_open`, `submit_review` |
 | Threads | `thread_create`, `thread_get`, `thread_update`, `thread_complete`, `thread_history`, `thread_relate`, `thread_unrelate`, `evidence_add` |
-| Documents | `document_list`, `document_search`, `document_read`, `document_edit`, `document_replace`, `checkbox_toggle`, `document_delete` |
+| Documents | `document_list`, `document_search`, `document_read`, `document_edit`, `document_replace`, `checkbox_toggle`, `todo_list` (the checkboxes of some threads, with the index and hash a tick needs), `document_delete` |
 | Attachments | `attachment_list`, `attachment_read`, `attachment_upload` |
 | Dump | `dump_list` (`faded` for the archived), `dump_read`, `dump_capture`, `dump_update`, `dump_triage`, `dump_delete` (also under their old `inbox_*` names for one release) |
 | Pitches | `pitch_list`, `pitch_read`, `pitch_write`, `hand_craft` (leads; no tool bets) |
 | Reports | `report_collect` (direct publish), `report_context`, `report_submit` (what `bw collect` calls), `report_get`, `report_answer` (a choice, or `text` in your own words), `report_publish`, `report_list` |
 | Devices | `device_list` (your collectors; claiming one is done in the app) |
-| Ephemeral artifacts | `artifact_create`, `artifact_append`, `artifact_read`, `artifact_wait`, `artifact_handoff`, `artifact_list`, `artifact_pin`, `artifact_delete` |
+| Ephemeral artifacts | `artifact_create` (`for`: a grill another person answers), `artifact_append`, `artifact_read`, `artifact_wait`, `artifact_handoff`, `artifact_list`, `artifact_pin`, `artifact_delete`, `for_you` (what waits on you: grills to answer, open Grill Me rounds; every token) |
 | Personal | `brain_capture`, `pin_list`, `pin_add`, `pin_remove`, `space_note_list`, `space_note_create`, `space_note_update`, `space_note_arrange`, `space_note_delete` |
 | Repositories and inventory | `repo_list`, `repo_link`, `repo_unlink`, `inventory_list`, `inventory_group_*`, `inventory_item_*` |
 

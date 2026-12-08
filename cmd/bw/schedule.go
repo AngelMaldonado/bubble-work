@@ -9,11 +9,16 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // `bw collect schedule HH:MM`: the OS runs `bw collect now` every day at that
-// time. A launchd agent on macOS, a systemd user timer on Linux. No daemon of
-// bw's own: the device and the app learn about the Report from the instance.
+// time. `bw collect schedule auto`: the OS runs `bw collect due` every five
+// minutes and at login, and that collects when the instance says the
+// checkout has come (checkout_get): the time lives on the instance, this
+// machine only opted in. A launchd agent on macOS, a systemd user timer on
+// Linux. No daemon of bw's own: the device and the app learn about the Report
+// from the instance.
 // What it writes outside ~/.bubble is recorded (installed.json) and removed by
 // `bw collect unschedule` and `bw uninstall`.
 
@@ -30,40 +35,58 @@ func systemdUnits() (service, timer string) {
 	return filepath.Join(dir, "bw-collect.service"), filepath.Join(dir, "bw-collect.timer")
 }
 
-// plistFor is the launchd agent for a time of day.
+// autoEvery is how often `schedule auto` asks whether a collect is due.
+const autoEvery = 5 * time.Minute
+
+// plistFor is the launchd agent: at a time of day, or (hour < 0) `collect
+// due` every five minutes and at load.
 func plistFor(bin, logFile, path string, hour, minute int) string {
 	esc := func(s string) string {
 		return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(s)
+	}
+	verb, when := "now", fmt.Sprintf("<key>StartCalendarInterval</key><dict><key>Hour</key><integer>%d</integer><key>Minute</key><integer>%d</integer></dict>", hour, minute)
+	if hour < 0 {
+		verb, when = "due", fmt.Sprintf("<key>StartInterval</key><integer>%d</integer>\n\t<key>RunAtLoad</key><true/>", int(autoEvery.Seconds()))
 	}
 	return fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
 	<key>Label</key><string>%s</string>
-	<key>ProgramArguments</key><array><string>%s</string><string>collect</string><string>now</string></array>
-	<key>StartCalendarInterval</key><dict><key>Hour</key><integer>%d</integer><key>Minute</key><integer>%d</integer></dict>
+	<key>ProgramArguments</key><array><string>%s</string><string>collect</string><string>%s</string></array>
+	%s
 	<key>StandardOutPath</key><string>%s</string>
 	<key>StandardErrorPath</key><string>%s</string>
 	<key>EnvironmentVariables</key><dict><key>PATH</key><string>%s</string><key>BW_NO_BROWSER</key><string>1</string></dict>
 </dict>
 </plist>
-`, launchLabel, esc(bin), hour, minute, esc(logFile), esc(logFile), esc(path))
+`, launchLabel, esc(bin), verb, when, esc(logFile), esc(logFile), esc(path))
 }
 
-// unitsFor is the systemd service and timer for a time of day.
+// unitsFor is the systemd service and timer: at a time of day, or (hour < 0)
+// `collect due` every five minutes and after boot.
 func unitsFor(bin, path string, hour, minute int) (service, timer string) {
-	service = fmt.Sprintf("[Unit]\nDescription=bw checkout collect\n\n[Service]\nType=oneshot\nEnvironment=PATH=%s\nEnvironment=BW_NO_BROWSER=1\nExecStart=%s collect now\n", path, bin)
-	timer = fmt.Sprintf("[Unit]\nDescription=bw checkout collect, daily\n\n[Timer]\nOnCalendar=*-*-* %02d:%02d:00\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n", hour, minute)
+	verb, when, what := "now", fmt.Sprintf("OnCalendar=*-*-* %02d:%02d:00\nPersistent=true", hour, minute), "daily"
+	if hour < 0 {
+		verb, when, what = "due", fmt.Sprintf("OnBootSec=2min\nOnUnitActiveSec=%dmin", int(autoEvery.Minutes())), "when due"
+	}
+	service = fmt.Sprintf("[Unit]\nDescription=bw checkout collect\n\n[Service]\nType=oneshot\nEnvironment=PATH=%s\nEnvironment=BW_NO_BROWSER=1\nExecStart=%s collect %s\n", path, bin, verb)
+	timer = fmt.Sprintf("[Unit]\nDescription=bw checkout collect, %s\n\n[Timer]\n%s\n\n[Install]\nWantedBy=timers.target\n", what, when)
 	return
 }
 
+// schedule installs the collect at a time of day, or "auto": whenever the
+// instance says it is due.
 func schedule(at string) error {
-	m := hhmm.FindStringSubmatch(strings.TrimSpace(at))
-	if m == nil {
-		return fmt.Errorf("the time is HH:MM, as 18:30")
+	hour, minute := -1, 0
+	if at = strings.TrimSpace(at); at != "auto" {
+		m := hhmm.FindStringSubmatch(at)
+		if m == nil {
+			return fmt.Errorf("the time is HH:MM, as 18:30, or auto")
+		}
+		hour, _ = strconv.Atoi(m[1])
+		minute, _ = strconv.Atoi(m[2])
 	}
-	hour, _ := strconv.Atoi(m[1])
-	minute, _ := strconv.Atoi(m[2])
 	bin := homePath("bin", "bw")
 	if !exists(bin) {
 		return fmt.Errorf("bw is not installed in %s: run bw install first", bin)
@@ -107,6 +130,13 @@ func schedule(at string) error {
 	if err := writeJSON(homePath("state", "installed.json"), inst, 0o600); err != nil {
 		return err
 	}
+	if hour < 0 {
+		st := loadCollect()
+		st.AutoSince = time.Now()
+		st.save()
+		fmt.Printf("the checkout collect runs when your instance says your checkout has come (log: %s)\n", logFile)
+		return nil
+	}
 	fmt.Printf("the checkout collect runs every day at %02d:%02d (log: %s)\n", hour, minute, logFile)
 	return nil
 }
@@ -134,13 +164,18 @@ func unschedule() error {
 		}
 	}
 	inst.Schedule = nil
+	if st := loadCollect(); !st.AutoSince.IsZero() {
+		st.AutoSince = time.Time{}
+		st.save()
+	}
 	if exists(homePath("state")) {
 		return writeJSON(homePath("state", "installed.json"), inst, 0o600)
 	}
 	return nil
 }
 
-// scheduled is the HH:MM the collect runs at, read from what is installed.
+// scheduled is the HH:MM the collect runs at, or "auto", read from what is
+// installed.
 func scheduled() (string, error) {
 	var b []byte
 	var err error
@@ -149,6 +184,9 @@ func scheduled() (string, error) {
 		b, err = os.ReadFile(launchPlist())
 		if err != nil {
 			return "", nil
+		}
+		if strings.Contains(string(b), "<string>due</string>") {
+			return "auto", nil
 		}
 		m := regexp.MustCompile(`<key>Hour</key><integer>(\d+)</integer><key>Minute</key><integer>(\d+)</integer>`).FindSubmatch(b)
 		if m == nil {
@@ -162,6 +200,9 @@ func scheduled() (string, error) {
 		b, err = os.ReadFile(tim)
 		if err != nil {
 			return "", nil
+		}
+		if strings.Contains(string(b), "OnUnitActiveSec") {
+			return "auto", nil
 		}
 		if m := regexp.MustCompile(`OnCalendar=\*-\*-\* (\d\d:\d\d)`).FindSubmatch(b); m != nil {
 			return string(m[1]), nil

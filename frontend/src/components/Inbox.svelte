@@ -28,6 +28,9 @@
   import MoreHorizontalIcon from '@lucide/svelte/icons/more-horizontal';
   import { chatSeed, planPitch } from '../lib/chatSeed.svelte';
   import { BET_SORTS, isBetSort, sortBets, type BetSort } from '../lib/inbox';
+  import InfoTip from './InfoTip.svelte';
+  import MenuPick from './MenuPick.svelte';
+  import { narrow } from '../lib/viewport.svelte';
 
   let { onopenthread }: {
     /** a task card: opening it is seeing it */
@@ -125,12 +128,19 @@
 
 <div class="inbox">
   <ReportBanner />
+  {#snippet about()}{t('What is yours and new: the bets you own, and what was assigned to you that you have not opened yet.')}{/snippet}
   <header>
     <Icon of="cards" tint size="2.2rem" />
-    <div>
+    {#if narrow.on}
+      <!-- On a phone the title alone, its explanation behind the "i". -->
       <h2>{t('Inbox')}</h2>
-      <p class="faint">{t('What is yours and new: the bets you own, and what was assigned to you that you have not opened yet.')}</p>
-    </div>
+      <InfoTip label={t('What the Inbox is')}><p>{@render about()}</p></InfoTip>
+    {:else}
+      <div>
+        <h2>{t('Inbox')}</h2>
+        <p class="faint">{@render about()}</p>
+      </div>
+    {/if}
   </header>
 
   {#if error}<p class="err" role="alert">{error}</p>{/if}
@@ -205,7 +215,10 @@
     </div>
   {/if}
 
-  {#if shown.length > 1}
+  {#if shown.length > 1 && narrow.on}
+    <MenuPick items={BET_SORTS.map((k) => ({ value: k, label: sortLabel[k] }))} value={sort} prefix={t('Sort')}
+      label={t('Sort bets')} onchange={(v) => isBetSort(v) && sortBy(v)} />
+  {:else if shown.length > 1}
     <div class="sorts" role="radiogroup" aria-label={t('Sort bets')}>
       <span class="faint">{t('Sort')}</span>
       {#each BET_SORTS as k (k)}

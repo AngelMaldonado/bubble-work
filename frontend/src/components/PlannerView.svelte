@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { narrow, hudSlot } from '../lib/viewport.svelte';
+  import ChevronLeftIcon from '@lucide/svelte/icons/chevron-left';
   import TeamPick from './TeamPick.svelte';
   import { teams } from '../lib/teams.svelte';
   import Icon from './Icon.svelte';
@@ -406,13 +408,22 @@
   }
 </script>
 
+<!-- The Dump's search and "Include faded": in its toolbar on a desktop, in the
+     filters' sheet on a phone. -->
+{#snippet dumpSearch()}
+  <span class="pill search"><Icon of="search" size="1rem" /><input bind:value={dumpQ} placeholder={t('Search the Dump…')} aria-label={t('Search the Dump')} /></span>
+{/snippet}
+{#snippet dumpFadedToggle()}
+  <label class="pill toggle"><input type="checkbox" bind:checked={dumpFaded} /> {t('Include faded')}{#if !dumpFaded && dumpShown.hidden} <span class="faint">({dumpShown.hidden})</span>{/if}</label>
+{/snippet}
+
 <div class="screen" class:full-canvas={shownView === 'sequence'} class:under-header={shownView === 'inbox'} aria-label={t('planner')}>
-  <div class="topbar">
+  <div class="topbar page-top">
     <!-- A real link, intercepted: a plain click is handled by the app,
          ⌘/ctrl/middle is left to the browser, and if the handler did not run,
          the `href` navigates anyway. -->
     <button class="back" onclick={onback} aria-label={t('back to the board')}>
-      <span aria-hidden="true">←</span> board
+      <span class="back-text"><span aria-hidden="true">←</span> board</span><ChevronLeftIcon class="back-chev" aria-hidden="true" />
     </button>
     <h2 class="ttl">{title}</h2>
 
@@ -444,12 +455,13 @@
               <button type="button" role="radio" aria-checked={dumpView === k} class:on={dumpView === k} onclick={() => setDumpView(k as 'map' | 'pool')}>{label}</button>
             {/each}
           </div>
-          <span class="pill search"><Icon of="search" size="1rem" /><input bind:value={dumpQ} placeholder={t('Search the Dump…')} aria-label={t('Search the Dump')} /></span>
+          {#if !narrow.on}{@render dumpSearch()}{/if}
           <!-- The board's filter button: whose and where from, with the app's dropdowns. -->
           <PopButton label={t('Dump filters')} active={!!dumpWho || !!dumpSource}
             badge={dumpWho || dumpSource ? poolNotes.length : ''}>
             {#snippet children()}
               <div class="dump-filters" role="dialog" aria-label={t('Dump filters')}>
+                {#if narrow.on}{@render dumpSearch()}{@render dumpFadedToggle()}{/if}
                 <span class="df-field">
                   <span class="df-name">{t('Whose')}</span>
                   <FilterPick items={whoItems} bind:value={dumpWho} any={t('Everyone')} label={t('Whose')} portal={false} />
@@ -464,7 +476,7 @@
               </div>
             {/snippet}
           </PopButton>
-          <label class="pill toggle"><input type="checkbox" bind:checked={dumpFaded} /> {t('Include faded')}{#if !dumpFaded && dumpShown.hidden} <span class="faint">({dumpShown.hidden})</span>{/if}</label>
+          {#if !narrow.on}{@render dumpFadedToggle()}{/if}
         </div>
         {#if dumpView === 'map'}
           <!-- The whole screen: the map runs under the blurred header. -->
@@ -503,7 +515,7 @@
 </div>
 
 <!-- The HUD: the panes first, then what opens over them, then the theme. -->
-<div class="hud">
+<div class="hud hud-row">
   {#if views.length}
     <!-- SINGLE selection: one view at a time. -->
     <div class="views" role="radiogroup" aria-label={t('What to look at')}>
@@ -527,6 +539,8 @@
     </div>
     <span class="sep" aria-hidden="true"></span>
   {/if}
+  <!-- What a view puts in the HUD on a phone: the Sequence's tray. -->
+  <span class="hud-slot" {@attach hudSlot.attach}></span>
 
   {#each opens as a (a.k)}
     <Tooltip positioning={{ placement: 'top' }} openDelay={120} closeDelay={60}>
@@ -707,7 +721,7 @@
 
 <style>
   .screen {
-    --topbar-h: 46px;
+    --topbar-h: calc(46px + var(--safe-t));
     display: flex;
     flex-direction: column;
     height: 100dvh;
@@ -811,7 +825,7 @@
   .hud {
     position: fixed;
     right: 1rem;
-    bottom: 1rem;
+    bottom: calc(1rem + var(--safe-b));
     z-index: var(--z-chrome);
     display: flex;
     align-items: center;
@@ -819,8 +833,8 @@
   }
   .hud .sep { width: 1px; height: 26px; background: var(--line); }
   .hud-btn {
-    width: 42px;
-    height: 42px;
+    width: var(--hud-size);
+    height: var(--hud-size);
     display: grid;
     place-content: center;
     font-size: 1.15rem;
@@ -906,6 +920,13 @@
   .team { margin-left: auto; flex: none; }
   .all-teams { display: flex; align-items: center; gap: 0.5rem; font-size: 0.85rem; }
   .all-teams .muted { color: var(--muted); }
+  /* A phone: the header says "Planner" and nothing else; the team picker
+     keeps only its icon (the name is in its label and in the menu). */
+  @media (max-width: 720px) {
+    .ws, .all-teams > b, .all-teams .muted { display: none; }
+    .team :global(.team-pick .name) { display: none; }
+    .team :global(.team-pick) { gap: 0.25rem; padding: 0.3rem 0.45rem; }
+  }
   /* The Dump's toolbar: one row, centred, floating 0.75 rem below the header
      (both views run under it). Every pill 36 px tall, like the map's zoom pill
      on the left. */
@@ -940,10 +961,28 @@
   .pill.search input { width: 14rem; max-width: 30vw; border: 0; background: transparent; color: var(--text); outline: none; font-size: 0.9rem; }
   .pill.toggle { padding: 0 0.8rem; font-size: 0.88rem; }
   .dump-tools .faint { color: var(--muted); }
+  /* A phone: only Map / Pool stay on top; the search, the filters and
+     "Include faded" are in the HUD's filter sheet. */
+  @media (max-width: 720px) {
+    .dump-filters { width: 100%; box-sizing: border-box; }
+    .dump-filters .pill { box-shadow: none; }
+    .pill.search input { width: 100%; max-width: none; }
+    .pill.toggle { justify-self: start; }
+  }
   /* The Dump takes the whole screen, map or pool: the header floats over it,
      and its blur shows what moves beneath. */
   .screen.under-header { position: relative; }
   .screen.under-header .topbar { position: absolute; top: 0; left: 0; right: 0; z-index: 4; }
+  /* A phone: every view runs under the header, as the Dump does, so its blur
+     has something to blur. Each view keeps its own start clear of it: the
+     table and the calendar with padding inside their scroll, the sequence
+     through --under-top (SequenceCanvas). */
+  @media (max-width: 720px) {
+    .screen { position: relative; --under-top: var(--topbar-h); }
+    .screen .topbar { position: absolute; top: 0; left: 0; right: 0; z-index: 4; }
+    .screen .pane.betting { padding-top: calc(var(--topbar-h) + 1rem); }
+    .screen .pane.cal { padding-top: var(--topbar-h); }
+  }
   .pane.board.inbox { flex: 1; padding: 0; border: 0; }
   .dump-switch button { height: 100%; padding: 0 0.8rem; border: 0; border-radius: 999px; background: transparent; color: var(--muted); font-size: 0.85rem; font-weight: 600; }
   .dump-switch button.on { background: var(--accent); color: var(--color-primary-contrast-500); }

@@ -15,6 +15,7 @@
   import type { Lifecycle } from '../lib/api';
   import { measureClip } from '../lib/clip';
   import { t } from '../lib/i18n';
+  import { touch } from '../lib/viewport.svelte';
 
   let {
     name,
@@ -195,8 +196,11 @@
   <button
     class="orb"
     bind:this={orbEl}
-    {...attributes}
+    {...(touch.on ? {} : attributes)}
     oncontextmenu={(e: MouseEvent) => {
+      // On touch a press is a tap, never the menu: a long press while
+      // scrolling opened it. The bubble's drawer has the same actions.
+      if (touch.on) return;
       (attributes.oncontextmenu as ((e: MouseEvent) => void) | undefined)?.(e);
       e.stopPropagation();
     }}
@@ -483,6 +487,15 @@
     letter-spacing: 0.04em;
     text-transform: uppercase;
     color: var(--faint);
+  }
+
+  /* A phone fits two bubbles a row: they take that room instead of leaving
+     it empty around them, and their names read a size up. */
+  @media (max-width: 720px) {
+    .wrap, .cap-slot { width: 9.25rem; }
+    .orb { width: 7.25rem; height: 7.25rem; }
+    .caption { font-size: 0.95rem; }
+    .wrap:hover .orb, .wrap.held .orb { transform: translateY(-6px) scale(1.08); }
   }
 
   /* Somebody who asked not to be moved should not be. */

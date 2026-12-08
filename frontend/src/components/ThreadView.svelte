@@ -31,8 +31,12 @@
   import TreePanel from './TreePanel.svelte';
   import ThreadToc from './ThreadToc.svelte';
   import ThemeToggle from './ThemeToggle.svelte';
+  import HeaderMenu from './HeaderMenu.svelte';
+  import FolderTreeIcon from '@lucide/svelte/icons/folder-tree';
+  import { narrow } from '../lib/viewport.svelte';
   import type { Heading } from '../lib/prose';
   import DueDate from './DueDate.svelte';
+  import PeoplePick from './PeoplePick.svelte';
   import { i18n, t } from '../lib/i18n';
 
   let {
@@ -49,6 +53,8 @@
     due = '',
     ondue,
     assignees = [],
+    people = [],
+    onassignees,
     labels = [],
     markdown = '',
     html = '',
@@ -94,7 +100,12 @@
     due?: string;
     /** without this the date is read-only */
     ondue?: (day: string) => void;
+    /** who has it, by id */
     assignees?: string[];
+    /** the project's people, to say who and to pick from */
+    people?: { id: string; name: string; avatar?: string }[];
+    /** change who has it; without it the chip only says who */
+    onassignees?: (ids: string[]) => void;
     labels?: string[];
     /** the markdown: the record, and what an edit quotes from */
     markdown?: string;
@@ -138,6 +149,9 @@
 
 
   let sideCollapsed = $state(false);
+  // On a phone the tree is a drawer, opened from the bar; never the rail.
+  let treeOpen = $state(false);
+  const railed = $derived(sideCollapsed && !narrow.on);
   let addingPage = $state(false);
   let freshPage = $state('');
   let editing = $state(false);
@@ -206,6 +220,32 @@
 </script>
 
 <div class="screen band-{lifecycle}" aria-label={t('thread')}>
+  {#snippet chips()}
+    <div class="chips">
+      {#each labels as l (l)}<span class="chip">{l}</span>{/each}
+      <!-- The thread's own buoyancy, which subsumes open/closed. -->
+      <span class="chip lvl lvl-{lifecycle}" title={reason}>
+        <Icon of={bandFace(lifecycle)} tint /> {bandName(lifecycle)}
+      </span>
+      {#if threadState && threadState.toLocaleLowerCase() !== bandName(lifecycle).toLocaleLowerCase()}
+        <span class="chip who" title={t('state')}>{threadState}</span>
+      {/if}
+      <!-- Two priorities, and both are said: this thread's (its badge) and that
+           of the bubble carrying it, which is another question. -->
+      <PriorityBadge value={threadPriority} canEdit={!!onpriority} onchange={(p) => onpriority?.(p)} />
+      {#if priority && priority !== threadPriority}<span class="chip" title={t('bubble priority')}>{t('bubble {priority}', { priority })}</span>{/if}
+      <!-- When THIS piece is due, separate from its bubble's deadline: that one
+           is the commitment, this is how it is split up. -->
+      {#if ondue}
+        <span class="due" class:set={!!due}>
+          <DueDate value={due} placeholder={t('no due date')} onchange={(d) => ondue?.(d)} />
+        </span>
+      {:else if due}
+        <span class="chip" title={t("this thread's due date")}><Icon of="calendar" /> {due}</span>
+      {/if}
+      <PeoplePick {people} value={assignees} onchange={onassignees} />
+    </div>
+  {/snippet}
   <FocusHeader backLabel={t('board')} backDescription={t('back to the board')} {onback}>
     <!-- The path sits in the same bar, before the name: project / module /
          #N name. Each level is a button (a link shaped as a button, so
@@ -231,30 +271,13 @@
       title={t('click to rename')}>{title}</h2>
     {#if openPage}<span class="crumbs page"><span class="sep" aria-hidden="true">/</span><span class="crumb still">{pages.find((p) => p.path === openPage)?.name ?? openPage}</span></span>{/if}
 
-    <div class="chips">
-      {#each labels as l (l)}<span class="chip">{l}</span>{/each}
-      <!-- The thread's own buoyancy, which subsumes open/closed. -->
-      <span class="chip lvl lvl-{lifecycle}" title={reason}>
-        <Icon of={bandFace(lifecycle)} tint /> {bandName(lifecycle)}
-      </span>
-      {#if threadState && threadState.toLocaleLowerCase() !== bandName(lifecycle).toLocaleLowerCase()}
-        <span class="chip who" title={t('state')}>{threadState}</span>
-      {/if}
-      <!-- Two priorities, and both are said: this thread's (its badge) and that
-           of the bubble carrying it, which is another question. -->
-      <PriorityBadge value={threadPriority} canEdit={!!onpriority} onchange={(p) => onpriority?.(p)} />
-      {#if priority && priority !== threadPriority}<span class="chip" title={t('bubble priority')}>{t('bubble {priority}', { priority })}</span>{/if}
-      <!-- When THIS piece is due, separate from its bubble's deadline: that one
-           is the commitment, this is how it is split up. -->
-      {#if ondue}
-        <span class="due" class:set={!!due}>
-          <DueDate value={due} placeholder={t('no due date')} onchange={(d) => ondue?.(d)} />
-        </span>
-      {:else if due}
-        <span class="chip" title={t("this thread's due date")}><Icon of="calendar" /> {due}</span>
-      {/if}
-      {#if assignees.length}<span class="chip who">{assignees.join(', ')}</span>{/if}
-    </div>
+    {#if narrow.on}
+      <button type="button" class="tree-btn" class:on={treeOpen} aria-label={t('Contents')} title={t('Contents')}
+        aria-expanded={treeOpen} onclick={() => (treeOpen = !treeOpen)}><FolderTreeIcon class="size-5" /></button>
+      <HeaderMenu label={t('Thread options')}>{#snippet children()}{@render chips()}{/snippet}</HeaderMenu>
+    {:else}
+      {@render chips()}
+    {/if}
   </FocusHeader>
 
   <div class="body">
@@ -263,10 +286,10 @@
          ours, and the two layouts it already has — `sidebar` and `rail`. The
          rail is not a narrower sidebar, it is its own layout: square icon
          triggers, no labels, and it animates its own width. -->
-    <TreePanel name="thread" collapsed={sideCollapsed}>
+    <TreePanel name="thread" collapsed={railed} drawer={narrow.on && treeOpen} onclose={() => (treeOpen = false)}>
     <Navigation
-      layout={sideCollapsed ? 'rail' : 'sidebar'}
-      class="side {sideCollapsed ? '' : 'grid grid-rows-[auto_1fr] gap-2'}">
+      layout={railed ? 'rail' : 'sidebar'}
+      class="side {railed ? '' : 'grid grid-rows-[auto_1fr] gap-2'}">
       <Navigation.Content>
         <Navigation.Header>
           <Navigation.Trigger
@@ -277,7 +300,7 @@
           </Navigation.Trigger>
         </Navigation.Header>
 
-        {#if sideCollapsed}
+        {#if railed}
           <!-- What is in the thread is exactly what you lose by closing the
                sidebar, so it is the one thing the rail keeps: an icon per kind
                of artifact, and how many. -->
@@ -298,6 +321,7 @@
               onselect={(node) => {
                 if (node.id === 'doc') onopenpage?.('');
                 else if (node.id.startsWith('page:')) onopenpage?.(node.id.slice(5));
+                treeOpen = false;
               }}>
               {#snippet itemActions(node)}
                 {#if node.id.startsWith('page:') && onrenamepage}
@@ -370,7 +394,7 @@
          be reachable from the same corner. Finish leads — it is the act the
          whole thread exists to reach — and delete sits at the far end, away
          from it. -->
-    <div class="hud">
+    <div class="hud hud-row">
       {#if onstate && states.length}
         <Menu positioning={{ placement: 'top-start' }} onSelect={(e: { value: string }) => { if (e.value !== stateId) onstate(e.value); }}>
           <Menu.Trigger>
@@ -486,7 +510,23 @@
   .ttl.edit:hover { background: color-mix(in oklab, var(--text) 7%, transparent); }
   .ttl.edit:focus { background: color-mix(in oklab, var(--accent) 12%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent) 50%, transparent); }
 
-  .chips { display: flex; flex-wrap: nowrap; gap: 0.35rem; margin-left: auto; flex: none; }
+  .chips { display: flex; flex-wrap: nowrap; align-items: center; gap: 0.35rem; margin-left: auto; flex: none; }
+  /* `flex: none`: the pill clips its content, so its automatic minimum width
+     is 0 and the row would squeeze it to nothing. */
+  .due { flex: none; display: inline-flex; align-items: center; }
+  /* A tablet or a narrow window: the chips leave room for the path and the
+     name. Who has it shows only faces (the names are in its title and its
+     list), and a due date not yet set only the calendar. */
+  @media (min-width: 721px) and (max-width: 68rem) {
+    .chips :global(.people-pick .names) { display: none; }
+    .chips :global(.people-pick) { padding-right: 0.3rem; }
+    .chips :global(.people-pick.empty) { padding-inline: 0.45rem; }
+    .due:not(.set) :global([data-scope='date-picker'][data-part='input']) { display: none; }
+    .due:not(.set) :global([data-scope='date-picker'][data-part='control']) { gap: 0; padding-inline: 0.35rem; }
+    /* Skeleton places the trigger absolutely over the input; with no input
+       it has to give the pill its width. */
+    .due:not(.set) :global([data-scope='date-picker'][data-part='trigger']) { position: static; font-size: 1rem; }
+  }
   .chip {
     font-size: 0.72rem;
     padding: 0.1rem 0.5rem;
@@ -645,6 +685,34 @@
   .pin-x:hover, .pin-x:focus-visible { color: var(--text); background: color-mix(in oklab, var(--text) 10%, transparent); outline: none; }
 
   .content { flex: 1; min-width: 0; overflow-y: auto; padding: 1rem 1.5rem 4rem; }
+  /* Below 68rem the AI dock sits a row above the HUD, both over the text:
+     room under the document so its last lines scroll clear of them. */
+  @media (max-width: 68rem) { .content { padding-bottom: 9rem; } }
+  @media (max-width: 720px) { .content { padding-bottom: 11rem; } }
+  /* A phone: the bar in two rows (back, number and name; then the chips,
+     scrolling sideways). The path goes: back already leads there. */
+  @media (max-width: 720px) {
+    .content { padding-inline: 1rem; }
+    /* One row: back, #N and the name, then the tree and the options. No path:
+       on a phone the title is the header. */
+    .crumbs { display: none; }
+    .ttl { flex: 1 1 auto; min-width: 0; }
+    /* In the options panel the chips wrap. */
+    .chips { flex-wrap: wrap; margin-left: 0; flex: 1 1 100%; min-width: 0; }
+  }
+  .tree-btn {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 2.4rem;
+    height: 2.4rem;
+    margin-left: auto;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--muted);
+  }
+  .tree-btn.on { color: var(--text); background: var(--hover); }
 
   /* Same corner and same shape as the board's HUD: it is the same kind of
      control, and a verb that changes place between screens is a verb people
@@ -652,7 +720,7 @@
   .hud {
     position: fixed;
     right: 1rem;
-    bottom: 1rem;
+    bottom: calc(1rem + var(--safe-b));
     z-index: var(--z-chrome);
     display: flex;
     gap: 0.6rem;
@@ -672,8 +740,8 @@
   :global(.state-menu .g-cancelled) { background: #c33; }
   :global(.state-menu .state-check) { flex: none; color: var(--accent); }
   .hud-btn {
-    width: 42px;
-    height: 42px;
+    width: var(--hud-size);
+    height: var(--hud-size);
     display: grid;
     place-content: center;
     font-size: 1.15rem;

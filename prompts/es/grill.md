@@ -2,6 +2,8 @@
 
 Comparte la URL del artefacto. Averigua los hechos que puedas verificar y pide a la persona que decida solo las preguntas cuyos requisitos ya estén resueltos. Usa su idioma.
 
+Si lo abriste con `for`, lo contesta otra persona: está en su Cerebro y contesta en la app. Pregunta, espera y lee como abajo; sólo ella contesta, así que no registres respuestas por ella.
+
 **Pregunta.** Envía las preguntas listas en un solo `artifact_append`, con una entrada `question` por decisión:
 
 ```json

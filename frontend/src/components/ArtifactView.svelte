@@ -11,16 +11,27 @@
   //
   // The agent does NOT draw the tree: each question declares what it depends on,
   // and the edges and colours come from that — answered, on the frontier (can be
-  // answered now), blocked (waits for another). Derived, like heat.
+  // answered now), blocked (waits for another). Derived, like heat. A blocked
+  // question is not answered until its parents are (the server refuses it); a
+  // parent answered in the draft already unlocks it. Between the cards, dotted
+  // arrows say what follows from what.
   //
   // It finds out by itself: every new entry arrives through the stream.
   import { onDestroy, untrack } from 'svelte';
   import Confirm, { type Doom } from './Confirm.svelte';
   import { ApiError, api, type Artifact, type ArtifactQuestion } from '../lib/api';
+  import {
+    acceptAll as acceptAllOf, answersOf, arrowPath, depArrows, keptDrafts, mergedDrafts, pickedChoice, recommendedChoice, restoredDrafts, stateOf, waitsFor, type Draft,
+  } from '../lib/grill';
+  import { draftSaver, refused, type DraftSaver } from '../lib/draftSaver';
   import { live } from '../lib/live.svelte';
   import { ago, when } from '../lib/when';
   import Prose from './Prose.svelte';
   import FocusHeader from './FocusHeader.svelte';
+  import Minimap from './Minimap.svelte';
+  import { roundSections } from '../lib/minimap';
+  import { artifactRights, askedBy, askedTo } from '../lib/forYou';
+  import AskerFace from './AskerFace.svelte';
 
   let { id, onback }: { id: string; onback: () => void } = $props();
 
@@ -32,15 +43,37 @@
   let doom = $state<Doom>(null);
   let readGeneration = 0;
   let stopped = false;
-  const canDelete = $derived(!!art && (art.creator === api.me?.id || api.me?.role === 'lead'));
+  // A grill addressed to someone: its addressee answers it, only its creator
+  // deletes or pins it.
+  const rights = $derived(art ? artifactRights(art, api.me) : { remove: false, pin: false });
+  const canDelete = $derived(rights.remove);
+  const asker = $derived(art ? askedBy(art, api.me?.id) : null);
+  const askee = $derived(art ? askedTo(art, api.me?.id) : null);
   /** what has not been sent yet */
-  let drafts = $state<Record<string, { verdict: 'accepted' | 'override'; text: string }>>({});
+  let drafts = $state<Record<string, Draft>>({});
   /** answered questions being answered again */
   let reopened = $state<Record<string, boolean>>({});
+  // What is picked and not sent yet is kept on the server, for this person and
+  // this artifact, until it is sent: another browser, a reload, or leaving and
+  // coming back does not lose it. The agent hears nothing of it before «Send».
+  type Kept = { drafts: Record<string, Draft>; reopened: Record<string, boolean> };
+  /** the artifact whose kept draft was read into `drafts`: nothing is saved
+   *  before it is, or an empty screen would overwrite it */
+  let draftsFor = '';
+  let saver: DraftSaver<Kept> | null = null;
 
   const isOpen = $derived(art?.status === 'open');
   const questions = $derived(art?.questions ?? []);
+  /** A question's state with the draft: a parent answered here unlocks its children. */
+  const stateHere = (q: ArtifactQuestion) => stateOf(q, questions, drafts);
+  /** Drops the drafts that no longer hold (see `keptDrafts`), only if any. */
+  function prune() {
+    const kept = keptDrafts(questions, drafts, reopened);
+    if (Object.keys(kept).length !== Object.keys(drafts).length) drafts = kept;
+  }
   const rounds = $derived([...new Set(questions.map((q) => q.round))].sort((a, b) => a - b));
+  // The minimap: the rounds, each question a dash in its state's colour.
+  const mapSections = $derived(roundSections(questions, stateHere));
   const pending = $derived(Object.keys(drafts).length);
   const unanswered = $derived(questions.filter((q) => q.state !== 'answered'));
   const handoff = $derived(art?.entries?.find((e) => e.type === 'handoff'));
@@ -51,13 +84,30 @@
     const target=id, owner=api.me?.id, turn=++readGeneration;
     const current = () => !stopped && !deleting && turn===readGeneration && target===id && owner===api.me?.id;
     try {
-      const next = await api.artifact(target);
+      // The kept draft is read once per artifact; until it is, it is asked again.
+      const needDraft = draftsFor !== target;
+      const [next, saved] = await Promise.all([
+        api.artifact(target),
+        needDraft ? api.artifactDraft(target).catch(() => null) : null,
+      ]);
       if (!current()) return;
       art = next;
+      if (needDraft && saved) {
+        const kept = restoredDrafts(null, saved);
+        saver?.known(kept);
+        const merged = mergedDrafts(kept, $state.snapshot({ drafts, reopened }));
+        drafts = merged.drafts;
+        reopened = merged.reopened;
+        draftsFor = target;
+      }
+      // Answered meanwhile (in the terminal, say): those drafts no longer hold.
+      // Handed off, nothing is answered any more.
+      if (next.status !== 'open') { drafts = {}; reopened = {}; }
+      else prune();
       failed = '';
     } catch (e) {
       if (current()) {
-        if (e instanceof ApiError && e.status===404) { art=null; failed=t('This artifact is no longer available.'); }
+        if (e instanceof ApiError && e.status===404) { art=null; drafts={}; reopened={}; failed=t('This artifact is no longer available.'); }
         else failed = (e as Error).message || t('could not read');
       }
     }
@@ -101,10 +151,22 @@
     doom = null;
     failed = '';
     art = null;
+    // What the previous artifact had pending still goes, to that one.
+    void saver?.flush();
+    const target = id;
+    saver = draftSaver((v: Kept) => api.saveArtifactDraft(target, v), { giveUp: refused });
     drafts = {};
     reopened = {};
+    draftsFor = '';
     sent = false;
     untrack(() => { void load(); });
+  });
+  // Every change to the draft is kept (read deep, so a typed answer counts too):
+  // a moment after the last one, and a failed save is tried again while what
+  // is on screen stays as it is.
+  $effect(() => {
+    const snapshot = $state.snapshot({ drafts, reopened });
+    if (draftsFor === id) saver?.set(snapshot);
   });
   const off1 = live.watch('artifact_entries', nudge);
   const off2 = live.watch('artifacts', nudge);
@@ -112,6 +174,7 @@
   // connection, not a row), so ask again while someone is looking.
   const every = setInterval(load, 20_000);
   onDestroy(() => {
+    void saver?.flush();
     stopped=true; ++readGeneration;
     clearInterval(every);
     clearTimeout(soon);
@@ -129,9 +192,7 @@
   }
   /** Picking an option answers with it; if it is the recommended one, accepts it. */
   function pick(q: ArtifactQuestion, choice: string) {
-    const rec = q.recommendation.toLowerCase();
-    const tag = choice.match(/^\(([a-z0-9]+)\)/i)?.[1]?.toLowerCase();
-    drafts[q.id] = tag && rec.startsWith(`(${tag})`)
+    drafts[q.id] = choice === recommendedChoice(q.choices, q.recommendation)
       ? { verdict: 'accepted', text: '' }
       : { verdict: 'override', text: choice };
     sent = false;
@@ -139,9 +200,11 @@
   function undo(q: ArtifactQuestion) {
     delete drafts[q.id];
     delete reopened[q.id];
+    // What it had unlocked waits again.
+    prune();
   }
   function acceptAll() {
-    for (const q of unanswered) if (!drafts[q.id]) drafts[q.id] = { verdict: 'accepted', text: '' };
+    drafts = acceptAllOf(questions, drafts);
     sent = false;
   }
 
@@ -149,11 +212,8 @@
     if (!art || !pending || sending || deleting) return;
     const target=art.id, owner=api.me?.id;
     const current = () => !stopped && !deleting && target===id && owner===api.me?.id;
-    const answers = Object.entries(drafts).map(([question, d]) => ({
-      question,
-      verdict: d.verdict,
-      text: d.verdict === 'override' ? d.text.trim() : '',
-    }));
+    // Parents first: the server refuses a child before its parent.
+    const answers = answersOf(questions, drafts);
     const empty = answers.find((a) => a.verdict === 'override' && !a.text);
     if (empty) {
       failed = t('{question}: write your answer, or accept it', { question: empty.question });
@@ -176,7 +236,7 @@
   }
 
   async function pin() {
-    if (!art || deleting) return;
+    if (!art || deleting || !rights.pin) return;
     const target=art.id, owner=api.me?.id;
     const current = () => !stopped && !deleting && target===id && owner===api.me?.id;
     try {
@@ -213,7 +273,8 @@
       lines.push(`  ${node(q.id)}["${glyph}${label(q.id)} · ${label(q.title)}"]`);
       const deps = (q.depends_on ?? []).filter((d) => known.has(d));
       if (!deps.length) lines.push(`  root --> ${node(q.id)}`);
-      for (const d of deps) lines.push(`  ${node(d)} --> ${node(q.id)}`);
+      // Dotted, like the arrows between the cards: «follows from».
+      for (const d of deps) lines.push(`  ${node(d)} -.-> ${node(q.id)}`);
       lines.push(`  class ${node(q.id)} ${q.state}`);
     }
     lines.push(
@@ -222,6 +283,46 @@
       '  classDef blocked fill:#1e293b,stroke:#475569,color:#94a3b8',
     );
     return `<pre><code class="language-mermaid">${esc(lines.join('\n'))}</code></pre>`;
+  });
+
+  // ---- the arrows between the cards ----
+  // Measured from the cards (where each one's id sits), drawn in a gutter to
+  // their left; which goes where, in which lane, is `depArrows`.
+  let list = $state<HTMLElement>();
+  let anchors = $state<Record<string, number>>({});
+  const arrowId = $props.id();
+  const LANE = 12;
+  const arrows = $derived(depArrows(questions, anchors));
+  const gutter = $derived(arrows.length ? 26 + Math.max(...arrows.map((a) => a.lane)) * LANE : 0);
+  /** What scrolls the page (the app's pane), for the minimap's scroll-spy. */
+  const scroller = $derived.by(() => {
+    let e = list?.parentElement ?? null;
+    while (e && !/(auto|scroll)/.test(getComputedStyle(e).overflowY)) e = e.parentElement;
+    return e;
+  });
+  function measure() {
+    if (!list) return;
+    const top = list.getBoundingClientRect().top;
+    const out: Record<string, number> = {};
+    for (const el of list.querySelectorAll<HTMLElement>('[data-anchor]')) {
+      const r = el.getBoundingClientRect();
+      out[el.dataset.anchor ?? ''] = Math.round(r.top - top + r.height / 2);
+    }
+    if (JSON.stringify(out) !== JSON.stringify(anchors)) anchors = out;
+  }
+  // Cards grow and shrink (a textarea, an answer, the width): measure again.
+  function watchList(el: HTMLElement) {
+    let f = 0;
+    const again = () => { cancelAnimationFrame(f); f = requestAnimationFrame(measure); };
+    const ro = new ResizeObserver(again);
+    ro.observe(el);
+    again();
+    return () => { ro.disconnect(); cancelAnimationFrame(f); };
+  }
+  $effect(() => {
+    void questions;
+    const f = requestAnimationFrame(measure);
+    return () => cancelAnimationFrame(f);
   });
 
   /** Clicking a tree node goes to its card. */
@@ -236,20 +337,27 @@
 
 <div class="art">
   <FocusHeader backLabel={t('Brain')} backDescription={t('Back to Brain')} {onback} title={art?.title ?? t('Temporary artifacts')}>
+    {#if asker}
+      <span class="asked"><AskerFace person={asker} size={22} /> {t("{name}'s agent is asking you", { name: asker.name || t('Someone') })}</span>
+    {:else if askee}
+      <span class="asked"><AskerFace person={askee} size={22} /> {t('Asked to {name}', { name: askee.name || t('Someone') })}</span>
+    {/if}
     {#snippet actions()}
       {#if art}
         <span class="chip"><Icon of={art.kind === 'markdown' ? 'document' : 'fire'} tint /> {art.kind === 'markdown' ? t('.md document · read only') : t('grill')}</span>
         {#if art.watched}
-          <span class="chip watched"><Icon of="eyes" tint /> {t('your agent is waiting for your answers')}</span>
+          <span class="chip watched"><Icon of="eyes" tint /> {asker ? t('their agent is waiting for your answers') : t('your agent is waiting for your answers')}</span>
         {:else if art.live}
           <span class="chip live"><span class="dot"></span> {t('agent active')}</span>
         {/if}
         {#if !isOpen}<span class="chip"><Icon of="check" tint /> {t('handed off')}</span>{/if}
         {#if art.kind === 'grill'}<span class="chip">{t('{answered}/{total} answered', { answered: art.answered, total: art.total })}</span>{:else if art.document}<span class="chip">{t('revision {seq}', { seq: art.document.seq })}</span>{/if}
-        <button class="chip pin" class:on={art.pinned} onclick={pin} disabled={deleting}
-          title={art.pinned ? t('Let it expire') : t('Pin: do not let it expire')}>
-          <Icon of="pin" tint /> {daysLeft(art)}
-        </button>
+        {#if rights.pin}
+          <button class="chip pin" class:on={art.pinned} onclick={pin} disabled={deleting}
+            title={art.pinned ? t('Let it expire') : t('Pin: do not let it expire')}>
+            <Icon of="pin" tint /> {daysLeft(art)}
+          </button>
+        {:else if daysLeft(art)}<span class="chip"><Icon of="pin" tint /> {daysLeft(art)}</span>{/if}
         {#if canDelete}<button class="chip delete-artifact" onclick={remove} disabled={sending || deleting}>
           {#if deleting}<Loading compact label={t('Deleting artifact')} />{:else}<Icon of="trash" danger /> {t('Delete artifact')}{/if}
         </button>{/if}
@@ -298,7 +406,31 @@
         {/if}
       </section>
 
-      <section class="questions">
+      {#if mapSections.length}<Minimap sections={mapSections} {scroller} label={t('navigate the grill')} />{/if}
+      <section class="questions" bind:this={list} {@attach watchList} style:--gutter="{gutter}px">
+        {#if arrows.length}
+          <!-- What follows from what: a dotted arrow from a question to each one
+               that depends on it. Orange while the child still waits. -->
+          <svg class="deps" width={gutter} aria-hidden="true">
+            <defs>
+              <!-- A marker takes its colour from where it is defined, not from
+                   the path: one per colour. -->
+              {#each ['done', 'waiting'] as k (k)}
+                <marker id="{arrowId}-{k}" class={k} viewBox="0 0 6 6" refX="5" refY="3" markerWidth="5" markerHeight="5" orient="auto">
+                  <path d="M 0.5 0.5 L 5 3 L 0.5 5.5" />
+                </marker>
+              {/each}
+            </defs>
+            {#each arrows as a (a.from + '>' + a.to)}
+              {@const child = questions.find((x) => x.id === a.to)}
+              {@const waiting = !!child && waitsFor(child, questions, drafts).includes(a.from)}
+              <path class="dep" class:waiting d={arrowPath(a, gutter, LANE, 15, 7)}
+                marker-end="url(#{arrowId}-{waiting ? 'waiting' : 'done'})">
+                <title>{t('{child} follows from {parent}', { child: a.to, parent: a.from })}</title>
+              </path>
+            {/each}
+          </svg>
+        {/if}
         {#if handoff}
           <div class="handed">
             <Icon of="check" tint /> {t('Handed off {ago}. The work now lives in {n} destination(s) — this record is read-only and expires unless you pin it.', { ago: ago(handoff.at ?? ''), n: ((handoff.data.targets as { kind: string }[]) ?? []).length })}
@@ -306,24 +438,28 @@
         {/if}
 
         {#each rounds as r (r)}
-          <h2>{t('Round {r}', { r })}</h2>
+          <h2 id="round-{r}" class="round">{t('Round {r}', { r })}</h2>
           {#each questions.filter((q) => q.round === r) as q (q.id)}
             {@const d = drafts[q.id]}
-            {@const editing = isOpen && (q.state !== 'answered' || reopened[q.id])}
-            <article id="q-{q.id}" class="card q {q.state}" class:drafted={!!d}>
+            {@const st = stateHere(q)}
+            {@const editing = isOpen && st !== 'blocked' && (q.state !== 'answered' || reopened[q.id])}
+            <article id="q-{q.id}" class="card q {st}" class:drafted={!!d}>
               <header>
-                <span class="qid">{q.id}</span>
+                <span class="qid" data-anchor={q.id}>{q.id}</span>
                 <h3>{q.title}</h3>
-                {#if q.state === 'blocked'}
-                  <span class="wait">{t('waits for {ids}', { ids: (q.depends_on ?? []).join(', ') })}</span>
+                {#if st === 'blocked'}
+                  <span class="wait">{t('waits for {ids}', { ids: waitsFor(q, questions, drafts).join(', ') })}</span>
+                {:else if q.depends_on?.length}
+                  <span class="wait">{t('follows from {ids}', { ids: q.depends_on.join(', ') })}</span>
                 {/if}
               </header>
               <Prose html={q.body_html ?? ''} compact />
               {#if q.choices?.length}
+                {@const picked = pickedChoice(q, d, !!reopened[q.id])}
                 <div class="choices">
                   {#each q.choices as c (c)}
                     <button class="pick choice" disabled={!editing}
-                      class:on={d?.verdict === 'override' && d.text === c}
+                      class:on={picked === c} aria-pressed={picked === c}
                       onclick={() => pick(q, c)}>{c}</button>
                   {/each}
                 </div>
@@ -410,6 +546,7 @@
   }
   .chip.live { border-color: tomato; display: inline-flex; align-items: center; gap: 0.4rem; }
   .chip .dot { width: 8px; height: 8px; border-radius: 999px; background: tomato; }
+  .asked { display: inline-flex; flex: none; align-items: center; gap: 0.4rem; color: var(--text); font-size: 0.8rem; font-weight: 600; }
   .chip.watched { border-color: #22c55e; color: #4ade80; }
   .pin { cursor: pointer; }
   .pin.on { border-color: var(--accent); color: var(--accent); }
@@ -436,6 +573,16 @@
   .note { padding: 0.4rem 0.7rem; border-left: 2px solid var(--line); margin: 0.3rem 0; }
   .note :global(.prose) { font-size: 17px; line-height: 1.6; }
 
+  /* The arrows' gutter, left of the cards: as wide as the lanes need. */
+  .questions { position: relative; padding-left: var(--gutter, 0px); }
+  .deps { position: absolute; top: 0; left: 0; height: 100%; overflow: visible; pointer-events: none; }
+  .deps .dep { fill: none; stroke: var(--muted); stroke-width: 2.6; stroke-dasharray: 0.1 6.5; stroke-linecap: round; opacity: 0.9; }
+  .deps .dep.waiting { stroke: #f97316; }
+  .deps marker path { fill: none; stroke-width: 1; stroke-linecap: round; stroke-linejoin: round; }
+  .deps marker.done path { stroke: var(--muted); }
+  .deps marker.waiting path { stroke: #f97316; }
+
+  .round { scroll-margin-top: 5rem; }
   .q { padding: 1.3rem 1.5rem; margin-bottom: 1.1rem; border: 1px solid var(--line); border-radius: 14px; scroll-margin-top: 5rem; }
   .q.frontier { border-color: #f97316; }
   .q.answered { opacity: 0.85; }
@@ -500,7 +647,7 @@
   .send {
     position: fixed;
     left: 50%;
-    bottom: 1rem;
+    bottom: calc(1rem + var(--safe-b));
     transform: translateX(-50%);
     z-index: var(--z-chrome);
     display: flex;

@@ -23,8 +23,9 @@ import (
 //
 // A bet is a bubble carrying its pitch, the cycle it was bet for and the
 // appetite, owned by one or more people of the team, who break it down into
-// threads. Past its cycle and still open, it is over its appetite: derived,
-// never stored, and nothing closes it by itself. Continuing is betting again.
+// threads. When its cycle ends still open, Super Cut closes it (supercut.go);
+// one reopened after that, past its cycle, is over its appetite (derived).
+// Continuing is betting again.
 //
 // None of it warms anything: a pitch is not work, and a bet's bubble is warmed
 // by its threads like any other.

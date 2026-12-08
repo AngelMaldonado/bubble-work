@@ -16,6 +16,9 @@
   let key = $state('');
   let model = $state('');
   let transcribe = $state('');
+  let imageModel = $state('');
+  // "Check" on the image model: drawing one small image takes a while.
+  let imageCheck = $state<{ ok: boolean; text: string } | null>(null);
   let models = $state<string[]>([]);
   let tested = $state('');
   let msg = $state('');
@@ -28,6 +31,7 @@
       baseUrl = cfg.base_url ?? '';
       model = cfg.model ?? '';
       transcribe = cfg.transcribe_model ?? '';
+      imageModel = cfg.image_model ?? '';
     } catch (e) {
       msg = (e as Error).message;
     }
@@ -46,6 +50,12 @@
     ['Qwen', /^qwen/i],
     ['DeepSeek', /^deepseek/i],
   ];
+  // The image models the proxy offers (gpt-image-2, gpt-image-2.5…), and the
+  // saved one even when it no longer lists it.
+  const imageModels = $derived.by(() => {
+    const ids = models.filter((m) => /image/i.test(m));
+    return imageModel && !ids.includes(imageModel) ? [imageModel, ...ids] : ids;
+  });
   const groups = $derived.by(() => {
     const all = model && !models.includes(model) ? [model, ...models] : models;
     const out = new Map<string, string[]>();
@@ -111,7 +121,7 @@
     busy = 'save';
     msg = '';
     try {
-      cfg = await api.saveAiConfig({ base_url: baseUrl.trim(), api_key: key.trim(), model: model.trim(), transcribe_model: transcribe.trim() });
+      cfg = await api.saveAiConfig({ base_url: baseUrl.trim(), api_key: key.trim(), model: model.trim(), transcribe_model: transcribe.trim(), image_model: imageModel.trim() });
       key = '';
       saved = true;
       setTimeout(() => (saved = false), 1800);
@@ -122,12 +132,27 @@
     }
   }
 
+  // Draws one small, low-quality image with the SAVED proxy and the typed model.
+  async function checkImage() {
+    busy = 'image';
+    imageCheck = null;
+    try {
+      const r = await api.testImage(imageModel.trim());
+      imageCheck = { ok: true, text: t('✓ {model} drew an image, {ms} ms', { model: r.model, ms: r.ms }) };
+    } catch (e) {
+      imageCheck = { ok: false, text: (e as Error).message };
+    } finally {
+      busy = '';
+    }
+  }
+
   async function clear() {
     busy = 'clear';
     msg = '';
     try {
       cfg = await api.saveAiConfig({ clear: true });
-      baseUrl = model = key = tested = transcribe = '';
+      baseUrl = model = key = tested = transcribe = imageModel = '';
+      imageCheck = null;
       models = [];
     } catch (e) {
       msg = (e as Error).message;
@@ -147,7 +172,7 @@
   {#if !cfg}
     {#if !msg}<Loading label={t('Loading the AI')} />{/if}
   {:else}
-    <form class="set-card" onsubmit={save}>
+    <form class="set-card ai-form" onsubmit={save}>
       <div class="set-row">
         <h3 class="m-0 grow">Proxy</h3>
         <span class="state" class:on={cfg.configured}>{cfg.configured ? t('Ready') : t('Not configured')}</span>
@@ -188,6 +213,26 @@
         <datalist id="ai-models">{#each models as m (m)}<option value={m}></option>{/each}</datalist>
         <small class="help">{t('The model that turns WhatsApp voice notes into text, through')} <code>/audio/transcriptions</code>. {t('Empty: voice notes are kept untranscribed.')}</small>
       </label>
+      <div class="field">
+        <label for="ai-image-model">{t('Image model')}</label>
+        <div class="set-row">
+          {#if imageModels.length}
+            <div class="grow">
+              <FilterPick items={imageModels.map((m) => ({ value: m, label: m }))} value={imageModel}
+                label={t('Image model')} any={t('No image model')} onchange={(v) => (imageModel = v)} />
+            </div>
+          {:else}
+            <input id="ai-image-model" class="input grow" placeholder="gpt-image-2" bind:value={imageModel}
+              autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" />
+          {/if}
+          <button type="button" class="btn btn-sm preset-tonal-surface" disabled={!!busy || !imageModel.trim() || !cfg.base_url || !cfg.key_hint}
+            title={t('Draws one small image with the saved proxy')} onclick={checkImage}>
+            {#if busy === 'image'}<Loading compact label={t('Drawing…')} />{:else}{t('Check')}{/if}
+          </button>
+        </div>
+        <small class="help">{t('For project mascots. gpt-image-2 through CLIProxyAPI.')} {t('Empty: projects keep their band icons.')}</small>
+        {#if imageCheck}<small class="help" class:ok={imageCheck.ok} class:err={!imageCheck.ok} role="status">{imageCheck.text}</small>{/if}
+      </div>
       <div class="set-row">
         <button type="button" class="btn btn-sm preset-tonal-surface" disabled={!!busy || !baseUrl.trim() || (!key.trim() && !cfg.key_hint)} onclick={() => test()}>
           {#if busy === 'test'}<Loading compact label={t('Testing')} />{:else}{t('Test connection')}{/if}
@@ -215,6 +260,9 @@
 </section>
 
 <style>
+  /* Room between the fields: each is a label, its control and its help. */
+  .ai-form { display: flex; flex-direction: column; gap: 1.1rem; }
+  .ai-form :global(h3) { margin-bottom: 0; }
   .help { margin: 0; color: var(--faint); font-size: 0.88rem; line-height: 1.45; }
   .grow { flex: 1; }
   .field { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.92rem; color: var(--muted); }

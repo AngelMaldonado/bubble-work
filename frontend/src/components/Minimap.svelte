@@ -13,49 +13,42 @@
   //     root and kills any `backdrop-filter` inside it;
   //   · no `backdrop-filter` on the rail either — a fixed element nested under a
   //     stacking context samples an empty backdrop in Chromium. Solid fill.
+  // Now shared: the board's bands and a grill's rounds both come as sections
+  // (lib/minimap.ts), so the same rail navigates either.
   import { onMount } from 'svelte';
   import { t } from '../lib/i18n';
-  import type { Lifecycle } from '../lib/api';
-  import { bandFace, bandName, bandOrder } from '../lib/bands';
-
-  export type MapItem = { id: string; name: string; life: Lifecycle };
+  import type { MapSection } from '../lib/minimap';
 
   let {
-    items,
+    sections,
     // What actually scrolls. The board used to move the window; now the shell is
     // fixed and only the pane scrolls, and a spy listening to the wrong box sees
     // nothing move at all.
     scroller = null,
-  }: { items: MapItem[]; scroller?: HTMLElement | null } = $props();
+    label = t('navigate the board'),
+  }: { sections: MapSection[]; scroller?: HTMLElement | null; label?: string } = $props();
 
-  // Empty bands are dropped HERE and nowhere else: the board draws them because
-  // an empty band is a fact about the work, but a dash column with a gap in it
-  // just looks broken.
-  const groups = $derived(
-    bandOrder
-      .map((band) => ({ band, items: items.filter((i) => i.life === band) }))
-      .filter((g) => g.items.length > 0),
-  );
+  const groups = $derived(sections);
 
   let active = $state<string>('');
 
-  function go(id: string) {
-    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  function go(anchor: string) {
+    document.getElementById(anchor)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
-  function goBand(band: string) {
-    document.getElementById('band-' + band)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  function goSection(anchor: string) {
+    document.getElementById(anchor)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   // Scroll-spy: whichever band last crossed the line near the top of the
   // viewport is the one being read.
   function sync() {
     const line = 140;
-    let now = groups[0]?.band ?? '';
+    let now = groups[0]?.key ?? '';
     for (const g of groups) {
-      const el = document.getElementById('band-' + g.band);
+      const el = document.getElementById(g.anchor);
       if (!el) continue;
       if (el.getBoundingClientRect().top > line) break;
-      now = g.band;
+      now = g.key;
     }
     // At the very bottom the last band never crosses the line, so it would
     // never light up. Say so explicitly rather than leaving it dark.
@@ -63,7 +56,7 @@
     const atEnd = box
       ? box.scrollTop + box.clientHeight >= box.scrollHeight - 2
       : innerHeight + scrollY >= document.documentElement.scrollHeight - 2;
-    if (atEnd) now = groups.at(-1)?.band ?? now;
+    if (atEnd) now = groups.at(-1)?.key ?? now;
     active = now;
   }
 
@@ -89,22 +82,22 @@
   });
 </script>
 
-<aside class="minimap" aria-label={t('navigate the board')}>
+<aside class="minimap" aria-label={label}>
   <div class="inner">
     <div class="list">
-      {#each groups as g (g.band)}
-        <div class="sec lvl-{g.band}" class:active={active === g.band}>
+      {#each groups as g (g.key)}
+        <div class="sec" class:active={active === g.key} style:--dot={g.dot}>
           <button
             class="sechead"
-            onclick={() => goBand(g.band)}
-            title="{bandName(g.band)} ({g.items.length})">
-            <span class="ico"><Icon of={bandFace(g.band)} tint /></span>
-            <span class="lbl">{bandName(g.band)}</span>
+            onclick={() => goSection(g.anchor)}
+            title="{g.label} ({g.items.length})">
+            {#if g.icon}<span class="ico"><Icon of={g.icon} tint /></span>{/if}
+            <span class="lbl">{g.label}</span>
             <span class="cnt">{g.items.length}</span>
           </button>
           <div class="items">
-            {#each g.items as b (b.id)}
-              <button class="item" onclick={() => go('bw-' + b.id)} title={b.name}>
+            {#each g.items as b (b.anchor)}
+              <button class="item" onclick={() => go(b.anchor)} title={b.name} style:--dot={b.dot}>
                 <span class="dash"></span>
                 <span class="iname">{b.name}</span>
               </button>
@@ -117,11 +110,6 @@
 </aside>
 
 <style>
-  .lvl-hot { --dot: var(--hot); }
-  .lvl-dormant { --dot: var(--dormant); }
-  .lvl-rip { --dot: var(--rip); }
-  .lvl-closed { --dot: var(--closed); }
-
   .minimap {
     position: fixed;
     z-index: var(--z-chrome);

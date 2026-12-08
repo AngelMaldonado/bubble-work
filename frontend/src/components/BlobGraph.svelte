@@ -1,13 +1,15 @@
 <script lang="ts" generics="N extends GraphNode">
+  import { narrow, touch } from '../lib/viewport.svelte';
   import { onMount, untrack, type Snippet } from 'svelte';
   // The Blobs view: one blob per tag, one point per bubble or thread, and only
   // the declared relations as edges. The position is fixed (`graphLayout`);
   // dragging moves the reading, it classifies nothing.
-  import { graphLayout, fitCamera, zoomCamera, groupFontSize, levels, rank, type Point, type Camera, type GraphGroup, type GraphLink, type MapKind, type GraphNode, type Level } from '../lib/graph';
+  import { fitLabels, graphLayout, readableLayout, fitCamera, zoomCamera, pinchCamera, groupFontSize, NODE_SPACING, levels, rank, type Point, type Camera, type GraphGroup, type GraphLink, type MapKind, type GraphNode, type Level } from '../lib/graph';
   import { bandName } from '../lib/bands';
   import Icon from './Icon.svelte';
   import { STATE_SPHERE, type Look, type Sphere } from '../lib/encoding';
   import { t } from '../lib/i18n';
+  import FitIcon from '@lucide/svelte/icons/maximize-2';
 
   let { nodes, universe, groups: blobs, links, kind, resetKey, onopen, onfury, fury: showFury = true, height = 'clamp(30rem, 62dvh, 48rem)', canvas = false, title = '', empty = '', looks, ongroup, groupMeta, legend, padTop = 0, tools }: {
     nodes: N[]; universe: N[]; groups: GraphGroup[]; links: GraphLink[];
@@ -51,7 +53,6 @@
     return out;
   });
   const sphereId = (n: N) => spheres.get(lookOf(n).sphere.key)?.i ?? 0;
-  const layout = $derived(graphLayout(universe, blobs));
   const groups = $derived(blobs.map((blob) => {
     const members = nodes.filter((p) => p.group === blob.id);
     const open = members.filter((p) => p.life !== 'closed');
@@ -61,7 +62,33 @@
   let wrapper: HTMLDivElement;
   let svg: SVGSVGElement;
   let size = $state({ width: 1000, height: 550 });
+  // On the canvas the title floats on top and the legend and HUD below: what
+  // is framed is the free band between them, not the whole height.
+  // On a phone the title and the controls are one row (or none, in the
+  // Dump), and below sit only the legend and the HUD.
+  const bandTop = () => (narrow.on ? (title ? 70 : 20) : size.width < 650 ? 130 : 80) + padTop;
+  const bandBottom = () => (narrow.on ? 150 : size.width < 1320 ? 170 : 115);
+  const band = () => Math.max(120, size.height - bandTop() - bandBottom());
+  // A phone held upright lays the blobs out in portrait, so they stay big
+  // enough for their names to read once fitted (a desktop keeps landscape).
+  const portrait = $derived(narrow.on && canvas ? Math.max(0.55, Math.min(1.2, size.width / Math.max(240, size.height - 260))) : undefined);
+  // There the names get the room they take at the zoom that shows it all
+  // (lib/graph: readableLayout); the rest of the time, the plain layout.
+  const layout = $derived(portrait
+    ? readableLayout(universe, blobs, portrait, size.width, band())
+    : graphLayout(universe, blobs, portrait));
   let camera = $state<Camera>({ x: 0, y: 0, scale: 1 });
+  // On a phone, zoomed out, the names that would land on a bigger blob's
+  // wait until there is room for them (lib/graph: fitLabels). Null: all.
+  const named = $derived.by(() => {
+    if (!narrow.on || !canvas) return null;
+    const s = camera.scale, fs = groupFontSize(s);
+    return fitLabels(groups.map((g) => ({
+      id: g.id, x: g.anchor.x, weight: g.members.length,
+      top: g.anchor.y - g.anchor.radius - 38 / s - fs, bottom: g.anchor.y - g.anchor.radius - 14 / s,
+      width: Math.max(g.name.length * fs * 0.55, (22 * 12 * 0.55) / s),
+    })), 10 / s);
+  });
   let hover = $state('');
   const prefix = `model-graph-${Math.random().toString(36).slice(2)}`;
   let gesture: { pointer: number; id?: string; fury: boolean; x: number; y: number; origin: Point; moved: boolean } | undefined;
@@ -80,8 +107,21 @@
     if (!canvas) { camera = fitCamera(points, size.width, size.height); return; }
     // On the canvas, the title floats on top and the legend and HUD below: it
     // frames in the free band between them, not the whole height.
-    const top = (size.width < 650 ? 130 : 80) + padTop, bottom = size.width < 1320 ? 170 : 115;
-    const c = fitCamera(points, size.width, Math.max(120, size.height - top - bottom));
+    const top = bandTop(), bottom = bandBottom();
+    let c = fitCamera(points, size.width, band());
+    // On a phone the names are what overflow: frame them too. Their size on
+    // screen depends on the zoom, so twice is enough to settle.
+    if (narrow.on) {
+      for (let i = 0; i < 2; i++) {
+        const half = (name: string) => (name.length * groupFontSize(c.scale) * 0.55) / 2 + 12 / c.scale;
+        const names = groups.flatMap((g) => {
+          // Where the name is drawn: 38 px over the blob on screen, plus its height.
+          const y = g.anchor.y - g.anchor.radius - 44 / c.scale - groupFontSize(c.scale);
+          return [{ x: g.anchor.x - half(g.name), y }, { x: g.anchor.x + half(g.name), y }];
+        });
+        c = fitCamera([...points, ...names], size.width, band());
+      }
+    }
     camera = { ...c, y: c.y - (top - bottom) / 2 / c.scale };
   }
   onMount(() => {
@@ -96,6 +136,14 @@
     void resetKey; void size;
     untrack(fit);
   });
+  // On a phone, again when what is drawn takes its shape: the first nodes,
+  // and the blobs and their names (the Dump's themes arrive after its notes).
+  // Fitted before them, the camera framed nothing and stayed at zoom 1 over a
+  // map larger than the screen. A refresh that changes neither keeps the view.
+  const shape = $derived(narrow.on && nodes.length ? blobs.map((b) => `${b.id}:${b.name}`).join('|') : '');
+  $effect(() => {
+    if (shape) untrack(fit);
+  });
   const openCount = $derived(nodes.filter((n) => n.life !== 'closed').length);
   // The lens: where the cursor passes, the map grows like the macOS dock.
   // Nearby bubbles grow progressively (more the closer they are) and spread
@@ -106,6 +154,11 @@
   const LENS_PX = 150; // lens radius on screen
   const LENS_K = 2.2; // how much it spreads what is close
   let lens = $state<Point | null>(null); // the cursor, in the world
+  // A finger has no hover: every name shows, cut to the room between
+  // neighbours at this zoom (11 px type, ~6 px a letter). Pinching in shows
+  // more of each, and below five letters none.
+  const tapRoom = $derived(Math.floor((NODE_SPACING[kind] * camera.scale * 0.95) / 6.2));
+  const cut = (name: string, room: number) => (name.length <= room ? name : `${name.slice(0, Math.max(1, room - 1)).trimEnd()}…`);
   function nodeRadius() {
     return kind === 'bubbles' ? Math.max(15, 9 / camera.scale) : Math.max(7, 4.5 / camera.scale);
   }
@@ -200,8 +253,28 @@
     if (hover && current <= HOLD_PX) return hover;
     return bestD <= HOVER_PX ? best : '';
   }
+  // Two fingers zoom (lib/graph: pinchCamera); one drags, as the mouse does.
+  const fingers = new Map<number, Point>();
+  let pinch: { camera: Camera; from: [Point, Point] } | undefined;
+  function fromCentre(event: PointerEvent): Point {
+    const rect = svg.getBoundingClientRect();
+    return { x: event.clientX - rect.left - rect.width / 2, y: event.clientY - rect.top - rect.height / 2 };
+  }
+  const pair = () => [...fingers.values()].slice(0, 2) as [Point, Point];
   function down(event: PointerEvent) {
-    if (event.button !== 0 || gesture) return;
+    if (event.pointerType === 'touch') {
+      fingers.set(event.pointerId, fromCentre(event));
+      if (fingers.size === 2) {
+        // A second finger turns the drag into a pinch; nothing opens after it.
+        gesture = undefined;
+        grabbing = false;
+        clickCandidate = undefined;
+        pinch = { camera, from: pair() };
+        svg.setPointerCapture(event.pointerId);
+        return;
+      }
+    }
+    if (event.button !== 0 || gesture || pinch) return;
     clickCandidate = undefined;
     const target = (event.target as Element).closest('[data-piece]');
     // The highlighted one (the closest) opens, even if a pushed neighbour ended
@@ -212,6 +285,11 @@
     svg.setPointerCapture(event.pointerId);
   }
   function move(event: PointerEvent) {
+    if (fingers.has(event.pointerId)) fingers.set(event.pointerId, fromCentre(event));
+    if (pinch) {
+      if (fingers.size >= 2) camera = pinchCamera(pinch.camera, pinch.from, pair());
+      return;
+    }
     if (!gesture) {
       if (event.pointerType !== 'touch') { hover = nearest(event); aim(event); }
       return;
@@ -223,6 +301,12 @@
     camera = { ...camera, x: gesture.origin.x - dx / camera.scale, y: gesture.origin.y - dy / camera.scale };
   }
   function up(event: PointerEvent) {
+    fingers.delete(event.pointerId);
+    if (pinch) {
+      if (svg.hasPointerCapture(event.pointerId)) svg.releasePointerCapture(event.pointerId);
+      if (fingers.size === 0) pinch = undefined;
+      return;
+    }
     if (!gesture || gesture.pointer !== event.pointerId) return;
     const current = gesture;
     gesture = undefined;
@@ -278,7 +362,7 @@
           <button aria-label={t('Zoom out map')} title={t('Zoom out')} onclick={() => zoom(1 / 1.25)}>−</button>
           <span aria-live="polite">{Math.round(camera.scale * 100)}%</span>
           <button aria-label={t('Zoom in map')} title={t('Zoom in')} onclick={() => zoom(1.25)}>+</button>
-          <button aria-label={t('Fit')} title={t('Fit all')} onclick={fit}>⤢</button>
+          <button aria-label={t('Fit')} title={t('Fit all')} onclick={fit}><span class="fit-g">⤢</span><FitIcon class="fit-i" aria-hidden="true" /></button>
         </div>
         <!-- To the right of the zoom, without moving the title's row. -->
         {#if tools}<div class="tools">{@render tools()}</div>{/if}
@@ -366,7 +450,7 @@
     <g class="labels" aria-hidden="true">
       <!-- Blob titles go on top too: a blob that swells with the lens does not
            cover its own name. -->
-      {#each groups as group (group.id)}
+      {#each groups.filter((g) => !named || named.has(g.id)) as group (group.id)}
         <text class="group-name" style={`font-size:${groupFontSize(camera.scale)}px`} x={group.anchor.x} y={group.anchor.y - group.anchor.radius - 38 / camera.scale} text-anchor="middle">{group.name}</text>
         <text class="group-meta" style={`font-size:${12 / camera.scale}px`} x={group.anchor.x} y={group.anchor.y - group.anchor.radius - 18 / camera.scale} text-anchor="middle">{groupMeta ? groupMeta(group) : kind === 'bubbles' ? (group.open === 1 ? t('1 bubble open') : t('{n} bubbles open', { n: group.open })) : (group.open === 1 ? t('1 thread open') : t('{n} threads open', { n: group.open }))}{showFury ? t(' · max. {level}', { level: levels[group.max] }) : ''}</text>
       {/each}
@@ -378,12 +462,12 @@
           {@const isHover = hover === node.id}
           <!-- Only the name of the bubble under the cursor (or focused): the
                others are not drawn. -->
-          {#if focused === node.id || isHover}
+          {#if focused === node.id || isHover || (touch.on && tapRoom >= 5)}
           <g class="label-slot" transform={`translate(${p.x} ${p.y})`}>
             <text class="node-label shown" class:hovered={isHover}
               style:transform={f ? `translate(${f.x}px, ${f.y}px)` : undefined}
               style={`font-size:${(isHover ? 16 : 11) / camera.scale}px`}
-              y={nodeRadius() * lookOf(node).size * k + (isHover ? 22 : 17) / camera.scale} text-anchor="middle">{node.name}</text>
+              y={nodeRadius() * lookOf(node).size * k + (isHover ? 22 : 17) / camera.scale} text-anchor="middle">{focused === node.id || isHover ? node.name : cut(node.name, tapRoom)}</text>
           </g>
           {/if}
         {/each}
@@ -487,5 +571,17 @@
     .graph-tools { gap: 0.3rem; }
     .graph-legend { font-size: 0.61rem; }
     .graph-legend span:last-child { display: none; }
+  }
+  /* A phone zooms with two fingers: of the controls, only fit stays. One
+     row, as My Space: the title on the left, fit and the filters on the
+     right, all at the title's height. */
+  @media (max-width: 720px) {
+    .topbar { display: flex; flex-direction: row; align-items: center; gap: 0.5rem; }
+    .head { order: 1; flex: 0 1 auto; min-width: 0; }
+    .topbar > .ctrl-wrap { order: 2; align-self: center; margin-left: auto; display: flex; align-items: center; gap: 0.5rem; }
+    .tools { position: static; transform: none; }
+    .ctrl > :not(:last-child) { display: none; }
+    .ctrl { padding: 0; }
+    .ctrl button { width: 40px; height: 40px; display: grid; place-items: center; }
   }
 </style>

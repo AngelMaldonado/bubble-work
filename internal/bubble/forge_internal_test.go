@@ -74,3 +74,33 @@ func TestCutGuide(t *testing.T) {
 		t.Errorf("nil keeps every block, got %q", got)
 	}
 }
+
+func TestGitHubNames(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://github.com/acme/engine":      "acme/engine",
+		"https://github.com/acme/engine.git":  "acme/engine",
+		"https://www.github.com/acme/engine/": "acme/engine",
+		"https://gitlab.com/acme/engine":      "",
+		"https://github.com/acme":             "",
+		"https://github.com/acme/engine/tree": "",
+	} {
+		if got := ghFullName(in); got != want {
+			t.Errorf("ghFullName(%q) = %q, want %q", in, got, want)
+		}
+	}
+	// git's own ids: the empty blob, and "hello\n".
+	if got := gitBlobSHA(nil); got != "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391" {
+		t.Errorf("empty blob %s", got)
+	}
+	if got := gitBlobSHA([]byte("hello\n")); got != "ce013625030ba8dba906f756967f9e9ca394464a" {
+		t.Errorf("hello blob %s", got)
+	}
+	for p, want := range map[string]bool{
+		"docs/a.md": true, "docs/x/y.MD": true, "docs/d.excalidraw": true,
+		"docs/logo.png": false, "README.md": false, "docsy/a.md": false, "src/docs/a.md": false,
+	} {
+		if wikiFile(p) != want {
+			t.Errorf("wikiFile(%q) = %v", p, !want)
+		}
+	}
+}

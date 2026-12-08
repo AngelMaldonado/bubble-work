@@ -48,3 +48,33 @@ export function cycleNow(start: string | undefined, weeks: number | undefined, c
     end: new Date(e),
   };
 }
+
+/** What the screen's frame shows (CycleFrame): a cycle's last `endingDays`
+ *  are "ending", a cooldown is "cooldown", the rest of a cycle "building". */
+export type CyclePhase = 'building' | 'ending' | 'cooldown';
+
+export function cyclePhase(c: CycleNow | null, endingDays = 3, now = new Date()): CyclePhase | null {
+  if (!c) return null;
+  if (c.kind === 'cooldown') return 'cooldown';
+  return c.end.getTime() - now.getTime() <= Math.max(1, endingDays) * DAY ? 'ending' : 'building';
+}
+
+/** The cycle whose end the Super Cut scene shows: in a cooldown, the cycle it
+ *  follows (Super Cut closed that cycle's bets still open). Null otherwise. */
+export function endedCycle(c: CycleNow | null): number | null {
+  return c?.kind === 'cooldown' ? c.number : null;
+}
+
+export type TallyCard = { key: 'bets' | 'bubbles' | 'threads' | 'grills'; done: number; open: number; total: number; share: number };
+
+/** The Super Cut scene's stats, one card per kind in a fixed order: done,
+ *  open, their total and the share done (0 with nothing to count). */
+export function tallyCards(stats: Record<TallyCard['key'], { done: number; open: number }> | undefined): TallyCard[] {
+  if (!stats) return [];
+  return (['bets', 'bubbles', 'threads', 'grills'] as const).map((key) => {
+    const done = Math.max(0, stats[key]?.done ?? 0);
+    const open = Math.max(0, stats[key]?.open ?? 0);
+    const total = done + open;
+    return { key, done, open, total, share: total ? done / total : 0 };
+  });
+}

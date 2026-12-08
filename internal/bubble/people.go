@@ -123,9 +123,8 @@ func liveLeads(app core.App) (int, error) {
 	return n, err
 }
 
-// keepAGlobalLead: removing the role from yourself, or from the last global
-// lead, leaves the department with nobody to shape the plan or manage people —
-// and only a superuser from the dashboard could fix it.
+// keepAGlobalLead: the records API keeps the same locks as SetPersonRole
+// (canDropGlobalLead).
 func keepAGlobalLead(e *core.RecordRequestEvent) error {
 	info, err := e.RequestInfo()
 	if err != nil {
@@ -135,16 +134,7 @@ func keepAGlobalLead(e *core.RecordRequestEvent) error {
 	if !sets || e.Record.Original().GetString("role") != "lead" || role == "lead" {
 		return e.Next()
 	}
-	if e.Auth != nil && e.Auth.Id == e.Record.Id {
-		err := i18n.Errorf("you cannot remove the global lead role from yourself: ask another lead")
-		return e.BadRequestError(err.Error(), err)
-	}
-	n, err := liveLeads(e.App)
-	if err != nil {
-		return err
-	}
-	if n <= 1 {
-		err := i18n.Errorf("this is the last global lead: name another before removing the role")
+	if err := canDropGlobalLead(e.App, e.Auth, e.Record); err != nil {
 		return e.BadRequestError(err.Error(), err)
 	}
 	return e.Next()

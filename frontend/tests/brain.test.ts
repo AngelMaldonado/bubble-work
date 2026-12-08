@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { Artifact, GrillSession, PersonalNote, Report } from '../src/lib/api';
-import { brainFeed } from '../src/lib/brain';
+import { brainFeed, grillGroups } from '../src/lib/brain';
 
 const at = (day: number) => `2026-11-${day} 08:00:00.000Z`;
 const note = (id: string, day: number): PersonalNote => ({
@@ -27,4 +27,17 @@ test('Brain counts distinct categories and sorts every source by recent activity
   });
   expect(feed.entries.map((e) => e.id)).toEqual(['new grill', 'collected', 'thought', 'markdown', 'hosted grill', 'sticky', 'old grill']);
   expect(feed.counts).toEqual({ thoughts: 1, grills: 3, artifacts: 1, notes: 1, reports: 1 });
+});
+
+test('Grills split into to answer and answered', () => {
+  const done = { ...artifact('done', 'grill', 'open', 20), answered: 2, waiting: 0 };
+  const empty = { ...artifact('not asked yet', 'grill', 'open', 20), total: 0, answered: 0, waiting: 0 };
+  const feed = brainFeed({
+    thoughts: [], notes: [], reports: [],
+    artifacts: [artifact('half', 'grill', 'open', 21), done, empty, artifact('handed', 'grill', 'handed_off', 22)],
+    sessions: [session('chat waiting', 'plan', 23), session('chat idle', 'spec', 24)],
+  });
+  const { pending, answered } = grillGroups(feed.entries, (e) => e.id === 'chat waiting');
+  expect(pending.map((e) => e.id).sort()).toEqual(['chat waiting', 'half', 'not asked yet']);
+  expect(answered.map((e) => e.id).sort()).toEqual(['chat idle', 'done', 'handed']);
 });

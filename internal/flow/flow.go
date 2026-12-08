@@ -277,3 +277,31 @@ func Betting(anchor time.Time, weeks, cooldown int, now time.Time) (current, nex
 	}
 	return current, Cycle(anchor, weeks, cooldown, last.Number+1)
 }
+
+// ActiveAt are the threads committed, started or in review at `t`, as the
+// flow log has them: what a period left open when it ended.
+func ActiveAt(moves []Move, t time.Time) []string {
+	group := map[string]string{}
+	at := map[string]time.Time{}
+	for _, m := range moves {
+		when := m.At
+		if m.Baseline {
+			when = time.Time{}
+		}
+		if when.After(t) {
+			continue
+		}
+		if prev, ok := at[m.Thread]; ok && when.Before(prev) {
+			continue
+		}
+		group[m.Thread], at[m.Thread] = m.To, when
+	}
+	out := []string{}
+	for id, g := range group {
+		if active(g) {
+			out = append(out, id)
+		}
+	}
+	sort.Strings(out)
+	return out
+}

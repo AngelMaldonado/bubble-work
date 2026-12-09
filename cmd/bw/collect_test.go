@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -8,6 +9,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 func TestShellSourceIsScoped(t *testing.T) {
@@ -133,5 +135,64 @@ func TestOwed(t *testing.T) {
 	}
 	if got := (CollectState{}).owed(ep, []string{"2026-12-03"}); !slices.Equal(got, []string{"2026-12-03"}) {
 		t.Fatalf("without auto_since, owed = %v", got)
+	}
+}
+
+func TestCutsKeepUTF8(t *testing.T) {
+	// "á" is two bytes: a byte cut at 1 would split it.
+	if got := cutBytes("áé", 1); got != "" {
+		t.Fatalf("cutBytes split a character: %q", got)
+	}
+	long := strings.Repeat("a", 399) + "ñandú 🎉 " + strings.Repeat("é", 500)
+	for _, s := range []string{capText(long, 400), message("user", time.Now(), long), message("assistant", time.Now(), long)} {
+		if !utf8.ValidString(s) {
+			t.Fatalf("invalid UTF-8 after a cut: %q", s)
+		}
+	}
+}
+
+func TestOpenAIStrictSchema(t *testing.T) {
+	in := json.RawMessage(`{"type":"object","additionalProperties":false,"required":["a"],"properties":{
+		"a":{"type":"string"},
+		"b":{"type":"string","enum":["","x"]},
+		"c":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["d"],"properties":{
+			"d":{"type":"string"},"e":{"type":"boolean"}}}}}}`)
+	out, err := openAIStrict(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s struct {
+		Required   []string                   `json:"required"`
+		Properties map[string]json.RawMessage `json:"properties"`
+	}
+	check := func(err error) {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	check(json.Unmarshal(out, &s))
+	if strings.Join(s.Required, ",") != "a,b,c" {
+		t.Fatalf("every property required: %v", s.Required)
+	}
+	for k, want := range map[string]string{"a": `"string"`, "b": `["string","null"]`} {
+		var p struct {
+			Type json.RawMessage `json:"type"`
+		}
+		check(json.Unmarshal(s.Properties[k], &p))
+		if string(p.Type) != want {
+			t.Fatalf("%s type: %s, want %s", k, p.Type, want)
+		}
+	}
+	if !strings.Contains(string(s.Properties["b"]), `"enum":["","x",null]`) {
+		t.Fatalf("an optional enum takes null: %s", s.Properties["b"])
+	}
+	if !strings.Contains(string(s.Properties["c"]), `"required":["d","e"]`) {
+		t.Fatalf("nested objects too: %s", s.Properties["c"])
+	}
+
+	got, err := dropNulls([]byte(`{"a":"x","b":null,"c":[{"d":"y","e":null}]}`))
+	check(err)
+	if string(got) != `{"a":"x","c":[{"d":"y"}]}` {
+		t.Fatalf("nulls dropped: %s", got)
 	}
 }

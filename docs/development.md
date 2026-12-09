@@ -178,7 +178,10 @@ guards ─▶ runner online? ─▶ version, what goes out, ask ─▶ push wip 
 - **Guards:** on `wip`, nothing uncommitted, `wip` contains `origin/main` and
   `origin/wip`, and at least one `feat`, `fix` or `perf` since the last tag.
 - **Runner:** if `RUNS_ON` names the self-hosted runner and it is offline, it
-  stops at once (or within a minute, if it goes offline while checks wait).
+  stops at once (or within a minute, if it goes offline while it waits).
+- **Waiting:** no time limit, for the checks or for `release.yml`: the line
+  shows how long it has waited. It stops only on a failed or cancelled check,
+  a failed release, or the runner offline.
 - **Version:** typed by the person, prefilled with what the commits suggest
   (`version.sh`). It must read X.Y.Z, come after the last tag and be free.
 - **Ask:** the commit count and the notes, then yes or no. Without a terminal

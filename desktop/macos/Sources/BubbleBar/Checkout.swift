@@ -77,9 +77,17 @@ enum BW {
     static var path: String { NSHomeDirectory() + "/.bubble/bin/bw" }
     static var installed: Bool { FileManager.default.isExecutableFile(atPath: path) }
 
-    /// Runs `bw <args>` off the main thread; the exit status and what it said,
-    /// back on the main thread. Killed after `timeout` seconds.
-    static func run(_ args: [String], timeout: TimeInterval = 60, _ done: @escaping (Int32, String) -> Void) {
+    /// The environment that points bw at one instance (`BW_INSTANCE`, its
+    /// host[:port]), instead of bw's default login.
+    static func env(for config: BubbleConfig) -> [String: String] {
+        guard let host = config.endpoint.host else { return [:] }
+        return ["BW_INSTANCE": host + (config.endpoint.port.map { ":\($0)" } ?? "")]
+    }
+
+    /// Runs `bw <args>` off the main thread, with `env` added to BubbleBar's
+    /// environment; the exit status and what it said, back on the main thread.
+    /// Killed after `timeout` seconds.
+    static func run(_ args: [String], env: [String: String] = [:], timeout: TimeInterval = 60, _ done: @escaping (Int32, String) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
             let shell = ProcessInfo.processInfo.environment["SHELL"].flatMap { $0.isEmpty ? nil : $0 } ?? "/bin/zsh"
             let quoted = ([path] + args).map { "'" + $0.replacingOccurrences(of: "'", with: "'\\''") + "'" }.joined(separator: " ")
@@ -90,6 +98,9 @@ enum BW {
             // inherited (the dev build runs from a tmux pane) and stop there.
             // Nothing waits on input: stdin is empty.
             p.arguments = ["-l", "-i", "+m", "-c", "exec " + quoted]
+            if !env.isEmpty {
+                p.environment = ProcessInfo.processInfo.environment.merging(env) { _, new in new }
+            }
             p.standardInput = FileHandle.nullDevice
             let out = Pipe()
             p.standardOutput = out

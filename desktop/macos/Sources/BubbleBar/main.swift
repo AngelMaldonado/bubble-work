@@ -1102,6 +1102,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         let sub = NSMenu()
         let now = action(running != nil ? L("Collecting…") : L("Collect now"), #selector(collectNow(_:)))
         now.isEnabled = running == nil && BW.installed
+        now.representedObject = inst.config.endpoint
         sub.addItem(now)
         if !c.time.isEmpty {
             let skip = check(L("Not today"), #selector(toggleNotToday(_:)), on: c.notToday)
@@ -1161,11 +1162,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     }
 
     /// `bw collect now`, in the background: a collect takes minutes. Its
-    /// Report comes back as any other, waiting for answers.
+    /// Report goes to the instance whose tile was used (else the one the menu
+    /// shows), not to bw's default login, and comes back as any other,
+    /// waiting for answers.
     @objc private func collectNow(_ sender: NSMenuItem) {
         guard runningCollect == nil else { return }
+        let endpoint = sender.representedObject as? URL
+        guard let inst = instances.first(where: { $0.config.endpoint == endpoint }) ?? shown else { return }
         collectStarted = Date()
-        BW.run(["collect", "now"], timeout: 20 * 60) { [weak self] status, out in
+        BW.run(["collect", "now"], env: BW.env(for: inst.config), timeout: 20 * 60) { [weak self] status, out in
             guard let self = self else { return }
             self.collectStarted = nil
             if status != 0 {

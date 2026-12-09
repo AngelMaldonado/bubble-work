@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // `bw collect`: the checkout collect. At the end of the day it reads what
@@ -128,7 +129,29 @@ func capText(s string, n int) string {
 	if len(s) <= n {
 		return s
 	}
-	return s[:n] + "\n… (cut)\n"
+	return cutBytes(s, n) + "\n… (cut)\n"
+}
+
+// tail keeps the last n characters of s, trimmed.
+func tail(s string, n int) string {
+	r := []rune(strings.TrimSpace(s))
+	if len(r) <= n {
+		return string(r)
+	}
+	return "…" + string(r[len(r)-n+1:])
+}
+
+// cutBytes keeps at most n bytes of s, never splitting a character: a cut in
+// the middle of "á" or an emoji makes the prompt invalid UTF-8, and the AI
+// CLIs refuse it.
+func cutBytes(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
 }
 
 func gitOut(repo string, args ...string) string {
@@ -193,7 +216,7 @@ func message(who string, at time.Time, text string) string {
 	}
 	text = strings.Join(strings.Fields(text), " ")
 	if len(text) > n {
-		text = text[:n] + "…"
+		text = cutBytes(text, n) + "…"
 	}
 	return fmt.Sprintf("[%s] %s: %s", at.Local().Format("15:04"), who, redact(text))
 }
@@ -340,11 +363,13 @@ func localSource(endpoint string) []string {
 	return out
 }
 
-func firstNonEmpty(a, b string) string {
-	if a != "" {
-		return a
+func firstNonEmpty(ss ...string) string {
+	for _, s := range ss {
+		if strings.TrimSpace(s) != "" {
+			return s
+		}
 	}
-	return b
+	return ""
 }
 
 // ---- the AI ----------------------------------------------------------------------
@@ -390,20 +415,25 @@ func (ai AI) draft(prompt string, schema json.RawMessage, input string) (json.Ra
 		cmd.Dir, cmd.Stdin = dir, strings.NewReader(input)
 		var stderr bytes.Buffer
 		cmd.Stderr = &stderr
-		out, err := cmd.Output()
-		if err != nil {
-			return nil, fmt.Errorf("claude: %v %s", err, clip(stderr.String(), 300))
-		}
+		out, runErr := cmd.Output()
 		var res struct {
 			IsError    bool            `json:"is_error"`
 			Result     string          `json:"result"`
+			Subtype    string          `json:"subtype"`
 			Structured json.RawMessage `json:"structured_output"`
 		}
-		if err := json.Unmarshal(out, &res); err != nil {
-			return nil, fmt.Errorf("claude: unreadable answer: %v", err)
+		jsonErr := json.Unmarshal(out, &res)
+		if runErr != nil || res.IsError {
+			// With --output-format json, claude says what went wrong on
+			// stdout, not stderr.
+			why := firstNonEmpty(res.Result, res.Subtype, tail(stderr.String(), 300), tail(string(out), 300))
+			if runErr != nil {
+				return nil, fmt.Errorf("claude: %v: %s", runErr, clip(why, 300))
+			}
+			return nil, fmt.Errorf("claude: %s", clip(why, 300))
 		}
-		if res.IsError {
-			return nil, fmt.Errorf("claude: %s", clip(res.Result, 300))
+		if jsonErr != nil {
+			return nil, fmt.Errorf("claude: unreadable answer: %v", jsonErr)
 		}
 		if len(res.Structured) > 0 && string(res.Structured) != "null" {
 			return res.Structured, nil
@@ -411,22 +441,28 @@ func (ai AI) draft(prompt string, schema json.RawMessage, input string) (json.Ra
 		return json.RawMessage(res.Result), nil
 	case "codex":
 		schemaFile, outFile := filepath.Join(dir, "schema.json"), filepath.Join(dir, "draft.json")
-		if err := os.WriteFile(schemaFile, schema, 0o600); err != nil {
+		strict, err := openAIStrict(schema)
+		if err != nil {
+			return nil, fmt.Errorf("codex: the instance's schema: %v", err)
+		}
+		if err := os.WriteFile(schemaFile, strict, 0o600); err != nil {
 			return nil, err
 		}
+		// It only reads stdin and answers: nobody is there to approve anything.
 		cmd := exec.CommandContext(ctx, ai.Path, "exec", "--skip-git-repo-check", "--ephemeral", "--sandbox", "read-only",
-			"-C", dir, "--output-schema", schemaFile, "-o", outFile, "-")
+			"-c", `approval_policy="never"`, "-C", dir, "--output-schema", schemaFile, "-o", outFile, "-")
 		cmd.Stdin = strings.NewReader(prompt + "\n\n---\n\n" + input)
 		var stderr bytes.Buffer
 		cmd.Stderr = &stderr
 		if err := cmd.Run(); err != nil {
-			return nil, fmt.Errorf("codex: %v %s", err, clip(stderr.String(), 300))
+			// codex prints its banner and warnings first: the cause is at the end.
+			return nil, fmt.Errorf("codex: %v: %s", err, tail(stderr.String(), 300))
 		}
 		b, err := os.ReadFile(outFile)
 		if err != nil {
 			return nil, fmt.Errorf("codex wrote no answer: %v", err)
 		}
-		return json.RawMessage(b), nil
+		return dropNulls(b)
 	}
 	return nil, fmt.Errorf("bw does not know how to run %s", ai.Name)
 }
@@ -656,9 +692,12 @@ func collectNow(dry bool, day string) {
 	var raw json.RawMessage
 	var drafter AI
 	var errs []string
+	// The sources (git diffs, shell history, transcripts) may hold bytes that
+	// are not UTF-8; the AI CLIs refuse such input.
+	input := strings.ToValidUTF8(in.String(), "\uFFFD")
 	for _, ai := range ais {
 		fmt.Fprintf(os.Stderr, "bw: drafting with %s (%s)…\n", ai.Name, ai.Version)
-		d, err := ai.draft(ctx.Prompt, ctx.Schema, in.String())
+		d, err := ai.draft(ctx.Prompt, ctx.Schema, input)
 		if err == nil {
 			raw, drafter = d, ai
 			break
@@ -768,4 +807,98 @@ PROMPT_COMMAND="_bw_hist${PROMPT_COMMAND:+;$PROMPT_COMMAND}"
 	default:
 		fatal(2, "usage: bw hook zsh|bash")
 	}
+}
+
+// openAIStrict rewrites a JSON Schema for OpenAI's strict structured output
+// (what codex --output-schema uses): every object lists all its properties as
+// required, so an optional one becomes nullable instead. The instance's schema
+// stays as it is; dropNulls takes the nulls back out of the answer.
+func openAIStrict(schema json.RawMessage) (json.RawMessage, error) {
+	var root any
+	if err := json.Unmarshal(schema, &root); err != nil {
+		return nil, err
+	}
+	var walk func(any)
+	walk = func(n any) {
+		switch v := n.(type) {
+		case map[string]any:
+			if props, ok := v["properties"].(map[string]any); ok {
+				had := map[string]bool{}
+				if req, ok := v["required"].([]any); ok {
+					for _, r := range req {
+						if k, ok := r.(string); ok {
+							had[k] = true
+						}
+					}
+				}
+				all := make([]string, 0, len(props))
+				for k, p := range props {
+					all = append(all, k)
+					if pm, ok := p.(map[string]any); ok && !had[k] {
+						nullable(pm)
+					}
+				}
+				sort.Strings(all)
+				req := make([]any, len(all))
+				for i, k := range all {
+					req[i] = k
+				}
+				v["required"] = req
+			}
+			for _, c := range v {
+				walk(c)
+			}
+		case []any:
+			for _, c := range v {
+				walk(c)
+			}
+		}
+	}
+	walk(root)
+	return json.Marshal(root)
+}
+
+// nullable lets a property's schema also take null.
+func nullable(p map[string]any) {
+	switch t := p["type"].(type) {
+	case string:
+		if t != "null" {
+			p["type"] = []any{t, "null"}
+		}
+	case []any:
+		if !slices.Contains(t, any("null")) {
+			p["type"] = append(t, "null")
+		}
+	}
+	if e, ok := p["enum"].([]any); ok && !slices.Contains(e, nil) {
+		p["enum"] = append(e, nil)
+	}
+}
+
+// dropNulls removes every object key whose value is null, at any depth: an
+// optional field the AI left empty, as if it had been left out.
+func dropNulls(b []byte) (json.RawMessage, error) {
+	var v any
+	if err := json.Unmarshal(b, &v); err != nil {
+		return nil, fmt.Errorf("codex: unreadable answer: %v", err)
+	}
+	var walk func(any) any
+	walk = func(n any) any {
+		switch x := n.(type) {
+		case map[string]any:
+			for k, c := range x {
+				if c == nil {
+					delete(x, k)
+				} else {
+					x[k] = walk(c)
+				}
+			}
+		case []any:
+			for i, c := range x {
+				x[i] = walk(c)
+			}
+		}
+		return n
+	}
+	return json.Marshal(walk(v))
 }

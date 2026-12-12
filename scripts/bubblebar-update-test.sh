@@ -53,12 +53,14 @@ swift build -c debug --package-path desktop/macos >/dev/null 2>&1
 cp "$(swift build -c debug --package-path desktop/macos --show-bin-path)/BubbleBar" "$T/apps/BubbleBar.app/Contents/MacOS/BubbleBar"
 retag "$T/apps/BubbleBar.app"
 
-say "a fake instance on 127.0.0.1:$port, followed from a HOME of its own"
+say "a fake instance on 127.0.0.1:$port, followed from a HOME of its own, after one that is down"
 (cd "$T/srv" && exec python3 -m http.server "$port" --bind 127.0.0.1 >/dev/null 2>&1) &
 server=$!
 disown "$server"
 mkdir -p "$T/home/Library/Application Support/BubbleBar"
-printf '{"logins":[{"endpoint":"http://127.0.0.1:%s/mcp","token":"bw_test","source":"test"}]}' "$port" \
+# The first saved instance answers nothing (port 9): the update must still
+# come from the second, the one that serves it.
+printf '{"logins":[{"endpoint":"http://127.0.0.1:9/mcp","token":"bw_test","source":"test"},{"endpoint":"http://127.0.0.1:%s/mcp","token":"bw_test","source":"test"}]}' "$port" \
   >"$T/home/Library/Application Support/BubbleBar/login.json"
 for _ in $(seq 1 20); do curl -fs "http://127.0.0.1:$port/bw/versions.json" >/dev/null && break; /bin/sleep 0.25; done
 

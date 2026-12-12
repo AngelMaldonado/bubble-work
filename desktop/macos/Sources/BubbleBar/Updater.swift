@@ -83,6 +83,10 @@ final class Updater {
     private(set) var installing = false
     private var checking = false
     private var lastCheck: Date?
+    /// A forced check asked for while another ran: the instances to ask
+    /// right after it. At launch each saved instance is added (and forces a
+    /// check) one after the other; dropping these asked only the first.
+    private var recheck: [URL]?
     /// Releases are rare and the check is two small requests per instance.
     static let interval: TimeInterval = 6 * 3600
 
@@ -90,7 +94,11 @@ final class Updater {
     /// unless `force`; `done` runs on the main thread when there is an answer.
     func check(_ bases: [URL], force: Bool = false, done: @escaping () -> Void) {
         // Nothing to ask (yet) is not a check: an instance added later is asked at once.
-        guard AppVersion.parse(AppVersion.current) != nil, !bases.isEmpty, !checking, !installing else { return }
+        guard AppVersion.parse(AppVersion.current) != nil, !bases.isEmpty, !installing else { return }
+        if checking {
+            if force { recheck = bases }
+            return
+        }
         if !force, let last = lastCheck, Date().timeIntervalSince(last) < Self.interval { return }
         checking = true
         lastCheck = Date()
@@ -111,6 +119,10 @@ final class Updater {
                 self.checking = false
                 self.available = best
                 done()
+                if let again = self.recheck {
+                    self.recheck = nil
+                    self.check(again, force: true, done: done)
+                }
             }
         }
     }

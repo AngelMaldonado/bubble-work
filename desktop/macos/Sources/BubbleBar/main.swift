@@ -1652,6 +1652,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     #endif
 
     func menuNeedsUpdate(_ menu: NSMenu) {
+        MenuTip.shared.hideAll()
         menu.removeAllItems()
         menu.minimumWidth = MenuMetrics.width
 
@@ -2308,6 +2309,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     }
 
     func menuWillOpen(_ menu: NSMenu) { refresh() }
+
+    func menuDidClose(_ menu: NSMenu) { MenuTip.shared.hideAll() }
 
     /// An instance's header: its bubble in its own state, its host in bold, and
     /// a menu with where the login came from, the web and logging out.

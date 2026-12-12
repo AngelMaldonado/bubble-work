@@ -203,7 +203,7 @@ struct HeaderView: View {
                 .shadow(color: light == .off ? .clear : color.opacity(0.9), radius: 4)
                 .frame(width: 20, height: 20)
                 .contentShape(Rectangle())
-                .help(status)
+                .menuTip(status)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
@@ -228,7 +228,7 @@ private struct IconButton: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .help(help)
+        .menuTip(help)
         .onHover { hover = $0 }
         .animation(.easeOut(duration: 0.1), value: hover)
     }

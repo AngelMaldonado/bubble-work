@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"sort"
 	"strings"
 	"sync"
@@ -125,8 +126,12 @@ func Register(app core.App, t *tree.Tree) {
 			handler.ServeHTTP(e.Response, e.Request.WithContext(ctx))
 			return nil
 		}
+		var routes []*mcpRoute
 		for _, m := range []string{"GET", "POST", "DELETE"} {
-			se.Router.Route(m, "/mcp", mount).Bind(apis.RequireAuth())
+			routes = append(routes, se.Router.Route(m, "/mcp", mount).Bind(apis.RequireAuth()))
+		}
+		if mountMCPCORS(se, routes) {
+			se.App.Logger().Info("MCP CORS enabled", "origins", os.Getenv(CORSOriginsEnv))
 		}
 		// The current releases, to compare in Settings → Tokens with what each
 		// agent read. They are fingerprints: they say nothing about the content.

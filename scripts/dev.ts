@@ -125,7 +125,10 @@ await main(async () => {
     interactive && process.stdout.columns && process.stdout.rows
       ? ['-x', String(process.stdout.columns), '-y', String(process.stdout.rows)]
       : []
-  await tmux('new-session', '-d', ...sizeArgs, '-s', TMUX, '-n', 'server', serveLine)
+  // Passed explicitly: a tmux server already running does not inherit this
+  // process's environment.
+  const corsArgs = env.BUBBLE_MCP_CORS_ORIGINS ? ['-e', `BUBBLE_MCP_CORS_ORIGINS=${env.BUBBLE_MCP_CORS_ORIGINS}`] : []
+  await tmux('new-session', '-d', ...sizeArgs, ...corsArgs, '-s', TMUX, '-n', 'server', serveLine)
   await tmux('set-option', '-t', TMUX, '-w', 'remain-on-exit', 'on')
   const windows = ['server']
 

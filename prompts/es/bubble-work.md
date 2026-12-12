@@ -11,7 +11,7 @@ Esta es la referencia bajo demanda. Lee `agents_md` para conocer las reglas vige
   - Crear equipos y decidir quién está en ellos se hace a mano en la aplicación.
 - **Proyecto** (`project` en los parámetros; `workspace` en los datos): la frontera de un cuerpo de trabajo, con su propio repositorio git de markdown. Vive en un equipo. Su dirección es el `slug` y nunca cambia.
 - **Módulo** o **burbuja** (`bubble` en las tools, los parámetros y los datos): agrupa trabajo relacionado y es la unidad de *atención*. Tiene un resultado esperado (`outcome`: qué es cierto cuando termine), responsables, un objetivo al que sirve, impacto, urgencia y fecha. Se cierra con una frase y se puede reabrir.
-- **Hilo** (`thread`): una unidad ejecutable de trabajo, de horas a pocos días. Necesita un nombre; lleva un **documento markdown** donde se planea, se sigue el avance y queda la evidencia. Puede vivir en un módulo o suelto.
+- **Hilo** (`thread`): una unidad ejecutable de trabajo, de horas a pocos días. Necesita un nombre; lleva un **documento markdown** donde se planea, se sigue el avance y queda la evidencia. Vive en la burbuja a cuyo resultado sirve; queda suelto solo si la persona lo pide.
 - **Documento**: cualquier `.md` del proyecto. Tres clases:
   - el del hilo, en `threads/`, más la carpeta junto a él para lo que el hilo necesite aparte (una investigación, un diseño, un log);
   - la **wiki**, en `docs/`: guías, referencias y notas que duran más que un hilo. Anida libremente. Escribir ahí se registra pero no calienta nada;

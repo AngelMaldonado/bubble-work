@@ -11,7 +11,7 @@ This is the on-demand reference. Read `agents_md` for the current department gui
   - Creating teams and deciding who is in them is done by hand in the app.
 - **Project** (`project` in parameters; `workspace` in data): the boundary of a body of work, with its own git repository of markdown. It lives in a team. Its address is the `slug`, and it never changes.
 - **Bubble** (`bubble` in tools, parameters and data): groups related work and is the unit of *attention*. It has an expected result (`outcome`: what is true when it is done), people accountable, an objective it serves, impact, urgency and a date. It is closed with one sentence and can be reopened.
-- **Thread** (`thread`): an executable unit of work, from hours to a few days. It needs a name; it carries a **markdown document** where the work is planned, progress is tracked and evidence stays. It can live in a bubble or on its own.
+- **Thread** (`thread`): an executable unit of work, from hours to a few days. It needs a name; it carries a **markdown document** where the work is planned, progress is tracked and evidence stays. It lives in the bubble whose outcome it serves; it stays loose only when the person asks for it.
 - **Document**: any `.md` in the project. Three kinds:
   - the thread's, in `threads/`, plus the folder next to it for whatever the thread needs separately (research, a design, a log);
   - the **wiki**, in `docs/`: guides, references and notes that outlast a thread. It nests freely. Writing there is recorded but warms nothing;

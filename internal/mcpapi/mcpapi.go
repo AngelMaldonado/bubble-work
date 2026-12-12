@@ -206,7 +206,7 @@ var leanTools = map[string]bool{
 var workExtra = map[string]bool{
 	"team_context": true, "bet_lookup": true, "inventory_list": true,
 	"artifact_create": true, "artifact_append": true, "artifact_read": true, "artifact_wait": true, "artifact_handoff": true,
-	"thread_create": true, "document_edit": true, "thread_update": true, "evidence_add": true,
+	"bubble_create": true, "thread_create": true, "document_edit": true, "thread_update": true, "evidence_add": true,
 	"work_open": true, "submit_review": true, "report_collect": true,
 }
 

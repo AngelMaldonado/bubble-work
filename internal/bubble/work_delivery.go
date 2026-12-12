@@ -257,6 +257,6 @@ func init() {
 		Description: "Open one thread by link or id. Get its owner, state, bounded brief, checklist and document hash together. For the full card or other pages, use the appropriate specialized read.",
 		Routes:      []string{"GET /api/work/open"}, Run: openWork})
 	Declare(Op[submitReviewIn, submitReviewOut]{Name: "submit_review", Group: "Delivery workflows", Title: "Submit work for review", Kind: OpAdds,
-		Description: "Request review on a started thread. Optionally save exact edits, mark verified delivery checks and attach external evidence. Leave reviewer checks open. On conflict, reopen the thread before retrying. Returns the review link and new hash.",
+		Description: "Request review on a started thread. Optionally save exact edits, mark verified delivery checks and attach external evidence. The edits say what now works, as the person would tell their lead: code detail belongs in evidence, and the brief and its checks stay as written. Leave reviewer checks open. On conflict, reopen the thread before retrying. Returns the review link and new hash.",
 		Routes:      []string{"POST /api/work/review"}, Run: submitReview})
 }

@@ -14,7 +14,7 @@ The `bubble-work` Operator skill explains when to use MCP or a local checkout. B
 | The thread in a few lines: state, outline, open checkboxes, local copy | `bw fetch <thread>` |
 | Its document and pages on disk, to edit | `bw checkout <thread>` (prints the paths) |
 | Send the edits back | `bw push` |
-| A new thread (you own it) | `bw new <project> <name>` (checks it out) |
+| A new thread (you own it) | `bw new <project> <name> [--bubble <id\|name>]` (checks it out; `--bubble` takes a bubble id or the name of an open bubble) |
 | Move it: `committed`, `started`, `review`, `completed`, or a state's name | `bw state <state>` |
 | What is checked out, what is unpushed | `bw status` |
 | Something fails | `bw doctor` |

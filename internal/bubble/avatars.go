@@ -129,18 +129,27 @@ func avatarView(r *core.Record, now time.Time) AvatarIteration {
 	return it
 }
 
-// MascotURLs is a project's chosen mascot, one image per band (paths under
-// /api/files, readable without a session), or nil while it has none.
-func MascotURLs(app core.App, ws *core.Record) map[string]string {
+// MascotMedia is a project's chosen mascot: its base image and its four band
+// variants (paths under /api/files, readable without a session), or empty/nil
+// while it has none.
+func MascotMedia(app core.App, ws *core.Record) (string, map[string]string) {
 	id := ws.GetString("avatar")
 	if id == "" {
-		return nil
+		return "", nil
 	}
 	r, err := app.FindRecordById("project_avatars", id)
 	if err != nil || !avatarComplete(r) {
-		return nil
+		return "", nil
 	}
-	return avatarView(r, time.Now()).Variants
+	it := avatarView(r, time.Now())
+	return it.Base, it.Variants
+}
+
+// MascotURLs is a project's chosen mascot, one image per band (paths under
+// /api/files, readable without a session), or nil while it has none.
+func MascotURLs(app core.App, ws *core.Record) map[string]string {
+	_, variants := MascotMedia(app, ws)
+	return variants
 }
 
 func avatarComplete(r *core.Record) bool {

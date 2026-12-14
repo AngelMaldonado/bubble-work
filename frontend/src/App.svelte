@@ -27,6 +27,7 @@
   import ArtifactView from './components/ArtifactView.svelte';
   import BwLogin from './components/BwLogin.svelte';
   import ReportView from './components/ReportView.svelte';
+  import PublicBoardView from './components/PublicBoardView.svelte';
   import PersonalSpace from './components/PersonalSpace.svelte';
   import { projectColors } from './lib/projectColors.svelte';
   import { weekStart } from './lib/weekStart.svelte';
@@ -988,7 +989,7 @@
      looking at the board. It turns off when something else owns the keyboard:
      the omnibar, a dialog or the field asking for a name have their own idea of
      what Tab means. -->
-{#if signedIn}
+{#if signedIn && route.kind !== 'publicBoard'}
   <WorkspaceSwitcher
     workspaces={workspaces.map((w) => ({ id: w.id, slug: w.slug, name: w.name }))}
     current={isAll ? '' : (current?.slug ?? '')}
@@ -1003,7 +1004,9 @@
      nothing. An error that freezes the interface without a word costs an
      afternoon; said on screen, it costs a minute. -->
 <svelte:boundary onerror={(e: unknown) => (crash = e)}>
-{#if screen === 'planner'}
+{#if screen === 'publicBoard' && route.kind === 'publicBoard'}
+  <PublicBoardView token={route.token} />
+{:else if screen === 'planner'}
   <!-- The strategic layer gets a screen, not a tab inside the operative one —
        and no workspace: the plan is the department's, not this project's.
        The inbox is the same planner showing only its inbox, where a lead

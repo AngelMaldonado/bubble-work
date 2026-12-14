@@ -56,6 +56,7 @@ func Register(app core.App, t *tree.Tree) {
 	registerWikiGitHub(app, t)
 	registerTemplates(app)
 	registerBoard(app)
+	registerPublicBoard(app)
 	registerReadPlanner(app)
 	registerPresence(app)
 	registerAssets(app, t)

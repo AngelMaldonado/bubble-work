@@ -71,6 +71,13 @@ func Register(app core.App, t *tree.Tree, runner *watcher.Runner, sorter *dumper
 	k := &kit{app: app, tree: t, runner: runner, dumper: sorter}
 	app.OnServe().BindFunc(func(se *core.ServeEvent) error {
 		slog.Warn("demo kit on (BUBBLE_DEV_DEMO=1): /api/dev/* is mounted. Never in production.")
+		if tok := os.Getenv("BUBBLE_DEV_PUBLIC_BOARD_TOKEN"); tok != "" {
+			if team, created, err := bubble.EnsureDevPublicBoard(app, tok); err != nil {
+				slog.Warn("dev public board setup failed", "err", err)
+			} else if created {
+				slog.Info("dev public board enabled", "team", team)
+			}
+		}
 		se.Router.GET("/api/dev/fakeai/v1/models", fakeModels)
 		se.Router.POST("/api/dev/fakeai/v1/chat/completions", fakeChat)
 		se.Router.POST("/api/dev/fakeai/v1/audio/transcriptions", fakeTranscribe)

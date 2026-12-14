@@ -70,4 +70,9 @@ BUBBLE_DEV_DESKTOP="${BUBBLE_DEV_DESKTOP:-1}"
 # (window `tunnel`) and shows a QR code to scan on mobile. 0 leaves it out.
 BUBBLE_DEV_TUNNEL="${BUBBLE_DEV_TUNNEL:-1}"
 
+# Dev only: `just dev` ensures the first shared team has a public board enabled
+# with this token (when none is configured yet) so the standalone view and
+# external dev displays (e.g. cuby-tv) can connect immediately. Empty disables it.
+BUBBLE_DEV_PUBLIC_BOARD_TOKEN="${BUBBLE_DEV_PUBLIC_BOARD_TOKEN:-pb_dev_bubble_work_public_board}"
+
 export BUBBLE_HTTP BUBBLE_DATA BUBBLE_REPOS BUBBLE_BIN BUBBLE_TMUX BUBBLE_UI_PORT

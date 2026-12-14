@@ -254,6 +254,18 @@ The only thing Bubble Work writes to GitHub is its own webhook in the
 repository's settings (created on connecting, deleted on disconnecting or
 unlinking). It never writes code, files, issues or comments.
 
+### Public board
+
+A lead of a shared team can enable a read-only **Public board** in **Settings →
+Teams** (never for personal teams). It issues a team-scoped `pb_…` token (stored
+only as its SHA-256 hash, shown once and rotatable) that serves a live derived
+JSON snapshot of the team's active projects (`GET /api/public/board`,
+`Authorization: Bearer pb_…`), filtered by band and optional excluded projects.
+A **standalone public view** (`/public/<token>`) is enabled by default alongside
+it and can be turned off independently while keeping the JSON feed active.
+Configuring or polling a public board never writes to `events` or warms
+anything.
+
 ## Feature tiers
 
 | Tier | Features |

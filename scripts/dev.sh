@@ -53,7 +53,7 @@ esac
 # The session itself (build, accounts, tmux) is a terminal pipeline in Bun:
 # scripts/dev.ts. Its dependencies are pinned by scripts/bun.lock; installing
 # them is a no-op when they already are.
-export BUBBLE_DEV_SUPERUSER_EMAIL BUBBLE_DEV_SUPERUSER_PASSWORD BUBBLE_DEV_DESKTOP BUBBLE_DEV_TUNNEL
+export BUBBLE_DEV_SUPERUSER_EMAIL BUBBLE_DEV_SUPERUSER_PASSWORD BUBBLE_DEV_DESKTOP BUBBLE_DEV_TUNNEL BUBBLE_DEV_PUBLIC_BOARD_TOKEN
 command -v bun >/dev/null 2>&1 || { echo "dev: bun is not installed (https://bun.sh)" >&2; exit 1; }
 bun install --cwd scripts --frozen-lockfile --silent
 exec bun scripts/dev.ts

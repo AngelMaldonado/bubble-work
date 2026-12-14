@@ -32,7 +32,7 @@ func addThreadTools(tb *toolbox) {
 		// Who carries it. Without them, the person this token acts for.
 		Assignees []string `json:"assignees,omitempty" jsonschema:"people ids (people_list) who carry it; without them it is the person you act for. Whoever cannot see the project JOINS it if you can invite"`
 		// Its first document and deadline, so one call leaves it complete.
-		Document string `json:"document,omitempty" jsonschema:"its first markdown, e.g. the brief and its checks; with it no template is used"`
+		Document string `json:"document,omitempty" jsonschema:"its first markdown: the brief and its TODOs (## TODOs, or ## M1 · … milestone sections for long work); with it no template is used"`
 		Due      string `json:"due,omitempty" jsonschema:"a day, 2026-09-15: its own deadline"`
 	}
 	add(tb, "Threads", adds, "Create thread", &mcp.Tool{
@@ -40,7 +40,7 @@ func addThreadTools(tb *toolbox) {
 		Description: "Creates a thread: one deliverable with its document. Search first (`document_search`, " +
 			"`project_board`) and continue an existing thread rather than open a twin. Put it in the bubble whose " +
 			"outcome it serves (`bubble`); if none fits, `bubble_create` first. Leave it loose only when the person asks. " +
-			"It is carried by the `assignees` you name, or else by the person you act for. Write its brief and checks in " +
+			"It is carried by the `assignees` you name, or else by the person you act for. Write its brief and TODOs in " +
 			"`document`; without it, the document starts from the team's default template unless `template` names another or `none`.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in newThreadArg) (*mcp.CallToolResult, any, error) {
 		c, err := from(ctx)

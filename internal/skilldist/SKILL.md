@@ -33,7 +33,7 @@ If MCP is not configured, an existing authorized `bw` login can handle supported
 
 ## Track a request
 
-To track or note something, search the project first, `document_search` and `project_board` in one turn, and continue a thread that already covers it. Otherwise create each thread with its `bubble` and its `document` (brief and checks) in one `thread_create`; `bubble_create` first, with its outcome, if no bubble fits. A breakdown the person already agreed (milestones, tasks) is tracking too: one bubble per milestone when they have their own outcome, created directly. Team and bet context are for planning a cycle, not for this.
+To track or note something, search the project first, `document_search` and `project_board` in one turn, and continue a thread that already covers it. Otherwise create each thread with its `bubble` and its `document` in one `thread_create`; `bubble_create` first, with its outcome, if no bubble fits. The document is a brief and its TODOs (`## TODOs`), or milestone sections for long work (`## M1 · <what works>`, `Done when:`, its TODOs), as the live rules describe. A breakdown the person already agreed (milestones, tasks) is tracking too, created directly: milestones of one piece of work become sections of its thread; only separate deliverables, people or finish lines become separate threads. Team and bet context are for planning a cycle, not for this.
 
 ## Plan delivery
 

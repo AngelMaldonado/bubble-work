@@ -24,7 +24,7 @@ A thread is its id or `project#number`. After `bw checkout` in a repository, lat
 ## How to work
 
 1. `bw fetch` opens the named thread. If you don't have a reference, ask or search narrowly with MCP if connected.
-2. `bw checkout <thread>`, then edit the printed files with your normal file tools. A new file in the pages folder becomes one of the thread's pages.
+2. `bw checkout <thread>`, then edit the printed files with your normal file tools. A new thread's document is a short brief and `## TODOs` (`- [ ]` steps), or milestone sections (`## M1 · <what works>`, each with its TODOs) for long work. A new file in the pages folder becomes one of the thread's pages.
 3. Tick a checkbox (`- [x]`) only when that step is really done.
 4. `bw push`. If it says **conflict**, someone else changed the same lines: resolve the `<<<<<<<` markers in the file, then `bw push` again. Never delete their text to make the conflict go away.
 5. For a review handoff, use `submit_review` over MCP if connected, or `bw review` when using the CLI. A request for review does not approve or complete the thread.

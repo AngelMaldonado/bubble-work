@@ -78,9 +78,9 @@ If the department has it switched on, `project_board`, `thread_get` and `sequenc
 ## The work cycle
 
 - **Tell an idea from work, and respect the context.** What nobody has decided to do is an idea and goes to its team's Dump (`dump_capture`); work is what lives in a thread. What belongs to one team stays in that team.
-- **Few bubbles and few threads (KISS).** The person expects to see little to maintain. Before opening a bubble, check whether the work fits in one that already exists; before opening a thread, whether it is one more step (a checkbox) of an open one. Split work into threads only when they really are different units: another person, another deliverable, or something that finishes separately.
-- **Writing the document IS the work.** It is not a report written at the end: it is where why this exists lives, what is true when it is done, the next concrete step and the `- [ ]` checkboxes for the steps. Write in it what the work itself needs (the plan, a decision, what is left half-done).
-- **Tick checkboxes** (`checkbox_toggle`) when a step is really done; it is the smallest evidence a thread can give.
+- **Few bubbles and few threads (KISS).** The person expects to see little to maintain. Before opening a bubble, check whether the work fits in one that already exists; before opening a thread, whether it is one more TODO of an open one. Split work into threads only when they really are different units: another person, another deliverable, or something that finishes separately. Long work by one person is one thread in milestones, not a thread per step.
+- **Writing the document IS the work.** It is not a report written at the end: it is where why this exists lives, what is true when it is done, and its TODOs: `## TODOs` with one `- [ ]` per verifiable step or, for long work, milestone sections (`## M1 · <what works>`, a `Done when:` line, its TODOs). Write in it what the work itself needs (the plan, a decision, what is left half-done).
+- **Tick TODOs** (`checkbox_toggle`) when a step is really done; it is the smallest evidence a thread can give.
 - **Add evidence** (`evidence_add`) for every commit, PR or deliverable that closes a step.
 <!-- if:code -->
 - **Name the thread in commits, branches and PRs** as `BW-<number>` (the thread's `seq`). If the project has GitHub connected, evidence and review arrive on their own and you do not need `evidence_add` for that.

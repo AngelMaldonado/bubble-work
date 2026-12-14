@@ -17,7 +17,7 @@ import (
 // the assignees after), and the evidence that defining a piece of work is
 // production.
 func CreateThread(app core.App, auth *core.Record, ws *core.Record,
-	name, bubbleID string) (*core.Record, error) {
+	name, bubbleRef string) (*core.Record, error) {
 	if !isPersonAuth(auth) {
 		return nil, ErrNotAPerson
 	}
@@ -30,11 +30,9 @@ func CreateThread(app core.App, auth *core.Record, ws *core.Record,
 	if err != nil {
 		return nil, err
 	}
-	if bubbleID != "" {
-		b, err := app.FindRecordById("bubbles", bubbleID)
-		if err != nil || b.GetString("workspace") != ws.Id {
-			return nil, fmt.Errorf("bubble %q is not in this workspace", bubbleID)
-		}
+	bubbleID, err := resolveBubble(app, ws.Id, bubbleRef)
+	if err != nil {
+		return nil, err
 	}
 
 	r := core.NewRecord(col)
@@ -65,6 +63,42 @@ func CreateThread(app core.App, auth *core.Record, ws *core.Record,
 	record(app, ws.Id, "thread", r.Id, EvThreadCreated, actor, map[string]any{"name": name})
 	creatorSaw(app, auth, r)
 	return r, nil
+}
+
+// resolveBubble turns what a caller said about a thread's bubble into its id:
+// a bubble id in the workspace, or the name of an open bubble there (trimmed,
+// any case). Empty is no bubble. An id wins over a name; a closed bubble is
+// reached only by its id.
+func resolveBubble(app core.App, wsID, ref string) (string, error) {
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		return "", nil
+	}
+	if b, err := app.FindRecordById("bubbles", ref); err == nil {
+		if b.GetString("workspace") != wsID {
+			return "", Invalid(i18n.Errorf("bubble %q is not in this workspace", ref))
+		}
+		return b.Id, nil
+	}
+	open, err := app.FindRecordsByFilter("bubbles", "workspace = {:ws} && closed_at = ''", "", 0, 0,
+		dbx.Params{"ws": wsID})
+	if err != nil {
+		return "", err
+	}
+	found := ""
+	for _, b := range open {
+		if !strings.EqualFold(strings.TrimSpace(b.GetString("name")), ref) {
+			continue
+		}
+		if found != "" {
+			return "", Invalid(i18n.Errorf("more than one open bubble is called %q in this project: use its id", ref))
+		}
+		found = b.Id
+	}
+	if found == "" {
+		return "", NotFound(i18n.Errorf("no open bubble %q in this project", ref))
+	}
+	return found, nil
 }
 
 // AddLink hangs external evidence off a thread. Landing one is production: it is
@@ -143,7 +177,7 @@ func CompleteThread(app core.App, auth *core.Record, threadID string) (*core.Rec
 // which bubble it belongs to.
 type ThreadEdit struct {
 	Name     *string `json:"name,omitempty" jsonschema:"renaming moves its file, and git follows"`
-	Bubble   *string `json:"bubble,omitempty" jsonschema:"a bubble id in the same workspace; empty takes it out"`
+	Bubble   *string `json:"bubble,omitempty" jsonschema:"a bubble id in the same workspace, or the name of an open one; empty takes it out"`
 	Priority *string `json:"priority,omitempty" jsonschema:"P1, P2, P3 or P4 — this piece's own priority, separate from its bubble's; empty clears it. Only the global lead sets it"`
 	// The rest that is not the document: who carries it, by when, in which
 	// state and with which labels (by name; missing ones are created).
@@ -190,13 +224,11 @@ func SetThread(app core.App, auth *core.Record, id string, in ThreadEdit) (*core
 		th.Set("name", strings.TrimSpace(*in.Name))
 	}
 	if in.Bubble != nil {
-		if *in.Bubble != "" {
-			b, err := app.FindRecordById("bubbles", *in.Bubble)
-			if err != nil || b.GetString("workspace") != ws.Id {
-				return nil, fmt.Errorf("bubble %q is not in this workspace", *in.Bubble)
-			}
+		bubbleID, err := resolveBubble(app, ws.Id, *in.Bubble)
+		if err != nil {
+			return nil, err
 		}
-		th.Set("bubble", *in.Bubble)
+		th.Set("bubble", bubbleID)
 	}
 	if in.Priority != nil {
 		if err := Act(app, auth).On(ws.GetString("team")).Lead(i18n.Errorf("only a lead of the project's team sets a thread's priority")).Err(); err != nil {

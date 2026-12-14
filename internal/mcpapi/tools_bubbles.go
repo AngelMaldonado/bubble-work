@@ -22,10 +22,9 @@ func addBubbleTools(tb *toolbox) {
 	}
 	add(tb, "Modules (bubbles)", adds, "Create module", &mcp.Tool{
 		Name: "bubble_create",
-		Description: "Creates a module (a bubble): it groups related work and is the unit of attention. " +
-			"Give it an expected outcome (`outcome`): a module without one is a folder with a pretty name. " +
-			"Someone always answers for it: the `owners` you name, or else the person you act for. " +
-			"Before creating one about something that has not been talked through, offer a grilling.",
+		Description: "Creates a bubble: the work toward one outcome, and the unit of attention. Check `project_board` " +
+			"for one that already fits first. Give it an `outcome`, what is true when it is done: without one it is a folder " +
+			"with a pretty name. Its `owners` answer for it, or else the person you act for.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in newBubbleArg) (*mcp.CallToolResult, any, error) {
 		c, err := from(ctx)
 		if err != nil {

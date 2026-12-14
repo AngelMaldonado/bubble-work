@@ -40,7 +40,7 @@ and nothing bypasses a rule.
 | `bw fetch [thread]` | The card, the document's outline, the open checkboxes, the local copy |
 | `bw checkout <thread>` | The document and its pages on disk |
 | `bw push [thread]` | Sends what changed; merges what does not overlap (`git merge-file`) and stops with markers on what does |
-| `bw new <project> <name>` | Opens a thread (its creator owns it) and checks it out |
+| `bw new <project> <name> [--bubble <id\|name>]` | Opens a thread (its creator owns it), in a bubble by its id or the name of an open one, and checks it out |
 | `bw state [thread] <state>` | Moves it, by state name or group |
 | `bw status`, `bw doctor` | What is checked out and unpushed; whether bw can work here |
 | `bw collect now [--dry] [--day YYYY-MM-DD]` | The checkout collect: drafts today's [Report](concepts.md) (or a past day's) from this machine and submits it (`--dry` prints the draft instead) |

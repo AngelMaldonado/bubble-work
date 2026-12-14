@@ -1,7 +1,7 @@
 ## How to write markdown here
 
 - **Language:** write documents, comments and artifacts in the team's language (in this department, English), even though the tools and their parameters are in English.
-- **Suggested shape of a thread** (not mandatory; write the shape the work has): why it exists, what is true when it is done, the next concrete step, the steps as `- [ ]` checkboxes, and the evidence linked.
+- **Shape of a thread:** a brief of one to three sentences (why it exists, what is true when it is done), then `## TODOs` with one `- [ ]` per verifiable step. Long work goes in milestones instead: `## M1 · <what works>`, a `Done when:` line and that milestone's TODOs, in build order. A TODO names a result someone can check ("Patients can cancel from the confirmation email"), not an activity ("Work on cancellation", "Investigate"). Link evidence as it lands.
 - Write each paragraph as a single logical line: do not hard-wrap at 72/80 columns. Let the browser wrap the text to the available width. Separate paragraphs with a blank line.
 - Do not add `<br>` or two trailing spaces at the end of a line to break sentences early. Use them only when the break has real meaning (an address, a poem), never as a screen adjustment.
 - Use headings, lists and tables for their meaning, not to lay out columns. Do not use spaces or tables to force a width.

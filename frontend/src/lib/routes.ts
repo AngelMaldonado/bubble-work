@@ -44,7 +44,8 @@ export type Route =
   | { kind: 'chat'; id: string }
   | { kind: 'bwlogin'; code: string }
   | { kind: 'report'; id: string }
-  | { kind: 'space' };
+  | { kind: 'space' }
+  | { kind: 'publicBoard'; token: string };
 
 export function parse(pathname: string): Route {
   const p = pathname.replace(/\/+$/, '') || '/';
@@ -56,6 +57,9 @@ export function parse(pathname: string): Route {
   if (p === '/roadmap') return { kind: 'roadmap' };
   if (p === '/flow') return { kind: 'flow' };
   if (p === '/space') return { kind: 'space' };
+  // Standalone public board view: capability token in the path, no sign-in required.
+  const pub = p.match(/^\/public\/([A-Za-z0-9_-]+)$/);
+  if (pub) return { kind: 'publicBoard', token: pub[1] };
   // An ephemeral artifact by its id: it has no number or stable name, and it
   // is the link an agent gives the person to answer.
   const art = p.match(/^\/artifact\/([a-z0-9]+)$/);
@@ -110,6 +114,7 @@ export const reportUrl = (id: string) => `/report/${id}`;
 export const chatUrl = (id = '') => (id ? `/chats/${id}` : '/chats');
 export const promptsUrl = (key = '') => (key ? `/prompts/${key}` : '/prompts');
 export const settingsUrl = (tab = '') => (tab ? `/settings/${tab}` : '/settings');
+export const publicBoardUrl = (token: string) => `/public/${encodeURIComponent(token)}`;
 
 // ---- What each route shows, and to whom ----------------------------------
 //
@@ -120,7 +125,7 @@ export const settingsUrl = (tab = '') => (tab ? `/settings/${tab}` : '/settings'
 // per team in view (`teams.leadsHere`), never the global role.
 
 /** The screens App draws; `shell` is the board and the views inside it. */
-export type Screen = 'planner' | 'readPlanner' | 'settings' | 'inventory' | 'prompts' | 'artifact' | 'bwlogin' | 'report' | 'thread' | 'wiki' | 'shell';
+export type Screen = 'planner' | 'readPlanner' | 'settings' | 'inventory' | 'prompts' | 'artifact' | 'bwlogin' | 'report' | 'thread' | 'wiki' | 'publicBoard' | 'shell';
 
 /** Who is looking: what the table needs to know about them. */
 export type Who = {
@@ -176,6 +181,8 @@ export const ROUTES: Record<Route['kind'], RouteRule> = {
   space: { screen: () => 'shell', shell: true, projectless: true, pin: 'space' },
   // Chats are the person's own, in the shell: the sidebar lists them.
   chat: { screen: () => 'shell', shell: true, projectless: true },
+  // Standalone public board: readable without a session using its team token.
+  publicBoard: { screen: () => 'publicBoard', ownPage: true },
 };
 
 /** A route's rule. */

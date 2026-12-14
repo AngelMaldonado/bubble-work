@@ -70,7 +70,8 @@ func TestReports(t *testing.T) {
 				{"id": "b", "label": "Drop", "patch": []map[string]any{{"item": "i3", "include": no}}}}},
 		},
 	}
-	rep := s.obj(200, "POST", "/api/reports", alice, map[string]any{"day": "2026-11-26", "host": "laptop", "draft": draft})
+	today := time.Now().UTC().Format("2006-01-02")
+	rep := s.obj(200, "POST", "/api/reports", alice, map[string]any{"day": today, "host": "laptop", "draft": draft})
 	id := rep["id"].(string)
 
 	t.Run("submitting waits for the required answer and warms nothing", func(t *testing.T) {
@@ -139,7 +140,7 @@ func TestReports(t *testing.T) {
 			t.Fatalf("after publishing: %v", p)
 		}
 		doc := s.toolText(fullToken(s, alice), "document_read", map[string]any{"thread": t1})
-		for _, want := range []string{"- [x] Paper sheet", "- [x] Variants", "- earlier\n- 2026-11-26 · Report: Built the paper sheet (abc123)."} {
+		for _, want := range []string{"- [x] Paper sheet", "- [x] Variants", "- earlier\n- " + today + " · Report: Built the paper sheet (abc123)."} {
 			if !strings.Contains(doc, want) {
 				t.Errorf("the document lacks %q:\n%s", want, doc)
 			}
@@ -160,7 +161,7 @@ func TestReports(t *testing.T) {
 		if c := s.code("POST", "/api/reports/"+id+"/publish", alice, nil); c != 400 {
 			t.Errorf("published twice: %d", c)
 		}
-		if c := s.code("POST", "/api/reports", alice, map[string]any{"day": "2026-11-26", "host": "desktop", "draft": draft}); c != 400 {
+		if c := s.code("POST", "/api/reports", alice, map[string]any{"day": today, "host": "desktop", "draft": draft}); c != 400 {
 			t.Errorf("a part after publishing: %d", c)
 		}
 	})

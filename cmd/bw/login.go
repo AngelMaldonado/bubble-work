@@ -134,8 +134,9 @@ func cmdLogout(args []string) {
 
 // `bw new <project> <name>`: opens a thread (its creator owns it) and checks it out.
 func cmdNew(args []string) {
-	if len(args) < 2 {
-		fatal(2, "usage: bw new <project> <name…>")
+	in, ok := newThreadArgs(args)
+	if !ok {
+		fatal(2, "usage: bw new <project> <name…> [--bubble <id|name>]")
 	}
 	c := mustClient()
 	var th struct {
@@ -144,12 +145,27 @@ func cmdNew(args []string) {
 			ID string `json:"id"`
 		} `json:"thread"`
 	}
-	check(c.CallJSON("thread_create", map[string]any{"project": args[0], "name": strings.Join(args[1:], " ")}, &th))
+	check(c.CallJSON("thread_create", in, &th))
 	id := th.ID
 	if id == "" {
 		id = th.Thread.ID
 	}
 	cmdCheckout([]string{id})
+}
+
+// newThreadArgs is what `bw new` sends to thread_create: the project, the
+// name from the remaining words, and the bubble (an id or the name of an open
+// one) when --bubble names it, anywhere after `new`.
+func newThreadArgs(args []string) (map[string]any, bool) {
+	bubble, args, ok := flagValue(args, "--bubble")
+	if !ok || len(args) < 2 {
+		return nil, false
+	}
+	in := map[string]any{"project": args[0], "name": strings.Join(args[1:], " ")}
+	if bubble != "" {
+		in["bubble"] = bubble
+	}
+	return in, true
 }
 
 // `bw state [thread] <state>`: moves a thread to a state of its project, by

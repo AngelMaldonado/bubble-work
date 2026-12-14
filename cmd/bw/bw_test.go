@@ -199,3 +199,17 @@ func TestRemoveOwnKeepsOthers(t *testing.T) {
 		t.Error("an empty home stayed")
 	}
 }
+
+// `bw new` takes --bubble anywhere after `new`, and the rest is the name.
+func TestNewThreadArgs(t *testing.T) {
+	in, ok := newThreadArgs([]string{"alpha", "Card", "--bubble", "Check out", "form"})
+	if !ok || in["project"] != "alpha" || in["name"] != "Card form" || in["bubble"] != "Check out" {
+		t.Errorf("with --bubble: %v %v", in, ok)
+	}
+	if in, ok := newThreadArgs([]string{"alpha", "Card", "form"}); !ok || in["bubble"] != nil {
+		t.Errorf("without --bubble: %v %v", in, ok)
+	}
+	if _, ok := newThreadArgs([]string{"alpha", "Card", "--bubble"}); ok {
+		t.Error("--bubble without a value is a usage error")
+	}
+}

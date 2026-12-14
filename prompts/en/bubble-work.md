@@ -11,7 +11,7 @@ This is the on-demand reference. Read `agents_md` for the current department gui
   - Creating teams and deciding who is in them is done by hand in the app.
 - **Project** (`project` in parameters; `workspace` in data): the boundary of a body of work, with its own git repository of markdown. It lives in a team. Its address is the `slug`, and it never changes.
 - **Bubble** (`bubble` in tools, parameters and data): groups related work and is the unit of *attention*. It has an expected result (`outcome`: what is true when it is done), people accountable, an objective it serves, impact, urgency and a date. It is closed with one sentence and can be reopened.
-- **Thread** (`thread`): an executable unit of work, from hours to a few days. It needs a name; it carries a **markdown document** where the work is planned, progress is tracked and evidence stays. It can live in a bubble or on its own.
+- **Thread** (`thread`): an executable unit of work, from hours to a few days. It needs a name; it carries a **markdown document** where the work is planned, progress is tracked and evidence stays. It lives in the bubble whose outcome it serves; it stays loose only when the person asks for it.
 - **Document**: any `.md` in the project. Three kinds:
   - the thread's, in `threads/`, plus the folder next to it for whatever the thread needs separately (research, a design, a log);
   - the **wiki**, in `docs/`: guides, references and notes that outlast a thread. It nests freely. Writing there is recorded but warms nothing;
@@ -78,9 +78,9 @@ If the department has it switched on, `project_board`, `thread_get` and `sequenc
 ## The work cycle
 
 - **Tell an idea from work, and respect the context.** What nobody has decided to do is an idea and goes to its team's Dump (`dump_capture`); work is what lives in a thread. What belongs to one team stays in that team.
-- **Few bubbles and few threads (KISS).** The person expects to see little to maintain. Before opening a bubble, check whether the work fits in one that already exists; before opening a thread, whether it is one more step (a checkbox) of an open one. Split work into threads only when they really are different units: another person, another deliverable, or something that finishes separately.
-- **Writing the document IS the work.** It is not a report written at the end: it is where why this exists lives, what is true when it is done, the next concrete step and the `- [ ]` checkboxes for the steps. Write in it what the work itself needs (the plan, a decision, what is left half-done).
-- **Tick checkboxes** (`checkbox_toggle`) when a step is really done; it is the smallest evidence a thread can give.
+- **Few bubbles and few threads (KISS).** The person expects to see little to maintain. Before opening a bubble, check whether the work fits in one that already exists; before opening a thread, whether it is one more TODO of an open one. Split work into threads only when they really are different units: another person, another deliverable, or something that finishes separately. Long work by one person is one thread in milestones, not a thread per step.
+- **Writing the document IS the work.** It is not a report written at the end: it is where why this exists lives, what is true when it is done, and its TODOs: `## TODOs` with one `- [ ]` per verifiable step or, for long work, milestone sections (`## M1 · <what works>`, a `Done when:` line, its TODOs). Write in it what the work itself needs (the plan, a decision, what is left half-done).
+- **Tick TODOs** (`checkbox_toggle`) when a step is really done; it is the smallest evidence a thread can give.
 - **Add evidence** (`evidence_add`) for every commit, PR or deliverable that closes a step.
 <!-- if:code -->
 - **Name the thread in commits, branches and PRs** as `BW-<number>` (the thread's `seq`). If the project has GitHub connected, evidence and review arrive on their own and you do not need `evidence_add` for that.

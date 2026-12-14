@@ -38,7 +38,7 @@ func TestTokenProfiles(t *testing.T) {
 	})
 	t.Run("the default Work profile supports a full delivery loop", func(t *testing.T) {
 		all := append(slices.DeleteFunc(slices.Clone(want), func(name string) bool { return name == "thread_get" }),
-			"artifact_append", "artifact_create", "artifact_handoff", "artifact_read", "artifact_wait", "bet_lookup",
+			"artifact_append", "artifact_create", "artifact_handoff", "artifact_read", "artifact_wait", "bet_lookup", "bubble_create",
 			"document_edit", "evidence_add", "inventory_list", "report_collect", "submit_review", "team_context", "thread_create", "thread_update", "work_open")
 		slices.Sort(all)
 		if got := sorted(work); !slices.Equal(got, all) {

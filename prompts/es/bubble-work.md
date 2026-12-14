@@ -11,7 +11,7 @@ Esta es la referencia bajo demanda. Lee `agents_md` para conocer las reglas vige
   - Crear equipos y decidir quién está en ellos se hace a mano en la aplicación.
 - **Proyecto** (`project` en los parámetros; `workspace` en los datos): la frontera de un cuerpo de trabajo, con su propio repositorio git de markdown. Vive en un equipo. Su dirección es el `slug` y nunca cambia.
 - **Módulo** o **burbuja** (`bubble` en las tools, los parámetros y los datos): agrupa trabajo relacionado y es la unidad de *atención*. Tiene un resultado esperado (`outcome`: qué es cierto cuando termine), responsables, un objetivo al que sirve, impacto, urgencia y fecha. Se cierra con una frase y se puede reabrir.
-- **Hilo** (`thread`): una unidad ejecutable de trabajo, de horas a pocos días. Necesita un nombre; lleva un **documento markdown** donde se planea, se sigue el avance y queda la evidencia. Puede vivir en un módulo o suelto.
+- **Hilo** (`thread`): una unidad ejecutable de trabajo, de horas a pocos días. Necesita un nombre; lleva un **documento markdown** donde se planea, se sigue el avance y queda la evidencia. Vive en la burbuja a cuyo resultado sirve; queda suelto solo si la persona lo pide.
 - **Documento**: cualquier `.md` del proyecto. Tres clases:
   - el del hilo, en `threads/`, más la carpeta junto a él para lo que el hilo necesite aparte (una investigación, un diseño, un log);
   - la **wiki**, en `docs/`: guías, referencias y notas que duran más que un hilo. Anida libremente. Escribir ahí se registra pero no calienta nada;
@@ -78,9 +78,9 @@ Si el departamento la tiene encendida, `project_board`, `thread_get` y `sequence
 ## El ciclo de trabajo
 
 - **Distingue idea de trabajo, y respeta el contexto.** Lo que nadie ha decidido hacer es una idea y va al Dump de su equipo (`dump_capture`); trabajo es lo que vive en un hilo. Lo de un equipo se queda en ese equipo.
-- **Pocos módulos y pocos hilos (KISS).** La persona espera ver poco que mantener. Antes de abrir un módulo, mira si el trabajo cabe en uno que ya existe; antes de abrir un hilo, si es un paso más (una casilla) de uno abierto. Parte el trabajo en hilos sólo cuando de verdad son unidades distintas: otra persona, otro entregable, o algo que se termina por separado.
-- **Escribir el documento ES el trabajo.** No es un informe que se redacta al final: es dónde vive por qué existe esto, qué es cierto cuando esté hecho, el siguiente paso concreto y las casillas `- [ ]` de los pasos. Escribe en él lo que el trabajo mismo necesita (el plan, una decisión, lo que queda a medias).
-- **Marca casillas** (`checkbox_toggle`) cuando un paso se cumple de verdad; es la evidencia más pequeña que puede dar un hilo.
+- **Pocos módulos y pocos hilos (KISS).** La persona espera ver poco que mantener. Antes de abrir un módulo, mira si el trabajo cabe en uno que ya existe; antes de abrir un hilo, si es un TODO más de uno abierto. Parte el trabajo en hilos sólo cuando de verdad son unidades distintas: otra persona, otro entregable, o algo que se termina por separado. El trabajo largo de una persona es un hilo en hitos, no un hilo por paso.
+- **Escribir el documento ES el trabajo.** No es un informe que se redacta al final: es dónde vive por qué existe esto, qué es cierto cuando esté hecho y sus TODOs: `## TODOs` con una `- [ ]` por paso verificable o, si el trabajo es largo, secciones por hito (`## M1 · <qué funciona>`, una línea `Hecho cuando:`, sus TODOs). Escribe en él lo que el trabajo mismo necesita (el plan, una decisión, lo que queda a medias).
+- **Marca TODOs** (`checkbox_toggle`) cuando un paso se cumple de verdad; es la evidencia más pequeña que puede dar un hilo.
 - **Agrega evidencia** (`evidence_add`) por cada commit, PR o entregable que cierre un paso.
 <!-- if:code -->
 - **Nombra el hilo en commits, ramas y PRs** como `BW-<número>` (el `seq` del hilo). Si el proyecto tiene GitHub conectado, la evidencia y la revisión llegan solas y no hace falta `evidence_add` para eso.

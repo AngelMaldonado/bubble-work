@@ -151,27 +151,44 @@ func StartFromTemplate(app core.App, auth *core.Record, t *tree.Tree, th *core.R
 	if err != nil || tpl == nil || strings.TrimSpace(tpl.GetString("body")) == "" {
 		return "", err
 	}
+	body := strings.ReplaceAll(tpl.GetString("body"), "{{name}}", th.GetString("name"))
+	if err := writeFirstDoc(app, auth, t, ws, repo, th, body, "plantilla: "+tpl.GetString("name")); err != nil {
+		return "", err
+	}
+	return tpl.GetString("name"), nil
+}
+
+// StartWithDocument writes a new thread's first document from what its
+// creator wrote, instead of a template: the brief and checks in the same call
+// that opens the thread.
+func StartWithDocument(app core.App, auth *core.Record, t *tree.Tree, th *core.Record, body string) error {
+	ws, repo, err := WorkspaceFor(app, auth, th.GetString("workspace"))
+	if err != nil {
+		return err
+	}
+	return writeFirstDoc(app, auth, t, ws, repo, th, body, th.GetString("name"))
+}
+
+// writeFirstDoc writes a thread's document only while nobody has written it.
+func writeFirstDoc(app core.App, auth *core.Record, t *tree.Tree, ws *core.Record, repo string, th *core.Record, body, message string) error {
 	path := th.GetString("doc_path")
 	if path == "" {
 		fresh, err := app.FindRecordById("threads", th.Id)
 		if err != nil {
-			return "", err
+			return err
 		}
 		path = fresh.GetString("doc_path")
 	}
-	// Only a document nobody has written yet: a template never overwrites.
+	// Only a document nobody has written yet: this never overwrites.
 	base := ""
 	if doc, err := ReadDoc(app, t, ws, repo, path); err == nil {
 		if strings.TrimSpace(doc.Content) != "" {
-			return "", nil
+			return nil
 		}
 		base = doc.Hash
 	}
-	body := strings.ReplaceAll(tpl.GetString("body"), "{{name}}", th.GetString("name"))
-	if _, err := Apply(app, auth, t, ws, repo, path, "plantilla: "+tpl.GetString("name"), Patch{Base: base, Content: &body}); err != nil {
-		return "", err
-	}
-	return tpl.GetString("name"), nil
+	_, err := Apply(app, auth, t, ws, repo, path, message, Patch{Base: base, Content: &body})
+	return err
 }
 
 func registerTemplates(app core.App) {

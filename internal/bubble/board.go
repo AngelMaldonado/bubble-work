@@ -320,11 +320,17 @@ func BoardFor(app core.App, ws *core.Record) (Board, error) {
 // boardFor: `rules` nil is no fury. The preview in Settings → Fury passes the
 // rules being edited, even when the feature is off.
 func boardFor(app core.App, ws *core.Record, rules *fury.Rules) (Board, error) {
+	return boardForAt(app, ws, rules, time.Now().UTC())
+}
+
+// boardForAt computes one workspace's board against a fixed clock `now`, so
+// callers composing several workspaces compare them on the same instant.
+func boardForAt(app core.App, ws *core.Record, rules *fury.Rules, now time.Time) (Board, error) {
 	tun, err := tuningOf(app)
 	if err != nil {
 		return Board{}, fmt.Errorf("no calibration: %w", err)
 	}
-	now := time.Now().UTC()
+	now = now.UTC()
 
 	rows, err := app.FindAllRecords("thread_evidence", dbx.HashExp{"workspace": ws.Id})
 	if err != nil {

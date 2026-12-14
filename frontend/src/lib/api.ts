@@ -10,6 +10,7 @@ import { named } from './people';
 import type { DeptRole } from './personRole';
 import { forYouList } from './forYou';
 import { mascotFromRow, type MascotIteration, type MascotJobRow, type MascotRow, type MascotSet } from './mascot';
+import type { PublicBoardConfig, PublicBoardPatch, PublicBoardSnapshot } from './publicBoard';
 import type { GitHubRepo } from './githubRepos';
 
 export type Lifecycle = 'hot' | 'dormant' | 'rip' | 'closed';
@@ -1107,6 +1108,38 @@ class Api {
   }
   deleteTemplate(id: string) {
     return this.call<unknown>(`/api/templates/${id}`, { method: 'DELETE' });
+  }
+  publicBoard(team: string) {
+    return this.call<PublicBoardConfig>(`/api/teams/${team}/public-board`);
+  }
+  savePublicBoard(team: string, patch: PublicBoardPatch) {
+    return this.call<PublicBoardConfig>(`/api/teams/${team}/public-board`, {
+      method: 'PUT',
+      body: JSON.stringify(patch),
+    });
+  }
+  rotatePublicBoard(team: string) {
+    return this.call<PublicBoardConfig>(`/api/teams/${team}/public-board/rotate`, { method: 'POST' });
+  }
+  /** Standalone public board fetch: uses the team's `pb_` token, never the user's session. */
+  async fetchPublicBoard(token: string, view = true): Promise<PublicBoardSnapshot> {
+    const res = await fetch(`/api/public/board${view ? '?view=1' : ''}`, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'X-Bubble-Lang': i18n.lang,
+      },
+    });
+    const text = await res.text();
+    let body: any = null;
+    try {
+      body = text ? JSON.parse(text) : null;
+    } catch {
+      body = text;
+    }
+    if (!res.ok) {
+      throw new ApiError(body?.message || res.statusText || `HTTP ${res.status}`, res.status);
+    }
+    return body as PublicBoardSnapshot;
   }
   // ---- the Dumper ----
   dumpLabels(team = '') {

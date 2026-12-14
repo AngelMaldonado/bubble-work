@@ -26,7 +26,7 @@ type world struct {
 
 func newWorld(t *testing.T) world {
 	t.Helper()
-	app := core.NewBaseApp(core.BaseAppConfig{DataDir: t.TempDir()})
+	app := core.NewBaseApp(core.BaseAppConfig{DataDir: testapp.MigratedDir(t)})
 	if err := app.Bootstrap(); err != nil {
 		t.Fatal(err)
 	}
@@ -34,9 +34,6 @@ func newWorld(t *testing.T) world {
 		time.Sleep(2100 * time.Millisecond) // the fury hook's timer
 		_ = testapp.Close(app)
 	})
-	if _, err := core.NewMigrationsRunner(app, core.AppMigrations).Up(); err != nil {
-		t.Fatal(err)
-	}
 	tr, err := tree.New(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

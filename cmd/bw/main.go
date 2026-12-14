@@ -36,6 +36,7 @@ const usage = `bw — Bubble Work from the terminal
   bw checkout <thread>       its document and pages on disk, to edit
   bw push [thread]           send local edits back (merges what does not overlap)
   bw new <project> <name>    open a thread you own, and check it out
+                             (--bubble <id|name> puts it in an open bubble)
   bw state [thread] <state>  move it: committed, started, review, completed
 
   bw collect now [--dry]     draft today's Report from this machine (git, AI sessions, shell);
@@ -102,6 +103,24 @@ func flag(args []string, name string) (bool, []string) {
 		out = append(out, a)
 	}
 	return found, out
+}
+
+// flagValue takes `name <value>` out of args, wherever it is. ok is false when
+// the flag is there without a value.
+func flagValue(args []string, name string) (value string, rest []string, ok bool) {
+	rest = []string{}
+	for i := 0; i < len(args); i++ {
+		if args[i] != name {
+			rest = append(rest, args[i])
+			continue
+		}
+		if i+1 >= len(args) || strings.TrimSpace(args[i+1]) == "" {
+			return "", nil, false
+		}
+		value = args[i+1]
+		i++
+	}
+	return value, rest, true
 }
 
 func mustClient() *Client {

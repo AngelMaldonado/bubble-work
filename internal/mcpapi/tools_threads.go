@@ -2,6 +2,7 @@ package mcpapi
 
 import (
 	"context"
+	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -25,20 +26,22 @@ func addThreadTools(tb *toolbox) {
 	type newThreadArg struct {
 		Project string `json:"project" jsonschema:"the project's id or slug"`
 		Name    string `json:"name"`
-		Bubble  string `json:"bubble,omitempty" jsonschema:"the id of the module that carries it; without one it stays loose"`
+		Bubble  string `json:"bubble,omitempty" jsonschema:"the bubble it belongs to, by id or name; omit it only for a thread the person wants loose"`
 		// A team template for its first document.
 		Template string `json:"template,omitempty" jsonschema:"a team template by its name; empty uses the team's default (if it has one) and none leaves it blank"`
 		// Who carries it. Without them, the person this token acts for.
 		Assignees []string `json:"assignees,omitempty" jsonschema:"people ids (people_list) who carry it; without them it is the person you act for. Whoever cannot see the project JOINS it if you can invite"`
+		// Its first document and deadline, so one call leaves it complete.
+		Document string `json:"document,omitempty" jsonschema:"its first markdown: the brief and its TODOs (## TODOs, or ## M1 · … milestone sections for long work); with it no template is used"`
+		Due      string `json:"due,omitempty" jsonschema:"a day, 2026-09-15: its own deadline"`
 	}
 	add(tb, "Threads", adds, "Create thread", &mcp.Tool{
 		Name: "thread_create",
-		Description: "Creates a thread: an executable unit of work. First, search (`document_search`, " +
-			"`project_board`): an existing thread beats a new one, and opening another next to the one left " +
-			"half-done is how context gets lost. It needs a name. Someone always carries it: the `assignees` you name, " +
-			"or else the person you act for. Its document starts with the team's default " +
-			"template if there is one (`template` picks another or `none`); the answer says which was used and " +
-			"which there are. Nothing forces you to follow it: write the document in whatever shape the work has.",
+		Description: "Creates a thread: one deliverable with its document. Search first (`document_search`, " +
+			"`project_board`) and continue an existing thread rather than open a twin. Put it in the bubble whose " +
+			"outcome it serves (`bubble`); if none fits, `bubble_create` first. Leave it loose only when the person asks. " +
+			"It is carried by the `assignees` you name, or else by the person you act for. Write its brief and TODOs in " +
+			"`document`; without it, the document starts from the team's default template unless `template` names another or `none`.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in newThreadArg) (*mcp.CallToolResult, any, error) {
 		c, err := from(ctx)
 		if err != nil {
@@ -52,13 +55,26 @@ func addThreadTools(tb *toolbox) {
 		if err != nil {
 			return nil, nil, err
 		}
-		if len(in.Assignees) > 0 {
-			who := in.Assignees
-			if th, err = bubble.SetThread(c.app, c.auth, th.Id, bubble.ThreadEdit{Assignees: &who}); err != nil {
+		if len(in.Assignees) > 0 || strings.TrimSpace(in.Due) != "" {
+			edit := bubble.ThreadEdit{}
+			if len(in.Assignees) > 0 {
+				who := in.Assignees
+				edit.Assignees = &who
+			}
+			if due := strings.TrimSpace(in.Due); due != "" {
+				edit.Due = &due
+			}
+			if th, err = bubble.SetThread(c.app, c.auth, th.Id, edit); err != nil {
 				return nil, nil, err
 			}
 		}
-		applied, terr := bubble.StartFromTemplate(c.app, c.auth, c.tree, th, in.Template)
+		var applied string
+		var terr error
+		if strings.TrimSpace(in.Document) != "" {
+			terr = bubble.StartWithDocument(c.app, c.auth, c.tree, th, in.Document)
+		} else {
+			applied, terr = bubble.StartFromTemplate(c.app, c.auth, c.tree, th, in.Template)
+		}
 		names := []string{}
 		if ts, err := bubble.TeamTemplates(c.app, c.auth, ws.GetString("team")); err == nil {
 			for _, x := range ts {
@@ -81,7 +97,7 @@ func addThreadTools(tb *toolbox) {
 	type setThreadArg struct {
 		Thread    string    `json:"thread" jsonschema:"thread id, project#number, or local thread URL"`
 		Name      *string   `json:"name,omitempty" jsonschema:"renaming moves its file, and git follows"`
-		Bubble    *string   `json:"bubble,omitempty" jsonschema:"the id of a module in the same project; empty leaves it loose"`
+		Bubble    *string   `json:"bubble,omitempty" jsonschema:"a bubble of the same project, by id or name; empty leaves it loose"`
 		Priority  *string   `json:"priority,omitempty" jsonschema:"P1, P2, P3 or P4: this piece's own priority, separate from its module's; empty clears it. Only a team lead"`
 		Assignees *[]string `json:"assignees,omitempty" jsonschema:"people ids (people_list); whoever cannot see the project JOINS it if you can invite (project or team lead); empty leaves it unassigned"`
 		Due       *string   `json:"due,omitempty" jsonschema:"a day, 2026-09-15: this piece's own deadline; empty clears it"`
@@ -90,9 +106,9 @@ func addThreadTools(tb *toolbox) {
 	}
 	add(tb, "Threads", sets, "Update thread", &mcp.Tool{
 		Name: "thread_update",
-		Description: "Changes what about a thread is not its document: name, module, assignees, deadline, state, labels and priority. " +
-			"Its own priority (P1…P4) is separate from its module's and only a lead of the project's team " +
-			"sets it. What it is for and when it is due belong to the MODULE " +
+		Description: "Changes what about a thread is not its document: name, bubble, assignees, deadline, state, labels and priority. " +
+			"Its own priority (P1…P4) is separate from its bubble's and only a lead of the project's team " +
+			"sets it. What it is for and when it is due belong to the BUBBLE " +
 			"(`bubble_update`). Its place in the sequence is set by a team lead (`sequence_set`).",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in setThreadArg) (*mcp.CallToolResult, any, error) {
 		c, err := from(ctx)

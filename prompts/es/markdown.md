@@ -1,7 +1,7 @@
 ## Cómo escribir markdown aquí
 
 - **Idioma:** escribe documentos, comentarios y artefactos en el idioma del equipo (en este departamento, español), aunque las tools y sus parámetros estén en inglés.
-- **Forma sugerida de un hilo** (no obligatoria; escribe la forma que tenga el trabajo): por qué existe, qué es cierto cuando esté hecho, el siguiente paso concreto, los pasos como casillas `- [ ]`, y la evidencia enlazada.
+- **Forma de un hilo:** un encargo de una a tres frases (por qué existe, qué es cierto cuando esté hecho), luego `## TODOs` con una `- [ ]` por paso verificable. El trabajo largo va en hitos: `## M1 · <qué funciona>`, una línea `Hecho cuando:` y los TODOs de ese hito, en el orden en que se construyen. Un TODO nombra un resultado que alguien puede comprobar («El paciente puede cancelar desde el correo de confirmación»), no una actividad («Trabajar en la cancelación», «Investigar»). Enlaza la evidencia cuando llegue.
 - Escribe cada párrafo como una sola línea lógica: no hagas hard-wrap a 72/80 columnas. Deja que el navegador ajuste el texto al ancho disponible. Separa párrafos con una línea vacía.
 - No añadas `<br>` ni dos espacios al final de una línea para partir frases antes de tiempo. Úsalos sólo cuando el salto tenga sentido real (una dirección, un poema), nunca como ajuste de pantalla.
 - Usa títulos, listas y tablas por su significado, no para maquetar columnas. No metas espacios ni tablas para forzar un ancho.

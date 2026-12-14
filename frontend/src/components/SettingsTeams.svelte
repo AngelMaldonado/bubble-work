@@ -13,6 +13,7 @@
   import { WEEKDAYS } from '../lib/week';
   import { TEAM_FEATURES, teamFeatureOn } from '../lib/features';
   import TeamTemplates from './TeamTemplates.svelte';
+  import TeamPublicBoard from './TeamPublicBoard.svelte';
   import { teams } from '../lib/teams.svelte';
   import Confirm, { type Doom } from './Confirm.svelte';
   import Loading from './Loading.svelte';
@@ -335,6 +336,10 @@
       </div>
 
       <TeamTemplates team={tm.id} {lead} />
+
+      {#if lead && !tm.personal}
+        <TeamPublicBoard team={tm.id} teamName={tm.name} />
+      {/if}
 
       <!-- Who is in the team, five at a time. -->
       <h4 class="block-title users-title">{t('Users')}{#if !tm.personal && members.length}<span class="count">{members.length}</span>{/if}</h4>

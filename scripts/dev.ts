@@ -26,6 +26,7 @@ const SU_EMAIL = env.BUBBLE_DEV_SUPERUSER_EMAIL ?? ''
 const SU_PASSWORD = env.BUBBLE_DEV_SUPERUSER_PASSWORD ?? ''
 const WITH_DESKTOP = env.BUBBLE_DEV_DESKTOP === '1' && process.platform === 'darwin'
 const WITH_TUNNEL = env.BUBBLE_DEV_TUNNEL !== '0'
+const PUBLIC_BOARD_TOKEN = env.BUBBLE_DEV_PUBLIC_BOARD_TOKEN ?? ''
 
 const tmux = (...a: string[]) => run(['tmux', ...a])
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -44,7 +45,7 @@ const purgeSimulated = () => run(['bash', '-c', '. scripts/env.sh; . scripts/see
 // pane, or a crash) it purges the simulated people before showing its last
 // output. `trap : INT` keeps the shell alive through Ctrl-C: a handler, not an
 // ignore, so `serve` still gets the signal.
-const serveLine = `trap : INT; BUBBLE_DEV_DEMO=1 BUBBLE_HTTP=${HTTP} BUBBLE_REPOS=${REPOS} ${BIN} serve --http ${HTTP} --dir ${DATA} --dev; ${BIN} simulated purge --dir ${DATA}`
+const serveLine = `trap : INT; BUBBLE_DEV_DEMO=1 BUBBLE_DEV_PUBLIC_BOARD_TOKEN=${PUBLIC_BOARD_TOKEN} BUBBLE_HTTP=${HTTP} BUBBLE_REPOS=${REPOS} ${BIN} serve --http ${HTTP} --dir ${DATA} --dev; ${BIN} simulated purge --dir ${DATA}`
 
 await main(async () => {
   const hasTmux = Boolean(Bun.which('tmux'))
@@ -95,6 +96,9 @@ await main(async () => {
 
   const lines = [
     `UI         ${cyan(`http://localhost:${UI_PORT}/`)}   ${dim('← open this one (hot reload)')}`,
+    ...(PUBLIC_BOARD_TOKEN
+      ? [`public     ${cyan(`http://localhost:${UI_PORT}/public/${PUBLIC_BOARD_TOKEN}`)}   ${dim('standalone view · API /api/public/board')}`]
+      : []),
     `server     http://${HTTP}/   ${dim('the last built bundle')}`,
     `dashboard  http://${HTTP}/_/`,
     `data       ${DATA}   repos ${REPOS}`,
@@ -107,7 +111,7 @@ await main(async () => {
     process.on('SIGINT', () => {}) // serve gets it; this process stays to purge
     const serve = Bun.spawn([BIN, 'serve', '--http', HTTP, '--dir', DATA, '--dev'], {
       stdio: ['inherit', 'inherit', 'inherit'],
-      env: { ...process.env, BUBBLE_DEV_DEMO: '1' },
+      env: { ...process.env, BUBBLE_DEV_DEMO: '1', BUBBLE_DEV_PUBLIC_BOARD_TOKEN: PUBLIC_BOARD_TOKEN },
     })
     await serve.exited
     await purgeSimulated()
@@ -125,7 +129,10 @@ await main(async () => {
     interactive && process.stdout.columns && process.stdout.rows
       ? ['-x', String(process.stdout.columns), '-y', String(process.stdout.rows)]
       : []
-  await tmux('new-session', '-d', ...sizeArgs, '-s', TMUX, '-n', 'server', serveLine)
+  // Passed explicitly: a tmux server already running does not inherit this
+  // process's environment.
+  const corsArgs = env.BUBBLE_MCP_CORS_ORIGINS ? ['-e', `BUBBLE_MCP_CORS_ORIGINS=${env.BUBBLE_MCP_CORS_ORIGINS}`] : []
+  await tmux('new-session', '-d', ...sizeArgs, ...corsArgs, '-s', TMUX, '-n', 'server', serveLine)
   await tmux('set-option', '-t', TMUX, '-w', 'remain-on-exit', 'on')
   const windows = ['server']
 
